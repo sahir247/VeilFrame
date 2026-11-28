@@ -452,7 +452,7 @@ class OfficeRenderingDeviceTest {
                     assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
                     assertTrue(page.annotations.isEmpty())
                 } else {
-                    square.constructAppearances(doc); highlight.constructAppearances(doc)
+                    square.constructAppearances(doc); PdfAnnotationAppearance.resolve(doc,highlight)
                     assertEquals(2,page.annotations.size)
                 }
                 doc.save(file)
@@ -467,7 +467,7 @@ class OfficeRenderingDeviceTest {
             assertEquals(200,after.width); assertEquals(200,after.height)
             assertEquals("Filled square survives flatten",Color.RED,after.getPixel(50,60))
             val yellow=after.getPixel(140,142)
-            assertTrue("Translucent highlight survives flatten",Color.red(yellow)>240 &&
+            assertTrue("Translucent highlight survives flatten: 0x"+Integer.toHexString(yellow),Color.red(yellow)>240 &&
                 Color.green(yellow)>240 && Color.blue(yellow) in 80..210)
             var differences=0
             for(y in 0 until 200) for(x in 0 until 200) {

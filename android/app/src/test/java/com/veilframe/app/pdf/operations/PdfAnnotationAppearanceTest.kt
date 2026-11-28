@@ -68,6 +68,28 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun generatedHighlightUsesOneUnionFillAndExplicitMultiplyOpacity() {
+        PDDocument().use { doc ->
+            val a=annotation("Highlight").apply {
+                // Duplicate and reversed-winding quads must not cancel or
+                // accumulate opacity when they overlap.
+                cosObject.setItem(key("QuadPoints"),floats(
+                    40f,100f,120f,100f,40f,80f,120f,80f,
+                    40f,80f,120f,80f,40f,100f,120f,100f))
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertEquals(1,names.count { it=="f" })
+            assertEquals(2,names.count { it=="h" })
+            assertFalse(names.contains("Do"))
+            val state=ap.resources.getExtGState(ap.resources.extGStateNames.single())
+            assertEquals(0.8f,state.nonStrokingAlphaConstant,0.001f)
+            assertSame(com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.MULTIPLY,state.blendMode)
+        }
+    }
+
     @Test fun invalidLateAnnotationDoesNotAppendOrRemoveEarlierAnnotations() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)
