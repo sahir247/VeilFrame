@@ -143,6 +143,36 @@ class PptxChartCacheTest {
         assertTrue(runCatching { parse(source.replace("<c:v>44198</c:v>","<c:v>44198.5</c:v>")) }.isFailure)
     }
 
+    @Test fun dateColumnsUseOneDaySlotsAndSavedGapOverlapAcrossMissingDates() {
+        val source=xml("""<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser>
+            <c:cat><c:numLit><c:ptCount val="3"/><c:pt idx="0"><c:v>44197</c:v></c:pt><c:pt idx="1"><c:v>44198</c:v></c:pt><c:pt idx="2"><c:v>44207</c:v></c:pt></c:numLit></c:cat>
+            <c:val><c:numLit><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numLit></c:val>
+            </c:ser><c:gapWidth val="150"/><c:overlap val="0"/><c:axId val="1"/><c:axId val="2"/></c:barChart>
+            <c:dateAx><c:axId val="1"/><c:scaling><c:min val="44197"/><c:max val="44207"/></c:scaling><c:axPos val="b"/>
+            <c:numFmt formatCode="yyyy-mm-dd"/><c:crossAx val="2"/><c:baseTimeUnit val="days"/><c:majorUnit val="5"/></c:dateAx>
+            <c:valAx><c:axId val="2"/><c:scaling/><c:axPos val="l"/><c:crossAx val="1"/><c:crossBetween val="between"/></c:valAx>""")
+        fun parse(s: String)=OpenXmlDocumentParser.readPresentationChart(s.byteInputStream(),emptyMap())
+        val chart=parse(source)
+        val scale=SharedChartDates.build(chart)!!
+        assertEquals(0.5f/11,scale.fractionAt(0),0.001f)
+        assertEquals(1f/11,scale.fractionAt(1)-scale.fractionAt(0),0.001f)
+        assertEquals(9f/11,scale.fractionAt(2)-scale.fractionAt(1),0.001f)
+        val first=scale.columnBand(0,0,1,false)
+        val second=scale.columnBand(1,0,1,false)
+        assertEquals(1f/(11*2.5f),first.second-first.first,0.001f)
+        assertEquals(1f/11,second.first-first.first,0.001f)
+        val clusterA=scale.columnBand(1,0,2,false)
+        val clusterB=scale.columnBand(1,1,2,false)
+        assertEquals(clusterA.second,clusterB.first,0.001f)
+        val overlapping=SharedChartDates.build(parse(source.replace("overlap val=\"0\"","overlap val=\"50\"")))!!
+        assertTrue(overlapping.columnBand(1,1,2,false).first<overlapping.columnBand(1,0,2,false).second)
+        val reversed=SharedChartDates.build(parse(source.replace("<c:scaling><c:min","<c:scaling><c:orientation val=\"maxMin\"/><c:min")))!!
+        assertEquals(1f-scale.fractionAt(0),reversed.fractionAt(0),0.001f)
+        assertTrue(runCatching { parse(source.replace("baseTimeUnit val=\"days\"","baseTimeUnit val=\"months\"")) }.isFailure)
+        assertTrue(runCatching { parse(source.replace("<c:v>44198</c:v>","<c:v>44197</c:v>")) }.isFailure)
+        assertTrue(runCatching { parse(source.replace("gapWidth val=\"150\"","gapWidth val=\"501\"")) }.isFailure)
+    }
+
     @Test fun monthAndYearMajorTicksFollowRealCalendarWithoutEndOfMonthDrift() {
         val chart=XlsxCachedChart("Dates","line",listOf("A","B"),listOf(
             XlsxCachedChart.Series("S",listOf(1.0,2.0))),

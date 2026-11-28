@@ -5,8 +5,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.ceil
 
-/** Date-axis line charts use elapsed days, not category index. The admitted
- * subset is whole-day serials and day-based ticks, with explicit calendar format. */
+/** Date axes use elapsed days, not category index. Whole-day line and
+ * explicitly day-based column charts share the same calendar scale. */
 internal object SharedChartDates {
     private val patterns=mapOf("yyyy-mm-dd" to "uuuu-MM-dd","m/d/yy" to "M/d/uu",
         "mm/dd/yyyy" to "MM/dd/uuuu","m/d/yyyy" to "M/d/uuuu","dd-mmm-yy" to "dd-MMM-uu",
@@ -33,20 +33,38 @@ internal object SharedChartDates {
         return date(day,date1904).format(DateTimeFormatter.ofPattern(requireNotNull(patterns[format.lowercase(Locale.ROOT)]),Locale.US))
     }
     class Scale(val axis: XlsxCachedChart.DateAxis,val low: Long,val high: Long,val ticks: List<Long>) {
+        private val padding=if(axis.columns?.between==true) 0.5 else 0.0
+        private val span=high-low+2*padding
         fun fraction(day: Long): Float {
-            val raw=(day-low).toDouble()/(high-low)
+            val raw=((day-low).toDouble()+padding)/span
             return (if(axis.reversed) 1-raw else raw).toFloat()
+        }
+        /** Physical, normalized left/right edges of one column. The gap is
+         * measured relative to a bar, not to the observed date spacing. */
+        fun columnBand(index: Int,ordinal: Int,count: Int,stacked: Boolean): Pair<Float,Float> {
+            val style=requireNotNull(axis.columns)
+            require(count>0 && ordinal in 0 until count)
+            val step=if(stacked) 0.0 else 1-style.overlap/100.0
+            val group=1+(count-1)*step
+            val bar=1.0/span/(group+style.gapWidth/100.0)
+            val left=fractionAt(index)-bar*group/2+ordinal*step*bar
+            return left.toFloat() to (left+bar).toFloat()
         }
         fun fractionAt(index: Int)=fraction(axis.serials[index])
         fun label(day: Long)=SharedChartDates.label(day,axis.date1904,axis.format)
     }
     fun build(chart: XlsxCachedChart): Scale? {
         val a=chart.dateAxis ?: return null
-        require(chart.kind=="line" && a.serials.size==chart.categories.size && a.serials.isNotEmpty())
-        require(a.serials.zipWithNext().all { (x,y)->x<=y })
+        require(chart.kind in setOf("line","column") && a.serials.size==chart.categories.size && a.serials.isNotEmpty())
+        require((chart.kind=="column")== (a.columns!=null))
+        require(a.serials.zipWithNext().all { (x,y)->if(a.columns!=null) x<y else x<=y })
+        a.columns?.let {
+            require(it.gapWidth in 0..500 && it.overlap in -100..100)
+            if(chart.grouping in setOf("stacked","percentStacked")) require(it.overlap==100)
+        }
         val low=a.minimum ?: a.serials.first()
         val high=a.maximum ?: a.serials.last()
-        require(high>low && (a.date1904 || !(low<=60 && high>=60)))
+        require((high>low || high==low && a.columns?.between==true) && (a.date1904 || !(low<=60 && high>=60)))
         (a.serials+listOf(low,high)).forEach { label(it,a.date1904,a.format) }
         require(a.majorUnit in setOf("days","months","years"))
         val start=date(low,a.date1904)

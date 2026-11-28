@@ -875,7 +875,7 @@ object OpenXmlDocumentParser {
         val valueAxes=mutableListOf<XlsxCachedChart.ValueAxis>()
         val axisByType=mutableMapOf<Element,String>()
         val dateNodes=plot.childElements("dateAx")
-        if(dateNodes.size>1 || dateNodes.isNotEmpty() && kind!="line") return null
+        if(dateNodes.size>1 || dateNodes.isNotEmpty() && kind !in setOf("line","column")) return null
         val dateNode=dateNodes.singleOrNull()
         var dateSerials: List<Long>?=null
         fun ids(t: Element)=t.childElements("axId").map { it.getAttribute("val") }
@@ -1065,7 +1065,32 @@ object OpenXmlDocumentParser {
                 "","1","true" -> true
                 else -> return null
             }
-            XlsxCachedChart.DateAxis(dateSerials ?: return null,epoch,min,max,orientation=="maxMin",major,fmt,majorUnit)
+            val columns=if(kind=="column") {
+                // Auto base units may aggregate months/years. Admit only
+                // explicit days and explicit on/between category positioning.
+                if(attr(dateNode,"baseTimeUnit")!="days" ||
+                    value.childElements("crossBetween").size!=1 ||
+                    value.childElements("axPos").singleOrNull()?.getAttribute("val")!="l") return null
+                val between=when(attr(value,"crossBetween")) {
+                    "between" -> true
+                    "midCat" -> false
+                    else -> return null
+                }
+                fun percent(name: String,default: Int,range: IntRange): Int? {
+                    val nodes=type.childElements(name)
+                    if(nodes.size>1) return null
+                    if(nodes.isEmpty()) return default
+                    val raw=nodes.single().getAttribute("val")
+                    if(raw.isEmpty()) return default
+                    return raw.removeSuffix("%").toIntOrNull()?.takeIf { it in range }
+                }
+                val gap=percent("gapWidth",150,0..500) ?: return null
+                val overlap=percent("overlap",0,-100..100) ?: return null
+                if(grouping in setOf("stacked","percentStacked") && overlap!=100) return null
+                if(type.childElements("serLines").isNotEmpty()) return null
+                XlsxCachedChart.DateColumns(between,gap,overlap)
+            } else null
+            XlsxCachedChart.DateAxis(dateSerials ?: return null,epoch,min,max,orientation=="maxMin",major,fmt,majorUnit,columns)
         }
         val dateLabels=if(dateAxis==null) labels.orEmpty() else try {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }

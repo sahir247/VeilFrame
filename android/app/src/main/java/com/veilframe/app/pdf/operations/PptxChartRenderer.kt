@@ -261,7 +261,10 @@ internal object PptxChartRenderer {
                         else {
                             val start=axis?.zero() ?: f(segment.start)
                             val end=axis?.fraction(v) ?: f(segment.end)
-                            closedRect(left+offset,bottom-start*ph,left+offset+thickness,bottom-end*ph,ink,outline,rgb)
+                            val dateBand=dates?.columnBand(j,barIndex,barCount,stacked)
+                            val x1=dateBand?.let { left+it.first*pw } ?: (left+offset)
+                            val x2=dateBand?.let { left+it.second*pw } ?: (left+offset+thickness)
+                            closedRect(x1,bottom-start*ph,x2,bottom-end*ph,ink,outline,rgb)
                         }
                     }
                 }

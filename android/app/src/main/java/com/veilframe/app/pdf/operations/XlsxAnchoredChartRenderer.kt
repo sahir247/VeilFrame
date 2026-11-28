@@ -213,7 +213,10 @@ internal object XlsxAnchoredChartRenderer {
                                 painter.rect(minOf(ax,bx),offset,abs(bx-ax),thickness*0.9f,ink,outline,rgb)
                             }else{
                                 val ay=y0+a*h;val by=y0+b*h
-                                painter.rect(offset,minOf(ay,by),thickness*0.9f,abs(by-ay),ink,outline,rgb)
+                                val dateBand=dates?.columnBand(point,ordinal,bars,stacked)
+                                val x=dateBand?.let { x0+it.first*w } ?: offset
+                                val barWidth=dateBand?.let { (it.second-it.first)*w } ?: (thickness*0.9f)
+                                painter.rect(x,minOf(ay,by),barWidth,abs(by-ay),ink,outline,rgb)
                             }
                         }
                     }

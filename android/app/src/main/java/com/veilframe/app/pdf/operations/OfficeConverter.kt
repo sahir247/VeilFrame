@@ -1398,7 +1398,10 @@ class OfficeConverter {
                                 painter.rect(minOf(x1,x2),offset,kotlin.math.abs(x2-x1),bar*0.9f,ink,outline,fallback)
                             } else {
                                 val y1 = bottom + start*height; val y2 = bottom + end*height
-                                painter.rect(offset,minOf(y1,y2),bar*0.9f,kotlin.math.abs(y2-y1),ink,outline,fallback)
+                                val dateBand=dates?.columnBand(index,ordinal,chart.series.size,stacked)
+                                val x=dateBand?.let { left+it.first*width } ?: offset
+                                val barWidth=dateBand?.let { (it.second-it.first)*width } ?: (bar*0.9f)
+                                painter.rect(x,minOf(y1,y2),barWidth,kotlin.math.abs(y2-y1),ink,outline,fallback)
                             }
                         }
                     }

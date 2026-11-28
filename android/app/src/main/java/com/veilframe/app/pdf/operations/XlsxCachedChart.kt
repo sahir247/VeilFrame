@@ -28,7 +28,10 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
 
     data class DateAxis(val serials: List<Long>,val date1904: Boolean,val minimum: Long?,
         val maximum: Long?,val reversed: Boolean,val majorDays: Long?,val format: String,
-        val majorUnit: String="days")
+        val majorUnit: String="days",val columns: DateColumns?=null)
+
+    /** A one-day slot with explicit axis positioning and cluster spacing. */
+    data class DateColumns(val between: Boolean,val gapWidth: Int,val overlap: Int)
 
     /** Source DrawingML coordinates, not worksheet or PDF point units. */
     data class DrawingOffsets(val fromColEmu: Long, val fromRowEmu: Long,
