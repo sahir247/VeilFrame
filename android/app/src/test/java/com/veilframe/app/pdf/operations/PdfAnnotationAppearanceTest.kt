@@ -90,6 +90,20 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun invisibleFlagDoesNotDiscardRecognizedMarkupButHiddenDoes() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val recognized=annotation("Square").apply { isInvisible=true }
+            val hidden=annotation("Circle").apply { isHidden=true }
+            page.annotations.add(recognized);page.annotations.add(hidden)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            assertTrue(page.annotations.isEmpty())
+            assertNotNull(recognized.normalAppearanceStream)
+            assertNull(hidden.normalAppearanceStream)
+            assertEquals(1,page.resources.xObjectNames.count())
+        }
+    }
+
     @Test fun invalidLateAnnotationDoesNotAppendOrRemoveEarlierAnnotations() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)

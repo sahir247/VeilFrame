@@ -269,7 +269,11 @@ class PdfFlattener {
         // before appending any operators or removing any annotation.
         for(annotation in annotations) {
             checkpoint()
-            if(annotation.isHidden || annotation.isInvisible) continue
+            // PDF Invisible is conditional on the viewer not recognizing the
+            // annotation type; it is not equivalent to Hidden. In particular
+            // a standard markup annotation can still have visible ink.
+            if(annotation.isHidden) continue
+            if(annotation.isInvisible && annotation is com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationUnknown) continue
             if(annotation.isNoView && annotation.isPrinted ||
                 annotation.cosObject.getInt(COSName.getPDFName("F"),0) and 256 != 0)
                 throw IOException("Cannot flatten a print-only or interactive-visibility annotation")

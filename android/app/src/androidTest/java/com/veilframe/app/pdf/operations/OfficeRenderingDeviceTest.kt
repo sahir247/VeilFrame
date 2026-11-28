@@ -481,6 +481,51 @@ class OfficeRenderingDeviceTest {
         PDDocument.load(saved).use { assertTrue(it.getPage(0).annotations.isEmpty()) }
     }
 
+    @Test fun flattenedHighlightPreservesMultiplyAndDoesNotAccumulateOverlappingQuadsInPdfium() {
+        PDFBoxResourceLoader.init(context)
+        val saved=File(runDirectory("pdf_highlight_multiply"),"flattened.pdf")
+        PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(
+                com.tom_roush.pdfbox.pdmodel.common.PDRectangle(200f,200f))
+            doc.addPage(page)
+            // Cyan backdrop distinguishes Multiply from ordinary alpha
+            // blending: yellow must not introduce red over this backdrop.
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,page).use { cs ->
+                cs.setNonStrokingColor(0,255,255)
+                cs.addRect(0f,0f,200f,200f);cs.fill()
+            }
+            val highlight=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationTextMarkup("Highlight").apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(20f,50f,160f,100f)
+                quadPoints=floatArrayOf(30f,130f,170f,130f,30f,70f,170f,70f,
+                    80f,130f,150f,130f,80f,70f,150f,70f)
+                color=com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor(floatArrayOf(1f,1f,0f),
+                    com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
+                constantOpacity=0.5f
+                isPrinted=true
+            }
+            page.annotations.add(highlight)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            doc.save(saved)
+        }
+        ParcelFileDescriptor.open(saved,ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+            PdfRenderer(descriptor).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val bitmap=Bitmap.createBitmap(page.width,page.height,Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        assertEquals(Color.CYAN,bitmap.getPixel(100,20))
+                        for(x in listOf(50,100)) {
+                            val c=bitmap.getPixel(x,100)
+                            assertTrue("PDFium Multiply/alpha at x="+x+": 0x"+Integer.toHexString(c),
+                                Color.red(c)<10 && Color.green(c)>245 && Color.blue(c) in 115..140)
+                        }
+                    } finally { bitmap.recycle() }
+                }
+            }
+        }
+    }
+
     @Test fun translucentChartClosedShapesAndContinuousLineRenderWithSavedOpacity() {
         val bitmap=Bitmap.createBitmap(640,420,Bitmap.Config.ARGB_8888)
         try {
