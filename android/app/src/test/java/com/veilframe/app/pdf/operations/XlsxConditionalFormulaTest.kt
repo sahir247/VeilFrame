@@ -26,7 +26,7 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("SUM(\$A\$1:\$A\$300)",values))
     }
     @Test fun externalVolatileAndUnsupportedSyntaxNeverExecute() {
-        for(s in listOf("NOW()","RAND()","Sheet1!A1","[Book]A1","A 1","INDIRECT(A1)","SUM(A1:Z99)+\"x\""))
+        for(s in listOf("NOW()","RAND()","Sheet1!A1","[Book]A1","A 1","INDIRECT(A1)","A1:B2>0","SUM(A1:Z99)+\"x\""))
             assertNull(s,XlsxConditionalFormula.parse(s,0,0))
         assertNull(eval("1/0"))
         assertNull(eval("2^100"))

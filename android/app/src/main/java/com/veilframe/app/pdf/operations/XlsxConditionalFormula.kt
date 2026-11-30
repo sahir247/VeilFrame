@@ -32,7 +32,7 @@ internal object XlsxConditionalFormula {
     }
     private data class Cell(val row: Int,val col: Int,val fixedRow: Boolean,val fixedCol: Boolean,
         val anchorRow: Int,val anchorCol: Int): Expression {
-        override val needsLookup=true
+        override val needsLookup get()=fixedRow || fixedCol || row!=anchorRow || col!=anchorCol
         override val cost=1
         fun position(c: Context)= (if(fixedRow) row else row+c.row-anchorRow) to
             (if(fixedCol) col else col+c.col-anchorCol)
@@ -147,7 +147,9 @@ internal object XlsxConditionalFormula {
         private var depth=0
         private var nodes=0
         private fun <T: Expression> admit(e:T): T {
-            if(++nodes>64 || e.cost>2048) throw Invalid()
+            if(++nodes>64 || e.cost>2048 ||
+                e is Binary && (e.left is Range || e.right is Range) ||
+                e is Unary && e.value is Range) throw Invalid()
             return e
         }
         private fun peek()=tokens.getOrNull(i)
