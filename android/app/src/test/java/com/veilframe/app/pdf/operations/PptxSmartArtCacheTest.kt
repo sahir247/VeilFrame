@@ -47,6 +47,27 @@ class PptxSmartArtCacheTest {
         assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
     }
 
+    @Test fun fixedSnakePreservesPartialTrackAndAllCornerDirections() {
+        fun layout(flow: String,grow: String,reverse: Boolean)=
+            PptxSmartArtLayout.snake(1000.0,1000.0,5,100.0,100.0,20.0,flow,grow,reverse,3)
+        val row=layout("row","tL",true)
+        assertTrue(row[0].x<row[1].x && row[1].x<row[2].x)
+        assertTrue(row[3].y>row[2].y)
+        assertEquals(row[2].x,row[3].x,0.001)
+        assertEquals(row[1].x,row[4].x,0.001)
+        val same=layout("row","tL",false)
+        assertEquals(same[0].x,same[3].x,0.001)
+        val col=layout("col","bR",true)
+        assertTrue(col[0].y>col[1].y && col[1].y>col[2].y)
+        assertTrue(col[3].x<col[2].x)
+        assertEquals(col[2].y,col[3].y,0.001)
+        for(flow in listOf("row","col")) for(grow in listOf("tL","tR","bL","bR")) {
+            val boxes=layout(flow,grow,true)
+            assertEquals(5,boxes.distinct().size)
+            assertTrue(boxes.all { it.x>=0 && it.y>=0 && it.x+it.w<=1000 && it.y+it.h<=1000 })
+        }
+    }
+
     @Test fun cycleUsesClockwiseAnglesAndNoDuplicateFullCircleEndpoint() {
         val boxes=PptxSmartArtLayout.cycle(1000.0,1000.0,4,100.0,100.0,20.0,0.0,360.0)
         val centers=boxes.map { (it.x+it.w/2) to (it.y+it.h/2) }

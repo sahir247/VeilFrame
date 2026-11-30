@@ -7,7 +7,7 @@ import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToLong
 
-/** Executes a deliberately bounded, flat DiagramML linear layout. Explicit
+/** Executes bounded flat DiagramML linear, cycle and snake layouts. Explicit
  * layout constraints, node order, style labels, and cached point text are
  * used; unknown layout semantics fail rather than being guessed. */
 internal object PptxSmartArtLayout {
@@ -88,6 +88,35 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    /** Fixed-break snake, with a shared size for every child. A partial
+     * terminal track remains anchored at the correct continuation edge. */
+    internal fun snake(width: Double,height: Double,count: Int,desiredW: Double,desiredH: Double,
+        spacing: Double,flow: String,grow: String,reverse: Boolean,breakAt: Int): List<Box> {
+        require(count in 1..256 && breakAt in 1..256 &&
+            listOf(width,height,desiredW,desiredH,spacing).all { it.isFinite() } &&
+            width>0 && height>0 && desiredW>0 && desiredH>0 && spacing>=0)
+        require(flow in setOf("row","col") && grow in setOf("tL","tR","bL","bR"))
+        val slots=minOf(count,breakAt)
+        val tracks=(count+slots-1)/slots
+        val rows=if(flow=="row") tracks else slots
+        val cols=if(flow=="row") slots else tracks
+        val needW=cols*desiredW+(cols-1)*spacing
+        val needH=rows*desiredH+(rows-1)*spacing
+        val fit=minOf(1.0,width/needW,height/needH)
+        val w=desiredW*fit;val h=desiredH*fit;val gap=spacing*fit
+        val x=(width-needW*fit)/2;val y=(height-needH*fit)/2
+        return List(count) { i ->
+            val track=i/slots
+            val slot=i%slots
+            val position=if(reverse && track%2==1) slots-1-slot else slot
+            var row=if(flow=="row") track else position
+            var col=if(flow=="row") position else track
+            if(grow.startsWith("b")) row=rows-1-row
+            if(grow.endsWith("R")) col=cols-1-col
+            Box(x+col*(w+gap),y+row*(h+gap),w,h)
+        }
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
@@ -100,11 +129,14 @@ internal object PptxSmartArtLayout {
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
         val alg=one(node,"alg") ?: fail("missing root algorithm")
         val algorithm=attr(alg,"type")
-        if(algorithm !in setOf("lin","cycle")) fail("unsupported root algorithm")
+        if(algorithm !in setOf("lin","cycle","snake")) fail("unsupported root algorithm")
         allowed(alg,setOf("param"))
         val params=children(alg)
-        val supported=if(algorithm=="lin") setOf("linDir","horzAlign","vertAlign","nodeHorzAlign","nodeVertAlign")
-            else setOf("stAng","spanAng","rotPath","ctrShpMap")
+        val supported=when(algorithm) {
+            "lin" -> setOf("linDir","horzAlign","vertAlign","nodeHorzAlign","nodeVertAlign")
+            "cycle" -> setOf("stAng","spanAng","rotPath","ctrShpMap")
+            else -> setOf("grDir","flowDir","contDir","bkpt","bkPtFixedVal")
+        }
         if(params.any { attr(it,"type") !in supported }) fail("unsupported layout parameter")
         if(params.groupBy { attr(it,"type") }.any { it.value.size>1 }) fail("duplicate linear parameter")
         if(algorithm=="lin" && params.any { attr(it,"type")!="linDir" && attr(it,"val") !in setOf("ctr","mid") })
@@ -183,9 +215,20 @@ internal object PptxSmartArtLayout {
         }.sortedBy { it.first }
         if(ordered.size!=content.size || ordered.map { it.first }.distinct().size!=ordered.size ||
             ordered.map { it.second }.distinct().size!=ordered.size) fail("ambiguous or disconnected data")
-        val boxes=if(algorithm=="cycle") cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
-            angleParam("stAng",0.0),angleParam("spanAng",360.0))
-            else linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
+        val boxes=when(algorithm) {
+            "cycle" -> cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
+                angleParam("stAng",0.0),angleParam("spanAng",360.0))
+            "snake" -> {
+                if(param("bkpt")!="fixed") fail("only explicit fixed snake break supported")
+                val limit=param("bkPtFixedVal")?.toIntOrNull() ?: fail("missing fixed snake break")
+                val flow=param("flowDir") ?: fail("missing snake flow direction")
+                val grow=param("grDir") ?: fail("missing snake grow direction")
+                val continuation=param("contDir") ?: fail("missing snake continuation direction")
+                if(continuation !in setOf("sameDir","revDir")) fail("invalid snake continuation direction")
+                snake(frame.width,frame.height,ordered.size,dw,dh,gap,flow,grow,continuation=="revDir",limit)
+            }
+            else -> linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
+        }
 
         // Preserve source style references and apply single saved color-list
         // entries. Indexed/gradient color cycles are not silently flattened.
