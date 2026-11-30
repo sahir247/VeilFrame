@@ -32,11 +32,30 @@ internal object SharedChartDates {
     fun label(day: Long,date1904: Boolean,format: String): String {
         return date(day,date1904).format(DateTimeFormatter.ofPattern(requireNotNull(patterns[format.lowercase(Locale.ROOT)]),Locale.US))
     }
+    private fun unit(day: Long,axis: XlsxCachedChart.DateAxis): Long {
+        if(axis.baseUnit=="days") return day
+        val d=date(day,axis.date1904)
+        return when(axis.baseUnit) {
+            "months" -> d.year.toLong()*12+d.monthValue-1
+            "years" -> d.year.toLong()
+            else -> throw IllegalArgumentException("Unsupported date base unit")
+        }
+    }
+    private fun aligned(day: Long,axis: XlsxCachedChart.DateAxis): Boolean {
+        val d=date(day,axis.date1904)
+        return when(axis.baseUnit) {
+            "days" -> true
+            "months" -> d.dayOfMonth==1
+            "years" -> d.dayOfYear==1
+            else -> false
+        }
+    }
     class Scale(val axis: XlsxCachedChart.DateAxis,val low: Long,val high: Long,val ticks: List<Long>) {
         private val padding=if(axis.columns?.between==true) 0.5 else 0.0
-        private val span=high-low+2*padding
+        private val origin=unit(low,axis)
+        private val span=unit(high,axis)-origin+2*padding
         fun fraction(day: Long): Float {
-            val raw=((day-low).toDouble()+padding)/span
+            val raw=((unit(day,axis)-origin).toDouble()+padding)/span
             return (if(axis.reversed) 1-raw else raw).toFloat()
         }
         /** Physical, normalized left/right edges of one column. The gap is
@@ -66,7 +85,15 @@ internal object SharedChartDates {
         val high=a.maximum ?: a.serials.last()
         require((high>low || high==low && a.columns?.between==true) && (a.date1904 || !(low<=60 && high>=60)))
         (a.serials+listOf(low,high)).forEach { label(it,a.date1904,a.format) }
+        require(a.baseUnit in setOf("days","months","years"))
         require(a.majorUnit in setOf("days","months","years"))
+        if(a.baseUnit!="days") {
+            // Do not invent aggregation or drop multiple observations in a
+            // period. Admit unambiguous, period-start caches and bounds.
+            require((a.serials+listOf(low,high)).all { aligned(it,a) })
+            require(a.serials.zipWithNext().all { (x,y)->unit(x,a)<unit(y,a) })
+            require(a.majorUnit!="days" && (a.baseUnit!="years" || a.majorUnit=="years"))
+        }
         val start=date(low,a.date1904)
         val end=date(high,a.date1904)
         val range=when(a.majorUnit) {

@@ -173,6 +173,29 @@ class PptxChartCacheTest {
         assertTrue(runCatching { parse(source.replace("gapWidth val=\"150\"","gapWidth val=\"501\"")) }.isFailure)
     }
 
+    @Test fun monthAndYearBaseUnitsPreserveEmptyCalendarPeriods() {
+        val chart=XlsxCachedChart("Periods","column",listOf("Jan","Feb","Apr"),listOf(
+            XlsxCachedChart.Series("S",listOf(1.0,2.0,3.0))),
+            dateAxis=XlsxCachedChart.DateAxis(listOf(44197L,44228L,44287L),false,null,null,false,1,"mmm-yy",
+                "months",XlsxCachedChart.DateColumns(true,150,0),"months"))
+        val scale=SharedChartDates.build(chart)!!
+        assertEquals(listOf("Jan-21","Feb-21","Mar-21","Apr-21"),scale.ticks.map(scale::label))
+        assertEquals(0.125f,scale.fractionAt(0),0.001f)
+        assertEquals(0.375f,scale.fractionAt(1),0.001f)
+        assertEquals(0.875f,scale.fractionAt(2),0.001f)
+        val first=scale.columnBand(0,0,1,false)
+        assertEquals(0.1f,first.second-first.first,0.001f)
+        val year=chart.copy(kind="line",categories=listOf("2020","2021","2023"),
+            dateAxis=chart.dateAxis!!.copy(serials=listOf(43831L,44197L,44927L),format="yyyy",
+                majorUnit="years",baseUnit="years",columns=null))
+        val annual=SharedChartDates.build(year)!!
+        assertEquals(1f/3,annual.fractionAt(1),0.001f)
+        assertEquals(listOf("2020","2021","2022","2023"),annual.ticks.map(annual::label))
+        assertThrows(IllegalArgumentException::class.java) {
+            SharedChartDates.build(chart.copy(dateAxis=chart.dateAxis!!.copy(serials=listOf(44197L,44198L,44287L))))
+        }
+    }
+
     @Test fun monthAndYearMajorTicksFollowRealCalendarWithoutEndOfMonthDrift() {
         val chart=XlsxCachedChart("Dates","line",listOf("A","B"),listOf(
             XlsxCachedChart.Series("S",listOf(1.0,2.0))),

@@ -1042,10 +1042,11 @@ object OpenXmlDocumentParser {
                 plot.childElements("catAx").isNotEmpty()) return null
             fun attr(n: Element,name: String)=n.childElements(name).singleOrNull()?.getAttribute("val")
             if(listOf("baseTimeUnit","majorTimeUnit","minorTimeUnit").any { dateNode.childElements(it).size>1 } ||
-                attr(dateNode,"baseTimeUnit") !in setOf(null,"days") ||
-                attr(dateNode,"minorTimeUnit") !in setOf(null,"days") ||
+                attr(dateNode,"baseTimeUnit") !in setOf(null,"days","months","years") ||
+                attr(dateNode,"minorTimeUnit") !in setOf(null,"days","months","years") ||
                 dateNode.childElements("minorUnit").isNotEmpty()) return null
-            val majorUnit=attr(dateNode,"majorTimeUnit") ?: "days"
+            val baseUnit=attr(dateNode,"baseTimeUnit") ?: "days"
+            val majorUnit=attr(dateNode,"majorTimeUnit") ?: baseUnit
             if(majorUnit !in setOf("days","months","years")) return null
             val scaling=dateNode.childElements("scaling").singleOrNull() ?: return null
             if(scaling.childElements("logBase").isNotEmpty() ||
@@ -1066,9 +1067,9 @@ object OpenXmlDocumentParser {
                 else -> return null
             }
             val columns=if(kind=="column") {
-                // Auto base units may aggregate months/years. Admit only
-                // explicit days and explicit on/between category positioning.
-                if(attr(dateNode,"baseTimeUnit")!="days" ||
+                // Auto base units may aggregate observations. Require a saved
+                // base unit and explicit on/between category positioning.
+                if(attr(dateNode,"baseTimeUnit")==null ||
                     value.childElements("crossBetween").size!=1 ||
                     value.childElements("axPos").singleOrNull()?.getAttribute("val")!="l") return null
                 val between=when(attr(value,"crossBetween")) {
@@ -1090,7 +1091,7 @@ object OpenXmlDocumentParser {
                 if(type.childElements("serLines").isNotEmpty()) return null
                 XlsxCachedChart.DateColumns(between,gap,overlap)
             } else null
-            XlsxCachedChart.DateAxis(dateSerials ?: return null,epoch,min,max,orientation=="maxMin",major,fmt,majorUnit,columns)
+            XlsxCachedChart.DateAxis(dateSerials ?: return null,epoch,min,max,orientation=="maxMin",major,fmt,majorUnit,columns,baseUnit)
         }
         val dateLabels=if(dateAxis==null) labels.orEmpty() else try {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }
