@@ -62,7 +62,7 @@ internal object PptxTableRenderer {
         if(a!=null && b!=null && a.priority!=b.priority) return if(a.priority>b.priority) a else b
         return sharedBorder(a,b,aAnchor,bAnchor)
     }
-    private data class Visual(val entry: Cell,val cell: XSLFTableCell,val box: RectF,val fill: Int?,val borders: Map<String,Border>,val textStyle: PptxTableStyle.TextStyle)
+    private data class Visual(val entry: Cell,val cell: XSLFTableCell,val box: RectF,val fill: PptxTablePaint.Fill?,val borders: Map<String,Border>,val textStyle: PptxTableStyle.TextStyle)
 
     // Explicit shared edges: an upper/left anchor takes precedence even when
     // its border is explicitly transparent. A merged-away neighbour does not
@@ -91,13 +91,14 @@ internal object PptxTableRenderer {
             return if(lines!=null && index in 1..lines.sizeOfLnArray()) lines.getLnArray(index-1).domNode else null
         }
         val background=one(style,"tblBg")
-        // Themed gallery styles can refer to effects that require a distinct
-        // table backdrop renderer. Refuse them rather than drop the effects.
-        if(one(background,"effectRef")!=null || one(background,"effectLst")!=null || one(background,"effectDag")!=null)
-            throw IOException("Unsupported table background effect")
+        val shadow=PptxTablePaint.shadow(background,{ index ->
+            format?.effectStyleLst?.domNode?.let { PptxTableStyle.children(it).getOrNull(index-1) }
+        },theme,fontScale)
         val tableBackground=PptxTableStyle.inheritedFill(background,::fillLookup,theme)?.let {
-            PptxTableStyle.solid(it.node,theme,it.placeholder)
+            PptxTablePaint.parse(it.node,theme,it.placeholder)
         }
+        if(shadow!=null && tableBackground?.opaque!=true)
+            throw IOException("Table shadow needs an opaque background")
         val plan=grid(rows,cols) { r,c ->
             checkpoint()
             table.getCell(r,c)?.let { Span(it.rowSpan,it.gridSpan,it.isMerged) }
@@ -116,8 +117,8 @@ internal object PptxTableRenderer {
                 PptxTableStyle.inheritedFill(it.cell,::fillLookup,theme)
             } else null
             val color=when {
-                localFill!=null -> PptxTableStyle.solid(localFill,theme)
-                inheritedFill!=null -> PptxTableStyle.solid(inheritedFill.node,theme,inheritedFill.placeholder)
+                localFill!=null -> PptxTablePaint.parse(localFill,theme)
+                inheritedFill!=null -> PptxTablePaint.parse(inheritedFill.node,theme,inheritedFill.placeholder)
                 else -> null
             }
             val borders=mutableMapOf<String,Border>()
@@ -149,11 +150,10 @@ internal object PptxTableRenderer {
             }
             Visual(physical,cell,RectF(xs[physical.col],ys[physical.row],xs[physical.col+physical.cols],ys[physical.row+physical.rows]),color,borders,PptxTableStyle.textStyle(layers,theme))
         }
-        val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-        tableBackground?.let { paint.color=it; canvas.drawRect(bounds,paint) }
+        tableBackground?.let { PptxTablePaint.draw(canvas,bounds,it,shadow) }
         for(v in visuals) {
             checkpoint()
-            v.fill?.let { paint.color=it; canvas.drawRect(v.box,paint) }
+            v.fill?.let { PptxTablePaint.draw(canvas,v.box,it) }
         }
         for(v in visuals) {
             checkpoint()

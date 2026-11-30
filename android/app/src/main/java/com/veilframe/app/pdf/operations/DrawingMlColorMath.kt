@@ -4,7 +4,11 @@ package com.veilframe.app.pdf.operations
  * Channels are normalized to [0,1]; no intermediate byte rounding.
  */
 internal object DrawingMlColorMath {
-    fun lightness(rgb: DoubleArray,transform: (Double)->Double): DoubleArray {
+    fun lightness(rgb: DoubleArray,transform: (Double)->Double): DoubleArray =
+        hsl(rgb,transform,{ it })
+    fun saturation(rgb: DoubleArray,transform: (Double)->Double): DoubleArray =
+        hsl(rgb,{ it },transform)
+    private fun hsl(rgb: DoubleArray,transform: (Double)->Double,saturate: (Double)->Double): DoubleArray {
         require(rgb.size==3 && rgb.all { it.isFinite() && it in 0.0..1.0 })
         val red=rgb[0]; val green=rgb[1]; val blue=rgb[2]
         val max=maxOf(red,green,blue); val min=minOf(red,green,blue)
@@ -16,7 +20,8 @@ internal object DrawingMlColorMath {
             else -> (red-green)/delta+4
         }
         val next=transform(light).also { require(it.isFinite()) }.coerceIn(0.0,1.0)
-        val chroma=(1-kotlin.math.abs(2*next-1))*saturation
+        val nextSat=saturate(saturation).also { require(it.isFinite()) }.coerceIn(0.0,1.0)
+        val chroma=(1-kotlin.math.abs(2*next-1))*nextSat
         val x=chroma*(1-kotlin.math.abs(hue%2-1))
         val m=next-chroma/2
         val channels=when(hue.toInt()) {

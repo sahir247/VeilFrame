@@ -83,6 +83,24 @@ class PptxTableStyleTest {
         assertEquals("left",PptxTableStyle.borderRole("lastCol","lnL",0,0,3,4,f))
     }
 
+    @Test fun linearGradientPreservesStopsThemeSaturationAndScaledDirection() {
+        val gradient=xml("""<a:gradFill xmlns:a="$a"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="0"/></a:schemeClr></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="2700000" scaled="1"/><a:tileRect/></a:gradFill>""")
+        val fill=PptxTablePaint.parse(gradient,{ null },0xff804020.toInt()) as PptxTablePaint.Fill.Linear
+        assertEquals(0xff505050.toInt(),fill.stops.first().color)
+        assertEquals(0x800000ff.toInt(),fill.stops.last().color)
+        assertFalse(fill.opaque)
+        assertArrayEquals(floatArrayOf(0f,0f,200f,100f),
+            PptxTablePaint.endpoints(0f,0f,200f,100f,2700000,true),0.001f)
+        assertArrayEquals(floatArrayOf(25f,-25f,175f,125f),
+            PptxTablePaint.endpoints(0f,0f,200f,100f,2700000,false),0.001f)
+        val bg=xml("""<a:tblBg xmlns:a="$a"><a:effectRef idx="1"><a:srgbClr val="000000"/></a:effectRef></a:tblBg>""")
+        val effect=xml("""<a:effectStyle xmlns:a="$a"><a:effectLst><a:outerShdw blurRad="25400" dist="38100" dir="5400000"><a:schemeClr val="phClr"><a:alpha val="50000"/></a:schemeClr></a:outerShdw></a:effectLst></a:effectStyle>""")
+        val shadow=PptxTablePaint.shadow(bg,{effect},{null},2f)!!
+        assertEquals(4f,shadow.radius,0.001f)
+        assertEquals(6f,shadow.dy,0.001f)
+        assertEquals(0x80000000.toInt(),shadow.color)
+    }
+
     @Test fun builtinGalleryResolvesOnlyMissingDefinitionsAndHasUniqueIds() {
         val id="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"
         assertEquals(74,PptxBuiltInTableStyles.count())

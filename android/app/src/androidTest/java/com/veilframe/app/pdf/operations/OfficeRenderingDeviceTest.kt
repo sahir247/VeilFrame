@@ -585,6 +585,22 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun tableLinearGradientAndBackdropShadowPaintActualPixels() {
+        val bitmap=Bitmap.createBitmap(220,140,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            val canvas=android.graphics.Canvas(bitmap)
+            val bounds=android.graphics.RectF(20f,20f,180f,100f)
+            val fill=PptxTablePaint.Fill.Linear(listOf(PptxTablePaint.Stop(0f,Color.RED),
+                PptxTablePaint.Stop(1f,Color.BLUE)),0,false)
+            PptxTablePaint.draw(canvas,bounds,fill,PptxTablePaint.Shadow(0f,5f,10f,Color.BLACK))
+            assertTrue(Color.red(bitmap.getPixel(25,50))>240)
+            assertTrue(Color.blue(bitmap.getPixel(175,50))>240)
+            assertEquals(Color.BLACK,bitmap.getPixel(100,105))
+            assertEquals(Color.WHITE,bitmap.getPixel(10,10))
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun compoundClosedMultiContourAndCustomOpenPathsRetainTransparentGaps() {
         val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
         try {
