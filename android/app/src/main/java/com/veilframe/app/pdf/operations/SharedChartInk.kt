@@ -31,6 +31,17 @@ internal object SharedChartInk {
         require(all.size<=1) { "Ambiguous chart fill" }
         val f=all.singleOrNull() ?: return null
         if(f.name()=="noFill") return XlsxCachedChart.Ink(null)
+        if(f.name()=="gradFill") {
+            val g=PptxTablePaint.parse(f,{ key -> theme[key]?.or(0xff000000.toInt()) })
+                as? PptxTablePaint.Fill.Linear ?: throw IOException("Unsupported chart gradient path")
+            val alpha=g.stops.first().color ushr 24
+            require(g.stops.all { it.color ushr 24==alpha }) { "Variable chart gradient opacity unsupported" }
+            val stops=g.stops.map { XlsxCachedChart.GradientStop(it.fraction,it.color and 0xffffff) }.toMutableList()
+            if(stops.first().position>0f) stops.add(0,stops.first().copy(position=0f))
+            if(stops.last().position<1f) stops.add(stops.last().copy(position=1f))
+            if(alpha==0) return XlsxCachedChart.Ink(null)
+            return XlsxCachedChart.Ink(stops.first().rgb,alpha,XlsxCachedChart.LinearGradient(stops,g.angle,g.scaled))
+        }
         if(f.name()!="solidFill") throw IOException("Unsupported chart fill")
         val c=children(f).singleOrNull() ?: throw IOException("Missing chart solid color")
         val base=when(c.name()) {
@@ -100,7 +111,9 @@ internal object SharedChartInk {
         val limit=if(joins.isEmpty()) inherited?.miterLimit ?: 4f else joins.single().getAttribute("lim")
             .takeIf { it.isNotBlank() }?.let { percent(it).toFloat() } ?: 4f
         require(limit.isFinite() && limit in 1f..100f) { "Invalid chart miter limit" }
-        return XlsxCachedChart.Stroke(fill(ln,theme) ?: inherited?.ink,width ?: inherited?.widthPt,ratios,cap,join,limit)
+        val strokeInk=fill(ln,theme) ?: inherited?.ink
+        require(strokeInk?.gradient==null) { "Gradient chart strokes unsupported" }
+        return XlsxCachedChart.Stroke(strokeInk,width ?: inherited?.widthPt,ratios,cap,join,limit)
     }
 
     fun resolveInk(ink: XlsxCachedChart.Ink?,fallback: Int): XlsxCachedChart.Ink? =

@@ -70,6 +70,12 @@ internal object XlsxChartMarker {
         }
         }
         if(fallbackRgb==null) { path(); stream.fill() }
-        else painter.closed(SharedChartInk.resolveInk(fill,fallbackRgb),outline,fallbackRgb,::path)
+        else {
+            val size=sizePt ?: defaultSize
+            val width=if(symbol=="dot") size/2 else size
+            val height=if(symbol in setOf("dash","dot")) size/5 else size
+            painter.closed(SharedChartInk.resolveInk(fill,fallbackRgb),outline,fallbackRgb,
+                PdfChartPaint.Bounds(x-width/2,y-height/2,width,height),::path)
+        }
     }
 }

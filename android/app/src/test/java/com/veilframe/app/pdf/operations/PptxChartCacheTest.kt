@@ -74,6 +74,21 @@ class PptxChartCacheTest {
         assertTrue(runCatching { OpenXmlDocumentParser.readPresentationChart(xml("<c:pieChart>$invalid</c:pieChart>").byteInputStream(),mapOf("accent1" to 0x204060)) }.isFailure)
     }
 
+    @Test fun chartLinearFillKeepsStopPositionsAndCommonOpacity() {
+        val source="""<c:spPr xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:gradFill><a:gsLst><a:gs pos="10000"><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:gs><a:gs pos="80000"><a:schemeClr val="accent1"><a:alpha val="50000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill></c:spPr>"""
+        fun parse(s: String)=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(s.byteInputStream()).documentElement
+        val ink=SharedChartInk.fill(parse(source),mapOf("accent1" to 0x0000ff))!!
+        assertEquals(128,ink.alpha)
+        val g=ink.gradient!!
+        assertEquals(5400000,g.angle)
+        assertFalse(g.scaled)
+        assertEquals(listOf(0f,.1f,.8f,1f),g.stops.map { it.position })
+        assertEquals(listOf(0xff0000,0xff0000,0x0000ff,0x0000ff),g.stops.map { it.rgb })
+        val mixed=source.replace("val=\"accent1\"><a:alpha val=\"50000\"","val=\"accent1\"><a:alpha val=\"100000\"")
+        assertThrows(IllegalArgumentException::class.java) { SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff)) }
+    }
+
     @Test fun translucentClosedChartInkAndPartialPointOutlineInheritance() {
         val series="""<c:ser xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
             <c:spPr><a:solidFill><a:srgbClr val="FF0000"><a:alpha val="80000"/><a:alphaMod val="50000"/><a:alphaOff val="10000"/></a:srgbClr></a:solidFill>

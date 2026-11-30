@@ -38,7 +38,11 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
         val toColEmu: Long, val toRowEmu: Long) {
     }
     /** Null Ink means unspecified; Ink(null) means explicitly no paint. */
-    data class Ink(val rgb: Int?,val alpha: Int=255) { init { require(alpha in 0..255) } }
+    data class GradientStop(val position: Float,val rgb: Int)
+    data class LinearGradient(val stops: List<GradientStop>,val angle: Int,val scaled: Boolean)
+    data class Ink(val rgb: Int?,val alpha: Int=255,val gradient: LinearGradient?=null) {
+        init { require(alpha in 0..255 && (gradient==null || rgb!=null)) }
+    }
     data class Stroke(val ink: Ink?=null,val widthPt: Float?=null,
         val dashRatios: List<Float> = emptyList(),val cap: String="flat",
         val join: String="miter",val miterLimit: Float=4f)

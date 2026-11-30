@@ -54,8 +54,20 @@ internal object PptxChartRenderer {
             val dash=SharedChartInk.dashes(spec,width)
             if(dash.isNotEmpty()) pathEffect=android.graphics.DashPathEffect(dash,0f)
         }
-        fun closed(path: Path,fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int) {
-            fill?.let { canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=SharedChartInk.argb(it) }) }
+        fun closed(path: Path,fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,
+            gradientBounds: RectF?=null) {
+            fill?.let { ink -> canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color=SharedChartInk.argb(ink)
+                ink.gradient?.let { g ->
+                    val bounds=gradientBounds ?: RectF().also { path.computeBounds(it,true) }
+                    val e=PptxTablePaint.endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),g.angle,g.scaled)
+                    shader=android.graphics.LinearGradient(e[0],e[1],e[2],e[3],
+                        g.stops.map { (ink.alpha shl 24) or it.rgb }.toIntArray(),
+                        g.stops.map { it.position }.toFloatArray(),android.graphics.Shader.TileMode.CLAMP)
+                    // Shader colors already contain the saved opacity.
+                    alpha=255
+                }
+            }) }
             SharedChartInk.outlineInk(outline,fallback)?.let {
                 canvas.drawPath(path,pen(it,outline,(outline?.widthPt ?: 1f)*scale))
             }
@@ -141,7 +153,7 @@ internal object PptxChartRenderer {
                                 if(inner>0f) wedge.arcTo(hole,angle+sweep,-sweep,false)
                                 wedge.close()
                             }
-                            closed(wedge,ink,outline,fallback)
+                            closed(wedge,ink,outline,fallback,oval)
                         }
                         angle+=sweep
                     }

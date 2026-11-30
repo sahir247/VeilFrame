@@ -82,7 +82,7 @@ internal object XlsxPieChartPainter {
             val mid=start+sweep/2
             val xCenter=cx+offset*cos(mid).toFloat()
             val yCenter=cy+offset*sin(mid).toFloat()
-            painter.closed(fill,outline,palette[index]) {
+            painter.closed(fill,outline,palette[index],PdfChartPaint.Bounds(xCenter-r,yCenter-r,2*r,2*r)) {
                 fun x(rad: Float,a: Double)=xCenter+rad*cos(a).toFloat()
                 fun y(rad: Float,a: Double)=yCenter+rad*sin(a).toFloat()
                 fun arc(rad: Float,from: Double,extent: Double) {

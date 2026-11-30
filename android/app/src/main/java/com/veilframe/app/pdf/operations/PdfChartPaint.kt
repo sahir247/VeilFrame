@@ -30,9 +30,53 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
         stream.setMiterLimit(spec?.miterLimit ?: 4f)
         stream.setLineDashPattern(SharedChartInk.dashes(spec,width),0f)
     }
-    fun closed(fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,path: ()->Unit) {
+    data class Bounds(val x: Float,val y: Float,val width: Float,val height: Float)
+    private fun gradient(g: XlsxCachedChart.LinearGradient,b: Bounds): com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2 {
+        fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
+        fun array(values: List<Float>)=com.tom_roush.pdfbox.cos.COSArray().apply {
+            for(v in values) add(com.tom_roush.pdfbox.cos.COSFloat(v))
+        }
+        fun rgb(color: Int)=array(listOf(((color ushr 16) and 255)/255f,((color ushr 8) and 255)/255f,(color and 255)/255f))
+        val functions=com.tom_roush.pdfbox.cos.COSArray()
+        val encode=mutableListOf<Float>()
+        for((a,z) in g.stops.zipWithNext()) {
+            functions.add(com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                setInt(key("FunctionType"),2);setItem(key("Domain"),array(listOf(0f,1f)))
+                setItem(key("C0"),rgb(a.rgb));setItem(key("C1"),rgb(z.rgb));setInt(key("N"),1)
+            })
+            encode.add(0f);encode.add(1f)
+        }
+        val fn=com.tom_roush.pdfbox.cos.COSDictionary().apply {
+            setInt(key("FunctionType"),3);setItem(key("Domain"),array(listOf(0f,1f)))
+            setItem(key("Functions"),functions);setItem(key("Encode"),array(encode))
+            setItem(key("Bounds"),array(g.stops.drop(1).dropLast(1).map { it.position }))
+        }
+        val e=PptxTablePaint.endpoints(b.x,0f,b.width,b.height,g.angle,g.scaled)
+        return com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2(
+            com.tom_roush.pdfbox.cos.COSDictionary().apply { setItem(key("Function"),fn) }).apply {
+            setShadingType(2);setColorSpace(com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
+            setCoords(array(listOf(e[0],b.y+b.height-e[1],e[2],b.y+b.height-e[3])))
+            setExtend(com.tom_roush.pdfbox.cos.COSArray().apply {
+                add(com.tom_roush.pdfbox.cos.COSBoolean.TRUE);add(com.tom_roush.pdfbox.cos.COSBoolean.TRUE)
+            })
+        }
+    }
+    fun closed(fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,
+        bounds: Bounds?=null,path: ()->Unit) {
         val border=SharedChartInk.outlineInk(outline,fallback)
         if(fill==null && border==null) return
+        if(fill?.gradient!=null) {
+            val shading=gradient(fill.gradient,requireNotNull(bounds) { "Missing chart gradient bounds" })
+            stream.saveGraphicsState()
+            try {
+                alpha(fill.alpha,255)
+                path()
+                stream.clip()
+                stream.shadingFill(shading)
+            } finally { stream.restoreGraphicsState() }
+            if(border!=null) closed(null,outline,fallback,bounds,path)
+            return
+        }
         stream.saveGraphicsState()
         try {
             alpha(fill?.alpha ?: 255,border?.alpha ?: 255)
@@ -49,7 +93,7 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
     fun rect(x: Float,y: Float,w: Float,h: Float,fill: XlsxCachedChart.Ink?,
         outline: XlsxCachedChart.Stroke?,fallback: Int) {
         if(w<=0f || h<=0f) return
-        closed(fill,outline,fallback) { stream.addRect(x,y,w,h) }
+        closed(fill,outline,fallback,Bounds(x,y,w,h)) { stream.addRect(x,y,w,h) }
     }
     /** Paint all contiguous subpaths in one operation; alpha is not applied
      * again at every vertex and dash phase is continuous within each subpath. */
