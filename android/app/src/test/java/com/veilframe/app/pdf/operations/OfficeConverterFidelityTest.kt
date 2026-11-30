@@ -1954,21 +1954,38 @@ class OfficeConverterFidelityTest {
         val range = listOf(OpenXmlDocumentParser.CellRangeAddress(0,2,0,0))
         assertEquals(XlsxConditionalFormatting.Expression.Modulo(true,2,0,false),
             XlsxConditionalFormatting.expression("MOD(ROW(),2)=0",range))
-        assertEquals(XlsxConditionalFormatting.Expression.CurrentCell(">", java.math.BigDecimal("12")),
-            XlsxConditionalFormatting.expression("A1>12",range))
-        assertEquals(null,XlsxConditionalFormatting.expression("B1>12",range))
-        assertEquals(null,XlsxConditionalFormatting.expression("SUM(A1:A3)>10",range))
+        fun n(v: Int)=java.math.BigDecimal(v)
+        val current=XlsxConditionalFormatting.expression("A1>12",range)!!
+        assertFalse(current.needsLookup)
+        assertTrue(current.matches(1,0,n(13)))
+        assertFalse(current.matches(2,0,n(12)))
+        val neighbor=XlsxConditionalFormatting.expression("B1>12",range)!!
+        assertTrue(neighbor.needsLookup)
+        assertTrue(neighbor.matches(1,0,n(1)) { r,c -> if(r==1 && c==1) n(13) else null })
+        assertFalse(neighbor.matches(1,0,n(1)))
+        val sum=XlsxConditionalFormatting.expression("SUM(A1:A3)>10",range)!!
+        assertTrue(sum.matches(0,0,n(3)) { r,c -> if(c==0 && r in 1..2) n(4) else null })
+        assertFalse(sum.matches(0,0,n(3)))
         val within = XlsxConditionalFormatting.expression("AND(A1>12,A1<15)",range)
         assertNotNull(within)
         assertTrue(within!!.matches(1,0,java.math.BigDecimal("13")))
         assertTrue(!within.matches(2,0,java.math.BigDecimal("15")))
         val either = XlsxConditionalFormatting.expression("OR(MOD(ROW(),2)=0,A1>20)",range)
         assertNotNull(either)
-        assertTrue(either!!.matches(1,0,null)) // row banding works for blank cells
-        assertTrue(!either.matches(0,0,java.math.BigDecimal("13")))
-        assertEquals(null,XlsxConditionalFormatting.expression("AND(A1>10,B1>10)",range))
-        assertEquals(null,XlsxConditionalFormatting.expression("AND(A1>1,OR(A1<3,A1>9))",range))
-        assertEquals(null,XlsxConditionalFormatting.expression("\u0024A\u00241>5",range))
+        // Unavailable operands are not coerced to zero; pure row banding
+        // below still styles cells absent from the worksheet XML.
+        assertFalse(either!!.matches(1,0,null))
+        assertTrue(either.matches(1,0,n(13)))
+        assertFalse(either.matches(0,0,n(13)))
+        val cross=XlsxConditionalFormatting.expression("AND(A1>10,B1>10)",range)!!
+        assertTrue(cross.matches(1,0,n(11)) { r,c -> if(r==1 && c==1) n(12) else null })
+        assertFalse(cross.matches(1,0,n(11)))
+        val nested=XlsxConditionalFormatting.expression("AND(A1>1,OR(A1<3,A1>9))",range)!!
+        assertTrue(nested.matches(2,0,n(2)))
+        assertFalse(nested.matches(2,0,n(5)))
+        val absolute=XlsxConditionalFormatting.expression("\u0024A\u00241>5",range)!!
+        assertTrue(absolute.matches(2,0,n(1)) { r,c -> if(r==0 && c==0) n(6) else null })
+        assertNull(XlsxConditionalFormatting.expression("INDIRECT(A1)>5",range))
         val workbook = """<workbook><sheets><sheet name="Formula" sheetId="1"/></sheets></workbook>"""
         val styles = """<styleSheet><dxfs><dxf><fill><patternFill patternType="solid"><fgColor rgb="FF22CC33"/></patternFill></fill></dxf></dxfs></styleSheet>"""
         val sheet = """<worksheet><sheetData><row r="1"><c r="A1"><v>11</v></c><c r="B1"><v>99</v></c></row><row r="2"><c r="A2"><v>13</v></c></row><row r="3"><c r="A3"><v>15</v></c></row></sheetData><conditionalFormatting sqref="A1:A3"><cfRule type="expression" priority="1" dxfId="0"><formula>MOD(ROW(),2)=0</formula></cfRule></conditionalFormatting><conditionalFormatting sqref="B1:B3"><cfRule type="expression" priority="2" dxfId="0"><formula>MOD(ROW(),2)=0</formula></cfRule></conditionalFormatting></worksheet>"""

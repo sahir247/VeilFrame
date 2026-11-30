@@ -89,6 +89,18 @@ class PptxChartCacheTest {
         assertThrows(IllegalArgumentException::class.java) { SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff)) }
     }
 
+    @Test fun chartRadialGradientAndSharedSaturationPreserveSavedColor() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val xml="""<a:spPr xmlns:a="$a"><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill></a:spPr>"""
+        fun parse(s: String)=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(s.byteInputStream()).documentElement
+        val ink=SharedChartInk.fill(parse(xml),emptyMap())!!
+        assertTrue(ink.gradient!!.radial)
+        assertEquals(listOf(0xff0000,0x0000ff),ink.gradient.stops.map { it.rgb })
+        val gray=SharedChartInk.fill(parse("""<a:spPr xmlns:a="$a"><a:solidFill><a:srgbClr val="804020"><a:satMod val="0"/></a:srgbClr></a:solidFill></a:spPr>"""),emptyMap())
+        assertEquals(0x505050,gray!!.rgb)
+    }
+
     @Test fun translucentClosedChartInkAndPartialPointOutlineInheritance() {
         val series="""<c:ser xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
             <c:spPr><a:solidFill><a:srgbClr val="FF0000"><a:alpha val="80000"/><a:alphaMod val="50000"/><a:alphaOff val="10000"/></a:srgbClr></a:solidFill>

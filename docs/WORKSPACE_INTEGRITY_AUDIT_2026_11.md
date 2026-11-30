@@ -1843,3 +1843,9 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 - Chart gradient subset: saved linear fill stop positions, theme colors and common alpha preserved for bar/column marks, pie rings, markers and swatches. Native Canvas shader uses shared DrawingML endpoints; PDF uses clipped axial shading with piecewise linear Type 3 stitching function, independent outline and graphics state. Pinned PdfBox-Android v2.0.27.0 shading/clip APIs inspected. Variable-alpha soft masks, gradient strokes, path gradients and advanced effects remain unsupported. Added parser stop/alpha witness; independent PDFium/Canvas gradient validation remains pending.
 
 - Add independent Android PDFium multi-ring shading witness on a cyan page: transparent central hole, green outer ring and red-to-blue inner ring at opposite horizontal positions. Tests added, not yet executed.
+
+
+### 2026-12-01 — formula acceptance correction and radial chart fills
+
+- Exact parent 7c48979: dependency 46514933102 and OpenCV 46514933169 succeeded; full 46514933415 failed one of 1779 JVM tests, OfficeConverterFidelityTest.boundedFormulaConditionalFormattingRespectsRelativeCellsAndModulo, on obsolete CurrentCell representation. Replace type assertion and unsupported-grammar assertions with behavioral reference/range/nested/absolute formula witnesses. Keep unavailable operands conservative and verify pure blank row-band behavior in existing workbook fixture. No test exclusion.
+- Centered circular chart path gradients share table color parsing, including saturation and scRGB. Android radial shader and vector PDF type-3 shading map normalized radius into elliptical paint bounds; preserve clipping and uniform saved alpha. Added parser and independent PDFium elliptical-radius witness. Rectangular/off-center chart paths, varying stop opacity, strokes and other advanced effects remain unsupported; no reference-rendering parity claim. New CI pending.

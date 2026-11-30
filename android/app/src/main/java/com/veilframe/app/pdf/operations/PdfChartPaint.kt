@@ -51,11 +51,18 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
             setItem(key("Functions"),functions);setItem(key("Encode"),array(encode))
             setItem(key("Bounds"),array(g.stops.drop(1).dropLast(1).map { it.position }))
         }
-        val e=PptxTablePaint.endpoints(b.x,0f,b.width,b.height,g.angle,g.scaled)
-        return com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2(
-            com.tom_roush.pdfbox.cos.COSDictionary().apply { setItem(key("Function"),fn) }).apply {
-            setShadingType(2);setColorSpace(com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
-            setCoords(array(listOf(e[0],b.y+b.height-e[1],e[2],b.y+b.height-e[3])))
+        require(b.width.isFinite() && b.height.isFinite() && b.width>0f && b.height>0f)
+        val dictionary=com.tom_roush.pdfbox.cos.COSDictionary().apply { setItem(key("Function"),fn) }
+        val shading=if(g.radial) com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType3(dictionary)
+            else com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2(dictionary)
+        return shading.apply {
+            setShadingType(if(g.radial) 3 else 2)
+            setColorSpace(com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
+            if(g.radial) setCoords(array(listOf(0f,0f,0f,0f,0f,1f)))
+            else {
+                val e=PptxTablePaint.endpoints(b.x,0f,b.width,b.height,g.angle,g.scaled)
+                setCoords(array(listOf(e[0],b.y+b.height-e[1],e[2],b.y+b.height-e[3])))
+            }
             setExtend(com.tom_roush.pdfbox.cos.COSArray().apply {
                 add(com.tom_roush.pdfbox.cos.COSBoolean.TRUE);add(com.tom_roush.pdfbox.cos.COSBoolean.TRUE)
             })
@@ -66,12 +73,17 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
         val border=SharedChartInk.outlineInk(outline,fallback)
         if(fill==null && border==null) return
         if(fill?.gradient!=null) {
-            val shading=gradient(fill.gradient,requireNotNull(bounds) { "Missing chart gradient bounds" })
+            val box=requireNotNull(bounds) { "Missing chart gradient bounds" }
+            val shading=gradient(fill.gradient,box)
             stream.saveGraphicsState()
             try {
                 alpha(fill.alpha,255)
                 path()
                 stream.clip()
+                // The clipping path is already in page coordinates. Map the
+                // unit radial shading into the same elliptical paint bounds.
+                if(fill.gradient.radial) stream.transform(com.tom_roush.pdfbox.util.Matrix(
+                    box.width/2,0f,0f,box.height/2,box.x+box.width/2,box.y+box.height/2))
                 stream.shadingFill(shading)
             } finally { stream.restoreGraphicsState() }
             if(border!=null) closed(null,outline,fallback,bounds,path)

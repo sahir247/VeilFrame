@@ -3,7 +3,6 @@ package com.veilframe.app.pdf.operations
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.IOException
-import kotlin.math.roundToInt
 
 /** Supported saved solid chart ink, with independent fill and stroke opacity. */
 internal object SharedChartInk {
@@ -33,48 +32,32 @@ internal object SharedChartInk {
         if(f.name()=="noFill") return XlsxCachedChart.Ink(null)
         if(f.name()=="gradFill") {
             val g=PptxTablePaint.parse(f,{ key -> theme[key]?.or(0xff000000.toInt()) })
-                as? PptxTablePaint.Fill.Linear ?: throw IOException("Unsupported chart gradient path")
-            val alpha=g.stops.first().color ushr 24
-            require(g.stops.all { it.color ushr 24==alpha }) { "Variable chart gradient opacity unsupported" }
-            val stops=g.stops.map { XlsxCachedChart.GradientStop(it.fraction,it.color and 0xffffff) }.toMutableList()
+            val raw=when(g) {
+                is PptxTablePaint.Fill.Linear -> g.stops
+                is PptxTablePaint.Fill.PathGradient -> {
+                    if(g.kind!="circle") throw IOException("Unsupported chart gradient path")
+                    g.stops
+                }
+                else -> throw IOException("Missing chart gradient")
+            }
+            val alpha=raw.first().color ushr 24
+            require(raw.all { it.color ushr 24==alpha }) { "Variable chart gradient opacity unsupported" }
+            val stops=raw.map { XlsxCachedChart.GradientStop(it.fraction,it.color and 0xffffff) }.toMutableList()
             if(stops.first().position>0f) stops.add(0,stops.first().copy(position=0f))
             if(stops.last().position<1f) stops.add(stops.last().copy(position=1f))
             if(alpha==0) return XlsxCachedChart.Ink(null)
-            return XlsxCachedChart.Ink(stops.first().rgb,alpha,XlsxCachedChart.LinearGradient(stops,g.angle,g.scaled))
+            val linear=g as? PptxTablePaint.Fill.Linear
+            return XlsxCachedChart.Ink(stops.first().rgb,alpha,XlsxCachedChart.LinearGradient(
+                stops,linear?.angle ?: 0,linear?.scaled ?: false,radial=linear==null))
         }
         if(f.name()!="solidFill") throw IOException("Unsupported chart fill")
         val c=children(f).singleOrNull() ?: throw IOException("Missing chart solid color")
-        val base=when(c.name()) {
-            "srgbClr" -> c.getAttribute("val").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toInt(16)
-            "schemeClr" -> theme[c.getAttribute("val")]
-            "sysClr" -> c.getAttribute("lastClr").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }?.toInt(16)
-            else -> null
-        } ?: throw IOException("Unresolved chart ink")
-        var rgb=doubleArrayOf(((base ushr 16) and 255)/255.0,((base ushr 8) and 255)/255.0,(base and 255)/255.0)
-        var alpha=1.0
-        for(effect in children(c)) {
-            val kind=effect.name()
-            val f=percent(effect.getAttribute("val"),kind=="alphaOff")
-            require(when(kind) {
-                "alphaOff" -> f in -1.0..1.0
-                "lumMod","alphaMod" -> f in 0.0..100.0
-                else -> f in 0.0..1.0
-            }) { "Invalid chart color transform" }
-            when(effect.name()) {
-                "tint" -> for(i in rgb.indices) rgb[i]=1-(1-rgb[i])*f
-                "shade" -> for(i in rgb.indices) rgb[i]*=f
-                "lumMod" -> rgb=DrawingMlColorMath.lightness(rgb) { it*f }
-                "lumOff" -> rgb=DrawingMlColorMath.lightness(rgb) { it+f }
-                "alpha" -> alpha=f
-                "alphaMod" -> alpha*=f
-                "alphaOff" -> alpha+=f
-                else -> throw IOException("Unsupported chart color transform: "+effect.name())
-            }
-            alpha=alpha.coerceIn(0.0,1.0)
-        }
-        if(alpha==0.0) return XlsxCachedChart.Ink(null)
-        return XlsxCachedChart.Ink(((rgb[0]*255).roundToInt() shl 16) or ((rgb[1]*255).roundToInt() shl 8) or (rgb[2]*255).roundToInt(),
-            (alpha*255).roundToInt())
+        // Share the same DrawingML color resolver as themed table fills;
+        // this also preserves scRGB and saturation transforms.
+        val argb=PptxTableStyle.colorNode(c,{ key -> theme[key]?.or(0xff000000.toInt()) })
+        val alpha=argb ushr 24
+        if(alpha==0) return XlsxCachedChart.Ink(null)
+        return XlsxCachedChart.Ink(argb and 0xffffff,alpha)
     }
 
     fun stroke(n: Node?,theme: Map<String,Int>,inherited: XlsxCachedChart.Stroke?=null): XlsxCachedChart.Stroke? {

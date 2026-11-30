@@ -585,6 +585,40 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun vectorRadialChartGradientRespectsEllipticalBounds() {
+        val directory=runDirectory("chart-radial-gradient")
+        val saved=java.io.File(directory,"radial.pdf")
+        if(!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(200f,200f))
+            doc.addPage(page)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,page).use { cs ->
+                cs.setNonStrokingColor(0,255,255)
+                cs.addRect(0f,0f,200f,200f);cs.fill()
+                val gradient=XlsxCachedChart.LinearGradient(listOf(XlsxCachedChart.GradientStop(0f,0xff0000),
+                    XlsxCachedChart.GradientStop(1f,0x0000ff)),0,false,radial=true)
+                PdfChartPaint(cs).rect(20f,60f,160f,80f,XlsxCachedChart.Ink(0xff0000,255,gradient),null,0)
+            }
+            doc.save(saved)
+        }
+        ParcelFileDescriptor.open(saved,ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val bitmap=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+                    try {
+                        page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val center=bitmap.getPixel(100,100)
+                        assertTrue(Color.red(center)>240 && Color.blue(center)<20)
+                        val x=bitmap.getPixel(140,100);val y=bitmap.getPixel(100,120)
+                        assertTrue(kotlin.math.abs(Color.red(x)-Color.red(y))<8)
+                        assertTrue(Color.blue(bitmap.getPixel(175,100))>230)
+                        assertEquals(Color.CYAN,bitmap.getPixel(10,100))
+                    } finally { bitmap.recycle() }
+                }
+            }
+        }
+    }
+
     @Test fun vectorChartGradientAndConcentricRingsPreserveColorAndHole() {
         val directory=runDirectory("chart-vector-gradient")
         val saved=java.io.File(directory,"chart.pdf")
