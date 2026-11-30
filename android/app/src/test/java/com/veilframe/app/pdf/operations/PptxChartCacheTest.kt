@@ -185,6 +185,10 @@ class PptxChartCacheTest {
         assertEquals(0.875f,scale.fractionAt(2),0.001f)
         val first=scale.columnBand(0,0,1,false)
         assertEquals(0.1f,first.second-first.first,0.001f)
+        val midMonth=chart.copy(dateAxis=chart.dateAxis!!.copy(serials=listOf(44200L,44240L,44290L)))
+        val midScale=SharedChartDates.build(midMonth)!!
+        assertEquals(scale.fractionAt(1),midScale.fractionAt(1),0.001f)
+        assertEquals(scale.fractionAt(2),midScale.fractionAt(2),0.001f)
         val year=chart.copy(kind="line",categories=listOf("2020","2021","2023"),
             dateAxis=chart.dateAxis!!.copy(serials=listOf(43831L,44197L,44927L),format="yyyy",
                 majorUnit="years",baseUnit="years",columns=null))

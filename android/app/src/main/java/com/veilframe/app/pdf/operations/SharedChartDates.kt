@@ -81,16 +81,22 @@ internal object SharedChartDates {
             require(it.gapWidth in 0..500 && it.overlap in -100..100)
             if(chart.grouping in setOf("stacked","percentStacked")) require(it.overlap==100)
         }
-        val low=a.minimum ?: a.serials.first()
-        val high=a.maximum ?: a.serials.last()
+        fun periodStart(day: Long): Long {
+            if(a.baseUnit=="days") return day
+            val d=date(day,a.date1904)
+            return serial(if(a.baseUnit=="months") d.withDayOfMonth(1) else d.withDayOfYear(1),a.date1904)
+        }
+        val low=a.minimum ?: periodStart(a.serials.first())
+        val high=a.maximum ?: periodStart(a.serials.last())
         require((high>low || high==low && a.columns?.between==true) && (a.date1904 || !(low<=60 && high>=60)))
         (a.serials+listOf(low,high)).forEach { label(it,a.date1904,a.format) }
         require(a.baseUnit in setOf("days","months","years"))
         require(a.majorUnit in setOf("days","months","years"))
         if(a.baseUnit!="days") {
-            // Do not invent aggregation or drop multiple observations in a
-            // period. Admit unambiguous, period-start caches and bounds.
-            require((a.serials+listOf(low,high)).all { aligned(it,a) })
+            // Observations within a period map to its calendar slot. Keep
+            // actual saved labels, but never merge duplicate-period values.
+            // Bounds must align to avoid guessing partial-period padding.
+            require(listOf(low,high).all { aligned(it,a) })
             require(a.serials.zipWithNext().all { (x,y)->unit(x,a)<unit(y,a) })
             require(a.majorUnit!="days" && (a.baseUnit!="years" || a.majorUnit=="years"))
         }

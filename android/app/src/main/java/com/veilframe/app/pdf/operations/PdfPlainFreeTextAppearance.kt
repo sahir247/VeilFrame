@@ -78,6 +78,10 @@ internal object PdfPlainFreeTextAppearance {
         val typeface=font ?: fail("Missing FreeText font")
         val color=rgb ?: fail("Missing FreeText text color")
         val rect=annotation.rectangle
+        val rotation=d.getInt(key("Rotate"),0)
+        val rotated=rotation==90 || rotation==270
+        val localWidth=if(rotated) rect.height else rect.width
+        val localHeight=if(rotated) rect.width else rect.height
         val bs=d.getDictionaryObject(key("BS")) as? COSDictionary
         val border=d.getDictionaryObject(key("Border")) as? COSArray
         val width=if(bs!=null) bs.getFloat(key("W"),1f) else border?.let { num(it.getObject(2)) } ?: 1f
@@ -85,7 +89,7 @@ internal object PdfPlainFreeTextAppearance {
             (0..3).map { num(a.getObject(it)) }
         } ?: listOf(0f,0f,0f,0f)
         val boxX=differences[0];val boxY=differences[1]
-        val boxW=rect.width-boxX-differences[2];val boxH=rect.height-boxY-differences[3]
+        val boxW=localWidth-boxX-differences[2];val boxH=localHeight-boxY-differences[3]
         val callout=(d.getDictionaryObject(key("CL")) as? COSArray)?.let { a ->
             (0 until a.size()).map { num(a.getObject(it)) }.chunked(2).map { p ->
                 (p[0]-rect.lowerLeftX) to (p[1]-rect.lowerLeftY)
@@ -111,11 +115,12 @@ internal object PdfPlainFreeTextAppearance {
         if(align !in 0..2) fail("Unsupported FreeText alignment")
         val default=PdfRichFreeText.Style(typeface,size,color,align)
         val normalized=text.replace("\r\n","\n").replace('\r','\n')
-        val lines=if(d.containsKey(key("RC"))) {
+        val logicalLines=if(d.containsKey(key("RC"))) {
             val rich=d.getString(key("RC")) ?: fail("Unsupported FreeText rich content representation")
             val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
             PdfRichFreeText.parse(rich,ds,default,normalized)
         } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
+        val lines=PdfRichFreeText.wrap(logicalLines,boxW-2*padding)
         data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
         val measured=lines.map { line ->
             val widths=line.runs.map { run ->
@@ -135,6 +140,13 @@ internal object PdfPlainFreeTextAppearance {
             bBox=PDRectangle(rect.width,rect.height)
         }
         PDAppearanceContentStream(appearance,true).use { cs ->
+            // /Rotate is counterclockwise in the local annotation frame;
+            // keep the saved page rectangle and paint within its bounds.
+            when(rotation) {
+                90 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,1f,-1f,0f,rect.width,0f))
+                180 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(-1f,0f,0f,-1f,rect.width,rect.height))
+                270 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,-1f,1f,0f,0f,rect.height))
+            }
             val opacity=d.getFloat(key("CA"),1f)
             if(opacity<1f) cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
                 setNonStrokingAlphaConstant(opacity);setStrokingAlphaConstant(opacity)

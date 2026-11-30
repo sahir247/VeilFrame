@@ -193,6 +193,36 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun freeTextWrapsStyledWordsAndRotatesInsideSavedRectangle() {
+        PDDocument().use { doc ->
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,100f,80f)
+                contents="One two three four five six seven"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            assertTrue(parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>()
+                .count { it.name=="Tj" }>1)
+            val rotated=annotation("FreeText").apply {
+                rectangle=PDRectangle(20f,30f,60f,160f)
+                contents="Rotated words"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setInt(key("Rotate"),90)
+            }
+            val r=PdfAnnotationAppearance.resolve(doc,rotated)
+            assertEquals(60f,r.bBox.width,0.001f)
+            assertEquals(160f,r.bBox.height,0.001f)
+            val rp=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(r)
+            rp.parse()
+            val cm=rp.tokens.indexOfFirst { it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="cm" }
+            assertTrue(cm>=6)
+            assertEquals(listOf(0f,1f,-1f,0f,60f,0f),rp.tokens.subList(cm-6,cm)
+                .map { (it as com.tom_roush.pdfbox.cos.COSNumber).floatValue() })
+        }
+    }
+
     @Test fun standardStampLabelsAndLineCaptionsSurviveFlatten() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

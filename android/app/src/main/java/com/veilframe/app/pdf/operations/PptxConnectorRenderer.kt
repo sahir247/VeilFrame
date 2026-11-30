@@ -211,6 +211,14 @@ internal object PptxConnectorRenderer {
     /** Arc-length synchronized bands on a single open curve. Exact source
      * segment for single strokes; bounded sampled normal offsets for compounds. */
     fun drawCurved(canvas: Canvas,path: Path,spec: PptxStrokeStyle.Spec,color: Int) {
+        if(spec.width<=0f) return
+        canvas.drawPath(curvedInk(path,spec,color),Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color=color;style=Paint.Style.FILL
+        })
+    }
+
+    internal fun curvedInk(path: Path,spec: PptxStrokeStyle.Spec,color: Int): Path {
+        if(spec.width<=0f) return Path()
         val measure=android.graphics.PathMeasure(path,false)
         val length=measure.length
         require(length.isFinite() && length in 0.001f..20000f && !measure.isClosed)
@@ -287,6 +295,6 @@ internal object PptxConnectorRenderer {
         }
         endpoint(spec.head,0f,1f,hl)
         endpoint(spec.tail,length,-1f,tl)
-        canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color;style=Paint.Style.FILL })
+        return ink
     }
 }

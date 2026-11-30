@@ -48,10 +48,11 @@ internal object PptxStrokeStyle {
         require(number.isFinite() && number in 0.0..100.0)
         return number.toFloat()
     }
-    fun fromShape(root: Node,scale: Float,defaultWidth: Float,straightConnector: Boolean=false): Spec {
+    fun fromShape(root: Node,scale: Float,defaultWidth: Float,straightConnector: Boolean=false,
+        customPath: Boolean=false): Spec {
         val element=if(root.nodeType==Node.DOCUMENT_NODE) children(root).singleOrNull() ?: return Spec(defaultWidth) else root
         val line=one(element,"spPr",p)?.let { one(it,"ln") } ?: return Spec(defaultWidth)
-        return parse(line,scale,defaultWidth,straightConnector,closedOutline=!straightConnector)
+        return parse(line,scale,defaultWidth,straightConnector || customPath,closedOutline=!straightConnector)
     }
     fun parse(line: Node,scale: Float,defaultWidth: Float,straightConnector: Boolean=false,inherited: Node?=null,closedOutline: Boolean=false): Spec {
         fun attribute(key: String): String? = attr(line,key) ?: inherited?.let { attr(it,key) }

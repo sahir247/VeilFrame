@@ -216,6 +216,51 @@ internal object PptxCustomGeometry {
 
     fun draw(canvas: Canvas,paths: List<Subpath>,bounds: RectF,paint: Paint,stroke: PptxStrokeStyle.Spec?=null) {
         require(bounds.width()>0 && bounds.height()>0)
+        if(stroke!=null && paint.style==Paint.Style.STROKE &&
+            (stroke.compound!="sng" || stroke.head.type!="none" || stroke.tail.type!="none" || stroke.alignment=="in")) {
+            if(stroke.width<=0f) return
+            val selected=paths.filter { it.stroke }.map { materialize(it,bounds) }
+            val decorated=stroke.head.type!="none" || stroke.tail.type!="none"
+            if(decorated && selected.size!=1) throw IOException("Decorated geometry needs one stroke path")
+            // A single closed multi-contour path is resolved against its
+            // complete fill region, including holes. Mixed open/closed
+            // special strokes are rejected before drawing any stroke ink.
+            val closedPaths=mutableListOf<Path>()
+            val openPaths=mutableListOf<Path>()
+            for(path in selected) {
+                val measure=android.graphics.PathMeasure(path,false)
+                var closed=0
+                var open=0
+                do {
+                    require(measure.length.isFinite() && measure.length>0f)
+                    if(measure.isClosed) closed++ else open++
+                    require(closed+open<=256) { "Custom stroke contour budget exceeded" }
+                } while(measure.nextContour())
+                if(open==0) closedPaths.add(path)
+                else {
+                    if(closed!=0 || open!=1 || stroke.alignment!="ctr")
+                        throw IOException("Unsupported mixed or inset open geometry")
+                    openPaths.add(path)
+                }
+            }
+            if(decorated && (closedPaths.isNotEmpty() || openPaths.size!=1))
+                throw IOException("Arrowheads require one open contour")
+            if(closedPaths.isNotEmpty() && openPaths.isNotEmpty())
+                throw IOException("Mixed open and closed compound geometry unsupported")
+            if(openPaths.isNotEmpty()) {
+                val ink=Path()
+                for(path in openPaths) {
+                    val part=PptxConnectorRenderer.curvedInk(path,stroke,paint.color)
+                    if(!ink.op(part,Path.Op.UNION)) throw IOException("Cannot combine custom stroke ink")
+                }
+                canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color;style=Paint.Style.FILL })
+            } else if(closedPaths.isNotEmpty()) {
+                val aggregate=Path()
+                for(path in closedPaths) aggregate.addPath(path)
+                PptxClosedOutline.draw(canvas,aggregate,stroke,paint.color)
+            }
+            return
+        }
         for(spec in paths) {
             if(paint.style==Paint.Style.FILL && !spec.fill || paint.style==Paint.Style.STROKE && !spec.stroke) continue
             val path=materialize(spec,bounds)

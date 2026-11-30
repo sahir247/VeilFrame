@@ -63,6 +63,50 @@ internal object PdfRichFreeText {
         }
         return Style(families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align)
     }
+    /** Greedy wrapping across styled run boundaries. Keep indivisible
+     * words intact, retain all non-break characters and never shrink glyphs. */
+    fun wrap(lines: List<Line>,maxWidth: Float): List<Line> {
+        if(!maxWidth.isFinite() || maxWidth<=0f) fail("Invalid FreeText layout width")
+        val result=mutableListOf<Line>()
+        fun width(run: Run): Float=try {
+            run.style.font.encode(run.text)
+            run.style.font.getStringWidth(run.text)*run.style.size/1000f
+        } catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
+        for(line in lines) {
+            val text=line.runs.joinToString("") { it.text }
+            if(text.isEmpty()) { result.add(line);continue }
+            // Collect ranges from source runs without merging adjacent styles.
+            var start=0
+            val ranges=line.runs.map { r ->
+                val from=start;start+=r.text.length;Triple(from,start,r)
+            }
+            fun slice(from: Int,to: Int): List<Run> = ranges.mapNotNull { (lo,hi,r) ->
+                val left=maxOf(lo,from);val right=minOf(hi,to)
+                if(left>=right) null else Run(r.text.substring(left-lo,right-lo),r.style)
+            }
+            // Keep all spaces except an ordinary space used as a soft line
+            // break. Nonbreaking spaces remain part of the word.
+            var from=0
+            while(from<text.length) {
+                if(result.size>=512) fail("FreeText wrapped line budget exceeded")
+                var fit=from
+                var end=from
+                while(end<text.length) {
+                    val next=text.indexOf(' ',end).let { if(it<0) text.length else it }
+                    val candidate=if(next==end) end+1 else next
+                    if(slice(from,candidate).sumOf { width(it).toDouble() }>maxWidth) break
+                    fit=candidate
+                    end=if(candidate<text.length && text[candidate]==' ') candidate+1 else candidate
+                }
+                if(fit==from) fail("FreeText word exceeds visible box")
+                result.add(Line(slice(from,fit),line.align))
+                from=if(fit<text.length && text[fit]==' ') fit+1 else fit
+            }
+        }
+        if(result.size>512) fail("FreeText line budget exceeded")
+        return result
+    }
+
     fun parse(xml: String,defaultCss: String?,base: Style,contents: String): List<Line> {
         if(xml.length !in 1..65536 || xml.contains("<!DOCTYPE",ignoreCase=true) || xml.contains("<!ENTITY",ignoreCase=true))
             fail("Invalid rich FreeText XML")

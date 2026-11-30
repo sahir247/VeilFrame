@@ -585,6 +585,26 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun compoundClosedMultiContourAndCustomOpenPathsRetainTransparentGaps() {
+        val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            val canvas=android.graphics.Canvas(bitmap)
+            val ring=android.graphics.Path().apply {
+                addCircle(120f,120f,80f,android.graphics.Path.Direction.CW)
+                addCircle(120f,120f,35f,android.graphics.Path.Direction.CCW)
+            }
+            PptxClosedOutline.draw(canvas,ring,PptxStrokeStyle.Spec(12f,compound="dbl"),Color.RED)
+            assertEquals(Color.WHITE,bitmap.getPixel(120,120))
+            assertEquals(Color.WHITE,bitmap.getPixel(120,40))
+            assertEquals(Color.RED,bitmap.getPixel(120,35))
+            assertEquals(Color.RED,bitmap.getPixel(120,45))
+            assertEquals(Color.WHITE,bitmap.getPixel(120,85))
+            assertEquals(Color.RED,bitmap.getPixel(120,80))
+            assertEquals(Color.RED,bitmap.getPixel(120,90))
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun curvedCompoundConnectorUsesTangentArrowheadsAndTransparentGaps() {
         val bitmap=Bitmap.createBitmap(220,180,Bitmap.Config.ARGB_8888)
         try {

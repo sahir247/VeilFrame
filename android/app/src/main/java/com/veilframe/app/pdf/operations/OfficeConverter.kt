@@ -2483,13 +2483,10 @@ class OfficeConverter {
                         val lineColor = if(diagramStyle!=null) diagramStyle.line else getShapeLineColor(shape, themeColors)
                         if (lineColor != null) {
                             val line=diagramStyle?.stroke ?: PptxStrokeStyle.fromShape(shape.xmlObject.domNode,fontScale,
-                                2f*(targetWidth/960f))
+                                2f*(targetWidth/960f),customPath=custom!=null)
                             val strokePaint=line.paint(lineColor)
                             if(custom!=null) PptxCustomGeometry.draw(canvas,custom,RectF(px,py,px+pw,py+ph),strokePaint,line)
                             else drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint,line)
-                        } else if (diagramStyle==null && geomType == ShapeGeom.ELLIPSE) {
-                            val strokePaint = Paint().apply { color = android.graphics.Color.rgb(30, 41, 59); style = Paint.Style.STROKE; strokeWidth = 1.5f * (targetWidth / 960f); isAntiAlias = true }
-                            drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint)
                         }
                     }
 

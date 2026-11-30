@@ -24,8 +24,11 @@ internal object PptxClosedOutline {
             canvas.drawPath(path,spec.paint(color));return
         }
         val measure=PathMeasure(path,false)
-        if(!measure.isClosed || measure.length<=0f || measure.nextContour())
-            throw IOException("Inset/compound outline requires a single closed contour")
+        var contours=0
+        do {
+            if(++contours>256 || !measure.isClosed || !measure.length.isFinite() || measure.length<=0f)
+                throw IOException("Inset/compound outline requires bounded closed contours")
+        } while(measure.nextContour())
         if(spec.compound!="sng" && spec.dash.isNotEmpty() && spec.cap!="flat")
             throw IOException("Non-flat dashed compound closed outline unsupported")
         fun combine(a: Path,b: Path,op: Path.Op): Path {
