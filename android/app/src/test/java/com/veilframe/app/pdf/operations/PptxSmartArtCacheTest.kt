@@ -24,6 +24,29 @@ class PptxSmartArtCacheTest {
         assertEquals("rId42",PptxSmartArtCache.drawingRelationship(data))
         assertTrue(runCatching { PptxSmartArtCache.drawingRelationship(xml("""<dgm:dataModel xmlns:dgm="$dgm"/>""")) }.isFailure)
     }
+    @Test fun uncachedLinearLayoutUsesModelOrderShapeAndExplicitStyle() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Second</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst>
+            <dgm:cxnLst><dgm:cxn srcId="root" destId="b" srcOrd="1"/><dgm:cxn srcId="root" destId="a" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/></dgm:alg><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="node" refType="h" fact=".8"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(100.0,200.0,1000.0,500.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        assertEquals(2,result.shapeCount)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        val first=PptxShapeTransform.shape(shapes.item(0))!!
+        val second=PptxShapeTransform.shape(shapes.item(1))!!
+        assertTrue(first.bounds.x>second.bounds.x)
+        assertEquals(400.0,first.bounds.width,0.001)
+        assertEquals("First",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
+        assertEquals("accent2",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"schemeClr").item(0).attributes.getNamedItem("val").nodeValue)
+        assertEquals(100.0 to 200.0,result.mapping.point(0.0,0.0))
+        val parsed=org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document)
+        assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
+    }
+
     @Test fun nestedGroupAndSeparateTextTransformStayInSavedOrder() {
         fun xfrm()="""<a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/></a:xfrm>"""
         fun shape(name: String,text: Boolean=false)="""<dsp:sp modelId="$name"><dsp:nvSpPr><dsp:cNvPr id="1" name="$name"/><dsp:cNvSpPr/></dsp:nvSpPr>

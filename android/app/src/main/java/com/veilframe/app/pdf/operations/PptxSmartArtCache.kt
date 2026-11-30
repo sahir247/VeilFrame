@@ -14,9 +14,8 @@ import java.io.IOException
 import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** Adapt the saved Microsoft diagram drawing to the existing native shape
- * renderer. Do not execute diagram layout algorithms, infer a drawing filename,
- * or resolve images through the slide's unrelated relationship namespace.
+/** Adapt saved diagram drawings or explicitly supported DiagramML layout
+ * reconstruction to the native shape renderer. Relationships are authoritative.
  */
 internal object PptxSmartArtCache {
     private const val a="http://schemas.openxmlformats.org/drawingml/2006/main"
@@ -73,13 +72,16 @@ internal object PptxSmartArtCache {
         require(id.isNotBlank() && id.length<=128) { "Invalid SmartArt data relationship" }
         return id
     }
-    internal fun drawingRelationship(data: Document): String {
+    internal fun drawingRelationship(data: Document): String =
+        optionalDrawingRelationship(data) ?: throw IOException("SmartArt has no saved layout cache")
+
+    private fun optionalDrawingRelationship(data: Document): String? {
         val root=data.documentElement
         require(root.namespaceURI==dgm && root.localName=="dataModel") { "Invalid SmartArt data model" }
-        val extension=elements(one(root,dgm,"extLst")).filter { it.namespaceURI==a && it.localName=="ext" }
-            .mapNotNull { one(it,dsp,"dataModelExt") }.singleOrNull()
-            ?: throw IOException("SmartArt has no unique saved layout cache")
-        return extension.getAttribute("relId").also { require(it.isNotBlank() && it.length<=128) }
+        val extensions=elements(one(root,dgm,"extLst")).filter { it.namespaceURI==a && it.localName=="ext" }
+            .mapNotNull { one(it,dsp,"dataModelExt") }
+        require(extensions.size<=1) { "Ambiguous SmartArt saved layout cache" }
+        return extensions.singleOrNull()?.getAttribute("relId")?.also { require(it.isNotBlank() && it.length<=128) }
     }
     private fun related(owner: PackagePart,id: String,type: String,contentType: String): PackagePart {
         val rel=owner.getRelationship(id) ?: throw IOException("Missing SmartArt relationship: "+id)
@@ -96,7 +98,25 @@ internal object PptxSmartArtCache {
     fun load(frame: Node,sheet: XSLFSheet,transform: PptxShapeTransform.Transform): Loaded {
         val owner=sheet.packagePart
         val model=related(owner,dataRelationship(frame),r+"/diagramData",dataType)
-        val id=drawingRelationship(read(model,2L*1024*1024))
+        val data=read(model,2L*1024*1024)
+        val id=optionalDrawingRelationship(data)
+        if(id==null) {
+            val rels=required(graphicData(frame),dgm,"relIds")
+            fun diagramPart(key: String,kind: String,mime: String): Document {
+                val rid=rels.getAttributeNS(r,key)
+                require(rid.isNotBlank() && rid.length<=128) { "Missing SmartArt layout/style relationship" }
+                return read(related(owner,rid,r+"/"+kind,
+                    "application/vnd.openxmlformats-officedocument.drawingml."+mime+"+xml"),2L*1024*1024)
+            }
+            val layout=diagramPart("lo","diagramLayout","diagramLayout")
+            val quick=diagramPart("qs","diagramQuickStyle","diagramStyle")
+            val colors=diagramPart("cs","diagramColors","diagramColors")
+            val reconstruction=PptxSmartArtLayout.reconstruct(data,layout,quick,colors,transform.bounds)
+            val normalized=normalize(reconstruction,transform.bounds)
+            val group=CachedGroup(SldDocument.Factory.parse(normalized.document).sld.cSld.spTree,sheet)
+            require(group.shapes.isNotEmpty())
+            return Loaded(group,model,transform.matrix*normalized.mapping)
+        }
         // The presentation owns the diagramDrawing relationship; some writers
         // put it on the data part. Match the relationship type before selecting.
         val candidates=listOf(owner,model).filter { it.getRelationship(id)?.relationshipType==drawingRelation }
