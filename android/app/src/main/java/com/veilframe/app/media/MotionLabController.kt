@@ -1,11 +1,8 @@
 package com.veilframe.app.media
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.view.View
@@ -805,56 +802,9 @@ class MotionLabController(
         val out = outputFile ?: return
         val releaseOutput = outputLeases.acquire(out)
         scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
-            val resolver = activity.contentResolver
-            var insertedUri: Uri? = null
-            var published = false
             try {
                 val cc = kotlinx.coroutines.currentCoroutineContext()
-                cc.ensureActive()
-                val expected = out.length()
-                check(expected > 0) { "Motion output unavailable" }
-                val fileName = out.name
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame")
-                        put(MediaStore.Video.Media.IS_PENDING, 1)
-                    }
-                }
-                val uri = resolver.insert(collection, values)
-                    ?: throw IllegalStateException("MediaStore insert refused")
-                insertedUri = uri
-                val stream = resolver.openOutputStream(uri, "w")
-                    ?: throw IllegalStateException("openOutputStream returned null")
-                stream.use { os ->
-                    out.inputStream().use { input ->
-                        val buffer = ByteArray(64 * 1024)
-                        var copied = 0L
-                        while (true) {
-                            cc.ensureActive()
-                            val n = input.read(buffer)
-                            if (n < 0) break
-                            check(n > 0 && n.toLong() <= expected - copied) { "Motion output changed during copy" }
-                            os.write(buffer, 0, n)
-                            copied += n
-                        }
-                        check(copied == expected) { "Incomplete motion output copy" }
-                        os.flush()
-                    }
-                }
-                cc.ensureActive()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    check(resolver.update(uri, values, null, null) == 1) { "MediaStore publication failed" }
-                }
-                published = true
+                MotionGalleryPublisher.publishVideo(activity.contentResolver,out) { cc.ensureActive() }
                 withContext(Dispatchers.Main) {
                     if (!activity.isDestroyed && !activity.isFinishing && outputFile === out)
                         Toast.makeText(activity, "Saved to Gallery (Movies/VeilFrame)", Toast.LENGTH_SHORT).show()
@@ -868,12 +818,7 @@ class MotionLabController(
                         Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             } finally {
-                try {
-                    if (!published) insertedUri?.let { uri ->
-                        runCatching { resolver.delete(uri, null, null) }
-                            .onFailure { Log.w(TAG, "Could not remove incomplete gallery entry", it) }
-                    }
-                } finally { releaseOutput() }
+                releaseOutput()
             }
         }
     }

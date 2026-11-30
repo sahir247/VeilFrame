@@ -1822,3 +1822,8 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 
 
 - Follow-up: use the tangent sampled slightly within each painted dash run and probe the filled region at that interior point to avoid ambiguous vertex tangents. Compare both windings at equivalent arc-distance phase. Add independent Android PDFium witness for a full doughnut ring on a cyan backdrop; the hole must retain underlying page ink, not a white overlay. Tests pending.
+
+
+### 2026-12-01 — A29 Motion Lab publication ownership extraction
+
+- Extract MediaStore row insertion, byte-exact copying, stream-close validation, pending-row publication and rollback into MotionGalleryPublisher with a testable sink boundary. MotionLabController retains UI callbacks, generation checks and output leases, releasing the lease even on cancellation. JVM fault-injection covers successful publication, refused/null output, source truncation/growth, close failure, cancellation immediately before commit and failed commit. Rollback provider failure remains reported, not a guarantee of deletion. Pre-Q has no pending-row mechanism, so temporary visibility remains platform-dependent. A29 remains partial: broad controller/UI ownership and physical lifecycle stress still open. Fresh CI pending.
