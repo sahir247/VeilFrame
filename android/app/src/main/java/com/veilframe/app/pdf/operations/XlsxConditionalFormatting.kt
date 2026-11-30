@@ -10,7 +10,7 @@ internal object XlsxConditionalFormatting {
         val operands: List<BigDecimal>, val delta: Delta?, val literalText: String? = null,
         val scale: ColorScale? = null,
         val bar: DataBar? = null, val icons: IconSet? = null,
-        val expression: Expression? = null)
+        val expression: Expression? = null, val rank: Rank? = null, val average: Average? = null)
     data class ScaleStop(val type: String, val value: BigDecimal?, val rgb: Int,
         val inclusive: Boolean = true)
     data class NumericExtent(val minimum: BigDecimal, val maximum: BigDecimal,
@@ -18,6 +18,10 @@ internal object XlsxConditionalFormatting {
         fun include(value: BigDecimal) = NumericExtent(minOf(minimum, value), maxOf(maximum, value))
         fun withPercentiles(values: List<BigDecimal>): NumericExtent =
             copy(percentileSamples = values.sorted())
+
+        // The sorted range is finalized once, before evaluating any numeric
+        // cell. Sum is lazy and shared for all above/below-average tests.
+        val sum: BigDecimal by lazy { percentileSamples.fold(BigDecimal.ZERO,BigDecimal::add) }
 
         /** Inclusive rank interpolation, with duplicate saved numbers retained. */
         fun percentile(percent: BigDecimal): BigDecimal? {
@@ -31,6 +35,25 @@ internal object XlsxConditionalFormatting {
             val portion = position.subtract(BigDecimal(low))
             val first = percentileSamples[low]
             return first.add(percentileSamples[high].subtract(first).multiply(portion))
+        }
+    }
+    data class Rank(val count: Int,val percent: Boolean,val bottom: Boolean) {
+        fun matches(raw: BigDecimal,extent: NumericExtent): Boolean {
+            val values=extent.percentileSamples
+            if(values.isEmpty()) return false
+            val n=if(percent) ((values.size.toLong()*count+99)/100).toInt() else count
+            val k=n.coerceIn(1,values.size)
+            // Ties at the cutoff are included, not assigned arbitrarily.
+            return if(bottom) raw<=values[k-1] else raw>=values[values.size-k]
+        }
+    }
+    data class Average(val above: Boolean,val equal: Boolean) {
+        fun matches(raw: BigDecimal,extent: NumericExtent): Boolean {
+            val count=extent.percentileSamples.size
+            if(count==0) return false
+            // Compare against the exact arithmetic mean without rounding it.
+            val sign=raw.multiply(BigDecimal(count)).compareTo(extent.sum)
+            return if(above) sign>0 || equal && sign==0 else sign<0 || equal && sign==0
         }
     }
     data class ColorScale(val stops: List<ScaleStop>) {
@@ -307,6 +330,18 @@ internal object XlsxConditionalFormatting {
                     iconVisual = rule.icons.visual(raw,extent) ?: break
                 }
                 if (rule.stop) break
+                continue
+            }
+            if(rule.rank!=null || rule.average!=null) {
+                if(raw==null) continue
+                val extent=scaleExtents[rule.priority] ?: break
+                val matches=rule.rank?.matches(raw,extent) ?: requireNotNull(rule.average).matches(raw,extent)
+                if(!matches) continue
+                if(bold==null) bold=delta.bold
+                if(italic==null) italic=delta.italic
+                if(text==null) text=delta.textRgb
+                if(fill==null) fill=delta.fillRgb
+                if(rule.stop) break
                 continue
             }
             val expression = rule.expression

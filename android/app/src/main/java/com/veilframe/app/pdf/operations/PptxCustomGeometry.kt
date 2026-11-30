@@ -256,8 +256,11 @@ internal object PptxCustomGeometry {
                 canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color;style=Paint.Style.FILL })
             } else if(closedPaths.isNotEmpty()) {
                 val aggregate=Path()
-                for(path in closedPaths) aggregate.addPath(path)
-                PptxClosedOutline.draw(canvas,aggregate,stroke,paint.color)
+                for(path in closedPaths) {
+                    val ink=PptxClosedOutline.ink(path,stroke,paint.color)
+                    if(!aggregate.op(ink,Path.Op.UNION)) throw IOException("Cannot combine closed custom stroke ink")
+                }
+                canvas.drawPath(aggregate,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=paint.color;style=Paint.Style.FILL })
             }
             return
         }

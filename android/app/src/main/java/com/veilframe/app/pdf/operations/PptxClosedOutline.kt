@@ -23,6 +23,10 @@ internal object PptxClosedOutline {
         if(spec.compound=="sng" && spec.alignment=="ctr") {
             canvas.drawPath(path,spec.paint(color));return
         }
+        canvas.drawPath(ink(path,spec,color),Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color;style=Paint.Style.FILL })
+    }
+    internal fun ink(path: Path,spec: PptxStrokeStyle.Spec,color: Int): Path {
+        if(spec.width<=0f) return Path()
         val measure=PathMeasure(path,false)
         var contours=0
         do {
@@ -53,6 +57,6 @@ internal object PptxClosedOutline {
             if(band.low<0) ink=combine(ink,side(abs(minOf(0f,band.high)),abs(band.low),false),Path.Op.UNION)
             if(band.high>0) ink=combine(ink,side(maxOf(0f,band.low),band.high,true),Path.Op.UNION)
         }
-        canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color;style=Paint.Style.FILL })
+        return ink
     }
 }

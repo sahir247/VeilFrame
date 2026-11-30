@@ -84,6 +84,12 @@ internal object PdfRichFreeText {
                 val left=maxOf(lo,from);val right=minOf(hi,to)
                 if(left>=right) null else Run(r.text.substring(left-lo,right-lo),r.style)
             }
+            // Base-14 PDF widths are additive (no shaping/kerning is
+            // applied by showText). Prefix widths avoid rescanning long runs.
+            val prefix=DoubleArray(text.length+1)
+            for((lo,hi,r) in ranges) {
+                for(i in lo until hi) prefix[i+1]=prefix[i]+width(Run(text.substring(i,i+1),r.style))
+            }
             // Keep all spaces except an ordinary space used as a soft line
             // break. Nonbreaking spaces remain part of the word.
             var from=0
@@ -94,7 +100,7 @@ internal object PdfRichFreeText {
                 while(end<text.length) {
                     val next=text.indexOf(' ',end).let { if(it<0) text.length else it }
                     val candidate=if(next==end) end+1 else next
-                    if(slice(from,candidate).sumOf { width(it).toDouble() }>maxWidth) break
+                    if(prefix[candidate]-prefix[from]>maxWidth) break
                     fit=candidate
                     end=if(candidate<text.length && text[candidate]==' ') candidate+1 else candidate
                 }

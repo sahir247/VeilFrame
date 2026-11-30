@@ -602,6 +602,23 @@ class OfficeRenderingDeviceTest {
             assertEquals(Color.WHITE,bitmap.getPixel(120,85))
             assertEquals(Color.RED,bitmap.getPixel(120,80))
             assertEquals(Color.RED,bitmap.getPixel(120,90))
+            bitmap.eraseColor(Color.WHITE)
+            val xml="""<p:sp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:spPr><a:custGeom><a:pathLst><a:path w="200" h="200" fill="none"><a:moveTo><a:pt x="10" y="160"/></a:moveTo><a:quadBezTo><a:pt x="100" y="20"/><a:pt x="190" y="160"/></a:quadBezTo></a:path></a:pathLst></a:custGeom><a:ln w="152400" cmpd="dbl"><a:headEnd type="triangle"/></a:ln></p:spPr></p:sp>"""
+            val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+                .newDocumentBuilder().parse(xml.byteInputStream())
+            val paths=requireNotNull(PptxCustomGeometry.parse(root))
+            val spec=PptxStrokeStyle.fromShape(root,1f,1f,customPath=true)
+            PptxCustomGeometry.draw(canvas,paths,android.graphics.RectF(20f,20f,220f,220f),
+                spec.paint(0x800000ff.toInt()),spec)
+            var visible=0
+            for(y in 0 until 240) for(x in 0 until 240) {
+                val c=bitmap.getPixel(x,y)
+                if(Color.blue(c)>245 && Color.red(c)<230) {
+                    visible++
+                    assertTrue("Compound ink composited more than once",Color.red(c)>=115)
+                }
+            }
+            assertTrue(visible>100)
         } finally { bitmap.recycle() }
     }
 

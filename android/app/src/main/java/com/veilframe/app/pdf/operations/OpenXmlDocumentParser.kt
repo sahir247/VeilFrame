@@ -1546,11 +1546,30 @@ object OpenXmlDocumentParser {
                 val icons = if (supportedVisual && type == "iconSet") parseConditionalIconSet(rule, extended) else null
                 val expression = if (baseSemantics && type == "expression" && rule.childElements("formula").size == 1)
                     XlsxConditionalFormatting.expression(rule.childElements("formula").single().textContent, ranges) else null
-                val delta = if (scale != null || bar != null || icons != null) XlsxConditionalFormatting.Delta() else if (numeric || text || expression != null) {
+                fun flag(name: String,default: Boolean): Boolean? = when(rule.getAttribute(name)) {
+                    "" -> default
+                    "0","false" -> false
+                    "1","true" -> true
+                    else -> null
+                }
+                val rank=if(baseSemantics && type=="top10" && operands.isEmpty()) {
+                    val percent=flag("percent",false)
+                    val bottom=flag("bottom",false)
+                    val count=rule.getAttribute("rank").toIntOrNull()
+                    if(percent==null || bottom==null || count==null || count !in 1..(if(percent) 100 else 1000)) null
+                    else XlsxConditionalFormatting.Rank(count,percent,bottom)
+                } else null
+                val average=if(baseSemantics && type=="aboveAverage" && operands.isEmpty() &&
+                    rule.getAttribute("stdDev") in setOf("","0")) {
+                    val above=flag("aboveAverage",true)
+                    val equal=flag("equalAverage",false)
+                    if(above==null || equal==null) null else XlsxConditionalFormatting.Average(above,equal)
+                } else null
+                val delta = if (scale != null || bar != null || icons != null) XlsxConditionalFormatting.Delta() else if (numeric || text || expression != null || rank!=null || average!=null) {
                     if (id == null) XlsxConditionalFormatting.Delta() else differential[id]
                 } else null
                 result.add(XlsxConditionalFormatting.Rule(priority, stop, ranges, if (text) type else op,
-                    operands.filterNotNull(), delta, if (text) literal else null, scale, bar, icons, expression))
+                    operands.filterNotNull(), delta, if (text) literal else null, scale, bar, icons, expression,rank,average))
                 require(result.size <= 256) { "Too many conditional formatting rules" }
             }
         }
@@ -1786,9 +1805,10 @@ object OpenXmlDocumentParser {
         val derivedStyles = mutableMapOf<XlsxCellStyle, Int>()
         var conditionalChecks = 0L
         val conditionalCost = conditional.sumOf { it.ranges.size.toLong() }
-        val scaleRules = conditional.filter { it.scale != null || it.bar != null || it.icons != null }
+        val scaleRules = conditional.filter { it.scale != null || it.bar != null || it.icons != null || it.rank!=null || it.average!=null }
         fun needsPercentiles(rule: XlsxConditionalFormatting.Rule): Boolean =
-            rule.scale?.stops?.any { it.type == "percentile" } == true ||
+            rule.rank!=null || rule.average!=null ||
+                rule.scale?.stops?.any { it.type == "percentile" } == true ||
                 rule.bar?.let { it.low.type == "percentile" || it.high.type == "percentile" } == true ||
                 rule.icons?.stops?.any { it.type == "percentile" } == true
         val percentileRules = scaleRules.filter(::needsPercentiles)
