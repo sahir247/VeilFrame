@@ -60,6 +60,34 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    /** Equal-angle ring positions; choose a radius that avoids overlap of
+     * the enclosing node circles, then contain-fit the whole layout. */
+    internal fun cycle(width: Double,height: Double,count: Int,desiredW: Double,desiredH: Double,
+        spacing: Double,start: Double,span: Double): List<Box> {
+        require(count in 1..256 && listOf(width,height,desiredW,desiredH,spacing,start,span).all { it.isFinite() } &&
+            width>0 && height>0 && desiredW>0 && desiredH>0 && spacing>=0 &&
+            start in -360.0..360.0 && kotlin.math.abs(span) in 1.0..360.0)
+        if(count==1) return linear(width,height,1,"fromL",desiredW,desiredH,spacing)
+        val full=kotlin.math.abs(span)==360.0
+        val step=span/(if(full) count else count-1)
+        val angles=List(count) { Math.toRadians(start+it*step) }
+        val points=angles.map { kotlin.math.sin(it) to -kotlin.math.cos(it) }
+        var chord=Double.POSITIVE_INFINITY
+        for(i in points.indices) for(j in i+1 until points.size)
+            chord=minOf(chord,kotlin.math.hypot(points[i].first-points[j].first,points[i].second-points[j].second))
+        require(chord>1e-6)
+        val r=(kotlin.math.hypot(desiredW,desiredH)+spacing)/chord
+        val minX=points.minOf { it.first*r }-desiredW/2
+        val maxX=points.maxOf { it.first*r }+desiredW/2
+        val minY=points.minOf { it.second*r }-desiredH/2
+        val maxY=points.maxOf { it.second*r }+desiredH/2
+        val scale=minOf(1.0,width/(maxX-minX),height/(maxY-minY))
+        return points.map { (x,y) ->
+            Box(width/2+(x*r-(minX+maxX)/2-desiredW/2)*scale,
+                height/2+(y*r-(minY+maxY)/2-desiredH/2)*scale,desiredW*scale,desiredH*scale)
+        }
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
@@ -71,14 +99,21 @@ internal object PptxSmartArtLayout {
         empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"ruleLst"));empty(one(node,"varLst"))
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
         val alg=one(node,"alg") ?: fail("missing root algorithm")
-        if(attr(alg,"type")!="lin") fail("unsupported root algorithm")
+        val algorithm=attr(alg,"type")
+        if(algorithm !in setOf("lin","cycle")) fail("unsupported root algorithm")
         allowed(alg,setOf("param"))
         val params=children(alg)
-        if(params.any { attr(it,"type") !in setOf("linDir","horzAlign","vertAlign","nodeHorzAlign","nodeVertAlign") })
-            fail("unsupported linear parameter")
+        val supported=if(algorithm=="lin") setOf("linDir","horzAlign","vertAlign","nodeHorzAlign","nodeVertAlign")
+            else setOf("stAng","spanAng","rotPath","ctrShpMap")
+        if(params.any { attr(it,"type") !in supported }) fail("unsupported layout parameter")
         if(params.groupBy { attr(it,"type") }.any { it.value.size>1 }) fail("duplicate linear parameter")
-        if(params.any { attr(it,"type")!="linDir" && attr(it,"val") !in setOf("ctr","mid") })
+        if(algorithm=="lin" && params.any { attr(it,"type")!="linDir" && attr(it,"val") !in setOf("ctr","mid") })
             fail("noncentered linear alignment")
+        fun param(key: String)=params.singleOrNull { attr(it,"type")==key }?.let { attr(it,"val") }
+        if(algorithm=="cycle" && (param("rotPath") !in setOf(null,"none") || param("ctrShpMap") !in setOf(null,"none")))
+            fail("unsupported rotated or centered cycle node")
+        fun angleParam(key: String,default: Double): Double =
+            param(key)?.let { it.toDoubleOrNull() ?: fail("invalid cycle angle") } ?: default
         val direction=params.singleOrNull { attr(it,"type")=="linDir" }?.let { attr(it,"val") }
             ?: "fromL"
         val loop=one(node,"forEach") ?: fail("missing data iterator")
@@ -148,7 +183,9 @@ internal object PptxSmartArtLayout {
         }.sortedBy { it.first }
         if(ordered.size!=content.size || ordered.map { it.first }.distinct().size!=ordered.size ||
             ordered.map { it.second }.distinct().size!=ordered.size) fail("ambiguous or disconnected data")
-        val boxes=linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
+        val boxes=if(algorithm=="cycle") cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
+            angleParam("stAng",0.0),angleParam("spanAng",360.0))
+            else linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
 
         // Preserve source style references and apply single saved color-list
         // entries. Indexed/gradient color cycles are not silently flattened.

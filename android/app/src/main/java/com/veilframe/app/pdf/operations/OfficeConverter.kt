@@ -1518,9 +1518,9 @@ class OfficeConverter {
     private fun renderCachedPieChart(pdf: PDDocument, sheet: String, chart: XlsxCachedChart, checkpoint: () -> Unit,
         shapedCells: SpreadsheetShapedCells) {
         checkpoint()
-        val values = chart.series.single().values
+        val values = chart.series.first().values
         val shares = XlsxPieChartPainter.shares(values)
-        val series=chart.series.single()
+        val series=chart.series.first()
         val colors=values.indices.map { SharedChartInk.pointInk(series,it,XlsxPieChartPainter.palette[it]) }
         val outlines=values.indices.map { SharedChartInk.pointStroke(series,it) }
         require(pdf.numberOfPages < SpreadsheetGeometry.MAX_PAGES) { "Workbook exceeds PDF page budget" }
@@ -1536,7 +1536,30 @@ class OfficeConverter {
             label("Saved chart cache; reconstructed appearance, not recalculated",30f,523f)
             val cx = 225f; val cy = 300f; val radius = 170f
             val painter=PdfChartPaint(stream)
-            XlsxPieChartPainter.drawStyled(stream,shares,cx,cy,radius,checkpoint,colors,outlines,chart.firstSliceAngle,chart.pieHolePercent,XlsxPieChartPainter.explosions(series))
+            XlsxPieChartPainter.drawChart(stream,chart,cx,cy,radius,checkpoint)
+            if(chart.series.size>1) {
+                val count=chart.series.size
+                val colWidth=252f/count
+                label("Ring order: inner to outer",430f,500f,9f)
+                for((j,s) in chart.series.withIndex()) label((j+1).toString()+": "+s.name.take(12),
+                    554f+j*colWidth,481f,7f)
+                val ringShares=chart.series.map { XlsxPieChartPainter.shares(it.values) }
+                for(i in chart.categories.indices) {
+                    checkpoint()
+                    val y=460f-i*26f
+                    label((chart.categories[i] ?: "(missing)").take(16),430f,y,8f)
+                    for((j,s) in chart.series.withIndex()) {
+                        val x=554f+j*colWidth
+                        val fallback=XlsxPieChartPainter.palette[i]
+                        painter.rect(x,y-2f,6f,6f,SharedChartInk.pointInk(s,i,fallback),SharedChartInk.pointStroke(s,i),fallback)
+                        label(if(s.values[i]==null) "-" else String.format(java.util.Locale.US,"%.0f%%",ringShares[j][i]*100),
+                            x+8f,y,7f)
+                    }
+                }
+                label("Each ring is normalized separately; missing values excluded.",30f,60f,9f)
+                label("Category and series labels abbreviated for display.",30f,44f,9f)
+                return@use
+            }
             for ((i,v) in values.withIndex()) {
                 checkpoint()
                 val share=shares[i]

@@ -36,14 +36,38 @@ internal object XlsxPieChartPainter {
         return radius/(1f+(explosions.maxOrNull() ?: 0)/100f)
     }
 
+    data class Ring(val series: XlsxCachedChart.Series,val inner: Float,val outer: Float,
+        val shares: List<Double>,val explosions: List<Int>)
+    fun rings(chart: XlsxCachedChart,radius: Float): List<Ring> {
+        require(chart.kind=="pie" && chart.series.size in 1..6 &&
+            (chart.pieHolePercent in 10..90 || chart.pieHolePercent==0 && chart.series.size==1))
+        require(chart.series.all { it.values.size==chart.categories.size })
+        val r=fittedRadius(radius,chart.series.flatMap(::explosions))
+        val hole=r*chart.pieHolePercent/100f
+        val width=(r-hole)/chart.series.size
+        require(width.isFinite() && width>0f)
+        return chart.series.mapIndexed { i,s ->
+            Ring(s,hole+i*width,hole+(i+1)*width,shares(s.values),explosions(s))
+        }
+    }
+    fun drawChart(stream: PDPageContentStream,chart: XlsxCachedChart,cx: Float,cy: Float,radius: Float,checkpoint: ()->Unit) {
+        for(ring in rings(chart,radius)) {
+            val colors=ring.shares.indices.map { SharedChartInk.pointInk(ring.series,it,palette[it]) }
+            val outlines=ring.shares.indices.map { SharedChartInk.pointStroke(ring.series,it) }
+            drawStyled(stream,ring.shares,cx,cy,ring.outer,checkpoint,colors,outlines,
+                chart.firstSliceAngle,explosions=ring.explosions,absoluteInner=ring.inner)
+        }
+    }
+
     fun drawStyled(stream: PDPageContentStream,shares: List<Double>,cx: Float,cy: Float,radius: Float,checkpoint: ()->Unit,
         colors: List<XlsxCachedChart.Ink?>,outlines: List<XlsxCachedChart.Stroke?>,firstSliceAngle: Int,
-        hole: Int=0,explosions: List<Int> = List(shares.size) { 0 }) {
+        hole: Int=0,explosions: List<Int> = List(shares.size) { 0 },absoluteInner: Float?=null) {
         require(radius.isFinite() && radius>0f && colors.size==shares.size && outlines.size==shares.size && firstSliceAngle in 0..360)
         require(hole==0 || hole in 10..90)
         require(explosions.size==shares.size)
-        val r=fittedRadius(radius,explosions)
-        val inner=r*hole/100f
+        val r=if(absoluteInner==null) fittedRadius(radius,explosions) else radius
+        val inner=absoluteInner ?: r*hole/100f
+        require(inner.isFinite() && inner>=0f && inner<r && explosions.all { it in 0..400 })
         val painter=PdfChartPaint(stream)
         var angle = Math.PI/2-Math.toRadians(firstSliceAngle.toDouble())
         for ((index,share) in shares.withIndex()) {

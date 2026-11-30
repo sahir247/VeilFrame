@@ -230,40 +230,46 @@ internal object XlsxAnchoredChartRenderer {
 
     private fun drawPie(stream: PDPageContentStream,chart: XlsxCachedChart,p: Placement,
         font: PDType1Font,checkpoint: ()->Unit,labelRenderer: ((String,Float,Float,Float,Float)->Unit)?) {
-        val values=chart.series.single().values
+        val values=chart.series.first().values
         val shares=XlsxPieChartPainter.shares(values)
+        val multi=chart.series.size>1
+        val swatches=chart.series.size*10f
         require(chart.categories.size==values.size)
         val availableH=p.height-28f
         val labelX=p.left+p.width*0.52f
-        val labelW=p.width*0.48f-17f
+        val labelW=p.width*0.48f-7f-swatches
         val labelSize=7f
-        require(availableH>=values.size*11f+4f) { "Saved pie legend exceeds chart height" }
+        require(availableH>=(values.size+if(multi) 1 else 0)*11f+4f) { "Saved pie legend exceeds chart height" }
         val labels=values.indices.map { i ->
             val category=chart.categories[i] ?: "(missing category)"
             val percent=if(values[i]==null) "missing" else String.format(java.util.Locale.US,"%.1f%%",shares[i]*100)
-            "$category  $percent"
+            if(multi) category else "$category  $percent"
         }
         if (labelRenderer == null) for (label in labels) {
             font.encode(label)
             require(font.getStringWidth(label)*labelSize/1000f <= labelW) { "Saved pie legend exceeds chart width" }
         }
         val radius=minOf(p.width*0.24f-4f,availableH/2f-3f)
-        val series=chart.series.single()
-        val colors=values.indices.map { SharedChartInk.pointInk(series,it,XlsxPieChartPainter.palette[it]) }
-        val outlines=values.indices.map { SharedChartInk.pointStroke(series,it) }
         val painter=PdfChartPaint(stream)
-        XlsxPieChartPainter.drawStyled(stream,shares,p.left+p.width*0.25f,p.top-19f-availableH/2f,radius,
-            checkpoint,colors,outlines,chart.firstSliceAngle,chart.pieHolePercent,XlsxPieChartPainter.explosions(series))
-        for ((index,label) in labels.withIndex()) {
-            checkpoint()
-            val y=p.top-25f-index*11f
-            painter.rect(labelX,y-1f,7f,7f,colors[index],outlines[index],XlsxPieChartPainter.palette[index])
-            if (labelRenderer != null) labelRenderer(label,labelX+10f,y,labelSize,labelW)
+        XlsxPieChartPainter.drawChart(stream,chart,p.left+p.width*0.25f,p.top-19f-availableH/2f,radius,checkpoint)
+        fun text(value: String,x: Float,y: Float,width: Float) {
+            if(labelRenderer!=null) labelRenderer(value,x,y,labelSize,width)
             else {
+                font.encode(value)
+                require(font.getStringWidth(value)*labelSize/1000f<=width) { "Saved ring legend exceeds chart width" }
                 stream.setNonStrokingColor(0,0,0)
                 stream.beginText();stream.setFont(font,labelSize)
-                stream.newLineAtOffset(labelX+10f,y);stream.showText(label);stream.endText()
+                stream.newLineAtOffset(x,y);stream.showText(value);stream.endText()
             }
+        }
+        if(multi) text("Rings: "+chart.series.joinToString(" / ") { it.name },labelX,p.top-25f,labelW+swatches)
+        for ((index,label) in labels.withIndex()) {
+            checkpoint()
+            val y=p.top-25f-(index+if(multi) 1 else 0)*11f
+            val fallback=XlsxPieChartPainter.palette[index]
+            for((j,series) in chart.series.withIndex()) painter.rect(labelX+j*10f,y-1f,7f,7f,
+                SharedChartInk.pointInk(series,index,fallback),SharedChartInk.pointStroke(series,index),fallback)
+            text(label,labelX+swatches,y,labelW)
         }
     }
 }

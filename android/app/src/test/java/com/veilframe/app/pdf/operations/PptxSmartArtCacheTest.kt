@@ -47,6 +47,20 @@ class PptxSmartArtCacheTest {
         assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
     }
 
+    @Test fun cycleUsesClockwiseAnglesAndNoDuplicateFullCircleEndpoint() {
+        val boxes=PptxSmartArtLayout.cycle(1000.0,1000.0,4,100.0,100.0,20.0,0.0,360.0)
+        val centers=boxes.map { (it.x+it.w/2) to (it.y+it.h/2) }
+        assertEquals(500.0,centers[0].first,0.001)
+        assertTrue(centers[0].second<500.0)
+        assertTrue(centers[1].first>500.0)
+        assertTrue(centers[2].second>500.0)
+        assertTrue(centers[3].first<500.0)
+        assertEquals(4,centers.distinct().size)
+        val partial=PptxSmartArtLayout.cycle(1000.0,1000.0,3,100.0,100.0,20.0,0.0,180.0)
+        assertTrue(partial[1].x>partial[0].x)
+        assertEquals(partial[0].x,partial[2].x,0.001)
+    }
+
     @Test fun nestedGroupAndSeparateTextTransformStayInSavedOrder() {
         fun xfrm()="""<a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/></a:xfrm>"""
         fun shape(name: String,text: Boolean=false)="""<dsp:sp modelId="$name"><dsp:nvSpPr><dsp:cNvPr id="1" name="$name"/><dsp:cNvSpPr/></dsp:nvSpPr>

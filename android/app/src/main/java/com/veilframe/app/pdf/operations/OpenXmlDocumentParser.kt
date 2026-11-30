@@ -963,7 +963,7 @@ object OpenXmlDocumentParser {
         val seriesKinds = seriesTypes.flatMap { t ->
             t.childElements("ser").map { if (t.localName() == "lineChart") "line" else "column" }
         }
-        if (series.isEmpty() || series.size > 6 || (kind == "pie" && series.size != 1)) return null
+        if (series.isEmpty() || series.size > 6 || (type.localName()=="pieChart" && series.size != 1)) return null
         if (kind == "scatter") {
             val style = type.childElements("scatterStyle").singleOrNull()?.getAttribute("val").orEmpty().ifEmpty { "marker" }
             val parsedScatter = mutableListOf<XlsxCachedChart.Series>()

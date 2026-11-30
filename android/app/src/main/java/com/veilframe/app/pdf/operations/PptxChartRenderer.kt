@@ -106,50 +106,59 @@ internal object PptxChartRenderer {
             label(chart.title,box.left+pad,box.top+pad,w-2*pad,lineH,"CENTER",true)
             val legendTop=box.top+pad+lineH
             if(chart.kind=="pie") {
-                val s=chart.series.single()
-                require(s.values.size==chart.categories.size && s.values.size<=12)
-                val maxValue=s.values.filterNotNull().maxOrNull()?.takeIf { it>0 } ?: throw IOException("Empty slide pie")
-                val sum=s.values.sumOf { (it ?: 0.0)/maxValue }
                 val pieWidth=w*0.55f-2*pad
                 val pieHeight=box.bottom-legendTop-2*pad
                 val diameter=minOf(pieWidth,pieHeight)
-                require(diameter>12f && lineH*s.values.size<=pieHeight) { "Slide pie legend exceeds frame" }
+                val multi=chart.series.size>1
+                val rows=chart.categories.size+if(multi) 1 else 0
+                require(diameter>12f && lineH*rows<=pieHeight) { "Slide pie legend exceeds frame" }
                 val cx=box.left+pad+pieWidth/2
                 val cy=legendTop+pad+pieHeight/2
-                val explosions=XlsxPieChartPainter.explosions(s)
-                val radius=XlsxPieChartPainter.fittedRadius(diameter/2,explosions)
-                val inner=radius*chart.pieHolePercent/100f
-                var angle=-90f+chart.firstSliceAngle
-                for((i,v) in s.values.withIndex()) {
-                    checkpoint()
-                    val sweep=(((v ?: 0.0)/maxValue)/sum*360).toFloat()
-                    val fallback=XlsxPieChartPainter.palette[i]
-                    val ink=SharedChartInk.pointInk(s,i,fallback)
-                    val outline=SharedChartInk.pointStroke(s,i)
-                    if(sweep>0) {
-                        val mid=Math.toRadians((angle+sweep/2).toDouble())
-                        val offset=radius*explosions[i]/100f
-                        val x=cx+offset*kotlin.math.cos(mid).toFloat()
-                        val y=cy+offset*kotlin.math.sin(mid).toFloat()
-                        val oval=RectF(x-radius,y-radius,x+radius,y+radius)
-                        val hole=RectF(x-inner,y-inner,x+inner,y+inner)
-                        val wedge=Path()
-                        if(sweep>=360f) {
-                            wedge.addOval(oval,Path.Direction.CW)
-                            if(inner>0f) wedge.addOval(hole,Path.Direction.CCW)
-                        } else {
-                            if(inner==0f) wedge.moveTo(x,y)
-                            wedge.arcTo(oval,angle,sweep,inner>0f)
-                            if(inner>0f) wedge.arcTo(hole,angle+sweep,-sweep,false)
-                            wedge.close()
+                val rings=XlsxPieChartPainter.rings(chart,diameter/2)
+                for(ring in rings) {
+                    val radius=ring.outer;val inner=ring.inner
+                    var angle=-90f+chart.firstSliceAngle
+                    for((i,share) in ring.shares.withIndex()) {
+                        checkpoint()
+                        val sweep=(share*360).toFloat()
+                        val fallback=XlsxPieChartPainter.palette[i]
+                        val ink=SharedChartInk.pointInk(ring.series,i,fallback)
+                        val outline=SharedChartInk.pointStroke(ring.series,i)
+                        if(sweep>0) {
+                            val mid=Math.toRadians((angle+sweep/2).toDouble())
+                            val offset=radius*ring.explosions[i]/100f
+                            val x=cx+offset*kotlin.math.cos(mid).toFloat()
+                            val y=cy+offset*kotlin.math.sin(mid).toFloat()
+                            val oval=RectF(x-radius,y-radius,x+radius,y+radius)
+                            val hole=RectF(x-inner,y-inner,x+inner,y+inner)
+                            val wedge=Path()
+                            if(share>=1.0-1e-12) {
+                                wedge.addOval(oval,Path.Direction.CW)
+                                if(inner>0f) wedge.addOval(hole,Path.Direction.CCW)
+                            } else {
+                                if(inner==0f) wedge.moveTo(x,y)
+                                wedge.arcTo(oval,angle,sweep,inner>0f)
+                                if(inner>0f) wedge.arcTo(hole,angle+sweep,-sweep,false)
+                                wedge.close()
+                            }
+                            closed(wedge,ink,outline,fallback)
                         }
-                        closed(wedge,ink,outline,fallback)
+                        angle+=sweep
                     }
-                    angle+=sweep
-                    val x=box.left+w*0.55f
-                    val y=legendTop+pad+i*lineH
-                    closedRect(x,y+pad,x+font,y+pad+font,ink,outline,fallback)
-                    label(chart.categories[i].orEmpty(),x+font+pad,y,box.right-x-font-2*pad)
+                }
+                val x=box.left+w*0.55f
+                val swatch=font+pad
+                if(multi) label("Rings: "+chart.series.joinToString(" / ") { it.name },
+                    x,legendTop+pad,box.right-x-pad)
+                for(i in chart.categories.indices) {
+                    val y=legendTop+pad+(i+if(multi) 1 else 0)*lineH
+                    for((j,ring) in rings.withIndex()) {
+                        val fallback=XlsxPieChartPainter.palette[i]
+                        closedRect(x+j*swatch,y+pad,x+j*swatch+font,y+pad+font,
+                            SharedChartInk.pointInk(ring.series,i,fallback),SharedChartInk.pointStroke(ring.series,i),fallback)
+                    }
+                    val tx=x+rings.size*swatch
+                    label(chart.categories[i].orEmpty(),tx,y,box.right-tx-pad)
                 }
                 return
             }
