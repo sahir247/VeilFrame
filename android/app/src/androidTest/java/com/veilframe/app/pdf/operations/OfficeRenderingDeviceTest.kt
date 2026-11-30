@@ -585,6 +585,46 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun vectorChartGradientAndConcentricRingsPreserveColorAndHole() {
+        val directory=runDirectory("chart-vector-gradient")
+        val saved=java.io.File(directory,"chart.pdf")
+        if(!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(200f,200f))
+            doc.addPage(page)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,page).use { cs ->
+                cs.setNonStrokingColor(0,255,255)
+                cs.addRect(0f,0f,200f,200f);cs.fill()
+                val gradient=XlsxCachedChart.LinearGradient(listOf(
+                    XlsxCachedChart.GradientStop(0f,0xff0000),
+                    XlsxCachedChart.GradientStop(1f,0x0000ff)),0,false)
+                val chart=XlsxCachedChart("Rings","pie",listOf("A"),listOf(
+                    XlsxCachedChart.Series("Inner",listOf(1.0),fill=XlsxCachedChart.Ink(0xff0000,255,gradient)),
+                    XlsxCachedChart.Series("Outer",listOf(1.0),fill=XlsxCachedChart.Ink(0x00ff00))),
+                    pieHolePercent=40)
+                XlsxPieChartPainter.drawChart(cs,chart,100f,100f,80f,{})
+            }
+            doc.save(saved)
+        }
+        ParcelFileDescriptor.open(saved,ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val bitmap=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+                    try {
+                        page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        assertEquals(Color.CYAN,bitmap.getPixel(100,100))
+                        assertEquals(Color.GREEN,bitmap.getPixel(170,100))
+                        val left=bitmap.getPixel(55,100)
+                        val right=bitmap.getPixel(145,100)
+                        assertTrue("Inner ring left gradient",Color.red(left)>200 && Color.blue(left)<70)
+                        assertTrue("Inner ring right gradient",Color.blue(right)>200 && Color.red(right)<70)
+                        assertEquals(Color.CYAN,bitmap.getPixel(195,100))
+                    } finally { bitmap.recycle() }
+                }
+            }
+        }
+    }
+
     @Test fun doughnutPdfRetainsUnderlyingPageInkInTheHole() {
         val directory=runDirectory("doughnut-hole")
         val saved=java.io.File(directory,"ring.pdf")

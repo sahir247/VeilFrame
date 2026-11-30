@@ -1841,3 +1841,5 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 
 
 - Chart gradient subset: saved linear fill stop positions, theme colors and common alpha preserved for bar/column marks, pie rings, markers and swatches. Native Canvas shader uses shared DrawingML endpoints; PDF uses clipped axial shading with piecewise linear Type 3 stitching function, independent outline and graphics state. Pinned PdfBox-Android v2.0.27.0 shading/clip APIs inspected. Variable-alpha soft masks, gradient strokes, path gradients and advanced effects remain unsupported. Added parser stop/alpha witness; independent PDFium/Canvas gradient validation remains pending.
+
+- Add independent Android PDFium multi-ring shading witness on a cyan page: transparent central hole, green outer ring and red-to-blue inner ring at opposite horizontal positions. Tests added, not yet executed.
