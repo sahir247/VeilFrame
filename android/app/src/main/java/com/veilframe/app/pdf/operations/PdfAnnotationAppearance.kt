@@ -22,7 +22,7 @@ internal object PdfAnnotationAppearance {
     private const val MAX_COORD=1_000_000f
     private const val MAX_NUMBERS=16_384
     private val quads=setOf("Highlight","Underline","StrikeOut","Squiggly")
-    private val supported=quads+setOf("Ink","Square","Circle","Line","Polygon","PolyLine","FreeText","Text")
+    private val supported=quads+setOf("Ink","Square","Circle","Line","Polygon","PolyLine","FreeText","Text","Stamp")
     private fun reject(message: String): Nothing=throw IOException(message)
     private fun number(value: Any?,description: String): Float {
         val n=(value as? COSNumber)?.floatValue() ?: reject("Invalid annotation "+description)
@@ -110,6 +110,8 @@ internal object PdfAnnotationAppearance {
                     reject("Unsupported FreeText callout geometry")
             } else if(d.containsKey(key("CL")) || d.containsKey(key("LE"))) reject("Unexpected FreeText callout")
             if(width*4>=rect.width || width*4>=rect.height) reject("FreeText border exceeds rectangle")
+        } else if(subtype=="Stamp") {
+            PdfStandardStampAppearance.validate(annotation)
         } else if(subtype=="Text") {
             if(!d.containsKey(key("F")) || d.getBoolean(key("Open"),false))
                 reject("Open or view-dependent note icon cannot be flattened")
@@ -150,10 +152,29 @@ internal object PdfAnnotationAppearance {
                 "Line" -> {
                     val points=numbers(array(d,"L") ?: reject("Missing line endpoints"),4,4)
                     if(points.take(2)==points.drop(2)) reject("Degenerate annotation line")
-                    // Captions require fonts and layout; leader lines are a
-                    // separate geometry contract.
-                    if(d.getBoolean(key("Cap"),false) || listOf("LL","LLE","LLO").any { scalar(d,it,0f,-1000f,1000f)!=0f })
-                        reject("Unsupported annotation line caption or leader")
+                    val leader=scalar(d,"LL",0f,-1000f,1000f)
+                    val extension=scalar(d,"LLE",0f,0f,1000f)
+                    val offset=scalar(d,"LLO",0f,0f,1000f)
+                    if(leader==0f && (extension!=0f || offset!=0f))
+                        reject("Leader extension or offset requires a nonzero leader")
+                    val length=kotlin.math.hypot(points[2]-points[0],points[3]-points[1])
+                    if(length<maxOf(0.01f,width*20) && (leader!=0f || d.getBoolean(key("Cap"),false)))
+                        reject("Line too short for caption or leader geometry")
+                    if(d.getBoolean(key("Cap"),false)) {
+                        if(d.containsKey(key("RC"))) reject("Rich line captions unsupported")
+                        val text=annotation.contents ?: reject("Missing line caption")
+                        if(text.isBlank() || text.length>1024 || text.any { it.isISOControl() })
+                            reject("Unsupported line caption text")
+                        val font=com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+                        val captionWidth=try { font.encode(text);font.getStringWidth(text)*9f/1000f }
+                            catch(e: IllegalArgumentException) { throw IOException("Unsupported line caption glyph",e) }
+                        val position=d.getNameAsString(key("CP"),"Inline")
+                        val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
+                        if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
+                            position=="Inline" && co[0]!=0f ||
+                            captionWidth+2*abs(co[0])+maxOf(2f,width*20)>=length)
+                            reject("Unsupported or overflowing line caption placement")
+                    }
                 }
                 else -> {
                     val points=numbers(array(d,"Vertices") ?: reject("Missing annotation vertices"),if(subtype=="Polygon") 6 else 4,MAX_NUMBERS,2)
@@ -176,6 +197,25 @@ internal object PdfAnnotationAppearance {
         when(annotation.subtype) {
             "FreeText" -> PdfPlainFreeTextAppearance.generate(document,annotation)
             "Highlight" -> generateHighlight(document,annotation)
+            "Stamp" -> PdfStandardStampAppearance.generate(document,annotation)
+            "Line" -> {
+                // The upstream handler accounts for arrows and leaders but
+                // does not pad for displaced caption text. Expand the source
+                // rectangle conservatively before generating its appearance.
+                if(d.getBoolean(key("Cap"),false)) {
+                    val points=numbers(array(d,"L") ?: reject("Missing line"),4,4)
+                    val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
+                    val pad=abs(scalar(d,"LL",0f,-1000f,1000f))+scalar(d,"LLO",0f,0f,1000f)+
+                        scalar(d,"LLE",0f,0f,1000f)+abs(co[0])+abs(co[1])+20f
+                    val old=bounds(annotation.rectangle)
+                    val left=minOf(old.lowerLeftX, minOf(points[0],points[2])-pad)
+                    val bottom=minOf(old.lowerLeftY,minOf(points[1],points[3])-pad)
+                    val right=maxOf(old.upperRightX,maxOf(points[0],points[2])+pad)
+                    val top=maxOf(old.upperRightY,maxOf(points[1],points[3])+pad)
+                    annotation.rectangle=bounds(PDRectangle(left,bottom,right-left,top-bottom))
+                }
+                annotation.constructAppearances(document)
+            }
             else -> annotation.constructAppearances(document)
         }
         if(annotation.isNoZoom || annotation.isNoRotate) reject("Generated appearance has view-dependent geometry")
@@ -183,6 +223,12 @@ internal object PdfAnnotationAppearance {
         bounds(annotation.rectangle)
         bounds(appearance.bBox)
         verifyGeneratedInk(appearance)
+        if(annotation.subtype=="Line" && d.getBoolean(key("Cap"),false)) {
+            val parser=PDFStreamParser(appearance)
+            parser.parse()
+            if(parser.tokens.none { it is Operator && it.name=="Tj" })
+                reject("Line caption missing from generated appearance")
+        }
         return appearance
     }
 

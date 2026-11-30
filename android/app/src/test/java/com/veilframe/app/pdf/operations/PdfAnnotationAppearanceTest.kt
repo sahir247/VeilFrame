@@ -130,7 +130,7 @@ class PdfAnnotationAppearanceTest {
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,malformed) }
             val collapsed=annotation("Highlight").apply { cosObject.setItem(key("QuadPoints"),floats(1f,2f,3f,2f,1f,2f,3f,2f)) }
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,collapsed) }
-            val unsupported=annotation("Stamp")
+            val unsupported=annotation("Stamp").apply { cosObject.setName(key("Name"),"CustomCompanySeal") }
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,unsupported) }
         }
     }
@@ -161,6 +161,45 @@ class PdfAnnotationAppearanceTest {
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free("Hello","/Unknown 12 Tf 0 g")) }
             val rich=free("Hello","/Helv 12 Tf 0 g").apply { cosObject.setString(key("RC"),"<p>Hello</p>") }
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,rich) }
+        }
+    }
+
+    @Test fun standardStampLabelsAndLineCaptionsSurviveFlatten() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val stamp=annotation("Stamp").apply {
+                rectangle=PDRectangle(30f,160f,220f,45f)
+                cosObject.setName(key("Name"),"NotForPublicRelease")
+            }
+            val line=annotation("Line").apply {
+                rectangle=PDRectangle(30f,60f,220f,60f)
+                cosObject.setItem(key("L"),floats(40f,80f,220f,80f))
+                cosObject.setBoolean(key("Cap"),true)
+                cosObject.setName(key("CP"),"Top")
+                cosObject.setItem(key("CO"),floats(8f,20f))
+                cosObject.setItem(key("LL"),COSFloat(-15f))
+                cosObject.setItem(key("LLE"),COSFloat(5f))
+                cosObject.setItem(key("LLO"),COSFloat(3f))
+                contents="120 mm"
+            }
+            page.annotations.add(stamp);page.annotations.add(line)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                assertTrue(saved.getPage(0).annotations.isEmpty())
+                val text=com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved)
+                assertTrue(text.contains("NOT FOR PUBLIC RELEASE"))
+                assertTrue(text.contains("120 mm"))
+            }
+            val invalid=annotation("Line").apply {
+                cosObject.setItem(key("LLE"),COSFloat(4f))
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,invalid) }
+            val overflow=annotation("Line").apply {
+                cosObject.setBoolean(key("Cap"),true)
+                contents="W".repeat(100)
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,overflow) }
         }
     }
 
