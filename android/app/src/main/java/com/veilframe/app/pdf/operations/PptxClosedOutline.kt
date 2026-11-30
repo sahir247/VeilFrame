@@ -18,6 +18,29 @@ internal object PptxClosedOutline {
             Interval((it.center-it.fraction/2)*spec.width+shift,(it.center+it.fraction/2)*spec.width+shift)
         }
     }
+    /** Each dash has caps except a continuous painted join across the
+     * closed contour seam. Distances refer to the original centerline. */
+    internal data class Cap(val distance: Float,val start: Boolean)
+    internal fun dashCaps(length: Float,dash: List<Float>): List<Cap> {
+        require(length.isFinite() && length>0f && dash.isNotEmpty() && dash.size%2==0 &&
+            dash.all { it.isFinite() && it>0f })
+        val runs=mutableListOf<Pair<Float,Float>>()
+        var at=0f;var n=0
+        while(at<length) {
+            require(n<8192) { "Closed compound dash budget exceeded" }
+            val next=minOf(length,at+dash[n%dash.size])
+            require(next>at)
+            if(n%2==0) runs.add(at to next)
+            at=next;n++
+        }
+        val seam=runs.first().first==0f && runs.last().second==length
+        return buildList {
+            for((i,r) in runs.withIndex()) {
+                if(!seam || i!=0) add(Cap(r.first,true))
+                if(!seam || i!=runs.lastIndex) add(Cap(r.second,false))
+            }
+        }
+    }
     fun draw(canvas: Canvas,path: Path,spec: PptxStrokeStyle.Spec,color: Int) {
         if(spec.width<=0f) return
         if(spec.compound=="sng" && spec.alignment=="ctr") {
@@ -33,8 +56,9 @@ internal object PptxClosedOutline {
             if(++contours>256 || !measure.isClosed || !measure.length.isFinite() || measure.length<=0f)
                 throw IOException("Inset/compound outline requires bounded closed contours")
         } while(measure.nextContour())
-        if(spec.compound!="sng" && spec.dash.isNotEmpty() && spec.cap!="flat")
-            throw IOException("Non-flat dashed compound closed outline unsupported")
+        val capped=spec.compound!="sng" && spec.dash.isNotEmpty() && spec.cap!="flat"
+        if(capped && (spec.alignment!="ctr" || spec.compound !in setOf("dbl","tri")))
+            throw IOException("Non-flat dashed asymmetric or inset compound closed outline unsupported")
         fun combine(a: Path,b: Path,op: Path.Op): Path {
             val result=Path()
             if(!result.op(a,b,op)) throw IOException("Cannot resolve closed outline ink")
@@ -43,7 +67,13 @@ internal object PptxClosedOutline {
         fun envelope(distance: Float): Path {
             if(distance<=0f) return Path()
             val out=Path()
-            val pen=spec.paint(color).apply { strokeWidth=distance*2 }
+            // Nested envelopes must share flat dash ends. Applying a round
+            // cap to each envelope then subtracting yields crescent ends,
+            // not individual caps on the actual bands.
+            val pen=spec.paint(color).apply {
+                strokeWidth=distance*2
+                if(capped) strokeCap=Paint.Cap.BUTT
+            }
             if(!pen.getFillPath(path,out)) throw IOException("Cannot expand closed outline")
             return out
         }
@@ -56,6 +86,43 @@ internal object PptxClosedOutline {
         for(band in intervals(spec)) {
             if(band.low<0) ink=combine(ink,side(abs(minOf(0f,band.high)),abs(band.low),false),Path.Op.UNION)
             if(band.high>0) ink=combine(ink,side(maxOf(0f,band.low),band.high,true),Path.Op.UNION)
+        }
+        if(capped) {
+            measure.setPath(path,false)
+            var totalCaps=0
+            val pos=FloatArray(2);val tan=FloatArray(2)
+            val caps=Path()
+            do {
+                val ends=dashCaps(measure.length,spec.dash)
+                totalCaps+=ends.size
+                require(totalCaps<=8192) { "Closed compound cap budget exceeded" }
+                for(end in ends) {
+                    if(!measure.getPosTan(end.distance,pos,tan) ||
+                        (pos+tan).any { !it.isFinite() })
+                        throw IOException("Cannot resolve closed compound cap tangent")
+                    for(band in PptxConnectorRenderer.bands(spec.compound)) {
+                        val half=band.fraction*spec.width/2
+                        val offset=band.center*spec.width
+                        val x=pos[0]-tan[1]*offset
+                        val y=pos[1]+tan[0]*offset
+                        if(spec.cap=="rnd") caps.addCircle(x,y,half,Path.Direction.CW)
+                        else {
+                            val direction=if(end.start) -1f else 1f
+                            val dx=tan[0]*half*direction;val dy=tan[1]*half*direction
+                            val nx=-tan[1]*half;val ny=tan[0]*half
+                            // Keep all cap subpaths clockwise, independent
+                            // of the direction of the contour and cap.
+                            val a=if(end.start) -1f else 1f
+                            caps.moveTo(x+nx*a,y+ny*a)
+                            caps.lineTo(x+dx+nx*a,y+dy+ny*a)
+                            caps.lineTo(x+dx-nx*a,y+dy-ny*a)
+                            caps.lineTo(x-nx*a,y-ny*a)
+                            caps.close()
+                        }
+                    }
+                }
+            } while(measure.nextContour())
+            ink=combine(ink,caps,Path.Op.UNION)
         }
         return ink
     }

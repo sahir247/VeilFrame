@@ -23,6 +23,22 @@ class PptxStrokeStyleTest {
         assertTrue(PptxStrokeStyle.parse(line("","""<a:prstDash val="solid"/>"""),2f,1f).dash.isEmpty())
     }
 
+    @Test fun centeredClosedCompoundCapsAreAdmittedAndContinuousSeamsHaveNoCaps() {
+        val spec=PptxStrokeStyle.parse(line("""w="152400" cmpd="dbl" cap="rnd" """,
+            """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
+        assertEquals("rnd",spec.cap)
+        assertEquals("dbl",spec.compound)
+        assertEquals(listOf(PptxClosedOutline.Cap(20f,false),PptxClosedOutline.Cap(40f,true)),
+            PptxClosedOutline.dashCaps(50f,listOf(20f,20f)))
+        assertEquals(listOf(PptxClosedOutline.Cap(0f,true),PptxClosedOutline.Cap(20f,false)),
+            PptxClosedOutline.dashCaps(40f,listOf(20f,20f)))
+        assertTrue(PptxClosedOutline.dashCaps(10f,listOf(20f,20f)).isEmpty())
+        assertThrows(java.io.IOException::class.java) {
+            PptxStrokeStyle.parse(line("""cmpd="thickThin" cap="rnd" """,
+                """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
+        }
+    }
+
     @Test fun refusesInvalidOrUnsupportedOutlines() {
         for(n in listOf(line("""w="-1" """,""),line("""cmpd="dbl" """,""),
             line("","""<a:custDash><a:ds d="0" sp="100000"/></a:custDash>"""),

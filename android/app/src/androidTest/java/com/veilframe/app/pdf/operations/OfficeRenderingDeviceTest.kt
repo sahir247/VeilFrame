@@ -585,6 +585,29 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun closedCompoundDashCapsPreserveBandGapsAndSingleAlpha() {
+        val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
+        try {
+            val path=android.graphics.Path().apply {
+                moveTo(20f,40f);lineTo(180f,40f);lineTo(180f,200f)
+                lineTo(20f,200f);close()
+            }
+            for(cap in listOf("flat","rnd","sq")) {
+                bitmap.eraseColor(Color.WHITE)
+                val canvas=android.graphics.Canvas(bitmap)
+                val spec=PptxStrokeStyle.Spec(18f,cap=cap,dash=listOf(40f,40f),compound="dbl")
+                PptxClosedOutline.draw(canvas,path,spec,0x80ff0000.toInt())
+                assertEquals(Color.WHITE,bitmap.getPixel(40,40))
+                assertEquals(Color.WHITE,bitmap.getPixel(75,34))
+                val tip=bitmap.getPixel(61,34)
+                if(cap=="flat") assertEquals(Color.WHITE,tip)
+                else assertTrue("Cap missing: "+cap,Color.green(tip)<200)
+                assertTrue(Color.green(bitmap.getPixel(40,34)) in 115..140)
+                assertTrue(Color.green(tip)>=115)
+            }
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun tableLinearGradientAndBackdropShadowPaintActualPixels() {
         val bitmap=Bitmap.createBitmap(220,140,Bitmap.Config.ARGB_8888)
         try {
