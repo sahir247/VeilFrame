@@ -96,7 +96,8 @@ internal object PdfAnnotationAppearance {
         }
         if(subtype=="FreeText") {
             val intent=d.getNameAsString(key("IT"))
-            if(listOf("RC","DS","DR","Rotate").any { d.containsKey(key(it)) } ||
+            if(listOf("DR","Rotate").any { d.containsKey(key(it)) } ||
+                d.containsKey(key("DS")) && !d.containsKey(key("RC")) ||
                 intent !in setOf(null,"FreeText","FreeTextCallout") ||
                 bs?.getNameAsString(key("S"),"S")=="D" || border?.size()==4)
                 reject("Unsupported rich, rotated or dashed FreeText annotation")

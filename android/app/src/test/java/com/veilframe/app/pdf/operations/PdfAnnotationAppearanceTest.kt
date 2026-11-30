@@ -164,6 +164,35 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richFreeTextPreservesExplicitStyledRunsAndRejectsConflictingContent() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,220f,80f)
+                contents="Red Bold\nItalic"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="color:#ff0000">Red </span><b>Bold</b></p><p style="text-align:right"><i>Italic</i></p></body>""")
+            }
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val ap=a.normalAppearanceStream!!
+            val fonts=ap.resources.fontNames.map { ap.resources.getFont(it).name }.toSet()
+            assertTrue(fonts.containsAll(setOf("Helvetica","Helvetica-Bold","Helvetica-Oblique")))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                val extracted=com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved)
+                assertTrue(extracted.contains("Red Bold"))
+                assertTrue(extracted.contains("Italic"))
+            }
+            val conflict=annotation("FreeText").apply {
+                contents="Different"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Original</p></body>""")
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,conflict) }
+        }
+    }
+
     @Test fun standardStampLabelsAndLineCaptionsSurviveFlatten() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

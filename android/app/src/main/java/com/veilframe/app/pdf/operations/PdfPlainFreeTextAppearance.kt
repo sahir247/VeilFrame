@@ -109,15 +109,26 @@ internal object PdfPlainFreeTextAppearance {
         val padding=maxOf(2f,width*2)
         val align=d.getInt(key("Q"),0)
         if(align !in 0..2) fail("Unsupported FreeText alignment")
-        val lines=text.replace("\r\n","\n").replace('\r','\n').split('\n')
-        val widths=lines.map {
-            try { typeface.encode(it);typeface.getStringWidth(it)*size/1000f }
-            catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
+        val default=PdfRichFreeText.Style(typeface,size,color,align)
+        val normalized=text.replace("\r\n","\n").replace('\r','\n')
+        val lines=if(d.containsKey(key("RC"))) {
+            val rich=d.getString(key("RC")) ?: fail("Unsupported FreeText rich content representation")
+            val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
+            PdfRichFreeText.parse(rich,ds,default,normalized)
+        } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
+        data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
+        val measured=lines.map { line ->
+            val widths=line.runs.map { run ->
+                try { run.style.font.encode(run.text);run.style.font.getStringWidth(run.text)*run.style.size/1000f }
+                catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
+            }
+            val styles=line.runs.map { it.style }.ifEmpty { listOf(default) }
+            Measured(line,widths,styles.maxOf { maxOf(0.8f,it.font.fontDescriptor.ascent/1000f)*it.size },
+                styles.maxOf { maxOf(0.25f,-it.font.fontDescriptor.descent/1000f)*it.size })
         }
-        val ascent=maxOf(0.8f,typeface.fontDescriptor.ascent/1000f)*size
-        val descent=maxOf(0.25f,-typeface.fontDescriptor.descent/1000f)*size
-        val step=maxOf(1.2f*size,ascent+descent)
-        if(widths.any { it>boxW-2*padding } || ascent+descent+(lines.size-1)*step>boxH-2*padding)
+        val heights=measured.map { maxOf(it.ascent+it.descent,
+            1.2f*(it.line.runs.maxOfOrNull { run -> run.style.size } ?: size)) }
+        if(measured.any { it.widths.sum()>boxW-2*padding } || heights.sum()>boxH-2*padding)
             fail("FreeText contents exceed the visible box; refusing to clip")
         val appearance=PDAppearanceStream(document).apply {
             resources=PDResources()
@@ -163,12 +174,19 @@ internal object PdfPlainFreeTextAppearance {
                 ink(color,true);cs.setLineWidth(width)
                 cs.addRect(boxX+width/2,boxY+width/2,boxW-width,boxH-width);cs.stroke()
             }
-            ink(color,false)
-            for((i,line) in lines.withIndex()) {
-                if(line.isEmpty()) continue
-                val x=boxX+when(align) { 1 -> (boxW-widths[i])/2;2 -> boxW-padding-widths[i];else -> padding }
-                cs.beginText();cs.setFont(typeface,size)
-                cs.newLineAtOffset(x,boxY+boxH-padding-ascent-i*step);cs.showText(line);cs.endText()
+            var top=boxY+boxH-padding
+            for((i,m) in measured.withIndex()) {
+                val total=m.widths.sum()
+                var x=boxX+when(m.line.align) { 1 -> (boxW-total)/2;2 -> boxW-padding-total;else -> padding }
+                for((j,run) in m.line.runs.withIndex()) {
+                    if(run.text.isNotEmpty()) {
+                        ink(run.style.color,false)
+                        cs.beginText();cs.setFont(run.style.font,run.style.size)
+                        cs.newLineAtOffset(x,top-m.ascent);cs.showText(run.text);cs.endText()
+                    }
+                    x+=m.widths[j]
+                }
+                top-=heights[i]
             }
         }
         annotation.appearance=PDAppearanceDictionary().apply { setNormalAppearance(appearance) }
