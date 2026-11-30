@@ -707,6 +707,22 @@ class OpenXmlDocumentParserTest {
         } finally { input.delete() }
     }
     @Test
+    fun conditionalReferenceRulesUseSavedNumericValuesIncludingLaterRowsAndBlankTargets() {
+        val workbook="""<workbook><sheets><sheet name="CF" sheetId="1"/></sheets></workbook>"""
+        val styles="""<styleSheet><cellXfs><xf numFmtId="0"/></cellXfs><dxfs><dxf><font><b/></font></dxf></dxfs></styleSheet>"""
+        val sheet="""<worksheet><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1" t="inlineStr"><is><t>first</t></is></c><c r="D1"><v>0</v></c></row><row r="2"><c r="A2"><v>8</v></c><c r="B2" t="inlineStr"><is><t>second</t></is></c></row><row r="3"><c r="D3"><v>5</v></c></row></sheetData><conditionalFormatting sqref="B1:C2"><cfRule type="expression" priority="1" dxfId="0"><formula>${'$'}A1&gt;${'$'}D${'$'}3</formula></cfRule></conditionalFormatting></worksheet>"""
+        val input=createZipFile(mapOf("xl/workbook.xml" to workbook,"xl/styles.xml" to styles,"xl/worksheets/sheet1.xml" to sheet))
+        try {
+            val parsed=OpenXmlDocumentParser.parseXlsx(input).sheets.single()
+            assertEquals(0,parsed.unsupportedConditionalRules)
+            assertFalse(parsed.styles.at(0,1).bold)
+            assertFalse(parsed.styles.at(0,2).bold)
+            assertTrue(parsed.styles.at(1,1).bold)
+            assertTrue(parsed.styles.at(1,2).bold)
+        } finally { input.delete() }
+    }
+
+    @Test
     fun blankConditionalRangesHaveBoundedEvaluationCost() {
         val wb = """<workbook><sheets><sheet name="CFBudget" sheetId="1"/></sheets></workbook>"""
         val manyRules = (1..160).joinToString("") { priority ->

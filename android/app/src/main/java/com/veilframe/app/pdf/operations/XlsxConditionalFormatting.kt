@@ -203,23 +203,29 @@ internal object XlsxConditionalFormatting {
     }
 
     sealed class Expression {
-        abstract fun matches(row: Int, column: Int, raw: BigDecimal?): Boolean
+        open val needsLookup: Boolean get()=false
+        abstract fun evaluate(row: Int,column: Int,raw: BigDecimal?,
+            lookup: (Int,Int)->BigDecimal?): Boolean?
+        fun matches(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal? = { _,_->null }): Boolean =
+            evaluate(row,column,raw,lookup)==true
         data class Modulo(val rows: Boolean, val divisor: Int, val remainder: Int,
             val inverted: Boolean) : Expression() {
-            override fun matches(row: Int, column: Int, raw: BigDecimal?): Boolean {
+            override fun evaluate(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): Boolean? {
                 val value = if (rows) row + 1 else column + 1
                 val matches = value % divisor == remainder
                 return if (inverted) !matches else matches
             }
         }
         data class BooleanChain(val all: Boolean, val terms: List<Expression>) : Expression() {
-            override fun matches(row: Int, column: Int, raw: BigDecimal?): Boolean =
-                if (all) terms.all { it.matches(row, column, raw) }
-                else terms.any { it.matches(row, column, raw) }
+            override val needsLookup get()=terms.any { it.needsLookup }
+            override fun evaluate(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): Boolean? {
+                val values=terms.map { it.evaluate(row,column,raw,lookup) ?: return null }
+                return if(all) values.all { it } else values.any { it }
+            }
         }
         data class CurrentCell(val operator: String, val operand: BigDecimal) : Expression() {
-            override fun matches(row: Int, column: Int, raw: BigDecimal?): Boolean {
-                val compare = raw?.compareTo(operand) ?: return false
+            override fun evaluate(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): Boolean? {
+                val compare = raw?.compareTo(operand) ?: return null
                 return when (operator) {
                     "=" -> compare == 0
                     "<>" -> compare != 0
@@ -231,11 +237,33 @@ internal object XlsxConditionalFormatting {
                 }
             }
         }
+        data class Ref(val row: Int,val col: Int,val fixedRow: Boolean,val fixedCol: Boolean,
+            val anchorRow: Int,val anchorCol: Int) {
+            fun value(r: Int,c: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): BigDecimal? {
+                val targetRow=if(fixedRow) row else row+r-anchorRow
+                val targetCol=if(fixedCol) col else col+c-anchorCol
+                if(targetRow !in 0..1048575 || targetCol !in 0..16383) return null
+                return if(targetRow==r && targetCol==c) raw else lookup(targetRow,targetCol)
+            }
+        }
+        data class ReferenceComparison(val left: Ref,val operator: String,val constant: BigDecimal?,
+            val right: Ref?): Expression() {
+            override val needsLookup get()=true
+            override fun evaluate(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): Boolean? {
+                val a=left.value(row,column,raw,lookup) ?: return null
+                val b=constant ?: right?.value(row,column,raw,lookup) ?: return null
+                val cmp=a.compareTo(b)
+                return when(operator) {
+                    "=" -> cmp==0;"<>" -> cmp!=0;">" -> cmp>0;">=" -> cmp>=0;"<" -> cmp<0;"<=" -> cmp<=0
+                    else -> null
+                }
+            }
+        }
     }
 
     /**
-     * Deliberately no general formula evaluator, external references, volatile
-     * functions, or absolute references. Expressions cover only explicit cells.
+     * Bounded numeric same-sheet references only; no recalc, external links,
+     * volatile functions, ranges or implicit coercion of missing/error values.
      */
     fun expression(source: String, ranges: List<OpenXmlDocumentParser.CellRangeAddress>): Expression? {
         if (source.length > 128 || ranges.size != 1) return null
@@ -283,15 +311,22 @@ internal object XlsxConditionalFormatting {
             return Expression.Modulo(modulo.groupValues[1].equals("ROW",true),divisor,remainder,
                 modulo.groupValues[3] == "<>")
         }
-        val comparison = Regex("""(?i)([A-Z]{1,3})([1-9][0-9]{0,6})(>=|<=|<>|>|<|=)(-?[0-9]+(?:\.[0-9]+)?)""")
-            .matchEntire(text) ?: return null
-        val row = comparison.groupValues[2].toIntOrNull() ?: return null
-        if (row != ranges[0].firstRow + 1) return null
-        val col = runCatching { OpenXmlDocumentParser.colRefToIndex(comparison.groupValues[1] + "1") }.getOrNull()
-            ?: return null
-        if (col != ranges[0].firstCol) return null
-        val operand = number(comparison.groupValues[4]) ?: return null
-        return Expression.CurrentCell(comparison.groupValues[3], operand)
+        val address="""(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})"""
+        val comparison=Regex("(?i)"+address+"(>=|<=|<>|>|<|=)(.+)").matchEntire(text) ?: return null
+        fun ref(m: MatchResult,offset: Int): Expression.Ref? {
+            val r=m.groupValues[offset+3].toIntOrNull()?.minus(1) ?: return null
+            val c=runCatching { OpenXmlDocumentParser.colRefToIndex(m.groupValues[offset+1]+"1") }.getOrNull() ?: return null
+            if(r !in 0..1048575 || c !in 0..16383) return null
+            return Expression.Ref(r,c,m.groupValues[offset+2].isNotEmpty(),m.groupValues[offset].isNotEmpty(),
+                ranges[0].firstRow,ranges[0].firstCol)
+        }
+        val left=ref(comparison,1) ?: return null
+        val operand=number(comparison.groupValues[6])
+        val right=if(operand==null) Regex("(?i)"+address).matchEntire(comparison.groupValues[6])
+            ?.let { ref(it,1) } ?: return null else null
+        if(operand!=null && !left.fixedRow && !left.fixedCol && left.row==left.anchorRow && left.col==left.anchorCol)
+            return Expression.CurrentCell(comparison.groupValues[5],operand)
+        return Expression.ReferenceComparison(left,comparison.groupValues[5],operand,right)
     }
 
     val operators = setOf("equal", "notEqual", "greaterThan", "greaterThanOrEqual",
@@ -301,7 +336,8 @@ internal object XlsxConditionalFormatting {
         value.toBigDecimalOrNull()?.takeIf { it.scale() in -400..400 && it.precision() <= 128 } else null
 
     fun apply(base: XlsxCellStyle, row: Int, col: Int, raw: BigDecimal?, rules: List<Rule>,
-        textValue: String? = null, scaleExtents: Map<Int, NumericExtent> = emptyMap()): XlsxCellStyle {
+        textValue: String? = null, scaleExtents: Map<Int, NumericExtent> = emptyMap(),
+        lookup: (Int,Int)->BigDecimal? = { _,_->null }): XlsxCellStyle {
         var bold: Boolean? = null
         var italic: Boolean? = null
         var text: Int? = null
@@ -346,7 +382,7 @@ internal object XlsxConditionalFormatting {
             }
             val expression = rule.expression
             if (expression != null) {
-                if (!expression.matches(row,col,raw)) continue
+                if (!expression.matches(row,col,raw,lookup)) continue
                 if (bold == null) bold = delta.bold
                 if (italic == null) italic = delta.italic
                 if (text == null) text = delta.textRgb

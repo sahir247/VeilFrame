@@ -1815,7 +1815,11 @@ object OpenXmlDocumentParser {
         val percentileBuckets = mutableMapOf<Int, MutableList<java.math.BigDecimal>>()
         var percentileSamples = 0
         val scaleExtents = mutableMapOf<Int, XlsxConditionalFormatting.NumericExtent>()
-        data class DeferredNumeric(val row: Int, val col: Int, val style: Int, val raw: java.math.BigDecimal)
+        val referenceRules=conditional.filter { it.expression?.needsLookup==true }
+        val numericValues=mutableMapOf<Long,java.math.BigDecimal>()
+        fun coordinate(r: Int,c: Int)=r.toLong()*16384+c
+        fun lookup(r: Int,c: Int)=numericValues[coordinate(r,c)]
+        data class DeferredNumeric(val row: Int, val col: Int, val style: Int, val raw: java.math.BigDecimal?,val text: String?)
         val deferredNumeric = mutableListOf<DeferredNumeric>()
         fun internStyle(baseIndex: Int, applied: XlsxCellStyle): Int {
             if (applied == styleTable.visuals[baseIndex]) return baseIndex
@@ -1955,18 +1959,23 @@ object OpenXmlDocumentParser {
                     while (existingCells.size <= targetCol) existingCells.add("")
                     existingCells[targetCol] = cellVal
                     var visualIndex = style
-                    if (rawNumeric != null || rawText != null) {
+                    val r = targetRow - 1
+                    if(referenceRules.isNotEmpty() && rawNumeric!=null) {
+                        require(numericValues.size<200_000) { "Conditional reference cache exceeds budget" }
+                        numericValues[coordinate(r,targetCol)]=rawNumeric
+                    }
+                    val needsReference=referenceRules.any { rule -> rule.ranges.any { it.contains(r,targetCol) } }
+                    if (rawNumeric != null || rawText != null || needsReference) {
                         conditionalChecks += conditionalCost
                         require(conditionalChecks <= 8_000_000L) { "Conditional formatting evaluation exceeds budget" }
-                        val r = targetRow - 1
-                        if (rawNumeric != null && scaleRules.any { rule -> rule.ranges.any { it.contains(r, targetCol) } }) {
+                        if (needsReference || rawNumeric != null && scaleRules.any { rule -> rule.ranges.any { it.contains(r, targetCol) } }) {
                             // A scale needs the complete raw range, including later rows.
                             conditionalChecks += conditionalCost
                             require(conditionalChecks <= 8_000_000L && deferredNumeric.size < 200_000) {
                                 "Conditional visual evaluation exceeds budget"
                             }
-                            deferredNumeric.add(DeferredNumeric(r, targetCol, style, rawNumeric))
-                            for (rule in scaleRules) if (rule.ranges.any { it.contains(r, targetCol) }) {
+                            deferredNumeric.add(DeferredNumeric(r, targetCol, style, rawNumeric,rawText))
+                            if(rawNumeric!=null) for (rule in scaleRules) if (rule.ranges.any { it.contains(r, targetCol) }) {
                                 scaleExtents[rule.priority] = scaleExtents[rule.priority]?.include(rawNumeric)
                                     ?: XlsxConditionalFormatting.NumericExtent(rawNumeric, rawNumeric)
                                 if (rule in percentileRules) {
@@ -2009,7 +2018,7 @@ object OpenXmlDocumentParser {
         for (cell in deferredNumeric) {
             val base = styleTable.visuals[cell.style]
             val applied = XlsxConditionalFormatting.apply(base, cell.row, cell.col, cell.raw, conditional,
-                scaleExtents = scaleExtents)
+                textValue=cell.text,scaleExtents = scaleExtents,lookup=::lookup)
             val code = internStyle(cell.style, applied)
             if (code == 0 && cell.row !in styledRows) continue
             val prior = styledRows[cell.row]
@@ -2065,9 +2074,9 @@ object OpenXmlDocumentParser {
                 conditionalChecks += visited * costPerCell
                 for (r in firstRow..lastRow) for (c in firstCol..lastCol) {
                     if (occupied[r+1]?.contains(c) == true) continue
-                    if (rule.expression?.matches(r,c,null) != true) continue
+                    if (rule.expression?.matches(r,c,null,::lookup) != true) continue
                     val applied = XlsxConditionalFormatting.apply(styleTable.visuals[0],
-                        r,c,null,conditional,scaleExtents=scaleExtents)
+                        r,c,null,conditional,scaleExtents=scaleExtents,lookup=::lookup)
                     val code = internStyle(0,applied)
                     if (code == 0) continue
                     val prior = styledRows[r]
