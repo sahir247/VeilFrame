@@ -28,9 +28,9 @@ class PptxStrokeStyleTest {
             """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
         assertEquals("rnd",spec.cap)
         assertEquals("dbl",spec.compound)
-        assertEquals(listOf(PptxClosedOutline.Cap(20f,false),PptxClosedOutline.Cap(40f,true)),
+        assertEquals(listOf(PptxClosedOutline.Cap(20f,false,20f),PptxClosedOutline.Cap(40f,true,10f)),
             PptxClosedOutline.dashCaps(50f,listOf(20f,20f)))
-        assertEquals(listOf(PptxClosedOutline.Cap(0f,true),PptxClosedOutline.Cap(20f,false)),
+        assertEquals(listOf(PptxClosedOutline.Cap(0f,true,20f),PptxClosedOutline.Cap(20f,false,20f)),
             PptxClosedOutline.dashCaps(40f,listOf(20f,20f)))
         assertTrue(PptxClosedOutline.dashCaps(10f,listOf(20f,20f)).isEmpty())
         val asym=PptxStrokeStyle.parse(line("""cmpd="thickThin" cap="rnd" algn="in" """,

@@ -20,7 +20,7 @@ internal object PptxClosedOutline {
     }
     /** Each dash has caps except a continuous painted join across the
      * closed contour seam. Distances refer to the original centerline. */
-    internal data class Cap(val distance: Float,val start: Boolean)
+    internal data class Cap(val distance: Float,val start: Boolean,val runLength: Float=0f)
     internal fun dashCaps(length: Float,dash: List<Float>): List<Cap> {
         require(length.isFinite() && length>0f && dash.isNotEmpty() && dash.size%2==0 &&
             dash.all { it.isFinite() && it>0f })
@@ -36,8 +36,8 @@ internal object PptxClosedOutline {
         val seam=runs.first().first==0f && runs.last().second==length
         return buildList {
             for((i,r) in runs.withIndex()) {
-                if(!seam || i!=0) add(Cap(r.first,true))
-                if(!seam || i!=runs.lastIndex) add(Cap(r.second,false))
+                if(!seam || i!=0) add(Cap(r.first,true,r.second-r.first))
+                if(!seam || i!=runs.lastIndex) add(Cap(r.second,false,r.second-r.first))
             }
         }
     }
@@ -89,7 +89,7 @@ internal object PptxClosedOutline {
         if(capped) {
             measure.setPath(path,false)
             var totalCaps=0
-            val pos=FloatArray(2);val tan=FloatArray(2)
+            val pos=FloatArray(2);val tan=FloatArray(2);val probePos=FloatArray(2)
             val caps=Path()
             val bands=intervals(spec)
             val symmetric=spec.alignment=="ctr" && spec.compound in setOf("dbl","tri")
@@ -104,7 +104,7 @@ internal object PptxClosedOutline {
                     fun classify(sign: Float): Int {
                         require(++probes<=65536) { "Closed outline normal probe budget exceeded" }
                         val probe=Path().apply {
-                            addCircle(pos[0]-tan[1]*step*sign,pos[1]+tan[0]*step*sign,
+                            addCircle(probePos[0]-tan[1]*step*sign,probePos[1]+tan[0]*step*sign,
                                 step/8,Path.Direction.CW)
                         }
                         if(combine(probe,path,Path.Op.DIFFERENCE).isEmpty) return 1
@@ -122,8 +122,12 @@ internal object PptxClosedOutline {
                 totalCaps+=ends.size
                 require(totalCaps<=8192) { "Closed compound cap budget exceeded" }
                 for(end in ends) {
-                    if(!measure.getPosTan(end.distance,pos,tan) ||
-                        (pos+tan).any { !it.isFinite() })
+                    // At a corner, sample just inside the painted run rather
+                    // than using the tangent of the next unpainted segment.
+                    val step=minOf(0.5f,end.runLength/4)
+                    val at=(end.distance+if(end.start) step else -step).coerceIn(0f,measure.length)
+                    if(!measure.getPosTan(end.distance,pos,null) ||
+                        !measure.getPosTan(at,probePos,tan) || (pos+tan+probePos).any { !it.isFinite() })
                         throw IOException("Cannot resolve closed compound cap tangent")
                     val inwardSign=if(symmetric) 1f else inward()
                     for(band in bands) {

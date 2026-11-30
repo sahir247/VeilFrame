@@ -585,18 +585,54 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun doughnutPdfRetainsUnderlyingPageInkInTheHole() {
+        val directory=runDirectory("doughnut-hole")
+        val saved=java.io.File(directory,"ring.pdf")
+        if(!PDFBoxResourceLoader.isReady()) PDFBoxResourceLoader.init(context)
+        com.tom_roush.pdfbox.pdmodel.PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(200f,200f))
+            doc.addPage(page)
+            com.tom_roush.pdfbox.pdmodel.PDPageContentStream(doc,page).use { cs ->
+                cs.setNonStrokingColor(0,255,255)
+                cs.addRect(0f,0f,200f,200f);cs.fill()
+                XlsxPieChartPainter.drawStyled(cs,listOf(1.0),100f,100f,80f,{},
+                    listOf(XlsxCachedChart.Ink(0xff0000)),listOf(null),0,50,listOf(0))
+            }
+            doc.save(saved)
+        }
+        ParcelFileDescriptor.open(saved,ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                renderer.openPage(0).use { page ->
+                    val bitmap=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+                    try {
+                        page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        assertEquals(Color.CYAN,bitmap.getPixel(100,100))
+                        assertEquals(Color.RED,bitmap.getPixel(160,100))
+                        assertEquals(Color.CYAN,bitmap.getPixel(195,100))
+                    } finally { bitmap.recycle() }
+                }
+            }
+        }
+    }
+
     @Test fun insetCompoundCapsStayInsideBothWindingDirections() {
         val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
         try {
             for(direction in listOf(android.graphics.Path.Direction.CW,android.graphics.Path.Direction.CCW)) {
                 bitmap.eraseColor(Color.WHITE)
-                val path=android.graphics.Path().apply { addRect(20f,40f,180f,200f,direction) }
+                val cw=direction==android.graphics.Path.Direction.CW
+                val path=android.graphics.Path().apply {
+                    if(cw) { moveTo(20f,40f);lineTo(180f,40f);lineTo(180f,200f);lineTo(20f,200f) }
+                    else { moveTo(180f,40f);lineTo(20f,40f);lineTo(20f,200f);lineTo(180f,200f) }
+                    close()
+                }
                 val spec=PptxStrokeStyle.Spec(18f,cap="rnd",dash=listOf(40f,40f),compound="dbl",alignment="in")
                 PptxClosedOutline.draw(android.graphics.Canvas(bitmap),path,spec,Color.RED)
-                assertEquals(Color.WHITE,bitmap.getPixel(40,37))
-                assertEquals(Color.WHITE,bitmap.getPixel(40,49))
-                assertEquals(Color.RED,bitmap.getPixel(40,43))
-                assertEquals(Color.RED,bitmap.getPixel(40,55))
+                val x=if(cw) 40 else 160
+                assertEquals(Color.WHITE,bitmap.getPixel(x,37))
+                assertEquals(Color.WHITE,bitmap.getPixel(x,49))
+                assertEquals(Color.RED,bitmap.getPixel(x,43))
+                assertEquals(Color.RED,bitmap.getPixel(x,55))
             }
         } finally { bitmap.recycle() }
     }
