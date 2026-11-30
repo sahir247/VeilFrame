@@ -22,8 +22,12 @@ internal object PptxTablePaint {
         data class Linear(val stops: List<Stop>,val angle: Int,val scaled: Boolean): Fill() {
             override val opaque get()=stops.all { (it.color ushr 24)==255 }
         }
+        data class PathGradient(val stops: List<Stop>,val kind: String,val focus: Focus): Fill() {
+            override val opaque get()=stops.all { (it.color ushr 24)==255 }
+        }
     }
     data class Stop(val fraction: Float,val color: Int)
+    data class Focus(val left: Float,val top: Float,val right: Float,val bottom: Float)
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
@@ -47,13 +51,15 @@ internal object PptxTablePaint {
     }
     fun parse(n: Node,theme: (String)->Int?,placeholder: Int?=null): Fill? {
         if(n.localName!="gradFill") return PptxTableStyle.solid(n,theme,placeholder)?.let { Fill.Solid(it) }
-        if(children(n).any { it.localName !in setOf("gsLst","lin","tileRect") } ||
+        if(children(n).any { it.localName !in setOf("gsLst","lin","path","tileRect") } ||
             attr(n,"flip") !in setOf(null,"none") || !flag(attr(n,"rotWithShape"),true))
             throw IOException("Unsupported table gradient transform or path")
         val tile=one(n,"tileRect")
         if(listOf("l","t","r","b").any { attr(tile,it)?.let { raw -> percentage(raw)!=0.0 }==true })
             throw IOException("Nontrivial table gradient tile unsupported")
-        val lin=one(n,"lin") ?: throw IOException("Missing table linear gradient")
+        val lin=one(n,"lin")
+        val path=one(n,"path")
+        require((lin==null)!=(path==null)) { "Missing or ambiguous table gradient geometry" }
         val stops=children(one(n,"gsLst")).map { stop ->
             require(stop.localName=="gs")
             val pos=percentage(attr(stop,"pos"))
@@ -62,7 +68,21 @@ internal object PptxTablePaint {
             Stop(pos.toFloat(),PptxTableStyle.colorNode(c,theme,placeholder))
         }
         require(stops.size in 2..64 && stops.zipWithNext().all { (a,b)->a.fraction<b.fraction })
-        return Fill.Linear(stops,angle(attr(lin,"ang")),flag(attr(lin,"scaled"),true))
+        if(lin!=null) return Fill.Linear(stops,angle(attr(lin,"ang")),flag(attr(lin,"scaled"),true))
+        val kind=attr(path,"path") ?: throw IOException("Missing path gradient type")
+        require(kind in setOf("rect","shape","circle")) { "Unsupported path gradient" }
+        val focus=one(path,"fillToRect")
+        if(children(path).any { it.localName!="fillToRect" }) throw IOException("Unknown path gradient property")
+        fun inset(key: String): Float {
+            val v=attr(focus,key)?.let(::percentage) ?: 0.0
+            require(v in 0.0..1.0) { "Unsupported path gradient outset" }
+            return v.toFloat()
+        }
+        val box=Focus(inset("l"),inset("t"),1f-inset("r"),1f-inset("b"))
+        require(box.left<=box.right && box.top<=box.bottom) { "Inverted gradient focus rectangle" }
+        if(kind=="circle" && box!=Focus(.5f,.5f,.5f,.5f))
+            throw IOException("Off-center or extended circular gradient unsupported")
+        return Fill.PathGradient(stops,kind,box)
     }
 
     // The projection of the rectangle onto the gradient direction defines
@@ -115,6 +135,59 @@ internal object PptxTablePaint {
         return Shadow(size("blurRad"),(cos(dir)*distance).toFloat(),(sin(dir)*distance).toFloat(),color)
     }
 
+    /** Rectangular path distance from the focus rectangle, normalized to
+     * the individual outer edges. A rectangular table's shape gradient
+     * uses the same perimeter. */
+    internal fun pathFraction(x: Float,y: Float,f: Focus): Float {
+        fun side(v: Float,a: Float,b: Float): Float=when {
+            v<a -> if(a==0f) 0f else (a-v)/a
+            v>b -> if(b==1f) 0f else (v-b)/(1f-b)
+            else -> 0f
+        }
+        return maxOf(side(x,f.left,f.right),side(y,f.top,f.bottom)).coerceIn(0f,1f)
+    }
+    internal fun colorAt(stops: List<Stop>,fraction: Float): Int {
+        if(fraction<=stops.first().fraction) return stops.first().color
+        if(fraction>=stops.last().fraction) return stops.last().color
+        val right=stops.indexOfFirst { it.fraction>=fraction }
+        val a=stops[right-1];val b=stops[right]
+        val p=(fraction-a.fraction)/(b.fraction-a.fraction)
+        fun channel(shift: Int): Int {
+            val low=(a.color ushr shift) and 255
+            val high=(b.color ushr shift) and 255
+            return kotlin.math.round(low+(high-low)*p).toInt().coerceIn(0,255)
+        }
+        return (channel(24) shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
+    private fun drawPathGradient(canvas: Canvas,bounds: RectF,fill: Fill.PathGradient) {
+        if(fill.kind=="circle") {
+            // Native elliptical radial shader in normalized local coordinates.
+            val shader=android.graphics.RadialGradient(0f,0f,1f,fill.stops.map { it.color }.toIntArray(),
+                fill.stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+            shader.setLocalMatrix(android.graphics.Matrix().apply {
+                setScale(bounds.width()/2,bounds.height()/2)
+                postTranslate(bounds.centerX(),bounds.centerY())
+            })
+            canvas.drawRect(bounds,Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader=shader })
+            return
+        }
+        // Rasterize the rectangular distance field once, rather than
+        // compositing four overlapping translucent trapezoids. Bound memory
+        // and resample on the output canvas for large table regions.
+        val w=kotlin.math.ceil(bounds.width().toDouble()).toInt().coerceIn(2,1024)
+        val h=kotlin.math.ceil(bounds.height().toDouble()).toInt().coerceIn(2,1024)
+        val lut=IntArray(4097) { colorAt(fill.stops,it/4096f) }
+        val pixels=IntArray(w*h)
+        for(y in 0 until h) for(x in 0 until w) {
+            val f=pathFraction((x+.5f)/w,(y+.5f)/h,fill.focus)
+            pixels[y*w+x]=lut[kotlin.math.round(f*4096).toInt().coerceIn(0,4096)]
+        }
+        val bitmap=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            canvas.drawBitmap(bitmap,null,bounds,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+        } finally { bitmap.recycle() }
+    }
+
     fun draw(canvas: Canvas,bounds: RectF,fill: Fill,shadow: Shadow?=null) {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         if(shadow!=null) {
@@ -133,6 +206,7 @@ internal object PptxTablePaint {
         }
         when(fill) {
             is Fill.Solid -> paint.color=fill.color
+            is Fill.PathGradient -> { drawPathGradient(canvas,bounds,fill);return }
             is Fill.Linear -> {
                 paint.color=0xff000000.toInt()
                 val e=endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),fill.angle,fill.scaled)

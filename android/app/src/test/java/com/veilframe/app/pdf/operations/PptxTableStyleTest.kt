@@ -83,6 +83,16 @@ class PptxTableStyleTest {
         assertEquals("left",PptxTableStyle.borderRole("lastCol","lnL",0,0,3,4,f))
     }
 
+    @Test fun rectangularPathGradientUsesSavedFocusAndStops() {
+        val gradient=xml("""<a:gradFill xmlns:a="$a"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:path path="rect"><a:fillToRect l="25000" t="25000" r="25000" b="0"/></a:path></a:gradFill>""")
+        val fill=PptxTablePaint.parse(gradient,{null}) as PptxTablePaint.Fill.PathGradient
+        assertEquals(PptxTablePaint.Focus(.25f,.25f,.75f,1f),fill.focus)
+        assertEquals(0f,PptxTablePaint.pathFraction(.5f,.8f,fill.focus),0.001f)
+        assertEquals(.5f,PptxTablePaint.pathFraction(.125f,.5f,fill.focus),0.001f)
+        assertEquals(1f,PptxTablePaint.pathFraction(.5f,0f,fill.focus),0.001f)
+        assertEquals(0xff800080.toInt(),PptxTablePaint.colorAt(fill.stops,.5f))
+    }
+
     @Test fun linearGradientPreservesStopsThemeSaturationAndScaledDirection() {
         val gradient=xml("""<a:gradFill xmlns:a="$a"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="0"/></a:schemeClr></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="2700000" scaled="1"/><a:tileRect/></a:gradFill>""")
         val fill=PptxTablePaint.parse(gradient,{ null },0xff804020.toInt()) as PptxTablePaint.Fill.Linear

@@ -608,6 +608,25 @@ class OfficeRenderingDeviceTest {
         } finally { bitmap.recycle() }
     }
 
+    @Test fun tablePathGradientUsesFocusAndDistinctRectangularAndCircularContours() {
+        val bitmap=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=android.graphics.Canvas(bitmap)
+            val bounds=android.graphics.RectF(0f,0f,200f,200f)
+            val stops=listOf(PptxTablePaint.Stop(0f,Color.RED),PptxTablePaint.Stop(1f,Color.BLUE))
+            val focus=PptxTablePaint.Focus(.5f,.5f,.5f,.5f)
+            for(kind in listOf("rect","shape","circle")) {
+                bitmap.eraseColor(Color.WHITE)
+                PptxTablePaint.draw(canvas,bounds,PptxTablePaint.Fill.PathGradient(stops,kind,focus))
+                assertTrue(Color.red(bitmap.getPixel(100,100))>245)
+                assertTrue(Color.blue(bitmap.getPixel(5,100))>235)
+                val a=bitmap.getPixel(150,100);val b=bitmap.getPixel(150,150)
+                if(kind=="circle") assertTrue(Color.blue(b)>Color.blue(a)+30)
+                else assertTrue(kotlin.math.abs(Color.blue(b)-Color.blue(a))<5)
+            }
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun tableLinearGradientAndBackdropShadowPaintActualPixels() {
         val bitmap=Bitmap.createBitmap(220,140,Bitmap.Config.ARGB_8888)
         try {

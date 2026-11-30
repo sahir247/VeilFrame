@@ -269,8 +269,8 @@ internal object XlsxConditionalFormatting {
         if (source.length > 128 || ranges.size != 1) return null
         val text = source.trim().removePrefix("=").replace(Regex("\\s+"),"")
         // Only bounded AND/OR over already supported, independently validated
-        // same-cell comparisons and deterministic ROW/COLUMN bands. No cross-
-        // cell lookup, general Excel evaluator or short-circuit side effects.
+        // numeric same-sheet comparisons and deterministic ROW/COLUMN bands.
+        // No general Excel evaluator or short-circuit side effects.
         val conjunction = when {
             text.startsWith("AND(", ignoreCase = true) && text.endsWith(")") -> true
             text.startsWith("OR(", ignoreCase = true) && text.endsWith(")") -> false
