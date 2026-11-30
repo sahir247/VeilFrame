@@ -204,6 +204,7 @@ internal object XlsxConditionalFormatting {
 
     sealed class Expression {
         open val needsLookup: Boolean get()=false
+        open val cost: Int get()=1
         abstract fun evaluate(row: Int,column: Int,raw: BigDecimal?,
             lookup: (Int,Int)->BigDecimal?): Boolean?
         fun matches(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal? = { _,_->null }): Boolean =
@@ -246,6 +247,12 @@ internal object XlsxConditionalFormatting {
                 return if(targetRow==r && targetCol==c) raw else lookup(targetRow,targetCol)
             }
         }
+        data class Formula(val ast: XlsxConditionalFormula.Expression): Expression() {
+            override val needsLookup get()=ast.needsLookup
+            override val cost get()=ast.cost
+            override fun evaluate(row: Int,column: Int,raw: BigDecimal?,lookup: (Int,Int)->BigDecimal?): Boolean? =
+                ast.evaluate(XlsxConditionalFormula.Context(row,column,raw,lookup))?.let { it.signum()!=0 }
+        }
         data class ReferenceComparison(val left: Ref,val operator: String,val constant: BigDecimal?,
             val right: Ref?): Expression() {
             override val needsLookup get()=true
@@ -262,71 +269,24 @@ internal object XlsxConditionalFormatting {
     }
 
     /**
-     * Bounded numeric same-sheet references only; no recalc, external links,
-     * volatile functions, ranges or implicit coercion of missing/error values.
+     * Bounded deterministic numeric expressions over same-sheet saved values;
+     * no workbook recalculation, external links, volatile functions or implicit
+     * coercion of missing/error values.
      */
     fun expression(source: String, ranges: List<OpenXmlDocumentParser.CellRangeAddress>): Expression? {
-        if (source.length > 128 || ranges.size != 1) return null
-        val text = source.trim().removePrefix("=").replace(Regex("\\s+"),"")
-        // Only bounded AND/OR over already supported, independently validated
-        // numeric same-sheet comparisons and deterministic ROW/COLUMN bands.
-        // No general Excel evaluator or short-circuit side effects.
-        val conjunction = when {
-            text.startsWith("AND(", ignoreCase = true) && text.endsWith(")") -> true
-            text.startsWith("OR(", ignoreCase = true) && text.endsWith(")") -> false
-            else -> null
-        }
-        if (conjunction != null) {
-            val body = text.substring(if (conjunction) 4 else 3, text.length - 1)
-            val terms = mutableListOf<String>()
-            var depth = 0
-            var start = 0
-            for ((index, char) in body.withIndex()) {
-                when (char) {
-                    '(' -> depth++
-                    ')' -> if (--depth < 0) return null
-                    ',' -> if (depth == 0) {
-                        terms.add(body.substring(start,index))
-                        start = index + 1
-                        if (terms.size > 3) return null
-                    }
-                }
-            }
-            if (depth != 0) return null
-            terms.add(body.substring(start))
-            if (terms.size !in 2..4 || terms.any { it.isBlank() }) return null
-            val atoms = terms.map { term ->
-                val atom = expression(term, ranges) ?: return null
-                if (atom is Expression.BooleanChain) return null // no nested Boolean grammar
-                atom
-            }
-            return Expression.BooleanChain(conjunction, atoms)
-        }
-        val modulo = Regex("""(?i)MOD\((ROW|COLUMN)\(\),([1-9][0-9]{0,2})\)(=|<>)([0-9]{1,3})""")
-            .matchEntire(text)
-        if (modulo != null) {
-            val divisor = modulo.groupValues[2].toInt()
-            val remainder = modulo.groupValues[4].toInt()
-            if (remainder >= divisor) return null
+        if(source.length>256 || ranges.size!=1) return null
+        // Preserve the cheap row/column-band fast path for large sheets.
+        val text=source.trim().removePrefix("=")
+        val modulo=Regex("""(?i)MOD\((ROW|COLUMN)\(\),([1-9][0-9]{0,2})\)(=|<>)([0-9]{1,3})""").matchEntire(text)
+        if(modulo!=null) {
+            val divisor=modulo.groupValues[2].toInt()
+            val remainder=modulo.groupValues[4].toInt()
             return Expression.Modulo(modulo.groupValues[1].equals("ROW",true),divisor,remainder,
-                modulo.groupValues[3] == "<>")
+                modulo.groupValues[3]=="<>")
         }
-        val address="""(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})"""
-        val comparison=Regex("(?i)"+address+"(>=|<=|<>|>|<|=)(.+)").matchEntire(text) ?: return null
-        fun ref(m: MatchResult,offset: Int): Expression.Ref? {
-            val r=m.groupValues[offset+3].toIntOrNull()?.minus(1) ?: return null
-            val c=runCatching { OpenXmlDocumentParser.colRefToIndex(m.groupValues[offset+1]+"1") }.getOrNull() ?: return null
-            if(r !in 0..1048575 || c !in 0..16383) return null
-            return Expression.Ref(r,c,m.groupValues[offset+2].isNotEmpty(),m.groupValues[offset].isNotEmpty(),
-                ranges[0].firstRow,ranges[0].firstCol)
+        return XlsxConditionalFormula.parse(text,ranges[0].firstRow,ranges[0].firstCol)?.let {
+            Expression.Formula(it)
         }
-        val left=ref(comparison,1) ?: return null
-        val operand=number(comparison.groupValues[6])
-        val right=if(operand==null) Regex("(?i)"+address).matchEntire(comparison.groupValues[6])
-            ?.let { ref(it,1) } ?: return null else null
-        if(operand!=null && !left.fixedRow && !left.fixedCol && left.row==left.anchorRow && left.col==left.anchorCol)
-            return Expression.CurrentCell(comparison.groupValues[5],operand)
-        return Expression.ReferenceComparison(left,comparison.groupValues[5],operand,right)
     }
 
     val operators = setOf("equal", "notEqual", "greaterThan", "greaterThanOrEqual",

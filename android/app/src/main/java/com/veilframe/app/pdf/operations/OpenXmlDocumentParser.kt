@@ -1826,7 +1826,7 @@ object OpenXmlDocumentParser {
         val visuals = styleTable.visuals.toMutableList()
         val derivedStyles = mutableMapOf<XlsxCellStyle, Int>()
         var conditionalChecks = 0L
-        val conditionalCost = conditional.sumOf { it.ranges.size.toLong() }
+        val conditionalCost = conditional.sumOf { it.ranges.size.toLong()*(it.expression?.cost ?: 1) }
         val scaleRules = conditional.filter { it.scale != null || it.bar != null || it.icons != null || it.rank!=null || it.average!=null }
         fun needsPercentiles(rule: XlsxConditionalFormatting.Rule): Boolean =
             rule.rank!=null || rule.average!=null ||
