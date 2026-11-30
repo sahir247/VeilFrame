@@ -11,7 +11,7 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     val valueAxes: List<ValueAxis> = emptyList(),
     val firstSliceAngle: Int = 0,
     val scatterAxes: ScatterAxes? = null,
-    val dateAxis: DateAxis? = null) {
+    val dateAxis: DateAxis? = null,val pieHolePercent: Int=0) {
     /** Applies to drawing categorical lines only; cached worksheet values remain unchanged. */
     enum class BlankDisplay {
         GAP, ZERO, SPAN;
@@ -49,5 +49,6 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
         val valueAxisId: String? = null,
         val fill: Ink? = null,val stroke: Stroke? = null,val markerFill: Ink? = null,
         val markerStroke: Stroke? = null,val pointFills: Map<Int,Ink> = emptyMap(),
-        val pointStrokes: Map<Int,Stroke> = emptyMap())
+        val pointStrokes: Map<Int,Stroke> = emptyMap(),val explosion: Int=0,
+        val pointExplosions: Map<Int,Int> = emptyMap())
 }

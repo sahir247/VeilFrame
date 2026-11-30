@@ -1536,7 +1536,7 @@ class OfficeConverter {
             label("Saved chart cache; reconstructed appearance, not recalculated",30f,523f)
             val cx = 225f; val cy = 300f; val radius = 170f
             val painter=PdfChartPaint(stream)
-            XlsxPieChartPainter.drawStyled(stream,shares,cx,cy,radius,checkpoint,colors,outlines,chart.firstSliceAngle)
+            XlsxPieChartPainter.drawStyled(stream,shares,cx,cy,radius,checkpoint,colors,outlines,chart.firstSliceAngle,chart.pieHolePercent,XlsxPieChartPainter.explosions(series))
             for ((i,v) in values.withIndex()) {
                 checkpoint()
                 val share=shares[i]

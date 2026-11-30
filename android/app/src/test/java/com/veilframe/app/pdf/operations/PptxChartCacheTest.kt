@@ -57,6 +57,11 @@ class PptxChartCacheTest {
         assertEquals(90,parsed.firstSliceAngle)
         assertNull(SharedChartInk.pointFill(parsed.series.single(),0,0xffffff))
         assertEquals(0x102030,SharedChartInk.pointFill(parsed.series.single(),1,0xffffff))
+        val exploded=bare.replace("<c:cat>","""<c:explosion val="10"/><c:dPt><c:idx val="1"/><c:explosion val="30"/></c:dPt><c:cat>""")
+        val doughnut=OpenXmlDocumentParser.readPresentationChart(xml("<c:doughnutChart>$exploded<c:holeSize val=\"60\"/></c:doughnutChart>").byteInputStream(),emptyMap())
+        assertEquals(60,doughnut.pieHolePercent)
+        assertEquals(listOf(10,30),XlsxPieChartPainter.explosions(doughnut.series.single()))
+        assertEquals(100f,XlsxPieChartPainter.fittedRadius(130f,listOf(10,30)),0.001f)
         val invalid=pie.replace("idx val=\"1\"","idx val=\"0\"")
         assertTrue(runCatching { OpenXmlDocumentParser.readPresentationChart(xml("<c:pieChart>$invalid</c:pieChart>").byteInputStream(),mapOf("accent1" to 0x204060)) }.isFailure)
     }

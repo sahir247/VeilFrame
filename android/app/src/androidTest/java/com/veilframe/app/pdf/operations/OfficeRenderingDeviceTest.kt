@@ -585,6 +585,22 @@ class OfficeRenderingDeviceTest {
     }
 
 
+    @Test fun insetCompoundCapsStayInsideBothWindingDirections() {
+        val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
+        try {
+            for(direction in listOf(android.graphics.Path.Direction.CW,android.graphics.Path.Direction.CCW)) {
+                bitmap.eraseColor(Color.WHITE)
+                val path=android.graphics.Path().apply { addRect(20f,40f,180f,200f,direction) }
+                val spec=PptxStrokeStyle.Spec(18f,cap="rnd",dash=listOf(40f,40f),compound="dbl",alignment="in")
+                PptxClosedOutline.draw(android.graphics.Canvas(bitmap),path,spec,Color.RED)
+                assertEquals(Color.WHITE,bitmap.getPixel(40,37))
+                assertEquals(Color.WHITE,bitmap.getPixel(40,49))
+                assertEquals(Color.RED,bitmap.getPixel(40,43))
+                assertEquals(Color.RED,bitmap.getPixel(40,55))
+            }
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun closedCompoundDashCapsPreserveBandGapsAndSingleAlpha() {
         val bitmap=Bitmap.createBitmap(240,240,Bitmap.Config.ARGB_8888)
         try {

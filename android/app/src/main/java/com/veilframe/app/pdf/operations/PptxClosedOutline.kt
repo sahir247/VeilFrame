@@ -56,9 +56,8 @@ internal object PptxClosedOutline {
             if(++contours>256 || !measure.isClosed || !measure.length.isFinite() || measure.length<=0f)
                 throw IOException("Inset/compound outline requires bounded closed contours")
         } while(measure.nextContour())
-        val capped=spec.compound!="sng" && spec.dash.isNotEmpty() && spec.cap!="flat"
-        if(capped && (spec.alignment!="ctr" || spec.compound !in setOf("dbl","tri")))
-            throw IOException("Non-flat dashed asymmetric or inset compound closed outline unsupported")
+        val capped=(spec.compound!="sng" || spec.alignment=="in") &&
+            spec.dash.isNotEmpty() && spec.cap!="flat"
         fun combine(a: Path,b: Path,op: Path.Op): Path {
             val result=Path()
             if(!result.op(a,b,op)) throw IOException("Cannot resolve closed outline ink")
@@ -92,6 +91,32 @@ internal object PptxClosedOutline {
             var totalCaps=0
             val pos=FloatArray(2);val tan=FloatArray(2)
             val caps=Path()
+            val bands=intervals(spec)
+            val symmetric=spec.alignment=="ctr" && spec.compound in setOf("dbl","tri")
+            var probes=0
+            fun inward(): Float {
+                // Determine which normal faces the filled region, including
+                // holes and reversed contours. Tiny disks avoid integer Region
+                // quantization. Ambiguous coincident boundaries fail closed.
+                for(distance in listOf(.125f,.25f,.5f,1f,2f)) {
+                    val step=minOf(distance,spec.width/4)
+                    if(step<=0f) continue
+                    fun classify(sign: Float): Int {
+                        require(++probes<=65536) { "Closed outline normal probe budget exceeded" }
+                        val probe=Path().apply {
+                            addCircle(pos[0]-tan[1]*step*sign,pos[1]+tan[0]*step*sign,
+                                step/8,Path.Direction.CW)
+                        }
+                        if(combine(probe,path,Path.Op.DIFFERENCE).isEmpty) return 1
+                        if(combine(probe,path,Path.Op.INTERSECT).isEmpty) return -1
+                        return 0
+                    }
+                    val left=classify(1f);val right=classify(-1f)
+                    if(left==1 && right==-1) return 1f
+                    if(left==-1 && right==1) return -1f
+                }
+                throw IOException("Ambiguous compound outline inward normal")
+            }
             do {
                 val ends=dashCaps(measure.length,spec.dash)
                 totalCaps+=ends.size
@@ -100,9 +125,10 @@ internal object PptxClosedOutline {
                     if(!measure.getPosTan(end.distance,pos,tan) ||
                         (pos+tan).any { !it.isFinite() })
                         throw IOException("Cannot resolve closed compound cap tangent")
-                    for(band in PptxConnectorRenderer.bands(spec.compound)) {
-                        val half=band.fraction*spec.width/2
-                        val offset=band.center*spec.width
+                    val inwardSign=if(symmetric) 1f else inward()
+                    for(band in bands) {
+                        val half=(band.high-band.low)/2
+                        val offset=(band.low+band.high)/2*inwardSign
                         val x=pos[0]-tan[1]*offset
                         val y=pos[1]+tan[0]*offset
                         if(spec.cap=="rnd") caps.addCircle(x,y,half,Path.Direction.CW)
@@ -122,7 +148,8 @@ internal object PptxClosedOutline {
                     }
                 }
             } while(measure.nextContour())
-            ink=combine(ink,caps,Path.Op.UNION)
+            val capInk=if(spec.alignment=="in") combine(caps,path,Path.Op.INTERSECT) else caps
+            ink=combine(ink,capInk,Path.Op.UNION)
         }
         return ink
     }

@@ -253,7 +253,7 @@ internal object XlsxAnchoredChartRenderer {
         val outlines=values.indices.map { SharedChartInk.pointStroke(series,it) }
         val painter=PdfChartPaint(stream)
         XlsxPieChartPainter.drawStyled(stream,shares,p.left+p.width*0.25f,p.top-19f-availableH/2f,radius,
-            checkpoint,colors,outlines,chart.firstSliceAngle)
+            checkpoint,colors,outlines,chart.firstSliceAngle,chart.pieHolePercent,XlsxPieChartPainter.explosions(series))
         for ((index,label) in labels.withIndex()) {
             checkpoint()
             val y=p.top-25f-index*11f

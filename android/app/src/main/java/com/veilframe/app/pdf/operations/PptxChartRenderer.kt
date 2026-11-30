@@ -116,7 +116,9 @@ internal object PptxChartRenderer {
                 require(diameter>12f && lineH*s.values.size<=pieHeight) { "Slide pie legend exceeds frame" }
                 val cx=box.left+pad+pieWidth/2
                 val cy=legendTop+pad+pieHeight/2
-                val oval=RectF(cx-diameter/2,cy-diameter/2,cx+diameter/2,cy+diameter/2)
+                val explosions=XlsxPieChartPainter.explosions(s)
+                val radius=XlsxPieChartPainter.fittedRadius(diameter/2,explosions)
+                val inner=radius*chart.pieHolePercent/100f
                 var angle=-90f+chart.firstSliceAngle
                 for((i,v) in s.values.withIndex()) {
                     checkpoint()
@@ -125,9 +127,22 @@ internal object PptxChartRenderer {
                     val ink=SharedChartInk.pointInk(s,i,fallback)
                     val outline=SharedChartInk.pointStroke(s,i)
                     if(sweep>0) {
+                        val mid=Math.toRadians((angle+sweep/2).toDouble())
+                        val offset=radius*explosions[i]/100f
+                        val x=cx+offset*kotlin.math.cos(mid).toFloat()
+                        val y=cy+offset*kotlin.math.sin(mid).toFloat()
+                        val oval=RectF(x-radius,y-radius,x+radius,y+radius)
+                        val hole=RectF(x-inner,y-inner,x+inner,y+inner)
                         val wedge=Path()
-                        if(sweep>=360f) wedge.addOval(oval,Path.Direction.CW)
-                        else { wedge.moveTo(cx,cy); wedge.arcTo(oval,angle,sweep,false); wedge.close() }
+                        if(sweep>=360f) {
+                            wedge.addOval(oval,Path.Direction.CW)
+                            if(inner>0f) wedge.addOval(hole,Path.Direction.CCW)
+                        } else {
+                            if(inner==0f) wedge.moveTo(x,y)
+                            wedge.arcTo(oval,angle,sweep,inner>0f)
+                            if(inner>0f) wedge.arcTo(hole,angle+sweep,-sweep,false)
+                            wedge.close()
+                        }
                         closed(wedge,ink,outline,fallback)
                     }
                     angle+=sweep

@@ -734,7 +734,7 @@ object OpenXmlDocumentParser {
                     else -> return null
                 }
             }
-            "pieChart" -> "pie"
+            "pieChart","doughnutChart" -> "pie"
             "scatterChart" -> {
                 val style = type.childElements("scatterStyle").singleOrNull()?.getAttribute("val").orEmpty().ifEmpty { "marker" }
                 if (style !in setOf("marker", "line", "lineMarker")) return null
@@ -815,16 +815,27 @@ object OpenXmlDocumentParser {
                 val marker=ser.childElements("marker").singleOrNull()?.childElements("spPr")?.singleOrNull()
                 val pointFills=linkedMapOf<Int,XlsxCachedChart.Ink>()
                 val pointStrokes=linkedMapOf<Int,XlsxCachedChart.Stroke>()
+                val pointExplosions=linkedMapOf<Int,Int>()
+                fun explosion(n: Element): Int? {
+                    val values=n.childElements("explosion")
+                    if(values.size>1 || (kind!="pie" && values.isNotEmpty())) return null
+                    if(values.isEmpty()) return 0
+                    return values.single().getAttribute("val").toIntOrNull()?.takeIf { it in 0..400 }
+                }
+                val seriesExplosion=explosion(ser) ?: return null
                 val seen=mutableSetOf<Int>()
                 val stroke=SharedChartInk.stroke(props,theme)
                 for(point in ser.childElements("dPt")) {
                     val index=point.childElements("idx").singleOrNull()?.getAttribute("val")?.toIntOrNull() ?: return null
                     if(index !in base.values.indices || !seen.add(index) || kind !in setOf("pie","bar","column")) return null
-                    val style=point.childElements("spPr").singleOrNull() ?: return null
-                    if(point.childElements("explosion").isNotEmpty()) return null
+                    val styleNodes=point.childElements("spPr")
+                    if(styleNodes.size>1) return null
+                    val style=styleNodes.singleOrNull()
+                    val pointExplosion=explosion(point) ?: return null
+                    if(point.childElements("explosion").isNotEmpty()) pointExplosions[index]=pointExplosion
                     val pointFill=SharedChartInk.fill(style,theme)
                     val pointStroke=SharedChartInk.stroke(style,theme,stroke)
-                    if(pointFill==null && pointStroke==null) return null
+                    if(pointFill==null && pointStroke==null && index !in pointExplosions) return null
                     pointFill?.let { pointFills[index]=it }
                     pointStroke?.let { pointStrokes[index]=it }
                 }
@@ -832,7 +843,8 @@ object OpenXmlDocumentParser {
                 val markerFill=SharedChartInk.fill(marker,theme)
                 val markerStroke=SharedChartInk.stroke(marker,theme)
                 return base.copy(fill=fill,stroke=stroke,markerFill=markerFill,markerStroke=markerStroke,
-                    pointFills=pointFills,pointStrokes=pointStrokes)
+                    pointFills=pointFills,pointStrokes=pointStrokes,
+                    explosion=seriesExplosion,pointExplosions=pointExplosions)
             } catch (_: IOException) { return null }
               catch (_: IllegalArgumentException) { return null }
         }
@@ -1027,6 +1039,16 @@ object OpenXmlDocumentParser {
                 markerSizePt = marker.second,valueAxisId=seriesAxisIds[index]),ser,
                 if(combo) seriesKinds[index] else kind) ?: return null)
         }
+        val holes=type.childElements("holeSize")
+        if(holes.size>1) return null
+        val hole=if(type.localName()=="doughnutChart") {
+            val v=holes.singleOrNull()?.getAttribute("val")?.toIntOrNull() ?: if(holes.isEmpty()) 50 else return null
+            if(v !in 10..90) return null
+            v
+        } else {
+            if(holes.isNotEmpty()) return null
+            0
+        }
         val angles=type.childElements("firstSliceAng")
         if(angles.size>1) return null
         val angle=angles.singleOrNull()?.getAttribute("val")?.toIntOrNull() ?: if(angles.isEmpty()) 0 else return null
@@ -1097,7 +1119,7 @@ object OpenXmlDocumentParser {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }
         } catch (_: IllegalArgumentException) { return null }
         val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart", kind, dateLabels, parsed,
-            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis)
+            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole)
         try { SharedChartDates.build(result) } catch (_: IllegalArgumentException) { return null }
         if(valueAxes.isNotEmpty()) {
             try { SharedChartValueAxes.build(result) }

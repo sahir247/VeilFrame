@@ -33,10 +33,10 @@ class PptxStrokeStyleTest {
         assertEquals(listOf(PptxClosedOutline.Cap(0f,true),PptxClosedOutline.Cap(20f,false)),
             PptxClosedOutline.dashCaps(40f,listOf(20f,20f)))
         assertTrue(PptxClosedOutline.dashCaps(10f,listOf(20f,20f)).isEmpty())
-        assertThrows(java.io.IOException::class.java) {
-            PptxStrokeStyle.parse(line("""cmpd="thickThin" cap="rnd" """,
-                """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
-        }
+        val asym=PptxStrokeStyle.parse(line("""cmpd="thickThin" cap="rnd" algn="in" """,
+            """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
+        assertEquals("thickThin",asym.compound)
+        assertEquals("in",asym.alignment)
     }
 
     @Test fun refusesInvalidOrUnsupportedOutlines() {

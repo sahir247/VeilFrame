@@ -113,9 +113,6 @@ internal object PptxStrokeStyle {
         } else emptyList()
         val dash=ratios.map { it*width.coerceAtLeast(1f) }
         require(dash.all { it.isFinite() && it in 0.001f..819200f }) { "Outline dash exceeds budget" }
-        if(closedOutline && compound!="sng" && dash.isNotEmpty() && cap!="flat" &&
-            (alignment!="ctr" || compound !in setOf("dbl","tri")) && !straightConnector)
-            throw IOException("Non-flat dashed asymmetric or inset compound closed outline unsupported")
-        return Spec(width,cap,join,miter,dash,compound,head,tail,alignment)
+         return Spec(width,cap,join,miter,dash,compound,head,tail,alignment)
     }
 }
