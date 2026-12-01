@@ -89,6 +89,23 @@ class PptxChartCacheTest {
         assertThrows(IllegalArgumentException::class.java) { SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff)) }
     }
 
+    @Test fun chartPaintAdapterWorksWithBothDomModesAndDeclaredAlternatePrefix() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val source="""<root xmlns:d="$a"><d:solidFill><d:srgbClr val="FF0000"><d:alpha val="50000"/></d:srgbClr></d:solidFill></root>"""
+        fun parse(s: String,aware: Boolean)=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware=aware
+        }.newDocumentBuilder().parse(s.byteInputStream()).documentElement
+        for(aware in listOf(true,false)) {
+            assertEquals(XlsxCachedChart.Ink(0xff0000,128),SharedChartInk.fill(parse(source,aware),emptyMap()))
+            assertTrue(runCatching { SharedChartInk.fill(parse(source.replace(a,"urn:foreign"),aware),emptyMap()) }.isFailure)
+        }
+        val legacy="""<root><a:solidFill><a:srgbClr val="123456"/></a:solidFill></root>"""
+        assertEquals(XlsxCachedChart.Ink(0x123456),SharedChartInk.fill(parse(legacy,false),emptyMap()))
+        val series="""<c:ser xmlns:a="$a"><c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill></c:spPr><c:cat><c:strLit><c:ptCount val="1"/><c:pt idx="0"><c:v>A</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>"""
+        val chart=OpenXmlDocumentParser.readPresentationChart(xml("<c:pieChart>$series</c:pieChart>").byteInputStream(),emptyMap())
+        assertTrue(chart.series.single().fill!!.gradient!!.radial)
+    }
+
     @Test fun chartRadialGradientAndSharedSaturationPreserveSavedColor() {
         val a="http://schemas.openxmlformats.org/drawingml/2006/main"
         val xml="""<a:spPr xmlns:a="$a"><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path></a:gradFill></a:spPr>"""

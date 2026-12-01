@@ -14,6 +14,48 @@ internal object SharedChartInk {
         }
     }
     private fun Node.name()=nodeName.substringAfterLast(':')
+    private val drawingNamespaces=setOf("http://schemas.openxmlformats.org/drawingml/2006/main",
+        "http://purl.oclc.org/ooxml/drawingml/main")
+
+    /** The bounded OpenXmlDocumentParser deliberately parses its legacy
+     * worksheet/chart grammar with namespace awareness off (including
+     * historical inputs containing unbound a: prefixes). Adapt only the
+     * selected paint subtree before invoking the strict DrawingML resolver.
+     * Preserve explicitly declared namespaces; never relabel foreign XML. */
+    private fun drawingNode(source: Element): Element {
+        if(source.localName!=null) {
+            require(source.namespaceURI in drawingNamespaces) { "Invalid chart paint namespace" }
+            return source
+        }
+        var count=0
+        fun namespace(n: Element): String {
+            val prefix=n.nodeName.substringBefore(':',"")
+            val declaration=if(prefix.isEmpty()) "xmlns" else "xmlns:"+prefix
+            var owner: Node?=n
+            while(owner is Element) {
+                if(owner.hasAttribute(declaration)) {
+                    val uri=owner.getAttribute(declaration)
+                    require(uri in drawingNamespaces) { "Foreign chart paint namespace" }
+                    return uri
+                }
+                owner=owner.parentNode
+            }
+            require(prefix.isEmpty() || prefix=="a") { "Unbound chart paint prefix" }
+            return drawingNamespaces.first()
+        }
+        fun copy(n: Element,depth: Int): Element {
+            require(depth<=16 && ++count<=4096) { "Chart paint subtree exceeds budget" }
+            val node=n.ownerDocument.createElementNS(namespace(n),"a:"+n.name())
+            for(i in 0 until n.attributes.length) {
+                val a=n.attributes.item(i)
+                if(a.nodeName!="xmlns" && !a.nodeName.startsWith("xmlns:"))
+                    node.setAttribute(a.nodeName,a.nodeValue)
+            }
+            for(child in children(n)) node.appendChild(copy(child,depth+1))
+            return node
+        }
+        return copy(source,0)
+    }
     private fun one(n: Node?,name: String): Element? {
         val list=children(n).filter { it.name()==name }
         require(list.size<=1) { "Ambiguous chart ink: "+name }
@@ -31,7 +73,7 @@ internal object SharedChartInk {
         val f=all.singleOrNull() ?: return null
         if(f.name()=="noFill") return XlsxCachedChart.Ink(null)
         if(f.name()=="gradFill") {
-            val g=PptxTablePaint.parse(f,{ key -> theme[key]?.or(0xff000000.toInt()) })
+            val g=PptxTablePaint.parse(drawingNode(f),{ key -> theme[key]?.or(0xff000000.toInt()) })
             val raw=when(g) {
                 is PptxTablePaint.Fill.Linear -> g.stops
                 is PptxTablePaint.Fill.PathGradient -> {
@@ -54,7 +96,7 @@ internal object SharedChartInk {
         val c=children(f).singleOrNull() ?: throw IOException("Missing chart solid color")
         // Share the same DrawingML color resolver as themed table fills;
         // this also preserves scRGB and saturation transforms.
-        val argb=PptxTableStyle.colorNode(c,{ key -> theme[key]?.or(0xff000000.toInt()) })
+        val argb=PptxTableStyle.colorNode(drawingNode(c),{ key -> theme[key]?.or(0xff000000.toInt()) })
         val alpha=argb ushr 24
         if(alpha==0) return XlsxCachedChart.Ink(null)
         return XlsxCachedChart.Ink(argb and 0xffffff,alpha)
