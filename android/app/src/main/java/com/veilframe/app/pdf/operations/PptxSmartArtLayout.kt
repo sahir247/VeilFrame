@@ -7,7 +7,7 @@ import java.io.IOException
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToLong
 
-/** Executes bounded flat DiagramML linear, cycle and snake layouts. Explicit
+/** Executes bounded DiagramML linear, cycle, snake and nested composite layouts. Explicit
  * layout constraints, node order, style labels, and cached point text are
  * used; unknown layout semantics fail rather than being guessed. */
 internal object PptxSmartArtLayout {
@@ -117,6 +117,86 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
+        val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0)
+
+    private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean): Item {
+        allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst"))
+        empty(one(node,"ruleLst"));empty(one(node,"constrLst"))
+        val alg=one(node,"alg")
+        val type=attr(alg,"type")
+        if(type !in setOf("sp","tx")) fail("unsupported leaf algorithm")
+        empty(alg)
+        val pres=one(node,"presOf")
+        val axis=attr(pres,"axis")
+        if(axis !in (if(composite) setOf(null,"self") else setOf("self")) ||
+            attr(pres,"ptType") !in setOf(null,"node","all") ||
+            listOf("st","cnt","step","hideLastTrans").any { attr(pres,it)!=null }) fail("unsupported presentation mapping")
+        empty(pres)
+        val shape=one(node,"shape") ?: fail("missing leaf shape")
+        empty(shape)
+        val kind=identity(shape,"type")
+        if(kind !in setOf("rect","roundRect","ellipse","diamond","hexagon","triangle","chevron","rightArrow"))
+            fail("unsupported shape preset")
+        val hidden=attr(shape,"hideGeom") in setOf("1","true")
+        if(attr(shape,"hideGeom") !in setOf(null,"0","false","1","true") ||
+            hidden && (!composite || type!="tx" || kind!="rect")) fail("unsupported hidden geometry")
+        if(composite && type=="tx" && axis!="self") fail("text leaf has no self mapping")
+        return Item(if(axis=="self") point else null,box,kind,attr(node,"styleLbl") ?: "node1",
+            hidden,!composite || type=="tx",index)
+    }
+
+    /** Composite layout nodes are local coordinate systems; child
+     * constraints refer to the parent frame or a named sibling. */
+    private fun expandComposite(node: Element,point: Element,box: Box,index: Int,depth: Int,
+        output: MutableList<Item>) {
+        require(depth in 1..8 && output.size<1024) { "SmartArt composite expansion budget exceeded" }
+        allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode"))
+        empty(one(node,"ruleLst"));empty(one(node,"presOf"));empty(one(node,"shape"))
+        if(attr(one(node,"shape"),"type")!=null || attr(one(node,"presOf"),"axis")!=null)
+            fail("visible or remapped composite container")
+        val alg=one(node,"alg")
+        if(attr(alg,"type")!="composite") fail("invalid composite")
+        empty(alg)
+        val nodes=children(node).filter { it.namespaceURI==D && it.localName=="layoutNode" }
+        val names=nodes.map { identity(it,"name") }
+        val equations=children(one(node,"constrLst")).map { c ->
+            if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"none","equ") ||
+                attr(c,"for")!="ch" || attr(c,"ptType") !in setOf(null,"all","node") ||
+                attr(c,"refPtType") !in setOf(null,"all","node")) fail("unsupported composite constraint")
+            empty(c)
+            val target=PptxSmartArtConstraints.Key(identity(c,"forName"),identity(c,"type"))
+            val ref=attr(c,"refType")
+            val value=attr(c,"val")
+            val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid composite factor") } ?: 1.0
+            val source=if(ref!=null) {
+                if(value!=null && value.toDoubleOrNull()!=0.0) fail("mixed composite absolute/reference constraint")
+                val refName=attr(c,"refForName")
+                if(refName==null && attr(c,"refFor") !in setOf(null,"self") ||
+                    refName!=null && attr(c,"refFor")!="ch") fail("unsupported composite reference")
+                PptxSmartArtConstraints.Key(refName.orEmpty(),ref)
+            } else {
+                // Zero has the same meaning in every physical unit. Other
+                // absolute geometry units are not yet admitted.
+                if(value?.toDoubleOrNull()!=0.0 || attr(c,"refForName")!=null ||
+                    attr(c,"refFor") !in setOf(null,"self") || factor!=1.0) fail("unsupported absolute composite constraint")
+                null
+            }
+            PptxSmartArtConstraints.Equation(target,source,factor)
+        }
+        val positions=PptxSmartArtConstraints.solve(box.w,box.h,names,equations)
+        for((i,child) in nodes.withIndex()) {
+            val local=positions.getValue(names[i])
+            val placed=local.copy(x=box.x+local.x,y=box.y+local.y)
+            if(attr(one(child,"alg"),"type")=="composite")
+                expandComposite(child,point,placed,index,depth+1,output)
+            else {
+                if(output.size>=1024) fail("composite shape budget exceeded")
+                output.add(leafItem(child,point,placed,index,true))
+            }
+        }
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
@@ -153,22 +233,10 @@ internal object PptxSmartArtLayout {
         if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
             listOf("ref","st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported iterator")
         val leaf=one(loop,"layoutNode") ?: fail("missing leaf")
-        allowed(leaf,setOf("alg","presOf","shape","constrLst","ruleLst"))
-        empty(one(leaf,"ruleLst"));empty(one(leaf,"constrLst"))
-        val leafAlg=one(leaf,"alg")
-        if(attr(leafAlg,"type") !in setOf("sp","tx")) fail("unsupported leaf algorithm")
-        empty(leafAlg)
-        val pres=one(leaf,"presOf")
-        if(attr(pres,"axis")!="self" || attr(pres,"ptType") !in setOf(null,"node","all")) fail("unsupported presentation mapping")
-        empty(pres)
-        val shape=one(leaf,"shape") ?: fail("missing leaf shape")
-        empty(shape)
-        val kind=identity(shape,"type")
-        if(kind !in setOf("rect","roundRect","ellipse","diamond","hexagon","triangle","chevron","rightArrow"))
-            fail("unsupported shape preset")
-        if(attr(shape,"hideGeom") !in setOf(null,"0","false")) fail("hidden geometry")
+        val composite=attr(one(leaf,"alg"),"type")=="composite"
         val name=identity(leaf,"name")
-        val label=attr(leaf,"styleLbl") ?: "node1"
+        // Validate a plain leaf before allocating the diagram.
+        if(!composite) leafItem(leaf,null,Box(0.0,0.0,1.0,1.0),0,false)
         // Solve explicit child dimensions against the root. Missing sizes
         // use the linear algorithm's full-area natural child dimensions.
         var dw=frame.width;var dh=frame.height;var gap=0.0
@@ -230,24 +298,33 @@ internal object PptxSmartArtLayout {
             else -> linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
         }
 
-        // Preserve source style references and apply single saved color-list
-        // entries. Indexed/gradient color cycles are not silently flattened.
-        fun labelIn(n: Element): Element=children(n).filter {
+        val items=mutableListOf<Item>()
+        for((i,entry) in ordered.withIndex()) {
+            if(composite) expandComposite(leaf,entry.second,boxes[i],i,1,items)
+            else items.add(leafItem(leaf,entry.second,boxes[i],i,false))
+        }
+        // A composite card may have separate shape and text slots, but
+        // must not silently drop or duplicate the source content.
+        if(composite) for(entry in ordered) {
+            if(one(entry.second,"t")!=null && items.count { it.point===entry.second && it.paintText }!=1)
+                fail("composite text mapping is missing or ambiguous")
+        }
+        fun labelIn(n: Element,label: String): Element=children(n).filter {
             it.namespaceURI==D && it.localName=="styleLbl" && attr(it,"name")==label
         }.singleOrNull() ?: fail("missing or ambiguous style label "+label)
-        val quickLabel=labelIn(qs);val colorLabel=labelIn(cs)
-        val style=one(quickLabel,"style") ?: fail("missing shape style")
-        if(children(quickLabel).any { it.localName !in setOf("style","scene3d","sp3d","txPr") } ||
-            children(one(quickLabel,"scene3d")).isNotEmpty() || children(one(quickLabel,"sp3d")).isNotEmpty() ||
-            children(one(quickLabel,"txPr")).isNotEmpty()) fail("unsupported quick style effects/text")
         val out=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }.newDocumentBuilder().newDocument()
         fun add(parent: Node,ns: String,n: String): Element=out.createElementNS(ns,
             (if(ns==DSP) "dsp:" else "a:")+n).also { parent.appendChild(it) }
         val drawing=add(out,DSP,"drawing")
         val tree=add(drawing,DSP,"spTree")
         add(tree,DSP,"grpSpPr")
-        for((i,entry) in ordered.withIndex()) {
-            val point=entry.second;val box=boxes[i]
+        for((i,item) in items.withIndex()) {
+            val point=item.point;val box=item.box;val kind=item.kind
+            val quickLabel=labelIn(qs,item.label);val colorLabel=labelIn(cs,item.label)
+            val style=one(quickLabel,"style") ?: fail("missing shape style")
+            if(children(quickLabel).any { it.localName !in setOf("style","scene3d","sp3d","txPr") } ||
+                children(one(quickLabel,"scene3d")).isNotEmpty() || children(one(quickLabel,"sp3d")).isNotEmpty() ||
+                children(one(quickLabel,"txPr")).isNotEmpty()) fail("unsupported quick style effects/text")
             val props=one(point,"prSet")
             if(props!=null && (0 until props.attributes.length).any {
                 val at=props.attributes.item(it);at.nodeName.startsWith("cust") &&
@@ -265,22 +342,34 @@ internal object PptxSmartArtLayout {
             add(xf,A,"off").apply { setAttribute("x",box.x.roundToLong().toString());setAttribute("y",box.y.roundToLong().toString()) }
             add(xf,A,"ext").apply { setAttribute("cx",box.w.roundToLong().coerceAtLeast(1).toString());setAttribute("cy",box.h.roundToLong().coerceAtLeast(1).toString()) }
             add(p,A,"prstGeom").apply { setAttribute("prst",kind);add(this,A,"avLst") }
-            for(c in children(sourceProps)) p.appendChild(out.importNode(c,true))
+            if(item.textOnly) {
+                // Geometry-hidden text uses its own explicit no-paint
+                // properties, not the background card's fill/line.
+                add(p,A,"noFill")
+                add(p,A,"ln").apply { add(this,A,"noFill") }
+            } else for(c in children(sourceProps)) p.appendChild(out.importNode(c,true))
             val destStyle=add(sp,DSP,"style")
             for(c in children(style)) {
                 if(c.namespaceURI!=A || c.localName !in setOf("lnRef","fillRef","effectRef","fontRef"))
                     fail("unsupported style reference")
                 val copy=out.importNode(c,true) as Element
                 val listName=when(c.localName) { "lnRef" -> "linClrLst";"fillRef" -> "fillClrLst";"effectRef" -> "effectClrLst";else -> "txFillClrLst" }
-                val palette=children(one(colorLabel,listName))
-                if(palette.size>1) fail("unsupported varying color list")
+                val list=one(colorLabel,listName)
+                val palette=children(list)
                 if(palette.isNotEmpty()) {
+                    // Only direct modulo cycling is admitted for multi-color
+                    // lists; span interpolation and repeat distribution remain
+                    // explicit boundaries.
+                    val chosen=if(palette.size==1) palette.single()
+                        else if(attr(list,"meth")=="cycle") palette[item.colorIndex%palette.size]
+                        else fail("unsupported varying color list")
+                    if(chosen.namespaceURI!=A) fail("foreign SmartArt color")
                     for(old in children(copy)) copy.removeChild(old)
-                    copy.appendChild(out.importNode(palette.single(),true))
+                    copy.appendChild(out.importNode(chosen,true))
                 }
                 destStyle.appendChild(copy)
             }
-            val body=one(point,"t")
+            val body=if(item.paintText) one(point,"t") else null
             if(body!=null) {
                 val tx=add(sp,DSP,"txBody")
                 if(one(body,"bodyPr",A)==null) add(tx,A,"bodyPr")

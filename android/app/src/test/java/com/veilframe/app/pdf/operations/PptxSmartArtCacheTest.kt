@@ -47,6 +47,41 @@ class PptxSmartArtCacheTest {
         assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
     }
 
+    @Test fun repeatedCompositeCardsPreserveNestedSlotsTextAndColorCycle() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>One</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Two</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst>
+            <dgm:cxnLst><dgm:cxn srcId="root" destId="a" srcOrd="0"/><dgm:cxn srcId="root" destId="b" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"/><dgm:shape/>
+            <dgm:constrLst><dgm:constr type="w" for="ch" forName="card" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="card" refType="h" fact=".8"/></dgm:constrLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="card"><dgm:alg type="composite"/><dgm:shape/><dgm:constrLst>
+            <dgm:constr type="w" for="ch" forName="back" refType="w"/><dgm:constr type="h" for="ch" forName="back" refType="h"/>
+            <dgm:constr type="l" for="ch" forName="back" val="0"/><dgm:constr type="t" for="ch" forName="back" val="0"/>
+            <dgm:constr type="w" for="ch" forName="title" refFor="ch" refForName="back" refType="w" fact=".8"/>
+            <dgm:constr type="h" for="ch" forName="title" refType="h" fact=".5"/>
+            <dgm:constr type="ctrX" for="ch" forName="title" refType="ctrX"/><dgm:constr type="ctrY" for="ch" forName="title" refType="ctrY"/>
+            </dgm:constrLst><dgm:layoutNode name="back" styleLbl="node1"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode>
+            <dgm:layoutNode name="title" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="rect" hideGeom="true"/></dgm:layoutNode>
+            </dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst meth="cycle"><a:schemeClr val="accent2"/><a:schemeClr val="accent3"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,1000.0,500.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        assertEquals(4,result.shapeCount)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        val back=PptxShapeTransform.shape(shapes.item(0))!!.bounds
+        val title=PptxShapeTransform.shape(shapes.item(1))!!.bounds
+        assertEquals(400.0,back.width,0.001)
+        assertEquals(320.0,title.width,0.001)
+        assertEquals(back.x+40,title.x,0.001)
+        assertEquals(0,(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").length)
+        assertEquals("One",(shapes.item(1) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
+        assertEquals("Two",(shapes.item(3) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
+        assertEquals("accent3",(shapes.item(2) as org.w3c.dom.Element).getElementsByTagNameNS(a,"schemeClr").item(0).attributes.getNamedItem("val").nodeValue)
+        assertEquals(2,(shapes.item(1) as org.w3c.dom.Element).getElementsByTagNameNS(a,"noFill").length)
+        assertEquals(4,org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document).sld.cSld.spTree.sizeOfSpArray())
+    }
+
     @Test fun fixedSnakePreservesPartialTrackAndAllCornerDirections() {
         fun layout(flow: String,grow: String,reverse: Boolean)=
             PptxSmartArtLayout.snake(1000.0,1000.0,5,100.0,100.0,20.0,flow,grow,reverse,3)
