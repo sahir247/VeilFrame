@@ -47,6 +47,41 @@ class PptxSmartArtCacheTest {
         assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
     }
 
+    @Test fun explicitHierarchyTemplatesFollowActualParentChildGraph() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/>
+            <dgm:pt modelId="c"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Second</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Manager</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="a" srcOrd="0"/>
+            <dgm:cxn srcId="a" destId="c" srcOrd="1"/><dgm:cxn srcId="a" destId="b" srcOrd="0"/>
+            </dgm:cxnLst></dgm:dataModel>""")
+        val leaf="""<dgm:layoutNode name="shape" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>"""
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="hierChild"><dgm:param type="hierAlign" val="bCtrCh"/><dgm:param type="chDir" val="horz"/></dgm:alg>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="manager"><dgm:alg type="hierRoot"/>$leaf
+            <dgm:layoutNode name="children"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="node">
+            <dgm:layoutNode name="report"><dgm:alg type="hierRoot"/>$leaf</dgm:layoutNode>
+            </dgm:forEach></dgm:layoutNode></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,10000.0,5000.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        assertEquals(3,result.shapeCount)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        fun label(i: Int)=(shapes.item(i) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent
+        assertEquals(listOf("Manager","First","Second"),(0..2).map(::label))
+        val boxes=(0..2).map { PptxShapeTransform.shape(shapes.item(it))!!.bounds }
+        assertTrue(boxes[0].y<boxes[1].y)
+        assertEquals(boxes[1].y,boxes[2].y,0.001)
+        assertTrue(boxes[1].x<boxes[2].x)
+        assertEquals(boxes[0].width,boxes[2].width,0.001)
+        assertEquals(3,org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document).sld.cSld.spTree.sizeOfSpArray())
+        // A disconnected/cyclic connection must not produce partial cards.
+        val connections=data.getElementsByTagNameNS(dgm,"cxn")
+        (connections.item(0) as org.w3c.dom.Element).setAttribute("srcId","b")
+        assertTrue(runCatching { PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame) }.isFailure)
+    }
+
     @Test fun repeatedCompositeCardsPreserveNestedSlotsTextAndColorCycle() {
         val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
             <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>One</a:t></a:r></a:p></dgm:t></dgm:pt>

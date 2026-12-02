@@ -197,6 +197,136 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    private data class HierarchyPoint(val data: Element,val leaf: Element)
+    /** Admit explicit finite hierChild -> hierRoot templates, including
+     * unrolled generations. The data graph, not presentation-point order,
+     * selects each hierarchy node. Unknown transitions/assistants fail. */
+    private fun hierarchyItems(dm: Element,root: Element,frame: PptxShapeTransform.Rect): List<Item> {
+        val pts=children(one(dm,"ptLst"))
+        if(pts.any { it.namespaceURI!=D || it.localName!="pt" }) fail("invalid hierarchy point")
+        val byId=pts.associateBy { identity(it,"modelId") }
+        if(byId.size!=pts.size) fail("duplicate hierarchy point")
+        val doc=pts.singleOrNull { attr(it,"type")=="doc" } ?: fail("missing hierarchy document")
+        val docId=identity(doc,"modelId")
+        val content=pts.filter { attr(it,"type") in setOf(null,"node") }
+        if(content.size !in 1..256 || pts.any { attr(it,"type")=="asst" }) fail("unsupported hierarchy point count or assistant")
+        val ids=content.map { identity(it,"modelId") }.toSet()
+        val edges=children(one(dm,"cxnLst"))
+        if(edges.any { it.namespaceURI!=D || it.localName!="cxn" }) fail("invalid hierarchy connection")
+        val parents=mutableMapOf<String,String>()
+        val graph=mutableMapOf<String,MutableList<Pair<Int,String>>>()
+        for(edge in edges.filter { attr(it,"type") in setOf(null,"parOf") }) {
+            val from=identity(edge,"srcId");val to=identity(edge,"destId")
+            val order=attr(edge,"srcOrd")?.toIntOrNull() ?: fail("missing hierarchy sibling order")
+            if(from!=docId && from !in ids || to !in ids || from==to || order<0 ||
+                parents.put(to,from)!=null) fail("ambiguous hierarchy parent")
+            graph.getOrPut(from) { mutableListOf() }.add(order to to)
+        }
+        if(parents.keys!=ids || graph.values.any { siblings -> siblings.map { it.first }.distinct().size!=siblings.size })
+            fail("disconnected or unordered hierarchy")
+        fun childrenOf(id: String)=graph[id].orEmpty().sortedBy { it.first }.map { it.second }
+        val seen=mutableSetOf<String>()
+        var align: String?=null
+        fun container(n: Element,type: String) {
+            allowed(n,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode","forEach"))
+            empty(one(n,"presOf"));empty(one(n,"shape"));empty(one(n,"ruleLst"))
+            if(attr(one(n,"presOf"),"axis")!=null || attr(one(n,"shape"),"type")!=null)
+                fail("visible or remapped hierarchy container")
+            val alg=one(n,"alg") ?: fail("missing hierarchy algorithm")
+            if(attr(alg,"type")!=type) fail("wrong hierarchy algorithm")
+            allowed(alg,setOf("param"))
+            val params=children(alg)
+            if(params.groupBy { attr(it,"type") }.any { it.value.size>1 } ||
+                params.any { attr(it,"type") !in setOf("hierAlign","chDir") }) fail("unsupported hierarchy parameter")
+            val a=params.singleOrNull { attr(it,"type")=="hierAlign" }?.let { identity(it,"val") }
+            if(a!=null) {
+                if(a !in setOf("bCtrCh","tCtrCh","lCtrCh","rCtrCh") || align!=null && align!=a)
+                    fail("mixed or unsupported hierarchy alignment")
+                align=a
+            }
+            val direction=params.singleOrNull { attr(it,"type")=="chDir" }?.let { identity(it,"val") }
+            if(direction!=null) {
+                val current=align ?: fail("hierarchy needs explicit alignment before direction")
+                val expected=if(current.startsWith("b") || current.startsWith("t")) "horz" else "vert"
+                if(direction!=expected) fail("unsupported hierarchy child direction")
+            }
+        }
+        fun iterator(holder: Element): Element {
+            if(children(holder).any { it.localName=="layoutNode" }) fail("unexpected direct hierarchy child")
+            val loop=one(holder,"forEach") ?: fail("missing hierarchy iterator")
+            allowed(loop,setOf("layoutNode"))
+            if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
+                listOf("ref","st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported hierarchy iterator")
+            return one(loop,"layoutNode") ?: fail("missing hierarchy root template")
+        }
+        container(root,"hierChild")
+        val top=iterator(root)
+        var dw=frame.width;var dh=frame.height
+        // Explicit geometry sizing and spacing on the root. A common
+        // size is used across the finite unrolled hierarchy.
+        var siblingGap: Double?=null;var levelGap: Double?=null
+        val properties=mutableSetOf<String>()
+        for(c in children(one(root,"constrLst"))) {
+            val key=identity(c,"type")
+            if(c.namespaceURI!=D || c.localName!="constr" || !properties.add(key) ||
+                attr(c,"op") !in setOf(null,"none","equ") || attr(c,"refFor") !in setOf(null,"self") ||
+                attr(c,"refForName")!=null || attr(c,"val")!=null) fail("unsupported hierarchy constraint")
+            val base=when(attr(c,"refType")) { "w" -> frame.width;"h" -> frame.height;else -> fail("unknown hierarchy dimension") }
+            val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("bad hierarchy factor") } ?: 1.0
+            require(factor.isFinite() && factor in 0.0..1.0)
+            when(key) {
+                "w","h" -> {
+                    if(attr(c,"for")!="ch" || attr(c,"forName")!=identity(top,"name") || factor<=0)
+                        fail("unsupported hierarchy size target")
+                    if(key=="w") dw=base*factor else dh=base*factor
+                }
+                "sibSp","sp" -> {
+                    if(attr(c,"for") !in setOf(null,"self") || attr(c,"forName")!=null)
+                        fail("unsupported hierarchy spacing target")
+                    if(key=="sibSp") siblingGap=base*factor else levelGap=base*factor
+                }
+                else -> fail("unsupported hierarchy constraint")
+            }
+        }
+        fun build(id: String,template: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
+            if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
+            container(template,"hierRoot");empty(one(template,"constrLst"))
+            if(one(template,"forEach")!=null) fail("hierarchy root contains unsupported direct iterator")
+            val nodes=children(template).filter { it.localName=="layoutNode" }
+            val holders=nodes.filter { attr(one(it,"alg"),"type")=="hierChild" }
+            val leaf=nodes.filter { it !in holders }.singleOrNull() ?: fail("missing or ambiguous hierarchy node shape")
+            if(holders.size>1) fail("multiple hierarchy child groups")
+            val childIds=childrenOf(id)
+            val holder=holders.singleOrNull()
+            val children=if(holder==null) {
+                if(childIds.isNotEmpty()) fail("hierarchy template omits descendants")
+                emptyList()
+            } else {
+                container(holder,"hierChild");empty(one(holder,"constrLst"))
+                val childTemplate=iterator(holder)
+                childIds.map { build(it,childTemplate,depth+1) }
+            }
+            return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),leaf),children)
+        }
+        val forest=childrenOf(docId).map { build(it,top,0) }
+        if(seen!=ids) fail("hierarchy contains disconnected data")
+        val a=align ?: fail("missing explicit hierarchy alignment")
+        val gap=minOf(dw,dh)*.1
+        val placed=PptxSmartArtHierarchy.place(forest,frame.width,frame.height,dw,dh,
+            siblingGap ?: gap,levelGap ?: gap,a)
+        val result=mutableListOf<Item>()
+        for((index,p) in placed.withIndex()) {
+            val value=p.value
+            if(attr(one(value.leaf,"alg"),"type")=="composite")
+                expandComposite(value.leaf,value.data,p.box,index,1,result)
+            else result.add(leafItem(value.leaf,value.data,p.box,index,false))
+        }
+        for(point in content) if(one(point,"t")!=null &&
+            result.count { it.point===point && it.paintText }!=1) fail("hierarchy text mapping is missing or ambiguous")
+        require(result.size<=1024)
+        return result
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
@@ -204,6 +334,8 @@ internal object PptxSmartArtLayout {
         val qs=root(quick,"styleDef")
         val cs=root(colors,"colorsDef")
         val node=one(lo,"layoutNode") ?: fail("missing layout node")
+        if(attr(one(node,"alg"),"type")=="hierChild")
+            return render(hierarchyItems(dm,node,frame),qs,cs)
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","forEach","varLst"))
         empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"ruleLst"));empty(one(node,"varLst"))
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
@@ -309,6 +441,11 @@ internal object PptxSmartArtLayout {
             if(one(entry.second,"t")!=null && items.count { it.point===entry.second && it.paintText }!=1)
                 fail("composite text mapping is missing or ambiguous")
         }
+        return render(items,qs,cs)
+    }
+
+    private fun render(items: List<Item>,qs: Element,cs: Element): Document {
+        require(items.size in 1..1024)
         fun labelIn(n: Element,label: String): Element=children(n).filter {
             it.namespaceURI==D && it.localName=="styleLbl" && attr(it,"name")==label
         }.singleOrNull() ?: fail("missing or ambiguous style label "+label)
