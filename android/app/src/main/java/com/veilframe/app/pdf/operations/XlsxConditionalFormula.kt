@@ -1,0 +1,251 @@
+package com.veilframe.app.pdf.operations
+
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
+import java.util.Locale
+
+/** Small, deterministic saved-value formula interpreter. No POI workbook
+ * recalc, external references, macros, dates/clock, or dynamic functions.
+ * All missing/error/text operands are unavailable (not coerced to zero). */
+internal object XlsxConditionalFormula {
+    private val math=MathContext.DECIMAL128
+    private val zero=BigDecimal.ZERO
+    private val one=BigDecimal.ONE
+    private fun bool(value: Boolean)=if(value) one else zero
+    private fun bounded(n: BigDecimal): BigDecimal? =
+        n.takeIf { it.precision()<=128 && it.scale() in -400..400 }
+    data class Context(val row: Int,val col: Int,val raw: BigDecimal?,
+        val lookup: (Int,Int)->BigDecimal?) {
+        fun at(r: Int,c: Int): BigDecimal? =
+            if(r !in 0..1048575 || c !in 0..16383) null else if(r==row && c==col) raw else lookup(r,c)
+    }
+    sealed interface Expression {
+        val needsLookup: Boolean
+        val cost: Int
+        fun evaluate(c: Context): BigDecimal?
+    }
+    private data class Literal(val value: BigDecimal): Expression {
+        override val needsLookup=false
+        override val cost=1
+        override fun evaluate(c: Context)=value
+    }
+    private data class Cell(val row: Int,val col: Int,val fixedRow: Boolean,val fixedCol: Boolean,
+        val anchorRow: Int,val anchorCol: Int): Expression {
+        override val needsLookup get()=fixedRow || fixedCol || row!=anchorRow || col!=anchorCol
+        override val cost=1
+        fun position(c: Context)= (if(fixedRow) row else row+c.row-anchorRow) to
+            (if(fixedCol) col else col+c.col-anchorCol)
+        override fun evaluate(c: Context): BigDecimal? {
+            val (r,k)=position(c)
+            return c.at(r,k)
+        }
+    }
+    private data class Range(val first: Cell,val last: Cell): Expression {
+        override val needsLookup=true
+        // Charge worst-case visits before each conditional evaluation.
+        override val cost=256
+        override fun evaluate(c: Context): BigDecimal?=null
+        fun values(c: Context): List<BigDecimal>? {
+            val (r0,k0)=first.position(c);val (r1,k1)=last.position(c)
+            val lo=minOf(r0,r1);val hi=maxOf(r0,r1)
+            val left=minOf(k0,k1);val right=maxOf(k0,k1)
+            if(lo<0 || hi>1048575 || left<0 || right>16383 ||
+                (hi-lo+1).toLong()*(right-left+1)>256) return null
+            return buildList {
+                for(r in lo..hi) for(k in left..right) add(c.at(r,k) ?: return null)
+            }
+        }
+    }
+    private data class Coordinate(val rows: Boolean): Expression {
+        override val needsLookup=false
+        override val cost=1
+        override fun evaluate(c: Context)=BigDecimal((if(rows)c.row else c.col)+1)
+    }
+    private data class Unary(val op: String,val value: Expression): Expression {
+        override val needsLookup get()=value.needsLookup
+        override val cost get()=value.cost+1
+        override fun evaluate(c: Context): BigDecimal? {
+            val v=value.evaluate(c) ?: return null
+            return when(op) { "+"->v;"-"->v.negate(math);"%"->bounded(v.movePointLeft(2));else->null }
+        }
+    }
+    private data class Binary(val left: Expression,val op: String,val right: Expression): Expression {
+        override val needsLookup get()=left.needsLookup || right.needsLookup
+        override val cost get()=left.cost+right.cost+1
+        override fun evaluate(c: Context): BigDecimal? {
+            val a=left.evaluate(c) ?: return null
+            val b=right.evaluate(c) ?: return null
+            return try {
+                bounded(when(op) {
+                    "+" -> a.add(b,math)
+                    "-" -> a.subtract(b,math)
+                    "*" -> a.multiply(b,math)
+                    "/" -> a.divide(b,math)
+                    "^" -> { val exp=b.intValueExact();if(exp !in -32..32) return null;a.pow(exp,math) }
+                    "=" -> bool(a.compareTo(b)==0)
+                    "<>" -> bool(a.compareTo(b)!=0)
+                    "<" -> bool(a<b)
+                    ">" -> bool(a>b)
+                    "<=" -> bool(a<=b)
+                    ">=" -> bool(a>=b)
+                    else -> return null
+                })
+            } catch (_: ArithmeticException) { null }
+        }
+    }
+    private data class Call(val name: String,val args: List<Expression>): Expression {
+        override val needsLookup get()=args.any { it.needsLookup }
+        override val cost get()=1+args.sumOf { it.cost }
+        override fun evaluate(c: Context): BigDecimal? {
+            val values=mutableListOf<BigDecimal>()
+            for(arg in args) {
+                if(arg is Range) values.addAll(arg.values(c) ?: return null)
+                else values.add(arg.evaluate(c) ?: return null)
+            }
+            return try {
+                bounded(when(name) {
+                    "AND" -> bool(values.all { it.signum()!=0 })
+                    "OR" -> bool(values.any { it.signum()!=0 })
+                    "NOT" -> bool(values.single().signum()==0)
+                    "ABS" -> values.single().abs(math)
+                    "ROUND" -> {
+                        val digits=values[1].intValueExact()
+                        if(digits !in -64..64) return null
+                        values[0].setScale(digits,RoundingMode.HALF_UP)
+                    }
+                    "MOD" -> {
+                        val a=values[0];val b=values[1]
+                        val q=a.divide(b,0,RoundingMode.FLOOR)
+                        a.subtract(b.multiply(q,math),math)
+                    }
+                    "MIN" -> values.minOrNull() ?: return null
+                    "MAX" -> values.maxOrNull() ?: return null
+                    "SUM" -> values.fold(zero) { a,b->a.add(b,math) }
+                    "AVERAGE" -> values.fold(zero) { a,b->a.add(b,math) }.divide(BigDecimal(values.size),math)
+                    else -> return null
+                })
+            } catch (_: ArithmeticException) { null }
+        }
+    }
+    private class Invalid: RuntimeException()
+    private class Parser(private val text: String,private val anchorRow: Int,private val anchorCol: Int) {
+        // A reference token must be complete. Do not remove whitespace,
+        // which would incorrectly turn an invalid intersection into A1.
+        private val token=Regex("""\s*(?:(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})(?![A-Za-z0-9_.])|([A-Za-z_][A-Za-z_0-9.]*)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|(<=|>=|<>|[=<>+*/^%(),:-]))""")
+        private val tokens=buildList {
+            var pos=0
+            while(pos<text.length) {
+                if(text.substring(pos).isBlank()) break
+                val m=token.matchAt(text,pos) ?: throw Invalid()
+                add(m.groupValues.drop(1).first { it.isNotEmpty() })
+                if(size>128) throw Invalid()
+                pos=m.range.last+1
+            }
+        }
+        private var i=0
+        private var depth=0
+        private var nodes=0
+        private fun <T: Expression> admit(e:T): T {
+            if(++nodes>64 || e.cost>2048 ||
+                e is Binary && (e.left is Range || e.right is Range) ||
+                e is Unary && e.value is Range) throw Invalid()
+            return e
+        }
+        private fun peek()=tokens.getOrNull(i)
+        private fun pop()=tokens.getOrNull(i++) ?: throw Invalid()
+        private fun take(s: String): Boolean { if(peek()!=s) return false;i++;return true }
+        private fun expect(s: String) { if(!take(s)) throw Invalid() }
+        private fun <T> nested(f: ()->T): T {
+            if(++depth>16) throw Invalid()
+            try { return f() } finally { depth-- }
+        }
+        fun parse(): Expression {
+            val result=comparison()
+            if(i!=tokens.size || result is Range) throw Invalid()
+            return result
+        }
+        private fun comparison(): Expression {
+            val left=add()
+            val op=peek()
+            return if(op in setOf("=","<>","<",">","<=",">=")) {
+                pop();admit(Binary(left,requireNotNull(op),add()))
+            } else left
+        }
+        private fun add(): Expression {
+            var e=product()
+            while(peek() in setOf("+","-")) e=admit(Binary(e,pop(),product()))
+            return e
+        }
+        private fun product(): Expression {
+            var e=power()
+            while(peek() in setOf("*","/")) e=admit(Binary(e,pop(),power()))
+            return e
+        }
+        // Excel evaluates unary minus before exponentiation and repeated
+        // exponentiation left-to-right.
+        private fun power(): Expression {
+            var e=unary()
+            while(take("^")) e=admit(Binary(e,"^",unary()))
+            return e
+        }
+        private fun unary(): Expression {
+            if(peek() in setOf("+","-")) return admit(Unary(pop(),nested { unary() }))
+            var e=atom()
+            if(take("%")) e=admit(Unary("%",e))
+            return e
+        }
+        private val address=Regex("""(\$?)([A-Za-z]{1,3})(\$?)([1-9][0-9]{0,6})""")
+        private fun cell(s: String): Cell? {
+            val m=address.matchEntire(s) ?: return null
+            val r=m.groupValues[4].toIntOrNull()?.minus(1) ?: throw Invalid()
+            val c=m.groupValues[2].uppercase(Locale.ROOT).fold(0) { n,ch->n*26+ch.code-'A'.code+1 }-1
+            if(r !in 0..1048575 || c !in 0..16383) throw Invalid()
+            return admit(Cell(r,c,m.groupValues[3].isNotEmpty(),m.groupValues[1].isNotEmpty(),anchorRow,anchorCol))
+        }
+        private fun atom(): Expression {
+            if(take("(")) {
+                val value=nested { comparison() }
+                expect(")")
+                return value
+            }
+            val s=pop()
+            val n=XlsxConditionalFormatting.number(s)
+            if(n!=null) return admit(Literal(n))
+            val name=s.uppercase(Locale.ROOT)
+            if(name in setOf("TRUE","FALSE") && peek()!="(") return admit(Literal(bool(name=="TRUE")))
+            if(take("(")) {
+                val args=mutableListOf<Expression>()
+                if(!take(")")) {
+                    do {
+                        if(args.size>=8) throw Invalid()
+                        args.add(nested { comparison() })
+                    } while(take(","))
+                    expect(")")
+                }
+                if(name in setOf("ROW","COLUMN") && args.isEmpty()) return admit(Coordinate(name=="ROW"))
+                if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
+                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX")
+                if(args.any { it is Range } && !aggregate) throw Invalid()
+                val valid=when(name) {
+                    "SUM","AVERAGE","MIN","MAX","AND","OR" -> args.isNotEmpty()
+                    "ABS","NOT" -> args.size==1
+                    "ROUND","MOD" -> args.size==2
+                    else -> false
+                }
+                if(!valid) throw Invalid()
+                return admit(Call(name,args))
+            }
+            val first=cell(s) ?: throw Invalid()
+            if(take(":")) {
+                val last=cell(pop()) ?: throw Invalid()
+                return admit(Range(first,last))
+            }
+            return first
+        }
+    }
+    fun parse(source: String,anchorRow: Int,anchorCol: Int): Expression? {
+        if(source.length !in 1..256) return null
+        return try { Parser(source,anchorRow,anchorCol).parse() } catch (_: Invalid) { null }
+    }
+}

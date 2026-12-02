@@ -1,0 +1,298 @@
+package com.veilframe.app.pdf.operations
+
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.cos.COSArray
+import com.tom_roush.pdfbox.cos.COSDictionary
+import com.tom_roush.pdfbox.cos.COSFloat
+import com.tom_roush.pdfbox.cos.COSName
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+
+@RunWith(RobolectricTestRunner::class)
+class PdfAnnotationAppearanceTest {
+    @Before fun setup() {
+        PDFBoxResourceLoader.init(RuntimeEnvironment.getApplication())
+    }
+    private fun key(name: String)=COSName.getPDFName(name)
+    private fun floats(vararg values: Float)=COSArray().apply { values.forEach { add(COSFloat(it)) } }
+    private fun annotation(subtype: String): PDAnnotation {
+        val d=COSDictionary().apply {
+            setName(key("Type"),"Annot")
+            setName(key("Subtype"),subtype)
+            setItem(key("C"),floats(1f,0f,0f))
+            setItem(key("CA"),COSFloat(0.8f))
+            when(subtype) {
+                "Highlight","Underline","StrikeOut","Squiggly" ->
+                    setItem(key("QuadPoints"),floats(40f,100f,120f,100f,40f,80f,120f,80f))
+                "Ink" -> setItem(key("InkList"),COSArray().apply {
+                    add(floats(40f,80f,60f,100f,120f,80f))
+                })
+                "Line" -> setItem(key("L"),floats(40f,80f,120f,100f))
+                "Polygon","PolyLine" -> setItem(key("Vertices"),floats(40f,80f,60f,100f,120f,80f))
+                "Square","Circle" -> setItem(key("IC"),floats(0f,0f,1f))
+            }
+        }
+        return PDAnnotation.createAnnotation(d).apply {
+            rectangle=PDRectangle(30f,60f,110f,60f)
+            isPrinted=true
+        }
+    }
+
+    @Test fun allSupportedMarkupTypesGenerateAndSurviveSerializedFlatten() {
+        for(subtype in listOf("Highlight","Underline","StrikeOut","Squiggly","Ink","Line","Polygon","PolyLine","Square","Circle")) {
+            PDDocument().use { doc ->
+                val page=PDPage(); doc.addPage(page)
+                val annot=annotation(subtype)
+                page.annotations.add(annot)
+                assertNull(subtype,annot.normalAppearanceStream)
+                assertEquals(subtype,1,PdfFlattener().flattenPageAnnotations(doc,page))
+                assertTrue(subtype,page.annotations.isEmpty())
+                val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+                PDDocument.load(bytes).use { saved ->
+                    val p=saved.getPage(0)
+                    assertTrue(subtype,p.annotations.isEmpty())
+                    assertTrue(subtype,p.resources.xObjectNames.any())
+                    assertTrue(subtype,p.contents.use { it.readBytes().toString(Charsets.US_ASCII) }.contains(" Do"))
+                }
+            }
+        }
+    }
+
+    @Test fun generatedHighlightUsesOneUnionFillAndExplicitMultiplyOpacity() {
+        PDDocument().use { doc ->
+            val a=annotation("Highlight").apply {
+                // Duplicate and reversed-winding quads must not cancel or
+                // accumulate opacity when they overlap.
+                cosObject.setItem(key("QuadPoints"),floats(
+                    40f,100f,120f,100f,40f,80f,120f,80f,
+                    40f,80f,120f,80f,40f,100f,120f,100f))
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertEquals(1,names.count { it=="f" })
+            assertEquals(2,names.count { it=="h" })
+            assertFalse(names.contains("Do"))
+            val state=ap.resources.getExtGState(ap.resources.extGStateNames.single())
+            assertEquals(0.8f,state.nonStrokingAlphaConstant,0.001f)
+            assertSame(com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode.MULTIPLY,state.blendMode)
+        }
+    }
+
+    @Test fun invisibleFlagDoesNotDiscardRecognizedMarkupButHiddenDoes() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val recognized=annotation("Square").apply { isInvisible=true }
+            val hidden=annotation("Circle").apply { isHidden=true }
+            page.annotations.add(recognized);page.annotations.add(hidden)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            assertTrue(page.annotations.isEmpty())
+            assertNotNull(recognized.normalAppearanceStream)
+            assertNull(hidden.normalAppearanceStream)
+            assertEquals(1,page.resources.xObjectNames.count())
+        }
+    }
+
+    @Test fun invalidLateAnnotationDoesNotAppendOrRemoveEarlierAnnotations() {
+        PDDocument().use { doc ->
+            val page=PDPage(); doc.addPage(page)
+            val valid=annotation("Square")
+            val invalid=annotation("Ink").apply { cosObject.setItem(key("InkList"),COSArray()) }
+            page.annotations.add(valid); page.annotations.add(invalid)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenPageAnnotations(doc,page) }
+            assertEquals(2,page.annotations.size)
+            assertFalse(page.hasContents())
+        }
+    }
+    @Test fun existingAppearanceIsPreservedAndBrokenStateIsNotRegenerated() {
+        PDDocument().use { doc ->
+            val original=annotation("Square")
+            val generated=PdfAnnotationAppearance.resolve(doc,original)
+            assertSame(generated.cosObject,PdfAnnotationAppearance.resolve(doc,original).cosObject)
+            val broken=annotation("Circle").apply { cosObject.setItem(key("AP"),COSDictionary()) }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,broken) }
+        }
+    }
+    @Test fun malformedAndUnsupportedInputsFailClosed() {
+        PDDocument().use { doc ->
+            val malformed=annotation("Highlight").apply { cosObject.setItem(key("QuadPoints"),floats(1f,2f,3f)) }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,malformed) }
+            val collapsed=annotation("Highlight").apply { cosObject.setItem(key("QuadPoints"),floats(1f,2f,3f,2f,1f,2f,3f,2f)) }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,collapsed) }
+            val unsupported=annotation("Stamp").apply { cosObject.setName(key("Name"),"CustomCompanySeal") }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,unsupported) }
+        }
+    }
+
+    @Test fun plainFreeTextAndNoteAreFlattenedWithoutLosingText() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val free=annotation("FreeText").apply {
+                contents="Visible note"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+            }
+            val note=annotation("Text").apply { cosObject.setName(key("Name"),"Note") }
+            page.annotations.add(free);page.annotations.add(note)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                assertTrue(saved.getPage(0).annotations.isEmpty())
+                assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved).contains("Visible note"))
+            }
+        }
+    }
+    @Test fun freeTextRejectsOverflowUnsupportedFontAndRichText() {
+        PDDocument().use { doc ->
+            fun free(text: String,da: String)=annotation("FreeText").apply {
+                contents=text;cosObject.setString(key("DA"),da)
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free("W".repeat(100),"/Helv 12 Tf 0 g")) }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free("Hello","/Unknown 12 Tf 0 g")) }
+            val rich=free("Hello","/Helv 12 Tf 0 g").apply { cosObject.setString(key("RC"),"<p>Hello</p>") }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,rich) }
+        }
+    }
+
+    @Test fun richFreeTextPreservesExplicitStyledRunsAndRejectsConflictingContent() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,220f,80f)
+                contents="Red Bold\nItalic"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="color:#ff0000">Red </span><b>Bold</b></p><p style="text-align:right"><i>Italic</i></p></body>""")
+            }
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val ap=a.normalAppearanceStream!!
+            val fonts=ap.resources.fontNames.map { ap.resources.getFont(it).name }.toSet()
+            assertTrue(fonts.containsAll(setOf("Helvetica","Helvetica-Bold","Helvetica-Oblique")))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                val extracted=com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved)
+                assertTrue(extracted.contains("Red Bold"))
+                assertTrue(extracted.contains("Italic"))
+            }
+            val conflict=annotation("FreeText").apply {
+                contents="Different"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Original</p></body>""")
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,conflict) }
+        }
+    }
+
+    @Test fun freeTextWrapsStyledWordsAndRotatesInsideSavedRectangle() {
+        PDDocument().use { doc ->
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,100f,80f)
+                contents="One two three four five six seven"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            assertTrue(parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>()
+                .count { it.name=="Tj" }>1)
+            val rotated=annotation("FreeText").apply {
+                rectangle=PDRectangle(20f,30f,60f,160f)
+                contents="Rotated words"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setInt(key("Rotate"),90)
+            }
+            val r=PdfAnnotationAppearance.resolve(doc,rotated)
+            assertEquals(60f,r.bBox.width,0.001f)
+            assertEquals(160f,r.bBox.height,0.001f)
+            val rp=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(r)
+            rp.parse()
+            val cm=rp.tokens.indexOfFirst { it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="cm" }
+            assertTrue(cm>=6)
+            assertEquals(listOf(0f,1f,-1f,0f,60f,0f),rp.tokens.subList(cm-6,cm)
+                .map { (it as com.tom_roush.pdfbox.cos.COSNumber).floatValue() })
+        }
+    }
+
+    @Test fun standardStampLabelsAndLineCaptionsSurviveFlatten() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val stamp=annotation("Stamp").apply {
+                rectangle=PDRectangle(30f,160f,220f,45f)
+                cosObject.setName(key("Name"),"NotForPublicRelease")
+            }
+            val line=annotation("Line").apply {
+                rectangle=PDRectangle(30f,60f,220f,60f)
+                cosObject.setItem(key("L"),floats(40f,80f,220f,80f))
+                cosObject.setBoolean(key("Cap"),true)
+                cosObject.setName(key("CP"),"Top")
+                cosObject.setItem(key("CO"),floats(8f,20f))
+                cosObject.setItem(key("LL"),COSFloat(-15f))
+                cosObject.setItem(key("LLE"),COSFloat(5f))
+                cosObject.setItem(key("LLO"),COSFloat(3f))
+                contents="120 mm"
+            }
+            page.annotations.add(stamp);page.annotations.add(line)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                assertTrue(saved.getPage(0).annotations.isEmpty())
+                val text=com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved)
+                assertTrue(text.contains("NOT FOR PUBLIC RELEASE"))
+                assertTrue(text.contains("120 mm"))
+            }
+            val invalid=annotation("Line").apply {
+                cosObject.setItem(key("LLE"),COSFloat(4f))
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,invalid) }
+            val overflow=annotation("Line").apply {
+                cosObject.setBoolean(key("Cap"),true)
+                contents="W".repeat(100)
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,overflow) }
+        }
+    }
+
+    @Test fun cloudySquareCircleAndPlainCalloutGeneratePaint() {
+        PDDocument().use { doc ->
+            for(kind in listOf("Square","Circle")) {
+                val a=annotation(kind).apply {
+                    cosObject.setItem(key("BE"),COSDictionary().apply {
+                        setName(key("S"),"C");setItem(key("I"),COSFloat(1f))
+                    })
+                }
+                val appearance=PdfAnnotationAppearance.resolve(doc,a)
+                assertNotNull(appearance)
+                assertTrue(appearance.bBox.width>0)
+            }
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(10f,20f,200f,120f)
+                contents="Callout text"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setName(key("IT"),"FreeTextCallout")
+                cosObject.setName(key("LE"),"OpenArrow")
+                cosObject.setItem(key("RD"),floats(70f,20f,10f,20f))
+                cosObject.setItem(key("CL"),floats(20f,40f,60f,60f,80f,60f))
+            }
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains("Callout text"))
+            val invalid=annotation("Square").apply {
+                cosObject.setItem(key("BE"),COSDictionary().apply {
+                    setName(key("S"),"C");setItem(key("I"),COSFloat(3f))
+                })
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,invalid) }
+        }
+    }
+}

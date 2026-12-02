@@ -1,0 +1,61 @@
+package com.veilframe.app.pdf.operations
+
+/** Equal-size, ordered hierarchy layout. Subtrees reserve disjoint cross-axis
+ * intervals; each parent is centered over its immediate child centers.
+ * A single contain-fit preserves relative sizes at every depth. */
+internal object PptxSmartArtHierarchy {
+    data class Node<T>(val value: T,val children: List<Node<T>>)
+    data class Placement<T>(val value: T,val box: PptxSmartArtLayout.Box,val depth: Int)
+    private data class Measured<T>(val value: T,val span: Double,val center: Double,
+        val children: List<Pair<Double,Measured<T>>>)
+    fun <T> place(roots: List<Node<T>>,width: Double,height: Double,nodeWidth: Double,nodeHeight: Double,
+        siblingGap: Double,levelGap: Double,alignment: String): List<Placement<T>> {
+        require(roots.size in 1..256 && listOf(width,height,nodeWidth,nodeHeight,siblingGap,levelGap).all { it.isFinite() } &&
+            width>0 && height>0 && nodeWidth>0 && nodeHeight>0 && siblingGap>=0 && levelGap>=0)
+        require(alignment in setOf("bCtrCh","tCtrCh","lCtrCh","rCtrCh"))
+        val vertical=alignment.startsWith("b") || alignment.startsWith("t")
+        val cross=if(vertical) nodeWidth else nodeHeight
+        val advance=if(vertical) nodeHeight else nodeWidth
+        var levels=0;var count=0
+        fun measure(n: Node<T>,depth: Int): Measured<T> {
+            require(depth<16 && ++count<=256) { "SmartArt hierarchy budget exceeded" }
+            levels=maxOf(levels,depth+1)
+            var cursor=0.0
+            val children=n.children.map { child ->
+                val m=measure(child,depth+1)
+                val at=cursor
+                cursor+=m.span+siblingGap
+                at to m
+            }
+            if(children.isEmpty()) return Measured(n.value,cross,cross/2,emptyList())
+            val childSpan=cursor-siblingGap
+            val center=(children.first().second.center+children.last().first+children.last().second.center)/2
+            // A parent with an off-center child distribution may extend
+            // beyond its children's span. Reserve both extents.
+            val start=minOf(0.0,center-cross/2)
+            val end=maxOf(childSpan,center+cross/2)
+            return Measured(n.value,end-start,center-start,children.map { (x,m)->x-start to m })
+        }
+        val measured=roots.map { measure(it,0) }
+        val breadth=measured.sumOf { it.span }+(measured.size-1)*siblingGap
+        val length=levels*advance+(levels-1)*levelGap
+        val wantW=if(vertical) breadth else length
+        val wantH=if(vertical) length else breadth
+        val scale=minOf(1.0,width/wantW,height/wantH)
+        require(scale.isFinite() && scale>0 && nodeWidth*scale>=1 && nodeHeight*scale>=1)
+        val x0=(width-wantW*scale)/2;val y0=(height-wantH*scale)/2
+        val result=mutableListOf<Placement<T>>()
+        fun visit(n: Measured<T>,at: Double,depth: Int) {
+            val c=at+n.center-cross/2
+            val step=depth*(advance+levelGap)
+            val along=if(alignment.startsWith("t") || alignment.startsWith("l")) length-advance-step else step
+            val x=if(vertical) c else along
+            val y=if(vertical) along else c
+            result.add(Placement(n.value,PptxSmartArtLayout.Box(x0+x*scale,y0+y*scale,nodeWidth*scale,nodeHeight*scale),depth))
+            for((offset,child) in n.children) visit(child,at+offset,depth+1)
+        }
+        var at=0.0
+        for(n in measured) { visit(n,at,0);at+=n.span+siblingGap }
+        return result
+    }
+}
