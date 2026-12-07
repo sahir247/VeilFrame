@@ -101,9 +101,13 @@ internal object PdfAnnotationAppearance {
                 rotation!=0f && (intent=="FreeTextCallout" || d.containsKey(key("RD"))) ||
                 d.containsKey(key("DR")) ||
                 d.containsKey(key("DS")) && !d.containsKey(key("RC")) ||
-                intent !in setOf(null,"FreeText","FreeTextCallout") ||
-                bs?.getNameAsString(key("S"),"S")=="D" || border?.size()==4)
-                reject("Unsupported rich, rotated or dashed FreeText annotation")
+                intent !in setOf(null,"FreeText","FreeTextCallout"))
+                reject("Unsupported rich or rotated FreeText annotation")
+            val dashed=bs?.getNameAsString(key("S"),"S")=="D" || (bs==null && border?.size()==4)
+            if(dashed && (intent=="FreeTextCallout" || width<=0f))
+                reject("Unsupported dashed FreeText callout or zero-width border")
+            if(bs!=null && border?.size()==4)
+                reject("Ambiguous FreeText border dash definitions")
             val rd=array(d,"RD")?.let { numbers(it,4,4) }
             if(rd!=null && (rd.any { it<0 } || rd[0]+rd[2]+4*width>=rect.width || rd[1]+rd[3]+4*width>=rect.height))
                 reject("Invalid FreeText rectangle differences")

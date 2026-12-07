@@ -98,6 +98,12 @@ internal object XlsxConditionalFormula {
         override val needsLookup get()=args.any { it.needsLookup }
         override val cost get()=1+args.sumOf { it.cost }
         override fun evaluate(c: Context): BigDecimal? {
+            // IF evaluates only the chosen branch. Missing saved values in
+            // the condition or chosen branch still fail closed.
+            if(name=="IF") {
+                val condition=args[0].evaluate(c) ?: return null
+                return args[if(condition.signum()!=0) 1 else 2].evaluate(c)
+            }
             val values=mutableListOf<BigDecimal>()
             for(arg in args) {
                 if(arg is Range) values.addAll(arg.values(c) ?: return null)
@@ -109,10 +115,27 @@ internal object XlsxConditionalFormula {
                     "OR" -> bool(values.any { it.signum()!=0 })
                     "NOT" -> bool(values.single().signum()==0)
                     "ABS" -> values.single().abs(math)
-                    "ROUND" -> {
-                        val digits=values[1].intValueExact()
+                    "SIGN" -> BigDecimal.valueOf(values.single().signum().toLong())
+                    "INT" -> values.single().setScale(0,RoundingMode.FLOOR)
+                    "ROUND","ROUNDUP","ROUNDDOWN","TRUNC" -> {
+                        val digits=values.getOrNull(1)?.intValueExact() ?: 0
                         if(digits !in -64..64) return null
-                        values[0].setScale(digits,RoundingMode.HALF_UP)
+                        val mode=when(name) {
+                            "ROUND" -> RoundingMode.HALF_UP
+                            "ROUNDUP" -> RoundingMode.UP
+                            else -> RoundingMode.DOWN
+                        }
+                        values[0].setScale(digits,mode)
+                    }
+                    "POWER" -> {
+                        val exp=values[1].intValueExact()
+                        if(exp !in -32..32) return null
+                        values[0].pow(exp,math)
+                    }
+                    "PRODUCT" -> {
+                        var result=one
+                        for(v in values) result=bounded(result.multiply(v,math)) ?: return null
+                        result
                     }
                     "MOD" -> {
                         val a=values[0];val b=values[1]
@@ -225,12 +248,14 @@ internal object XlsxConditionalFormula {
                 }
                 if(name in setOf("ROW","COLUMN") && args.isEmpty()) return admit(Coordinate(name=="ROW"))
                 if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
-                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX")
+                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT")
                 if(args.any { it is Range } && !aggregate) throw Invalid()
                 val valid=when(name) {
-                    "SUM","AVERAGE","MIN","MAX","AND","OR" -> args.isNotEmpty()
-                    "ABS","NOT" -> args.size==1
-                    "ROUND","MOD" -> args.size==2
+                    "SUM","AVERAGE","MIN","MAX","PRODUCT","AND","OR" -> args.isNotEmpty()
+                    "ABS","NOT","SIGN","INT" -> args.size==1
+                    "ROUND","ROUNDUP","ROUNDDOWN","MOD","POWER" -> args.size==2
+                    "TRUNC" -> args.size in 1..2
+                    "IF" -> args.size==3
                     else -> false
                 }
                 if(!valid) throw Invalid()

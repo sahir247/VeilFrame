@@ -152,6 +152,39 @@ class PdfAnnotationAppearanceTest {
             }
         }
     }
+    @Test fun dashedFreeTextBorderPreservesPatternAndSerializedText() {
+        for(legacy in listOf(false,true)) {
+            PDDocument().use { doc ->
+                val page=PDPage();doc.addPage(page)
+                val free=annotation("FreeText").apply {
+                    contents="Dashed note"
+                    cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                    if(legacy) cosObject.setItem(key("Border"),floats(0f,0f,1f).apply { add(floats(4f,2f)) })
+                    else cosObject.setItem(key("BS"),COSDictionary().apply {
+                        setName(key("S"),"D");setItem(key("W"),COSFloat(1f));setItem(key("D"),floats(4f,2f))
+                    })
+                }
+                val appearance=PdfAnnotationAppearance.resolve(doc,free)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+                parser.parse()
+                val tokens=parser.tokens
+                val index=tokens.indexOfFirst { it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="d" }
+                assertTrue(index>=2)
+                val dash=tokens[index-2] as COSArray
+                assertEquals(2,dash.size())
+                assertEquals(4f,(dash.getObject(0) as com.tom_roush.pdfbox.cos.COSNumber).floatValue(),0f)
+                assertEquals(2f,(dash.getObject(1) as com.tom_roush.pdfbox.cos.COSNumber).floatValue(),0f)
+                page.annotations.add(free)
+                assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+                val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+                PDDocument.load(bytes).use { saved ->
+                    assertTrue(saved.getPage(0).annotations.isEmpty())
+                    assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved).contains("Dashed note"))
+                }
+            }
+        }
+    }
+
     @Test fun freeTextRejectsOverflowUnsupportedFontAndRichText() {
         PDDocument().use { doc ->
             fun free(text: String,da: String)=annotation("FreeText").apply {

@@ -85,6 +85,17 @@ internal object PdfPlainFreeTextAppearance {
         val bs=d.getDictionaryObject(key("BS")) as? COSDictionary
         val border=d.getDictionaryObject(key("Border")) as? COSArray
         val width=if(bs!=null) bs.getFloat(key("W"),1f) else border?.let { num(it.getObject(2)) } ?: 1f
+        val dash=when {
+            bs?.getNameAsString(key("S"),"S")=="D" ->
+                (bs.getDictionaryObject(key("D")) as? COSArray)?.let { a ->
+                    FloatArray(a.size()) { num(a.getObject(it)) }
+                } ?: floatArrayOf(3f)
+            bs==null && border?.size()==4 -> {
+                val a=border.getObject(3) as? COSArray ?: fail("Invalid FreeText border dash")
+                FloatArray(a.size()) { num(a.getObject(it)) }
+            }
+            else -> null
+        }
         val differences=(d.getDictionaryObject(key("RD")) as? COSArray)?.let { a ->
             (0..3).map { num(a.getObject(it)) }
         } ?: listOf(0f,0f,0f,0f)
@@ -184,6 +195,7 @@ internal object PdfPlainFreeTextAppearance {
             }
             if(width>0f) {
                 ink(color,true);cs.setLineWidth(width)
+                if(dash!=null) cs.setLineDashPattern(dash,0f)
                 cs.addRect(boxX+width/2,boxY+width/2,boxW-width,boxH-width);cs.stroke()
             }
             var top=boxY+boxH-padding

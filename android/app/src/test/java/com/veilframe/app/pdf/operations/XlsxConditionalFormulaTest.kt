@@ -25,6 +25,24 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("SUM(\$A\$1:\$A\$4)",values))
         assertNull(eval("SUM(\$A\$1:\$A\$300)",values))
     }
+    @Test fun numericConditionalAndRoundingFunctionsPreserveSavedValueSemantics() {
+        assertEquals(n("7"),eval("IF(TRUE,7,1/0)"))
+        assertEquals(n("8"),eval("IF(FALSE,A1,8)"))
+        assertNull(eval("IF(A1,1,2)"))
+        assertNull(eval("IF(TRUE,A1,2)"))
+        assertEquals(n("-2"),eval("INT(-1.2)"))
+        assertEquals(n("-1"),eval("TRUNC(-1.2)"))
+        assertEquals(n("-1.3"),eval("ROUNDUP(-1.21,1)"))
+        assertEquals(n("-1.2"),eval("ROUNDDOWN(-1.29,1)"))
+        assertEquals(n("-1"),eval("SIGN(-20)"))
+        assertEquals(n("8"),eval("POWER(2,3)"))
+        assertNull(eval("POWER(2,100)"))
+        val values=mapOf((0 to 0) to n("2"),(1 to 0) to n("3"))
+        assertEquals(n("24"),eval("PRODUCT(A1:A2,4)",values))
+        assertNull(eval("PRODUCT(A1:A3,4)",values))
+        assertNull(XlsxConditionalFormula.parse("IF(TRUE,A1:A2,1)",0,0))
+        assertNull(XlsxConditionalFormula.parse("IF(TRUE,1,NOW())",0,0))
+    }
     @Test fun externalVolatileAndUnsupportedSyntaxNeverExecute() {
         for(s in listOf("NOW()","RAND()","Sheet1!A1","[Book]A1","A 1","INDIRECT(A1)","A1:B2>0","SUM(A1:Z99)+\"x\""))
             assertNull(s,XlsxConditionalFormula.parse(s,0,0))
