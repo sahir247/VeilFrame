@@ -85,30 +85,9 @@ internal object PptxConnectorRenderer {
             child=child.nextSibling
         }
         val c=colors.singleOrNull() ?: throw IOException("Invalid connector stroke color")
-        val value=c.attributes?.getNamedItem("val")?.nodeValue ?: throw IOException("Missing connector color")
-        val rgb=when {
-            c.namespaceURI !in drawing -> throw IOException("Invalid connector color namespace")
-            c.localName=="srgbClr" && value.matches(Regex("[0-9A-Fa-f]{6}")) ->
-                value.toInt(16) or 0xff000000.toInt()
-            c.localName=="schemeClr" -> theme(value) ?: throw IOException("Unresolved connector theme color")
-            else -> throw IOException("Unsupported connector stroke color")
-        }
-        var effect=c.firstChild
-        var alpha: Int?=null
-        while(effect!=null) {
-            if(effect.nodeType==Node.ELEMENT_NODE) {
-                if(effect.namespaceURI !in drawing || effect.localName!="alpha" || alpha!=null)
-                    throw IOException("Unsupported connector color transform")
-                val raw=effect.attributes?.getNamedItem("val")?.nodeValue
-                    ?: throw IOException("Missing connector alpha")
-                val fraction=if(raw.endsWith("%")) raw.dropLast(1).toDoubleOrNull()?.div(100)
-                    else raw.toLongOrNull()?.toDouble()?.div(100000)
-                require(fraction!=null && fraction.isFinite() && fraction in 0.0..1.0) { "Invalid connector alpha" }
-                alpha=kotlin.math.round(fraction*255).toInt()
-            }
-            effect=effect.nextSibling
-        }
-        return (rgb and 0xffffff) or ((alpha ?: (rgb ushr 24)) shl 24)
+        if(c.namespaceURI !in drawing) throw IOException("Invalid connector color namespace")
+        val placeholder=if(c.localName=="schemeClr" && attr(c,"val")=="phClr") theme("phClr") else null
+        return PptxTableStyle.colorNode(c,theme,placeholder)
     }
 
     data class Band(val center: Float,val fraction: Float)

@@ -93,6 +93,21 @@ class PptxTableStyleTest {
         assertEquals(0xff800080.toInt(),PptxTablePaint.colorAt(fill.stops,.5f))
     }
 
+    @Test fun standardNamedColorsAndOfficeAliasesAreDeterministic() {
+        fun color(name: String)=PptxTableStyle.colorNode(xml("""<a:prstClr xmlns:a="$a" val="$name"/>"""),{ null })
+        assertEquals(0xff008000.toInt(),color("green"))
+        assertEquals(0xff00ff00.toInt(),color("lime"))
+        assertEquals(0xfffafad2.toInt(),color("ltGoldenrodYellow"))
+        assertEquals(0xff00008b.toInt(),color("dkBlue"))
+        assertEquals(color("dkBlue"),color("darkBlue"))
+        assertEquals(color("ltSlateGray"),color("lightSlateGrey"))
+        assertEquals(0xff40e0d0.toInt(),color("turquoise"))
+        assertThrows(IOException::class.java) { color("notAColor") }
+        assertThrows(IOException::class.java) {
+            PptxTableStyle.colorNode(xml("""<a:srgbClr xmlns:a="$a" xmlns:x="urn:foreign" val="FF0000"><x:alpha val="0"/></a:srgbClr>"""),{null})
+        }
+    }
+
     @Test fun hslAndChannelTransformsPreserveSavedColorSemantics() {
         fun color(body: String)=PptxTableStyle.colorNode(xml(body),{ null })
         assertEquals(0xff00ff00.toInt(),color("""<a:hslClr xmlns:a="$a" hue="7200000" sat="100000" lum="50000"/>"""))

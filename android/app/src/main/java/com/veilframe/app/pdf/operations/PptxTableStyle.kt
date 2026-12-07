@@ -99,6 +99,13 @@ internal object PptxTableStyle {
         return fills.singleOrNull()
     }
     internal fun colorNode(n: Node,theme: (String)->Int?,placeholder: Int?=null): Int {
+        if(n.namespaceURI !in ns) throw IOException("Invalid DrawingML color namespace")
+        var child=n.firstChild
+        while(child!=null) {
+            if(child.nodeType==Node.ELEMENT_NODE && child.namespaceURI !in ns)
+                throw IOException("Invalid DrawingML color transform namespace")
+            child=child.nextSibling
+        }
         val raw=attr(n,"val").orEmpty()
         fun fraction(rawValue: String): Double {
             val v=if(rawValue.endsWith("%")) rawValue.dropLast(1).toDoubleOrNull()?.div(100)
@@ -135,7 +142,7 @@ internal object PptxTableStyle {
                 0xff000000.toInt() or ((rgb[0]*255).roundToInt() shl 16) or
                     ((rgb[1]*255).roundToInt() shl 8) or (rgb[2]*255).roundToInt()
             }
-            "prstClr" -> if(raw=="black") 0xff000000.toInt() else throw IOException("Unsupported preset table color: "+raw)
+            "prstClr" -> DrawingMlPresetColors.resolve(raw)
             "schemeClr" -> (if(raw=="phClr") placeholder else theme(raw))
                 ?: throw IOException("Unresolved table theme color: "+raw)
             else -> throw IOException("Unsupported table style color: "+n.localName)

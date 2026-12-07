@@ -39,6 +39,14 @@ class PptxStrokeStyleTest {
         assertEquals("in",asym.alignment)
     }
 
+    @Test fun connectorUsesSharedNamedColorAndTransforms() {
+        val root=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }.newDocumentBuilder().parse(
+            """<p:cxnSp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:spPr><a:prstGeom prst="line"/><a:ln w="12700"><a:solidFill><a:prstClr val="red"><a:hueOff val="7200000"/><a:alpha val="50000"/></a:prstClr></a:solidFill></a:ln></p:spPr></p:cxnSp>""".byteInputStream()).documentElement
+        val result=PptxConnectorRenderer.resolve(root,1f,1f,{null},{null})!!
+        assertEquals(0x8000ff00.toInt(),result.color)
+        assertEquals(1f,result.spec.width,0.001f)
+    }
+
     @Test fun refusesInvalidOrUnsupportedOutlines() {
         for(n in listOf(line("""w="-1" """,""),line("""cmpd="dbl" """,""),
             line("","""<a:custDash><a:ds d="0" sp="100000"/></a:custDash>"""),
