@@ -873,6 +873,8 @@ class VeilFrameProcessingService : Service() {
                 extractor.selectTrack(index)
                 var firstPts = Long.MAX_VALUE
                 var lastPts = -1L
+                var largestGap = 0L
+                var previousPts = -1L
                 var count = 0
                 while (true) {
                     kotlin.coroutines.coroutineContext.ensureActive()
@@ -881,13 +883,18 @@ class VeilFrameProcessingService : Service() {
                     check(count < MotionLabAudioTimeline.MAX_AUDIO_SAMPLES) {
                         "Audio track exceeds bounded verification budget"
                     }
+                    if(previousPts>=0L) {
+                        check(ptsUs>=previousPts) { "Audio packet timestamps are not ordered" }
+                        largestGap=maxOf(largestGap,ptsUs-previousPts)
+                    }
+                    previousPts=ptsUs
                     firstPts = minOf(firstPts, ptsUs)
                     lastPts = maxOf(lastPts, ptsUs)
                     count++
                     if (!extractor.advance()) break
                 }
                 check(count > 0 && firstPts >= 0L) { "Audio stream has no readable samples" }
-                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count))
+                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count,largestGap))
             } finally {
                 extractor.release()
             }

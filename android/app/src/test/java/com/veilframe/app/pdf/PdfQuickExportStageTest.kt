@@ -31,6 +31,16 @@ class PdfQuickExportStageTest {
         assertTrue(dir.listFiles().orEmpty().isEmpty())
     }
 
+    @Test fun failedPublicationCannotTransferPartialFile() = runBlocking<Unit> {
+        val dir=temp.newFolder()
+        PdfQuickExportStage.generate(dir,{ it.write(42); false }) { success,file ->
+            assertFalse(success)
+            assertTrue(file.exists())
+            true
+        }
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
     @Test fun legacyTransferIsBounded() {
         val file = temp.newFile().apply { writeBytes(byteArrayOf(1,2,3)) }
         assertArrayEquals(byteArrayOf(1,2,3),PdfQuickExportStage.legacyBytes(file))

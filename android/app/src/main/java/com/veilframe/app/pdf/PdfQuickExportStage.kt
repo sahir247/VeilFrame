@@ -16,7 +16,11 @@ internal object PdfQuickExportStage {
         try {
             val success = file.outputStream().buffered().use { generate(it) }
             currentCoroutineContext().ensureActive()
-            transferred = publish(success && file.length()>0,file)
+            val complete=success && file.isFile && file.length()>0
+            val accepted=publish(complete,file)
+            // A callback may report a failed result to the UI, but cannot
+            // take ownership of an incomplete or empty artifact.
+            transferred=complete && accepted
         } finally {
             if (!transferred) file.delete()
         }

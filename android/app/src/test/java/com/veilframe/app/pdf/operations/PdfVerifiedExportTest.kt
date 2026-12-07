@@ -34,6 +34,39 @@ class PdfVerifiedExportTest {
         }
     }
 
+    @Test fun stagedCopyRejectsShortOrGrowingSourceAndSinkFailure() = runBlocking<Unit> {
+        for(expected in listOf(2L,4L)) {
+            val output=ByteArrayOutputStream()
+            try {
+                copyVerifiedPdfBytes(java.io.ByteArrayInputStream(byteArrayOf(1,2,3)),output,expected)
+                fail("Length mismatch accepted")
+            } catch(_: IOException) {}
+        }
+        val output=ByteArrayOutputStream()
+        copyVerifiedPdfBytes(java.io.ByteArrayInputStream(byteArrayOf(1,2,3)),output,3)
+        assertArrayEquals(byteArrayOf(1,2,3),output.toByteArray())
+        val sink=object: java.io.OutputStream() {
+            override fun write(b: Int) { throw IOException("sink refused") }
+        }
+        try {
+            copyVerifiedPdfBytes(java.io.ByteArrayInputStream(byteArrayOf(1,2,3)),sink,3)
+            fail("Sink failure accepted")
+        } catch(e: IOException) { assertEquals("sink refused",e.message) }
+    }
+
+    @Test fun verifiedExportPropagatesDestinationCloseFailure() = runBlocking<Unit> {
+        PDDocument().use { document ->
+            document.addPage(PDPage())
+            val output=object: ByteArrayOutputStream() {
+                override fun close() { throw IOException("destination close failed") }
+            }
+            try {
+                exportVerifiedPdf(RuntimeEnvironment.getApplication(),document,1) { output }
+                fail("Close failure accepted")
+            } catch(e: IOException) { assertEquals("destination close failed",e.message) }
+        }
+    }
+
     @Test
     fun rotatedCropPlacementMapsImageCorners() {
         val crop = PDRectangle(10f, 20f, 100f, 200f)

@@ -59,6 +59,17 @@ class MotionLabAudioTimelineTest {
         }
     }
 
+    @Test fun sameEndpointsCannotHideLargeNewInteriorGap() {
+        val source=span(0,1_900_000).copy(largestGapUs=23_000)
+        MotionLabAudioTimeline.verify(source,source.copy(largestGapUs=24_000),0,0,2_000)
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verify(source,source.copy(largestGapUs=600_000),0,0,2_000)
+        }
+        // Preserve an actual source discontinuity rather than requiring CFR audio.
+        val discontinuous=source.copy(largestGapUs=600_000)
+        MotionLabAudioTimeline.verify(discontinuous,discontinuous,0,0,2_000)
+    }
+
     @Test fun endOfClipAudioIsAllowedToBeTrimmedByTargetDuration() {
         MotionLabAudioTimeline.verify(
             span(0, 2_100_000), span(0, 1_990_000), 0, 0, 2_000)

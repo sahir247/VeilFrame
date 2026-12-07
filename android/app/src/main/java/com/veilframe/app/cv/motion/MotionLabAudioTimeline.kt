@@ -18,10 +18,12 @@ object MotionLabAudioTimeline {
     data class AudioSpan(
         val firstPtsUs: Long,
         val lastPtsUs: Long,
-        val packets: Int
+        val packets: Int,
+        val largestGapUs: Long? = null
     ) {
         init {
-            require(firstPtsUs >= 0L && lastPtsUs >= firstPtsUs && packets > 0) {
+            require(firstPtsUs >= 0L && lastPtsUs >= firstPtsUs && packets in 1..MAX_AUDIO_SAMPLES &&
+                (largestGapUs==null || largestGapUs in 0L..lastPtsUs-firstPtsUs)) {
                 "Audio samples must have valid ordered timestamps"
             }
         }
@@ -70,6 +72,16 @@ object MotionLabAudioTimeline {
         val actualAudioTail = output.lastPtsUs - outputVideoFirstUs
         check(abs(expectedAudioTail - actualAudioTail) <= SYNC_TOLERANCE_US) {
             "Motion Lab audio tail was truncated, extended, or shifted"
+        }
+        // Endpoints alone miss a long interior hole. Retain the largest
+        // observed source gap, allowing the existing edit-list tolerance.
+        // This is a coarse continuity check, not packet-content verification.
+        val sourceGap=source.largestGapUs
+        val outputGap=output.largestGapUs
+        if(sourceGap!=null && outputGap!=null) {
+            check(outputGap<=sourceGap || outputGap-sourceGap<=SYNC_TOLERANCE_US) {
+                "Motion Lab output introduced an audio timestamp gap"
+            }
         }
     }
 }
