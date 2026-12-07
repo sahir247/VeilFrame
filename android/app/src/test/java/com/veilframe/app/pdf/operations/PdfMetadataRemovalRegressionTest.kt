@@ -16,6 +16,23 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 
 class PdfMetadataRemovalRegressionTest {
+    @Test fun cumulativeSharedReferencesConsumeMetadataTraversalBudget() {
+        PDDocument().use { doc ->
+            doc.addPage(PDPage())
+            val shared = COSName.getPDFName("Repeated")
+            val outer = com.tom_roush.pdfbox.cos.COSArray().apply {
+                repeat(16) {
+                    add(com.tom_roush.pdfbox.cos.COSArray().apply { repeat(16) { add(shared) } })
+                }
+            }
+            doc.documentCatalog.cosObject.setItem(COSName.getPDFName("SharedReferenceFixture"), outer)
+            visitMetadata(doc, mutate = false, maxVisitedNodes = 1024)
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                visitMetadata(doc, mutate = false, maxVisitedNodes = 128)
+            }
+        }
+    }
+
     @Test fun originalTrailerIdentityIsReplacedAndVerifiedAfterSave() {
         PDDocument().use { doc ->
             doc.addPage(PDPage())

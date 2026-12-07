@@ -170,6 +170,16 @@ internal object PdfActiveContentSanitizer {
         } else if (catalogNames != null) throw IOException("Malformed PDF catalog Names dictionary")
         val seen = Collections.newSetFromMap(IdentityHashMap<COSBase, Boolean>())
         val pending = ArrayDeque<COSBase>()
+        // A graph with few distinct objects can still have many repeated edges.
+        // Charge every inspected entry, including removed or already-seen values.
+        var graphEntries = 0
+        fun chargeGraph(amount: Int) {
+            checkpoint()
+            if (amount < 0 || amount > maxVisitedNodes - graphEntries) {
+                throw IOException("PDF active-content graph exceeds sanitization safety budget")
+            }
+            graphEntries += amount
+        }
         fun queue(node: COSBase) {
             if (pending.size >= maxVisitedNodes) {
                 throw IOException("PDF active-content graph exceeds sanitization safety budget")
@@ -190,6 +200,7 @@ internal object PdfActiveContentSanitizer {
                     if (node.keySet().size > maxVisitedNodes) {
                         throw IOException("PDF active-content dictionary exceeds sanitization safety budget")
                     }
+                    chargeGraph(node.keySet().size)
                     if (javascript && node.getItem(name("XFA")) != null) {
                         throw IOException("Cannot guarantee JavaScript removal from an XFA form")
                     }
@@ -213,8 +224,10 @@ internal object PdfActiveContentSanitizer {
                             if (names.size() > maxVisitedNodes) {
                                 throw IOException("PDF active-content name tree exceeds sanitization safety budget")
                             }
+                            chargeGraph(names.size())
                             if (names.size() % 2 != 0) throw IOException("Malformed PDF name tree")
                             for (i in names.size() - 2 downTo 0 step 2) {
+                                checkpoint()
                                 if (dereference(names.get(i)) !is COSString) throw IOException("Malformed PDF name-tree key")
                                 if (forbiddenReference(names.get(i + 1), javascript, attachments)) {
                                     if (!mutate) throw IOException("Active content remains in PDF name tree")
@@ -238,6 +251,7 @@ internal object PdfActiveContentSanitizer {
                     if (node.size() > maxVisitedNodes) {
                         throw IOException("PDF active-content array exceeds sanitization safety budget")
                     }
+                    chargeGraph(node.size())
                     for (index in node.size() - 1 downTo 0) {
                         checkpoint()
                         val child = node.get(index)

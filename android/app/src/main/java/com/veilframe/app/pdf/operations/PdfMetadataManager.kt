@@ -100,6 +100,15 @@ internal fun visitMetadata(
     val pieceInfo = COSName.getPDFName("PieceInfo")
     val seen = Collections.newSetFromMap(IdentityHashMap<COSBase, Boolean>())
     val pending = ArrayDeque<COSBase>()
+    // Unique-node and pending-queue limits alone do not bound repeated edges.
+    var graphEntries = 0
+    fun chargeGraph(amount: Int) {
+        checkpoint()
+        if (amount < 0 || amount > maxVisitedNodes - graphEntries) {
+            throw IOException("PDF metadata graph exceeds safe traversal budget")
+        }
+        graphEntries += amount
+    }
     fun enqueue(value: COSBase) {
         if (pending.size >= maxVisitedNodes) {
             throw IOException("PDF metadata graph exceeds safe traversal budget")
@@ -121,6 +130,7 @@ internal fun visitMetadata(
                 if (node.keySet().size > maxVisitedNodes) {
                     throw IOException("PDF metadata dictionary exceeds safe traversal budget")
                 }
+                chargeGraph(node.keySet().size)
                 if (mutate) {
                     node.removeItem(metadata)
                     node.removeItem(pieceInfo)
@@ -128,6 +138,7 @@ internal fun visitMetadata(
                     throw java.io.IOException("Metadata remains after saving PDF")
                 }
                 for (key in node.keySet()) {
+                    checkpoint()
                     node.getItem(key)?.let { enqueue(it) }
                 }
             }
@@ -135,7 +146,9 @@ internal fun visitMetadata(
                 if (node.size() > maxVisitedNodes) {
                     throw IOException("PDF metadata array exceeds safe traversal budget")
                 }
+                chargeGraph(node.size())
                 for (index in 0 until node.size()) {
+                    checkpoint()
                     node.get(index)?.let { enqueue(it) }
                 }
             }

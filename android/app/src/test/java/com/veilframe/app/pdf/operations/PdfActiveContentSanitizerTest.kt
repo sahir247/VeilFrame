@@ -13,6 +13,21 @@ import org.junit.Test
 class PdfActiveContentSanitizerTest {
     private fun n(value: String) = COSName.getPDFName(value)
 
+    @Test fun cumulativeSharedReferencesConsumeTraversalBudget() {
+        PDDocument().use { doc ->
+            doc.addPage(PDPage())
+            val shared = n("Repeated")
+            val outer = COSArray().apply {
+                repeat(16) { add(COSArray().apply { repeat(16) { add(shared) } }) }
+            }
+            doc.documentCatalog.cosObject.setItem(n("SharedReferenceFixture"), outer)
+            PdfActiveContentSanitizer.verify(doc, true, true, maxVisitedNodes = 1024)
+            assertThrows(IOException::class.java) {
+                PdfActiveContentSanitizer.verify(doc, true, true, maxVisitedNodes = 128)
+            }
+        }
+    }
+
     @Test fun cancellationInterruptsActiveContentTraversal() {
         PDDocument().use { doc ->
             doc.addPage(PDPage())
