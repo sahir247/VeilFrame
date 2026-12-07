@@ -52,6 +52,9 @@ dependencyResolutionManagement {
                     includeGroup("org.ow2.asm")
                     includeGroup("org.jetbrains.kotlinx")
                     includeGroup("com.google.guava")
+                    // Guava/listenablefuture parent POM resolution also needs the
+                    // mirror: the canonical endpoint returned 429 on all four tries.
+                    includeModule("org.sonatype.oss", "oss-parent")
                     includeGroup("com.google.errorprone")
                     includeGroup("com.google.auto.value")
                     includeGroup("org.hamcrest")
