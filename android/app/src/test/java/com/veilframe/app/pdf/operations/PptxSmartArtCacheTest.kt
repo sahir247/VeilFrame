@@ -29,7 +29,7 @@ class PptxSmartArtCacheTest {
             <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Second</a:t></a:r></a:p></dgm:t></dgm:pt>
             <dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst>
             <dgm:cxnLst><dgm:cxn srcId="root" destId="b" srcOrd="1"/><dgm:cxn srcId="root" destId="a" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>""")
-        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/></dgm:alg><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="node" refType="h" fact=".8"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/><dgm:param type="horzAlign" val="r"/><dgm:param type="vertAlign" val="b"/></dgm:alg><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="node" refType="h" fact=".8"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
         val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
         val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
         val frame=PptxShapeTransform.Rect(100.0,200.0,1000.0,500.0)
@@ -40,11 +40,25 @@ class PptxSmartArtCacheTest {
         val second=PptxShapeTransform.shape(shapes.item(1))!!
         assertTrue(first.bounds.x>second.bounds.x)
         assertEquals(400.0,first.bounds.width,0.001)
+        assertEquals(600.0,first.bounds.x,0.001)
+        assertEquals(100.0,first.bounds.y,0.001)
         assertEquals("First",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
         assertEquals("accent2",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"schemeClr").item(0).attributes.getNamedItem("val").nodeValue)
         assertEquals(100.0 to 200.0,result.mapping.point(0.0,0.0))
         val parsed=org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document)
         assertEquals(2,parsed.sld.cSld.spTree.sizeOfSpArray())
+    }
+
+    @Test fun linearGroupAlignmentUsesRemainingCanvasSpaceWithoutReordering() {
+        val left=PptxSmartArtLayout.linear(1000.0,500.0,2,"fromL",200.0,100.0,20.0,"l","t")
+        val right=PptxSmartArtLayout.linear(1000.0,500.0,2,"fromR",200.0,100.0,20.0,"r","b")
+        assertEquals(PptxSmartArtLayout.Box(0.0,0.0,200.0,100.0),left[0])
+        assertEquals(PptxSmartArtLayout.Box(220.0,0.0,200.0,100.0),left[1])
+        assertEquals(PptxSmartArtLayout.Box(800.0,400.0,200.0,100.0),right[0])
+        assertEquals(PptxSmartArtLayout.Box(580.0,400.0,200.0,100.0),right[1])
+        val vertical=PptxSmartArtLayout.linear(1000.0,500.0,2,"fromB",200.0,100.0,20.0,"r","t")
+        assertEquals(PptxSmartArtLayout.Box(800.0,120.0,200.0,100.0),vertical[0])
+        assertEquals(PptxSmartArtLayout.Box(800.0,0.0,200.0,100.0),vertical[1])
     }
 
     @Test fun explicitHierarchyTemplatesFollowActualParentChildGraph() {

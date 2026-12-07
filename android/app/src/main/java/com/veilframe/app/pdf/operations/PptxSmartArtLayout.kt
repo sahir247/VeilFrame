@@ -43,7 +43,8 @@ internal object PptxSmartArtLayout {
 
     internal data class Box(val x: Double,val y: Double,val w: Double,val h: Double)
     internal fun linear(width: Double,height: Double,count: Int,direction: String,
-        desiredW: Double,desiredH: Double,spacing: Double): List<Box> {
+        desiredW: Double,desiredH: Double,spacing: Double,
+        horizontalAlignment: String="ctr",verticalAlignment: String="mid"): List<Box> {
         require(count in 1..256 && listOf(width,height,desiredW,desiredH,spacing).all { it.isFinite() } &&
             width>0 && height>0 && desiredW>0 && desiredH>0 && spacing>=0)
         val horizontal=direction in setOf("fromL","fromR")
@@ -52,7 +53,20 @@ internal object PptxSmartArtLayout {
         val needH=if(horizontal) desiredH else count*desiredH+(count-1)*spacing
         val scale=minOf(1.0,width/needW,height/needH)
         val w=desiredW*scale;val h=desiredH*scale;val gap=spacing*scale
-        val x0=(width-needW*scale)/2;val y0=(height-needH*scale)/2
+        val freeW=maxOf(0.0,width-needW*scale)
+        val freeH=maxOf(0.0,height-needH*scale)
+        val x0=when(horizontalAlignment) {
+            "l" -> 0.0
+            "ctr" -> freeW/2
+            "r" -> freeW
+            else -> throw IllegalArgumentException("Unsupported SmartArt horizontal alignment")
+        }
+        val y0=when(verticalAlignment) {
+            "t" -> 0.0
+            "mid" -> freeH/2
+            "b" -> freeH
+            else -> throw IllegalArgumentException("Unsupported SmartArt vertical alignment")
+        }
         return List(count) { i ->
             val index=if(direction=="fromR" || direction=="fromB") count-1-i else i
             Box(x0+if(horizontal) index*(w+gap) else 0.0,
@@ -351,9 +365,17 @@ internal object PptxSmartArtLayout {
         }
         if(params.any { attr(it,"type") !in supported }) fail("unsupported layout parameter")
         if(params.groupBy { attr(it,"type") }.any { it.value.size>1 }) fail("duplicate linear parameter")
-        if(algorithm=="lin" && params.any { attr(it,"type")!="linDir" && attr(it,"val") !in setOf("ctr","mid") })
-            fail("noncentered linear alignment")
-        fun param(key: String)=params.singleOrNull { attr(it,"type")==key }?.let { attr(it,"val") }
+        fun param(key: String)=params.singleOrNull { attr(it,"type")==key }?.let { identity(it,"val") }
+        if(algorithm=="lin") {
+            if(param("horzAlign") !in setOf(null,"l","ctr","r") ||
+                param("vertAlign") !in setOf(null,"t","mid","b") ||
+                param("nodeHorzAlign") !in setOf(null,"l","ctr","r") ||
+                param("nodeVertAlign") !in setOf(null,"t","mid","b"))
+                fail("unsupported linear alignment")
+            // Every admitted child slot has the same dimensions. Alignment
+            // of individual slots within the occupied row/column therefore
+            // has no effect; group alignment positions the occupied bounds.
+        }
         if(algorithm=="cycle" && (param("rotPath") !in setOf(null,"none") || param("ctrShpMap") !in setOf(null,"none")))
             fail("unsupported rotated or centered cycle node")
         fun angleParam(key: String,default: Double): Double =
@@ -427,7 +449,8 @@ internal object PptxSmartArtLayout {
                 if(continuation !in setOf("sameDir","revDir")) fail("invalid snake continuation direction")
                 snake(frame.width,frame.height,ordered.size,dw,dh,gap,flow,grow,continuation=="revDir",limit)
             }
-            else -> linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap)
+            else -> linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap,
+                param("horzAlign") ?: "ctr",param("vertAlign") ?: "mid")
         }
 
         val items=mutableListOf<Item>()
