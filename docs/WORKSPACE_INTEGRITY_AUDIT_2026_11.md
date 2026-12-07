@@ -1916,3 +1916,8 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 ### 2026-12-08 — shared DrawingML named colors and connector color resolution (A28)
 
 - Add the 140 base named colors and Office dark/light/medium and grey aliases, resolving saved names to RGB rather than rejecting every preset except black. Conventional Office lightGoldenrodYellow RGB is used. References: https://c-rex.net/samples/ooxml/e1/Part4/OOXML_P4_DOCX_ST_PresetColorVal_topic_ID0ELA5NB.html and https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.presetcolorvalues ; Office lightGoldenrodYellow clarification https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oe376/237b3230-4341-4f1f-94b7-0e85d2dbb278 . Route solid connector colors through the same transform resolver, retaining theme placeholders and strict namespace rejection. Added named-color, alias, alpha/hue connector and foreign-transform witnesses. This completes the named-color catalog in these shared paths; not general Office pixel parity or gradient connector support. Fresh CI required.
+
+
+### 2026-12-08 — credential container root/path admission (A16/A17)
+
+- Reject direct selection of recognized credential-directory roots under masking, and classify sensitive paths in both initial identity exclusion and final inclusion, preventing alias admission for recognized credential containers. Retain explicit masking opt-out and normal project config files; add root/path/case/normal-file regression witnesses. SAF display names do not prove filesystem ancestry, so a provider presenting an isolated generic filename or renamed directory may still evade this heuristic. No claim of complete secret recall. Fresh CI required.

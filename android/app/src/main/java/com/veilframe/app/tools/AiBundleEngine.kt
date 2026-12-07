@@ -116,6 +116,20 @@ object AiBundleEngine {
             lower.substringAfterLast('.', "") in setOf("pem", "key", "p12", "pfx", "jks", "keystore", "kdbx", "ppk")
     }
 
+    /** Also check the selected root: SAF traversal only sees its children,
+     * so a directly selected credential directory is not a hidden child. */
+    internal fun isSensitiveContainerPath(rootName: String?,relativePath: String): Boolean {
+        val parts=listOfNotNull(rootName,relativePath).flatMap { it.split('/') }
+            .filter { it.isNotEmpty() }.map { it.lowercase(Locale.ROOT) }
+        if(parts.isEmpty()) return false
+        if(isSensitiveFileName(parts.last())) return true
+        val directories=parts.dropLast(1)
+        if(directories.any { it in setOf(".ssh",".aws",".azure",".kube",".docker",".gnupg") }) return true
+        return directories.zipWithNext().any { (parent,child) ->
+            parent==".config" && child in setOf("gcloud","gh","helm")
+        }
+    }
+
     fun maskSecrets(raw: String): String {
         var masked = raw
         for (pattern in SECRET_PATTERNS) {
@@ -270,6 +284,9 @@ object AiBundleEngine {
         require(config.tokenBudget >= 0L && (config.maxDepth == null || config.maxDepth in 0..MAX_DIRECTORY_DEPTH)) {
             "Invalid bundle budget or folder depth"
         }
+        if(config.maskSecrets && root!=null && isSensitiveContainerPath(rootName,"placeholder.txt")) {
+            throw IOException("Selected folder is a potential credential container; choose a project folder")
+        }
         val format = config.outputFormat.lowercase(Locale.US)
         require(format in setOf("json", "md", "aibundle")) { "Unsupported bundle format" }
         val exact = config.tokenBudget > 0
@@ -322,7 +339,7 @@ object AiBundleEngine {
                         if (exclusions.excludes(path)) { omit(path, "explicit user exclusion"); return }
                         val exportedPath = safePath(path)
                         if (exportedPath in includedPaths) { omit(path, "duplicate exported path"); return }
-                        if (config.maskSecrets && isSensitiveFileName(name)) {
+                        if (config.maskSecrets && isSensitiveContainerPath(if(root!=null) rootName else null,path)) {
                             omit(path, "potential credential container (masking enabled)")
                             return
                         }
@@ -397,7 +414,7 @@ object AiBundleEngine {
                             if (exclusions.excludes(entry.path)) {
                                 excludedIdentities.exclude(entry.uri)
                                 omit(entry.path, "explicit user exclusion")
-                            } else if (config.maskSecrets && isSensitiveFileName(name)) {
+                            } else if (config.maskSecrets && isSensitiveContainerPath(rootName,entry.path)) {
                                 excludedIdentities.exclude(entry.uri)
                                 omit(entry.path, "potential credential container (masking enabled)")
                             } else if (name.startsWith(".") && name != ".env.example") {

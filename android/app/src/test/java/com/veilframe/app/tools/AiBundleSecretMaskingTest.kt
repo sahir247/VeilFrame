@@ -61,6 +61,19 @@ class AiBundleSecretMaskingTest {
         }
     }
 
+    @Test fun credentialDirectoryIdentityIsCheckedBeforeRootOrAliasAdmission() {
+        for(path in listOf(".docker/config.json",".aws/config",".ssh/custom_key",
+            ".config/gcloud/access_tokens.db",".config/gh/hosts.yml","nested/.kube/config")) {
+            assertTrue(path,AiBundleEngine.isSensitiveContainerPath("project",path))
+        }
+        assertTrue(AiBundleEngine.isSensitiveContainerPath(".docker","config.json"))
+        assertTrue(AiBundleEngine.isSensitiveContainerPath(".AWS","config"))
+        assertTrue(AiBundleEngine.isSensitiveContainerPath(null,"credentials.json"))
+        assertFalse(AiBundleEngine.isSensitiveContainerPath("project","src/config.json"))
+        assertFalse(AiBundleEngine.isSensitiveContainerPath("project",".env.example"))
+        assertFalse(AiBundleEngine.isSensitiveContainerPath("docker","config.json"))
+    }
+
     @Test
     fun reviewSnapshotRejectsSameLengthSameTimestampMutation() {
         val root = java.nio.file.Files.createTempDirectory("bundle_mutation").toFile()
