@@ -1899,3 +1899,9 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 ### 2026-12-08 — uncached SmartArt linear alignment (A28)
 
 - Implement explicit left/center/right and top/middle/bottom group alignment in the bounded equal-size linear layout. Direction continues to control ordering independently; fit the complete occupied rectangle before alignment. Individual slot alignment is a no-op for the admitted identical-size child slots. Reject unknown/missing explicit parameter values. Reference: https://c-rex.net/samples/ooxml/e1/Part4/OOXML_P4_DOCX_ST_ParameterId_topic_ID0E2UOTB.html . Added pure horizontal/vertical geometry witnesses and extended the reconstructed XML/POI fixture. Variable-size child alignment, arbitrary transitions and Microsoft Office pixel parity remain open. Fresh CI required.
+
+
+### 2026-12-08 — additional PDF rich annotation and shared DrawingML color support (A06/A28)
+
+- Prior exact head `5270b74c8c02f640aac2569ba99c944caacda20e` passed all three workflows (47914964216, 47914964549, 47914964380). Extend rich XHTML inline underline/strike and text-decoration propagation; render explicit solid vector decorations with bounded font-relative metrics. Admit dashed FreeText callout shafts while preserving solid arrow endpoints and box border pattern. Regression verifies path operators and serialized searchable text. Unsupported CSS, custom fonts, arbitrary line endings and exact viewer artwork remain outside this subset.
+- Add shared DrawingML HSL base colors and hue, luminance and RGB channel transforms to the table/gradient color resolver used by Office rendering. Preserve alpha and clamp bounded transforms; reject malformed values. Added pure color witnesses. Base HSL conversion rounds once to saved RGB before subsequent transforms; exact desktop reference parity is not claimed. Fresh CI required.

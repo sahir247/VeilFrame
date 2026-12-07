@@ -12,7 +12,8 @@ import org.xml.sax.InputSource
  * rather than flattening to /Contents and losing the saved appearance. */
 internal object PdfRichFreeText {
     private const val XHTML="http://www.w3.org/1999/xhtml"
-    data class Style(val font: PDType1Font,val size: Float,val color: List<Float>,val align: Int)
+    data class Style(val font: PDType1Font,val size: Float,val color: List<Float>,val align: Int,
+        val underline: Boolean=false,val strike: Boolean=false)
     data class Run(val text: String,val style: Style)
     data class Line(val runs: List<Run>,val align: Int)
     private fun fail(message: String): Nothing=throw IOException(message)
@@ -32,6 +33,9 @@ internal object PdfRichFreeText {
         var size=base.size
         var color=base.color
         var align=base.align
+        // Decorations from an enclosing inline box propagate to its text.
+        var underline=base.underline || tag=="u"
+        var strike=base.strike || tag in setOf("s","strike","del")
         val seen=mutableSetOf<String>()
         for(declaration in css.split(';').filter { it.isNotBlank() }) {
             val parts=declaration.split(':',limit=2)
@@ -57,11 +61,19 @@ internal object PdfRichFreeText {
                     if(!value.matches(Regex("#[0-9a-f]{6}"))) fail("Unsupported rich FreeText color")
                     color=(0..2).map { value.substring(1+2*it,3+2*it).toInt(16)/255f }
                 }
+                "text-decoration" -> {
+                    val decorations=value.split(Regex("\\s+"))
+                    if(decorations.distinct().size!=decorations.size ||
+                        decorations.any { it !in setOf("none","underline","line-through") } ||
+                        "none" in decorations && decorations.size!=1) fail("Unsupported rich FreeText decoration")
+                    underline=underline || "underline" in decorations
+                    strike=strike || "line-through" in decorations
+                }
                 "text-align" -> align=when(value) { "left" -> 0;"center" -> 1;"right" -> 2;else -> fail("Unsupported alignment") }
                 else -> fail("Unsupported rich FreeText CSS property: "+key)
             }
         }
-        return Style(families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align)
+        return Style(families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align,underline,strike)
     }
     /** Greedy wrapping across styled run boundaries. Keep indivisible
      * words intact, retain all non-break characters and never shrink glyphs. */
@@ -169,7 +181,7 @@ internal object PdfRichFreeText {
                     return
                 }
                 val e=n as? Element ?: fail("Unsupported rich FreeText node")
-                if(e.localName !in setOf("span","b","strong","i","em","br")) fail("Unsupported rich FreeText inline tag")
+                if(e.localName !in setOf("span","b","strong","i","em","u","s","strike","del","br")) fail("Unsupported rich FreeText inline tag")
                 val next=styled(e,s)
                 if(next.align!=ps.align) fail("Inline rich FreeText alignment unsupported")
                 if(e.localName=="br") {

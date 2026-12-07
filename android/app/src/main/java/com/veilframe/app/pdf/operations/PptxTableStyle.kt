@@ -100,6 +100,15 @@ internal object PptxTableStyle {
     }
     internal fun colorNode(n: Node,theme: (String)->Int?,placeholder: Int?=null): Int {
         val raw=attr(n,"val").orEmpty()
+        fun fraction(rawValue: String): Double {
+            val v=if(rawValue.endsWith("%")) rawValue.dropLast(1).toDoubleOrNull()?.div(100)
+                else rawValue.toLongOrNull()?.toDouble()?.div(100000)
+            if(v==null || !v.isFinite()) throw IOException("Invalid DrawingML percentage")
+            return v
+        }
+        fun angle(rawValue: String): Double =
+            rawValue.toLongOrNull()?.toDouble()?.div(60000)
+                ?: throw IOException("Invalid DrawingML angle")
         val base=when(n.localName) {
             "srgbClr" -> if(raw.matches(Regex("[0-9A-Fa-f]{6}"))) raw.toInt(16) or 0xff000000.toInt()
                 else throw IOException("Invalid table style RGB")
@@ -117,6 +126,15 @@ internal object PptxTableStyle {
                 }
                 0xff000000.toInt() or (channel("r") shl 16) or (channel("g") shl 8) or channel("b")
             }
+            "hslClr" -> {
+                val h=angle(attr(n,"hue") ?: throw IOException("Missing HSL hue"))
+                val saturation=fraction(attr(n,"sat") ?: throw IOException("Missing HSL saturation"))
+                val lightness=fraction(attr(n,"lum") ?: throw IOException("Missing HSL luminance"))
+                require(h in 0.0..360.0 && saturation in 0.0..1.0 && lightness in 0.0..1.0)
+                val rgb=DrawingMlColorMath.fromHsl(h,saturation,lightness)
+                0xff000000.toInt() or ((rgb[0]*255).roundToInt() shl 16) or
+                    ((rgb[1]*255).roundToInt() shl 8) or (rgb[2]*255).roundToInt()
+            }
             "prstClr" -> if(raw=="black") 0xff000000.toInt() else throw IOException("Unsupported preset table color: "+raw)
             "schemeClr" -> (if(raw=="phClr") placeholder else theme(raw))
                 ?: throw IOException("Unresolved table theme color: "+raw)
@@ -126,9 +144,14 @@ internal object PptxTableStyle {
         var rgb=doubleArrayOf(((base ushr 16) and 255)/255.0,((base ushr 8) and 255)/255.0,(base and 255)/255.0)
         for(effect in children(n)) {
             val v=attr(effect,"val") ?: throw IOException("Missing table color transform value")
-            val fraction=if(v.endsWith("%")) v.dropLast(1).toDoubleOrNull()?.div(100)
-                else v.toLongOrNull()?.toDouble()?.div(100000)
-            require(fraction!=null && fraction.isFinite() && fraction in -1.0..10.0) { "Invalid table color transform" }
+            if(effect.localName in setOf("hue","hueOff")) {
+                val degrees=angle(v)
+                require(degrees in -360.0..360.0 && (effect.localName!="hue" || degrees>=0))
+                rgb=DrawingMlColorMath.hue(rgb) { if(effect.localName=="hue") degrees else it+degrees }
+                continue
+            }
+            val fraction=fraction(v)
+            require(fraction in -1.0..10.0) { "Invalid table color transform" }
             when(effect.localName) {
                 "alpha" -> { require(fraction in 0.0..1.0); alpha=fraction }
                 "alphaMod" -> { require(fraction>=0.0); alpha*=fraction }
@@ -140,6 +163,20 @@ internal object PptxTableStyle {
                 "satMod" -> { require(fraction>=0.0);rgb=DrawingMlColorMath.saturation(rgb) { it*fraction } }
                 "satOff" -> { require(fraction in -1.0..1.0);rgb=DrawingMlColorMath.saturation(rgb) { it+fraction } }
                 "sat" -> { require(fraction in 0.0..1.0);rgb=DrawingMlColorMath.saturation(rgb) { fraction } }
+                "lum" -> { require(fraction in 0.0..1.0);rgb=DrawingMlColorMath.lightness(rgb) { fraction } }
+                "hueMod" -> { require(fraction>=0.0);rgb=DrawingMlColorMath.hue(rgb) { it*fraction } }
+                "red","green","blue","redMod","greenMod","blueMod","redOff","greenOff","blueOff" -> {
+                    val channel=when {
+                        effect.localName.startsWith("red") -> 0
+                        effect.localName.startsWith("green") -> 1
+                        else -> 2
+                    }
+                    rgb[channel]=when {
+                        effect.localName.endsWith("Mod") -> { require(fraction>=0);rgb[channel]*fraction }
+                        effect.localName.endsWith("Off") -> { require(fraction in -1.0..1.0);rgb[channel]+fraction }
+                        else -> { require(fraction in 0.0..1.0);fraction }
+                    }.coerceIn(0.0,1.0)
+                }
                 else -> throw IOException("Unsupported table color transform: "+effect.localName)
             }
             alpha=alpha.coerceIn(0.0,1.0)

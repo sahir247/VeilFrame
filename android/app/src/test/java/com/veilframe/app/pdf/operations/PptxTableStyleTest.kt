@@ -93,6 +93,17 @@ class PptxTableStyleTest {
         assertEquals(0xff800080.toInt(),PptxTablePaint.colorAt(fill.stops,.5f))
     }
 
+    @Test fun hslAndChannelTransformsPreserveSavedColorSemantics() {
+        fun color(body: String)=PptxTableStyle.colorNode(xml(body),{ null })
+        assertEquals(0xff00ff00.toInt(),color("""<a:hslClr xmlns:a="$a" hue="7200000" sat="100000" lum="50000"/>"""))
+        assertEquals(0xff0000ff.toInt(),color("""<a:srgbClr xmlns:a="$a" val="FF0000"><a:hueOff val="14400000"/></a:srgbClr>"""))
+        assertEquals(0xff8040ff.toInt(),color("""<a:srgbClr xmlns:a="$a" val="FF0000"><a:redMod val="50000"/><a:greenOff val="25000"/><a:blue val="100000"/></a:srgbClr>"""))
+        assertEquals(0x8000ff00.toInt(),color("""<a:hslClr xmlns:a="$a" hue="7200000" sat="100%" lum="50%"><a:alpha val="50000"/></a:hslClr>"""))
+        assertThrows(IllegalArgumentException::class.java) {
+            color("""<a:hslClr xmlns:a="$a" hue="0" sat="200000" lum="50000"/>""")
+        }
+    }
+
     @Test fun linearGradientPreservesStopsThemeSaturationAndScaledDirection() {
         val gradient=xml("""<a:gradFill xmlns:a="$a"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="0"/></a:schemeClr></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="2700000" scaled="1"/><a:tileRect/></a:gradFill>""")
         val fill=PptxTablePaint.parse(gradient,{ null },0xff804020.toInt()) as PptxTablePaint.Fill.Linear

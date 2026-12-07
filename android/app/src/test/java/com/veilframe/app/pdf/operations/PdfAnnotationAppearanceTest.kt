@@ -226,6 +226,38 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richDecorationsAndDashedCalloutPreserveVectorInk() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val free=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,220f,100f)
+                contents="Under Strike"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><u>Under </u><span style="text-decoration:line-through">Strike</span></p></body>""")
+                cosObject.setName(key("IT"),"FreeTextCallout")
+                cosObject.setItem(key("RD"),floats(60f,0f,0f,0f))
+                cosObject.setItem(key("CL"),floats(40f,100f,90f,100f))
+                cosObject.setName(key("LE"),"OpenArrow")
+                cosObject.setItem(key("BS"),COSDictionary().apply {
+                    setName(key("S"),"D");setItem(key("W"),COSFloat(1f));setItem(key("D"),floats(4f,2f))
+                })
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val operators=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertTrue(operators.count { it=="d" }>=3)
+            assertTrue(operators.count { it=="S" }>=5)
+            page.annotations.add(free)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                assertTrue(saved.getPage(0).annotations.isEmpty())
+                assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved).contains("Under Strike"))
+            }
+        }
+    }
+
     @Test fun freeTextWrapsStyledWordsAndRotatesInsideSavedRectangle() {
         PDDocument().use { doc ->
             val a=annotation("FreeText").apply {

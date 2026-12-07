@@ -174,6 +174,7 @@ internal object PdfPlainFreeTextAppearance {
             }
             if(callout.isNotEmpty()) {
                 ink(color,true);cs.setLineWidth(width)
+                if(dash!=null) cs.setLineDashPattern(dash,0f)
                 val start=if(ending=="ClosedArrow") {
                     val a=arrow.first();val b=arrow.last()
                     (a.first+b.first)/2 to (a.second+b.second)/2
@@ -182,6 +183,8 @@ internal object PdfPlainFreeTextAppearance {
                 for(p in callout.drop(1)) cs.lineTo(p.first,p.second)
                 cs.stroke()
                 if(arrow.isNotEmpty()) {
+                    // A dashed callout shaft must not fragment its endpoint symbol.
+                    if(dash!=null) cs.setLineDashPattern(floatArrayOf(),0f)
                     cs.moveTo(arrow[0].first,arrow[0].second)
                     cs.lineTo(arrow[1].first,arrow[1].second);cs.lineTo(arrow[2].first,arrow[2].second)
                     if(ending=="ClosedArrow") { ink(color,false);cs.closePath();cs.fillAndStroke() }
@@ -206,7 +209,23 @@ internal object PdfPlainFreeTextAppearance {
                     if(run.text.isNotEmpty()) {
                         ink(run.style.color,false)
                         cs.beginText();cs.setFont(run.style.font,run.style.size)
-                        cs.newLineAtOffset(x,top-m.ascent);cs.showText(run.text);cs.endText()
+                        val baseline=top-m.ascent
+                        cs.newLineAtOffset(x,baseline);cs.showText(run.text);cs.endText()
+                        if(run.style.underline || run.style.strike) {
+                            // Base-14 text decoration remains vector ink, not raster text.
+                            // Use bounded font-size-relative metrics and solid paint.
+                            ink(run.style.color,true)
+                            cs.setLineDashPattern(floatArrayOf(),0f)
+                            cs.setLineWidth(run.style.size*0.05f)
+                            if(run.style.underline) {
+                                val y=baseline-run.style.size*0.10f
+                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j],y);cs.stroke()
+                            }
+                            if(run.style.strike) {
+                                val y=baseline+run.style.size*0.30f
+                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j],y);cs.stroke()
+                            }
+                        }
                     }
                     x+=m.widths[j]
                 }
