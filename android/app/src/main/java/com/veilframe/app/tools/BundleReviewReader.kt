@@ -2,6 +2,7 @@ package com.veilframe.app.tools
 
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 /** Local, bounded review of the exact UTF-8 artifact, including all later pages.
  * Offsets are UTF-8 byte positions at complete code point boundaries.
@@ -18,6 +19,7 @@ internal object BundleReviewReader {
         check(directory.mkdir()) { "Cannot create private review directory" }
         try {
             var written = 0L
+            val copiedDigest = MessageDigest.getInstance("SHA-256")
             source.inputStream().use { input ->
                 destination.outputStream().buffered().use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -28,6 +30,7 @@ internal object BundleReviewReader {
                         if (n == 0) throw IOException("Review source made no progress")
                         written += n
                         if (written > initialLength) throw IOException("Bundle changed while snapshotting")
+                        copiedDigest.update(buffer, 0, n)
                         output.write(buffer, 0, n)
                     }
                 }
@@ -35,10 +38,39 @@ internal object BundleReviewReader {
             checkpoint()
             if (written != initialLength || source.length() != initialLength ||
                 source.lastModified() != initialModified) throw IOException("Bundle changed while snapshotting")
+            // Metadata alone cannot detect same-size rewrites with unchanged mtime.
+            // Re-read the source and staged copy within the original byte budget.
+            val expected = copiedDigest.digest()
+            if (!MessageDigest.isEqual(expected, digestExact(source, initialLength, checkpoint)) ||
+                !MessageDigest.isEqual(expected, digestExact(destination, initialLength, checkpoint)) ||
+                source.length() != initialLength || source.lastModified() != initialModified) {
+                throw IOException("Bundle changed while snapshotting")
+            }
+            checkpoint()
         } catch (failure: Throwable) {
             directory.deleteRecursively()
             throw failure
         }
+    }
+
+    private fun digestExact(file: File, expected: Long, checkpoint: () -> Unit): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var count = 0L
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                checkpoint()
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (n == 0 || n.toLong() > expected - count) {
+                    throw IOException("Bundle changed while verifying snapshot")
+                }
+                count += n
+                digest.update(buffer, 0, n)
+            }
+        }
+        if (count != expected) throw IOException("Bundle changed while verifying snapshot")
+        return digest.digest()
     }
 
     /** Direct, bounded seek: each page reads at most pageSize + 3 bytes. */

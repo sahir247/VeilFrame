@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 class MotionGalleryPublisherTest {
     private class Sink: MotionGalleryPublisher.Sink<String> {
         var inserted=0;var commits=0;var rollbacks=0
-        var permitCommit=true;var permitOpen=true;var throwOnClose=false
+        var permitCommit=true;var permitOpen=true;var throwOnClose=false;var throwOnRollback=false
         val bytes=ByteArrayOutputStream()
         override fun insert(): String { inserted++;return "row" }
         override fun open(target: String): OutputStream? {
@@ -23,7 +23,10 @@ class MotionGalleryPublisherTest {
             }
         }
         override fun commit(target: String): Boolean { commits++;return permitCommit }
-        override fun rollback(target: String) { rollbacks++ }
+        override fun rollback(target: String) {
+            rollbacks++
+            if (throwOnRollback) throw IOException("rollback failure")
+        }
     }
     private val payload=byteArrayOf(1,2,3,4)
     private fun publish(s: Sink,size: Long=4,checkpoint: ()->Unit={}): String =
@@ -47,6 +50,20 @@ class MotionGalleryPublisherTest {
             assertEquals(0,s.commits);assertEquals(1,s.rollbacks)
         }
     }
+    @Test fun rollbackFailurePreservesOriginalFailureAndDiagnostic() {
+        val s = Sink().apply { permitOpen = false; throwOnRollback = true }
+        var reported: Exception? = null
+        val error = assertThrows(IllegalStateException::class.java) {
+            MotionGalleryPublisher.publish(4, { ByteArrayInputStream(payload) }, s, {},
+                { reported = it })
+        }
+        assertEquals("openOutputStream returned null", error.message)
+        assertEquals("rollback failure", error.suppressed.single().message)
+        assertSame(error.suppressed.single(), reported)
+        assertEquals(0, s.commits)
+        assertEquals(1, s.rollbacks)
+    }
+
     @Test fun cancellationBeforeCommitAndFailedCommitRollBackExactlyOnce() {
         val cancelled=Sink()
         var calls=0

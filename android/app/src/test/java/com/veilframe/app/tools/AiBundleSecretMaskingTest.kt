@@ -62,6 +62,30 @@ class AiBundleSecretMaskingTest {
     }
 
     @Test
+    fun reviewSnapshotRejectsSameLengthSameTimestampMutation() {
+        val root = java.nio.file.Files.createTempDirectory("bundle_mutation").toFile()
+        try {
+            val source = java.io.File(root, "bundle.txt").apply { writeText("original") }
+            val timestamp = source.lastModified()
+            val owned = java.io.File(root, "owned")
+            val snapshot = java.io.File(owned, source.name)
+            var checkpoints = 0
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                BundleReviewReader.freeze(source, snapshot) {
+                    // Third checkpoint is after the original copy has closed.
+                    if (++checkpoints == 3) {
+                        source.writeText("modified")
+                        check(source.setLastModified(timestamp))
+                        check(source.lastModified() == timestamp)
+                    }
+                }
+            }
+            org.junit.Assert.assertEquals("modified", source.readText())
+            assertFalse(owned.exists())
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
     fun reviewCanReachEveryCharacterWithoutSplittingUnicode() {
         val file = java.io.File.createTempFile("bundle_review", ".txt")
         try {

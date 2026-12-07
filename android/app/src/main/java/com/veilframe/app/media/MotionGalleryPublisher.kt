@@ -28,6 +28,7 @@ internal object MotionGalleryPublisher {
         checkpoint()
         val target=sink.insert() ?: error("MediaStore insert refused")
         var committed=false
+        var primaryFailure: Throwable? = null
         try {
             checkpoint()
             val output=sink.open(target) ?: error("openOutputStream returned null")
@@ -51,9 +52,24 @@ internal object MotionGalleryPublisher {
             check(sink.commit(target)) { "MediaStore publication failed" }
             committed=true
             return target
+        } catch (failure: Throwable) {
+            primaryFailure = failure
+            throw failure
         } finally {
             if(!committed) {
-                try { sink.rollback(target) } catch(e: Exception) { cleanupFailure(e) }
+                try {
+                    sink.rollback(target)
+                } catch (cleanup: Exception) {
+                    // Preserve the original error (including cancellation) and
+                    // retain evidence that rollback itself did not complete.
+                    val original = primaryFailure
+                    if (original != null && original !== cleanup) original.addSuppressed(cleanup)
+                    try {
+                        cleanupFailure(cleanup)
+                    } catch (reporting: Exception) {
+                        if (original != null && original !== reporting) original.addSuppressed(reporting)
+                    }
+                }
             }
         }
     }
