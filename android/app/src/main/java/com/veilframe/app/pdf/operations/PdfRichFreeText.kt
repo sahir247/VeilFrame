@@ -1,6 +1,9 @@
 package com.veilframe.app.pdf.operations
 
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
@@ -12,7 +15,7 @@ import org.xml.sax.InputSource
  * rather than flattening to /Contents and losing the saved appearance. */
 internal object PdfRichFreeText {
     private const val XHTML="http://www.w3.org/1999/xhtml"
-    data class Style(val font: PDType1Font,val size: Float,val color: List<Float>,val align: Int,
+    data class Style(val font: PDFont,val size: Float,val color: List<Float>,val align: Int,
         val underline: Boolean=false,val strike: Boolean=false)
     data class Run(val text: String,val style: Style)
     data class Line(val runs: List<Run>,val align: Int)
@@ -23,9 +26,10 @@ internal object PdfRichFreeText {
         listOf(PDType1Font.COURIER,PDType1Font.COURIER_BOLD,PDType1Font.COURIER_OBLIQUE,PDType1Font.COURIER_BOLD_OBLIQUE))
     private fun style(base: Style,css: String,tag: String): Style {
         if(css.length>4096) fail("Rich FreeText style exceeds budget")
-        var family=families.indexOfFirst { base.font in it }
+        val baseFont=base.font as? PDType1Font ?: fail("Unsupported rich FreeText font")
+        var family=families.indexOfFirst { baseFont in it }
         if(family<0) fail("Unsupported rich FreeText font")
-        val variant=families[family].indexOf(base.font)
+        val variant=families[family].indexOf(baseFont)
         var bold=variant and 1!=0
         var italic=variant and 2!=0
         if(tag in setOf("b","strong")) bold=true
@@ -75,15 +79,30 @@ internal object PdfRichFreeText {
         }
         return Style(families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align,underline,strike)
     }
+    internal fun width(run: Run): Float=try {
+        val font=run.style.font
+        val encoded=font.encode(run.text)
+        if(font is PDType0Font) {
+            val input=ByteArrayInputStream(encoded)
+            val decoded=StringBuilder()
+            while(input.available()>0) {
+                val before=input.available()
+                val code=font.readCode(input)
+                if(input.available()>=before || !font.hasGlyph(code)) fail("Missing embedded FreeText glyph")
+                decoded.append(font.toUnicode(code) ?: fail("Missing FreeText Unicode mapping"))
+            }
+            if(decoded.toString()!=run.text) fail("Embedded FreeText glyph mapping changed")
+        }
+        (font.getStringWidth(run.text)*run.style.size/1000f).also {
+            if(!it.isFinite() || it<0f || run.text.isNotEmpty() && it==0f) fail("Invalid FreeText glyph width")
+        }
+    } catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
+
     /** Greedy wrapping across styled run boundaries. Keep indivisible
      * words intact, retain all non-break characters and never shrink glyphs. */
     fun wrap(lines: List<Line>,maxWidth: Float): List<Line> {
         if(!maxWidth.isFinite() || maxWidth<=0f) fail("Invalid FreeText layout width")
         val result=mutableListOf<Line>()
-        fun width(run: Run): Float=try {
-            run.style.font.encode(run.text)
-            run.style.font.getStringWidth(run.text)*run.style.size/1000f
-        } catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
         for(line in lines) {
             val text=line.runs.joinToString("") { it.text }
             if(text.isEmpty()) { result.add(line);continue }
@@ -96,11 +115,18 @@ internal object PdfRichFreeText {
                 val left=maxOf(lo,from);val right=minOf(hi,to)
                 if(left>=right) null else Run(r.text.substring(left-lo,right-lo),r.style)
             }
-            // Base-14 PDF widths are additive (no shaping/kerning is
-            // applied by showText). Prefix widths avoid rescanning long runs.
+            // showText uses additive glyph widths, without shaping. Iterate
+            // Unicode code points rather than splitting surrogate pairs.
             val prefix=DoubleArray(text.length+1)
             for((lo,hi,r) in ranges) {
-                for(i in lo until hi) prefix[i+1]=prefix[i]+width(Run(text.substring(i,i+1),r.style))
+                var i=lo
+                while(i<hi) {
+                    val end=i+Character.charCount(text.codePointAt(i))
+                    if(end>hi) fail("FreeText run splits a Unicode character")
+                    for(j in i+1 until end) prefix[j]=prefix[i]
+                    prefix[end]=prefix[i]+width(Run(text.substring(i,end),r.style))
+                    i=end
+                }
             }
             // Keep all spaces except an ordinary space used as a soft line
             // break. Nonbreaking spaces remain part of the word.

@@ -11,6 +11,9 @@ import com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream
 import com.tom_roush.pdfbox.pdmodel.PDResources
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
+import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary
 import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream
@@ -46,7 +49,7 @@ internal object PdfPlainFreeTextAppearance {
         val da=d.getString(key("DA")) ?: fail("Missing FreeText default appearance")
         if(da.length !in 1..2048 || da.any { it.code>127 }) fail("Invalid FreeText default appearance")
         val parser=PDFStreamParser(da.toByteArray(Charsets.US_ASCII));parser.parse()
-        var font: PDType1Font?=null
+        var font: PDFont?=null
         var size=0f
         var rgb: List<Float>?=null
         val args=mutableListOf<Any>()
@@ -56,11 +59,22 @@ internal object PdfPlainFreeTextAppearance {
                 "Tf" -> {
                     if(font!=null || args.size!=2) fail("Ambiguous FreeText font")
                     val name=args[0] as? COSName ?: fail("Invalid FreeText font name")
-                    val selected=baseFont(name.name)
                     val actual=document.documentCatalog.acroForm?.defaultResources?.getFont(name)
-                    if(actual!=null && (actual !is PDType1Font || actual.name!=selected.name || actual.isEmbedded))
-                        fail("Unsupported custom FreeText font resource")
-                    font=selected;size=num(args[1])
+                    font=if(actual is PDType0Font) {
+                        // Only reuse a verified, author-supplied horizontal font.
+                        // Rich XHTML font-family substitution and complex shaping
+                        // are not implied by the ability to encode individual glyphs.
+                        if(d.containsKey(key("RC")) || !actual.isEmbedded || actual.isDamaged ||
+                            actual.isVertical || actual.cosObject.getDictionaryObject(key("ToUnicode")) !is COSStream)
+                            fail("Unsupported embedded FreeText font")
+                        actual
+                    } else {
+                        val selected=baseFont(name.name)
+                        if(actual!=null && (actual !is PDType1Font || actual.name!=selected.name || actual.isEmbedded))
+                            fail("Unsupported custom FreeText font resource")
+                        selected
+                    }
+                    size=num(args[1])
                     if(size !in 1f..144f) fail("Unsupported FreeText font size")
                 }
                 "g","rg","k" -> {
@@ -126,6 +140,22 @@ internal object PdfPlainFreeTextAppearance {
         if(align !in 0..2) fail("Unsupported FreeText alignment")
         val default=PdfRichFreeText.Style(typeface,size,color,align)
         val normalized=text.replace("\r\n","\n").replace('\r','\n')
+        if(typeface is PDType0Font) {
+            // This appearance writer emits logical glyph order without a
+            // shaping engine. Admit only scripts and characters that do not
+            // require contextual shaping, bidi reordering or combining marks.
+            val scripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
+                Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
+                Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
+            if(!normalized.codePoints().allMatch { cp ->
+                cp==10 || Character.UnicodeScript.of(cp) in scripts &&
+                    Character.getType(cp) !in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
+                        Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
+                        Character.SURROGATE.toInt(),Character.CONTROL.toInt()) &&
+                    Character.getDirectionality(cp) !in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                        Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER)
+            }) fail("Embedded FreeText requires unsupported text shaping")
+        }
         val logicalLines=if(d.containsKey(key("RC"))) {
             val rich=d.getString(key("RC")) ?: fail("Unsupported FreeText rich content representation")
             val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
@@ -135,12 +165,22 @@ internal object PdfPlainFreeTextAppearance {
         data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
         val measured=lines.map { line ->
             val widths=line.runs.map { run ->
-                try { run.style.font.encode(run.text);run.style.font.getStringWidth(run.text)*run.style.size/1000f }
-                catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
+                PdfRichFreeText.width(run)
             }
             val styles=line.runs.map { it.style }.ifEmpty { listOf(default) }
-            Measured(line,widths,styles.maxOf { maxOf(0.8f,it.font.fontDescriptor.ascent/1000f)*it.size },
-                styles.maxOf { maxOf(0.25f,-it.font.fontDescriptor.descent/1000f)*it.size })
+            fun ascent(style: PdfRichFreeText.Style): Float {
+                val descriptor=style.font.fontDescriptor ?: fail("Missing FreeText font metrics")
+                val value=descriptor.ascent/1000f
+                if(!value.isFinite() || kotlin.math.abs(value)>10f) fail("Invalid FreeText font ascent")
+                return maxOf(0.8f,value)*style.size
+            }
+            fun descent(style: PdfRichFreeText.Style): Float {
+                val descriptor=style.font.fontDescriptor ?: fail("Missing FreeText font metrics")
+                val value=-descriptor.descent/1000f
+                if(!value.isFinite() || kotlin.math.abs(value)>10f) fail("Invalid FreeText font descent")
+                return maxOf(0.25f,value)*style.size
+            }
+            Measured(line,widths,styles.maxOf(::ascent),styles.maxOf(::descent))
         }
         val heights=measured.map { maxOf(it.ascent+it.descent,
             1.2f*(it.line.runs.maxOfOrNull { run -> run.style.size } ?: size)) }

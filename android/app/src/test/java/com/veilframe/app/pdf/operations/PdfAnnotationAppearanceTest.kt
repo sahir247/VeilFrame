@@ -185,6 +185,42 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun embeddedHorizontalFreeTextFontRetainsUnicodeAfterFlatten() {
+        val text="Résumé Ω"
+        val context=RuntimeEnvironment.getApplication()
+        val source=PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val font=context.assets.open("fonts/ocr/NotoSans-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key("Custom"),font) }
+            }
+            page.annotations.add(annotation("FreeText").apply {
+                contents=text
+                cosObject.setString(key("DA"),"/Custom 12 Tf 0 g")
+            })
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        val flattened=PDDocument.load(source).use { doc ->
+            val page=doc.getPage(0)
+            val free=page.annotations.single()
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(ap.resources.fontNames.any { ap.resources.getFont(it) is com.tom_roush.pdfbox.pdmodel.font.PDType0Font })
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        PDDocument.load(flattened).use { saved ->
+            assertTrue(saved.getPage(0).annotations.isEmpty())
+            assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved).contains(text))
+        }
+        PDDocument.load(source).use { doc ->
+            val free=doc.getPage(0).annotations.single()
+            free.contents="Arabic \u0644\u0627"
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+        }
+    }
+
     @Test fun freeTextRejectsOverflowUnsupportedFontAndRichText() {
         PDDocument().use { doc ->
             fun free(text: String,da: String)=annotation("FreeText").apply {

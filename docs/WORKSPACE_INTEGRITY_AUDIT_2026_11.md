@@ -1932,3 +1932,8 @@ Robolectric `LegacyToolThemeContractTest` checks AMOLED black canvas/surface, DA
 ### 2026-12-09 — terminal value-key retirement and nonblocking disposal (A21/A29)
 
 - Identity-mode resource leases retain weak tombstones, but equality-mode keys (currently Motion Lab immutable File paths) now remain terminal for the owning registry lifetime. Weak references to one File wrapper were insufficient to reject a new equal wrapper after collection. Expose synchronized retirement lookup; replace the controller's single last-retired-path guard with the registry for both completion and restoration. Keep disposal outside the registry monitor after an atomic ownership transition so slow deletion/native cleanup does not block unrelated resources. Added concurrent blocked-disposer and multiple retired path witnesses. Value-mode tombstones deliberately retain lightweight keys until controller teardown; do not use that mode for heavy resources or mutable equality keys. Physical lifecycle/SAF tests and cross-controller persistence remain open. Fresh CI required.
+
+
+### 2026-12-09 — verified embedded horizontal fonts for plain FreeText (A06)
+
+- Reuse the author-supplied embedded, undamaged horizontal Type 0 font from AcroForm default resources for plain FreeText with a ToUnicode stream; require glyph existence and exact encoded/decoded text, and bounded font metrics. Codepoint-aware wrapping avoids splitting surrogate pairs. Retain Base-14 rich XHTML path; refuse complex shaping, bidi, combining and unsupported font cases instead of substituting glyphs. Added serialized source/reopen/flatten/extract fixture with embedded NotoSans and complex-script rejection. No general rich custom-font or viewer parity claim. Fresh CI required.
