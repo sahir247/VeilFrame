@@ -63,6 +63,49 @@ class ResourceLeasesTest {
         assertEquals(1, disposed)
     }
 
+    @Test fun disposalDoesNotBlockIndependentReadersAndRetirementStaysTerminal() {
+        val started=java.util.concurrent.CountDownLatch(1)
+        val finish=java.util.concurrent.CountDownLatch(1)
+        val first=Any()
+        val other=Any()
+        val registry=ResourceLeases<Any> {
+            if(it===first) {
+                started.countDown()
+                check(finish.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        val executor=java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val reader=registry.acquire(first)
+            registry.retire(first)
+            val cleanup=executor.submit { reader() }
+            check(started.await(5,java.util.concurrent.TimeUnit.SECONDS))
+            val independent=executor.submit {
+                org.junit.Assert.assertTrue(registry.isRetired(first))
+                org.junit.Assert.assertThrows(IllegalStateException::class.java) { registry.acquire(first) }
+                registry.acquire(other)()
+            }
+            independent.get(2,java.util.concurrent.TimeUnit.SECONDS)
+            finish.countDown()
+            cleanup.get(5,java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            finish.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test fun allRetiredPathsRemainTerminalForRegistryLifetime() {
+        var disposed=0
+        val registry=ResourceLeases<java.io.File>(identity=false) { disposed++ }
+        registry.retire(java.io.File("first"))
+        registry.retire(java.io.File("second"))
+        org.junit.Assert.assertTrue(registry.isRetired(java.io.File("first")))
+        org.junit.Assert.assertTrue(registry.isRetired(java.io.File("second")))
+        org.junit.Assert.assertFalse(registry.isRetired(java.io.File("third")))
+        registry.retire(java.io.File("first"))
+        assertEquals(2,disposed)
+    }
+
     @Test fun repeatedRetirementIsTerminalAndDisposesExactlyOnce() {
         var disposed = 0
         val registry = ResourceLeases<Any> { disposed++ }

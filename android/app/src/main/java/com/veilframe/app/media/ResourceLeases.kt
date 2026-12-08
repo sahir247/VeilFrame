@@ -14,6 +14,10 @@ internal class ResourceLeases<T : Any>(
     private val entries: MutableMap<T, Entry> = if (identity) IdentityHashMap() else HashMap()
     private val retirementQueue = ReferenceQueue<T>()
     private val retired = HashSet<RetiredKey<T>>()
+    // Equality mode is for immutable, lightweight value keys (e.g. File
+    // paths), not native objects. A weak reference to one wrapper cannot
+    // guard against a newly constructed equal wrapper after garbage collection.
+    private val retiredValues = HashSet<T>()
 
     // Weak tombstones make a retirement terminal/idempotent without retaining
     // the resource strongly after its final reader releases.
@@ -41,9 +45,14 @@ internal class ResourceLeases<T : Any>(
     }
 
     @Synchronized
-    fun acquire(resource: T): () -> Unit {
+    fun isRetired(resource: T): Boolean {
         purgeCollectedRetirements()
-        check(!retired.contains(RetiredKey(resource, identity, null))) {
+        return if(identity) retired.contains(RetiredKey(resource,true,null)) else resource in retiredValues
+    }
+
+    @Synchronized
+    fun acquire(resource: T): () -> Unit {
+        check(!isRetired(resource)) {
             "Cannot acquire a retired resource"
         }
         val entry = entries.getOrPut(resource) { Entry() }
@@ -53,23 +62,32 @@ internal class ResourceLeases<T : Any>(
         return { if (released.compareAndSet(false, true)) release(resource) }
     }
 
-    @Synchronized
     private fun release(resource: T) {
-        val entry = checkNotNull(entries[resource]) { "Released an unknown resource" }
-        check(entry.count > 0) { "Resource lease counter underflow" }
-        entry.count--
-        if (entry.count == 0) {
-            entries.remove(resource)
-            if (entry.retired) dispose(resource)
+        val disposeNow=synchronized(this) {
+            val entry = checkNotNull(entries[resource]) { "Released an unknown resource" }
+            check(entry.count > 0) { "Resource lease counter underflow" }
+            entry.count--
+            if (entry.count == 0) {
+                entries.remove(resource)
+                entry.retired
+            } else false
         }
+        // A slow file deletion or native cleanup must not serialize unrelated
+        // acquisitions. The tombstone and entry transition already committed.
+        if(disposeNow) dispose(resource)
     }
 
-    @Synchronized
     fun retire(resource: T) {
-        purgeCollectedRetirements()
-        if (!retired.add(RetiredKey(resource, identity, retirementQueue))) return
-        val entry = entries[resource]
-        if (entry == null) dispose(resource)
-        else entry.retired = true
+        val disposeNow=synchronized(this) {
+            purgeCollectedRetirements()
+            val added=if(identity) retired.add(RetiredKey(resource,true,retirementQueue)) else retiredValues.add(resource)
+            if(!added) return
+            val entry=entries[resource]
+            if(entry==null) true else {
+                entry.retired=true
+                false
+            }
+        }
+        if(disposeNow) dispose(resource)
     }
 }

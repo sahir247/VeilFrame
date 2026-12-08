@@ -97,18 +97,15 @@ class MotionLabController(
             .onFailure { Log.w(TAG, "Failed retiring motion output", it) }
     }
 
-    private var lastRetiredOutput: File? = null
-
     private fun retireOutput() {
         val old = outputFile ?: return
         outputFile = null
-        lastRetiredOutput = old
         outputLeases.retire(old)
     }
 
     private fun adoptOutput(file: File) {
         val path = file.absoluteFile.normalize()
-        if (outputFile == path || lastRetiredOutput == path) return
+        if (outputFile == path || outputLeases.isRetired(path)) return
         // Completed outputs belong to the Library. Replacing the editor selection
         // must not delete an earlier Library export unless explicitly discarded.
         outputFile = path
@@ -850,7 +847,7 @@ class MotionLabController(
                     val outUri = currentJob.outputUri
                     val outFile = outUri?.path?.let { File(it) }
                     if (outFile != null && outFile.exists() && outFile.length() > 0L &&
-                        lastRetiredOutput != outFile.absoluteFile.normalize()) {
+                        !outputLeases.isRetired(outFile.absoluteFile.normalize())) {
                         if (sourceUri == null) {
                             setSourceInternal(currentJob.inputUri, restoringCompleted = true)
                         }
@@ -895,7 +892,7 @@ class MotionLabController(
                     scope.launch(Dispatchers.Main) {
                         if (activeJobId != id || activity.isDestroyed || activity.isFinishing) return@launch
                         activeJobId = null
-                        if (!out.isFile || out.length() <= 0L) {
+                        if (!out.isFile || out.length() <= 0L || outputLeases.isRetired(out.absoluteFile.normalize())) {
                             binding.containerMotionLabProgress.visibility = View.GONE
                             binding.tvMotionLabStatus.text = "Motion output unavailable"
                             updateControlStates()
