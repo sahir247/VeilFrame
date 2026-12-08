@@ -41,6 +41,27 @@ internal object PptxSmartArtLayout {
     private fun identity(n: Element,key: String): String=attr(n,key)?.takeIf { it.length<=128 }
         ?: fail("missing "+key)
 
+    /** DiagramML absolute geometric lengths are millimetres; the drawing
+     * frame and reconstructed shape transforms use EMUs (36,000 per mm). */
+    internal fun absoluteLength(raw: String): Double {
+        val value=raw.toDoubleOrNull() ?: fail("invalid absolute length")
+        if(!value.isFinite() || kotlin.math.abs(value)>100_000.0) fail("absolute length outside budget")
+        return value*36_000.0
+    }
+
+    private fun dimension(c: Element,frame: PptxShapeTransform.Rect,maxFactor: Double): Double {
+        val ref=attr(c,"refType")
+        val value=attr(c,"val")
+        val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid dimension factor") } ?: 1.0
+        if(ref==null || ref=="none") {
+            if(factor!=1.0 || value==null) fail("unsupported absolute dimension")
+            return absoluteLength(value)
+        }
+        if(value!=null && value.toDoubleOrNull()!=0.0) fail("mixed absolute and reference dimension")
+        require(factor.isFinite() && factor in 0.0..maxFactor)
+        return (when(ref) { "w" -> frame.width; "h" -> frame.height; else -> fail("unknown dimension reference") })*factor
+    }
+
     internal data class Box(val x: Double,val y: Double,val w: Double,val h: Double)
     internal fun linear(width: Double,height: Double,count: Int,direction: String,
         desiredW: Double,desiredH: Double,spacing: Double,
@@ -183,20 +204,19 @@ internal object PptxSmartArtLayout {
             val ref=attr(c,"refType")
             val value=attr(c,"val")
             val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid composite factor") } ?: 1.0
-            val source=if(ref!=null) {
+            val source=if(ref!=null && ref!="none") {
                 if(value!=null && value.toDoubleOrNull()!=0.0) fail("mixed composite absolute/reference constraint")
                 val refName=attr(c,"refForName")
                 if(refName==null && attr(c,"refFor") !in setOf(null,"self") ||
                     refName!=null && attr(c,"refFor")!="ch") fail("unsupported composite reference")
                 PptxSmartArtConstraints.Key(refName.orEmpty(),ref)
             } else {
-                // Zero has the same meaning in every physical unit. Other
-                // absolute geometry units are not yet admitted.
-                if(value?.toDoubleOrNull()!=0.0 || attr(c,"refForName")!=null ||
+                if(value==null || attr(c,"refForName")!=null ||
                     attr(c,"refFor") !in setOf(null,"self") || factor!=1.0) fail("unsupported absolute composite constraint")
                 null
             }
-            PptxSmartArtConstraints.Equation(target,source,factor)
+            PptxSmartArtConstraints.Equation(target,source,factor,
+                if(source==null) absoluteLength(requireNotNull(value)) else 0.0)
         }
         val positions=PptxSmartArtConstraints.solve(box.w,box.h,names,equations)
         for((i,child) in nodes.withIndex()) {
@@ -284,20 +304,19 @@ internal object PptxSmartArtLayout {
             val key=identity(c,"type")
             if(c.namespaceURI!=D || c.localName!="constr" || !properties.add(key) ||
                 attr(c,"op") !in setOf(null,"none","equ") || attr(c,"refFor") !in setOf(null,"self") ||
-                attr(c,"refForName")!=null || attr(c,"val")!=null) fail("unsupported hierarchy constraint")
-            val base=when(attr(c,"refType")) { "w" -> frame.width;"h" -> frame.height;else -> fail("unknown hierarchy dimension") }
-            val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("bad hierarchy factor") } ?: 1.0
-            require(factor.isFinite() && factor in 0.0..1.0)
+                attr(c,"refForName")!=null) fail("unsupported hierarchy constraint")
+            val size=dimension(c,frame,1.0)
+            require(size.isFinite() && size>=0)
             when(key) {
                 "w","h" -> {
-                    if(attr(c,"for")!="ch" || attr(c,"forName")!=identity(top,"name") || factor<=0)
+                    if(attr(c,"for")!="ch" || attr(c,"forName")!=identity(top,"name") || size<=0)
                         fail("unsupported hierarchy size target")
-                    if(key=="w") dw=base*factor else dh=base*factor
+                    if(key=="w") dw=size else dh=size
                 }
                 "sibSp","sp" -> {
                     if(attr(c,"for") !in setOf(null,"self") || attr(c,"forName")!=null)
                         fail("unsupported hierarchy spacing target")
-                    if(key=="sibSp") siblingGap=base*factor else levelGap=base*factor
+                    if(key=="sibSp") siblingGap=size else levelGap=size
                 }
                 else -> fail("unsupported hierarchy constraint")
             }
@@ -402,18 +421,15 @@ internal object PptxSmartArtLayout {
             if(!seen.add(type)) fail("duplicate constraint")
             if(type in setOf("w","h")) {
                 if(attr(c,"for")!="ch" || attr(c,"forName")!=name || attr(c,"refFor") !in setOf(null,"self") ||
-                    attr(c,"refForName")!=null || attr(c,"val")!=null) fail("unsupported child dimension constraint")
-                val base=when(attr(c,"refType")) { "w" -> frame.width;"h" -> frame.height;else -> fail("unknown dimension reference") }
-                val factor=attr(c,"fact")?.toDoubleOrNull() ?: if(attr(c,"fact")==null) 1.0 else fail("bad factor")
-                require(factor.isFinite() && factor>0 && factor<=100)
-                if(type=="w") dw=base*factor else dh=base*factor
+                    attr(c,"refForName")!=null) fail("unsupported child dimension constraint")
+                val size=dimension(c,frame,100.0)
+                require(size.isFinite() && size>0)
+                if(type=="w") dw=size else dh=size
             } else if(type=="sibSp") {
                 if(attr(c,"for") !in setOf(null,"self") || attr(c,"refFor") !in setOf(null,"self") ||
-                    attr(c,"refForName")!=null || attr(c,"val")!=null) fail("unsupported sibling spacing")
-                val base=when(attr(c,"refType")) { "w" -> frame.width;"h" -> frame.height;else -> fail("unknown spacing reference") }
-                val factor=attr(c,"fact")?.toDoubleOrNull() ?: fail("bad spacing factor")
-                require(factor.isFinite() && factor in 0.0..1.0)
-                gap=base*factor
+                    attr(c,"refForName")!=null) fail("unsupported sibling spacing")
+                gap=dimension(c,frame,1.0)
+                require(gap.isFinite() && gap>=0)
             } else fail("unsupported constraint "+type)
         }
         val pts=children(one(dm,"ptLst"))

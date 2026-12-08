@@ -17,6 +17,18 @@ class PptxSmartArtConstraintsTest {
         assertEquals(PptxSmartArtLayout.Box(0.0,0.0,200.0,400.0),r["header"])
         assertEquals(PptxSmartArtLayout.Box(200.0,100.0,600.0,200.0),r["detail"])
     }
+    @Test fun absoluteMillimetresAndReverseEqualityResolveBoundedSlots() {
+        assertEquals(360_000.0,PptxSmartArtLayout.absoluteLength("10"),0.001)
+        assertEquals(18_000.0,PptxSmartArtLayout.absoluteLength(".5"),0.001)
+        assertThrows(IOException::class.java) { PptxSmartArtLayout.absoluteLength("NaN") }
+        val rules=listOf(zero("a","l"),zero("a","t"),e("a","h","","h"),
+            PptxSmartArtConstraints.Equation(k("a","w"),null,constant=200.0),
+            e("a","w","b","w",.5),e("b","l","a","r"),zero("b","t"),e("b","h","","h"))
+        val result=PptxSmartArtConstraints.solve(800.0,400.0,listOf("a","b"),rules)
+        assertEquals(PptxSmartArtLayout.Box(0.0,0.0,200.0,400.0),result["a"])
+        assertEquals(PptxSmartArtLayout.Box(200.0,0.0,400.0,400.0),result["b"])
+    }
+
     @Test fun refusesCyclesContradictionsAndMissingDimensions() {
         val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
         assertThrows(IOException::class.java) {

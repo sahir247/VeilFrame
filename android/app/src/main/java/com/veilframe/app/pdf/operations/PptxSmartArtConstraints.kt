@@ -56,12 +56,20 @@ internal object PptxSmartArtConstraints {
             changed=false
             for(e in equations) {
                 val source=e.source
-                if(source==null) put(e.target,e.constant)
-                else values[source]?.let { put(e.target,it*e.factor+e.constant) }
+                if(source==null || e.factor==0.0) put(e.target,e.constant)
+                else {
+                    val known=values[source]
+                    if(known!=null) put(e.target,known*e.factor+e.constant)
+                    else values[e.target]?.let { target ->
+                        // Equality is symmetric; use a known target to
+                        // recover its referenced value without guessing.
+                        put(source,(target-e.constant)/e.factor)
+                    }
+                }
             }
             for(name in names) { derive(name,horizontal);derive(name,vertical) }
             if(!changed) {
-                if(equations.any { it.target !in values || it.source!=null && it.source !in values })
+                if(equations.any { it.target !in values || it.source!=null && it.factor!=0.0 && it.source !in values })
                     throw IOException("Unresolved SmartArt constraint dependency")
                 return names.associateWith { n ->
                     fun get(p: String)=values[Key(n,p)] ?: throw IOException("Underdetermined SmartArt slot: "+n)

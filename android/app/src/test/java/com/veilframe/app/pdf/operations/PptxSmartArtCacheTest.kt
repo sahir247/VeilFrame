@@ -131,6 +131,21 @@ class PptxSmartArtCacheTest {
         assertEquals(4,org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document).sld.cSld.spTree.sizeOfSpArray())
     }
 
+    @Test fun physicalLinearConstraintsUseMillimetresRatherThanRawEmus() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm"><dgm:ptLst><dgm:pt modelId="root" type="doc"/><dgm:pt modelId="a"/><dgm:pt modelId="b"/></dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="a" srcOrd="0"/><dgm:cxn srcId="root" destId="b" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"/><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="10"/><dgm:constr type="h" for="ch" forName="node" val="5"/><dgm:constr type="sibSp" val="2"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,1_000_000.0,500_000.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        val first=PptxShapeTransform.shape(shapes.item(0))!!.bounds
+        val second=PptxShapeTransform.shape(shapes.item(1))!!.bounds
+        assertEquals(360_000.0,first.width,0.001)
+        assertEquals(180_000.0,first.height,0.001)
+        assertEquals(72_000.0,second.x-first.x-first.width,0.001)
+    }
+
     @Test fun fixedSnakePreservesPartialTrackAndAllCornerDirections() {
         fun layout(flow: String,grow: String,reverse: Boolean)=
             PptxSmartArtLayout.snake(1000.0,1000.0,5,100.0,100.0,20.0,flow,grow,reverse,3)
