@@ -57,6 +57,9 @@ dependencyResolutionManagement {
                     includeModule("org.sonatype.oss", "oss-parent")
                     includeGroup("com.google.errorprone")
                     includeGroup("com.google.auto.value")
+                    // AutoValue inherits this parent POM outside its own group.
+                    // Canonical Maven Central returned HTTP 429 on all four CI attempts.
+                    includeModule("com.google.auto", "auto-parent")
                     includeGroup("org.hamcrest")
                     includeModule("junit", "junit")
                     includeModule("org.json", "json")
