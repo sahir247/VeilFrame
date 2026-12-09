@@ -43,6 +43,35 @@ class XlsxConditionalFormulaTest {
         assertNull(XlsxConditionalFormula.parse("IF(TRUE,A1:A2,1)",0,0))
         assertNull(XlsxConditionalFormula.parse("IF(TRUE,1,NOW())",0,0))
     }
+    @Test fun exactRemainderAndBoundedNumericAggregates() {
+        assertEquals(n("2"),eval("MOD(100000000000000000000000000000000001,3)"))
+        assertEquals(n("-2"),eval("MOD(3,-5)"))
+        assertEquals(n("2"),eval("MOD(-3,5)"))
+        assertNull(eval("MOD(1,0)"))
+        assertEquals(n("-2"),eval("QUOTIENT(-7,3)"))
+        assertEquals(n("0"),eval("QUOTIENT(1,2)"))
+        assertNull(eval("QUOTIENT(1,0)"))
+        val values=mapOf((0 to 0) to n("2"),(1 to 0) to n("3"))
+        assertEquals(n("29"),eval("SUMSQ(A1:A2,4)",values))
+        assertEquals(n("3"),eval("MEDIAN(A1:A2,9)",values))
+        assertEquals(n("2.5"),eval("MEDIAN(A1:A2)",values))
+        assertNull(eval("SUMSQ(A1:A3)",values))
+        assertNull(eval("MEDIAN(A1:A3)",values))
+        assertNull(eval("SUMSQ(1E300)"))
+        assertNull(eval("MEDIAN(A1:A300)",values))
+    }
+    @Test fun coordinateReferencesDoNotReadMissingCells() {
+        assertEquals(n("5"),eval("ROW()",row=4,col=3))
+        assertEquals(n("6"),eval("ROW(A2)",row=4,col=3))
+        assertEquals(n("2"),eval("ROW(A\$2)",row=4,col=3))
+        assertEquals(n("5"),eval("COLUMN(B1)",row=4,col=3))
+        assertEquals(n("2"),eval("COLUMN(\$B1)",row=4,col=3))
+        assertFalse(XlsxConditionalFormula.parse("ROW(A2)",0,0)!!.needsLookup)
+        assertNull(eval("ROW(XFD1048576)",row=1,col=0))
+        assertNull(eval("COLUMN(XFD1)",row=0,col=1))
+        assertNull(XlsxConditionalFormula.parse("ROW(A1:A2)",0,0))
+        assertNull(XlsxConditionalFormula.parse("COLUMN(2)",0,0))
+    }
     @Test fun externalVolatileAndUnsupportedSyntaxNeverExecute() {
         for(s in listOf("NOW()","RAND()","Sheet1!A1","[Book]A1","A 1","INDIRECT(A1)","A1:B2>0","SUM(A1:Z99)+\"x\""))
             assertNull(s,XlsxConditionalFormula.parse(s,0,0))

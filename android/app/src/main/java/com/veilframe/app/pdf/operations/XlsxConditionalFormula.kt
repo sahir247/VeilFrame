@@ -57,10 +57,15 @@ internal object XlsxConditionalFormula {
             }
         }
     }
-    private data class Coordinate(val rows: Boolean): Expression {
+    private data class Coordinate(val rows: Boolean,val reference: Cell?=null): Expression {
+        // ROW/COLUMN depend on reference position, not its saved cell value.
         override val needsLookup=false
-        override val cost=1
-        override fun evaluate(c: Context)=BigDecimal((if(rows)c.row else c.col)+1)
+        override val cost=1+(reference?.cost ?: 0)
+        override fun evaluate(c: Context): BigDecimal? {
+            val (r,k)=reference?.position(c) ?: (c.row to c.col)
+            if(r !in 0..1048575 || k !in 0..16383) return null
+            return BigDecimal((if(rows)r else k)+1)
+        }
     }
     private data class Unary(val op: String,val value: Expression): Expression {
         override val needsLookup get()=value.needsLookup
@@ -139,8 +144,25 @@ internal object XlsxConditionalFormula {
                     }
                     "MOD" -> {
                         val a=values[0];val b=values[1]
-                        val q=a.divide(b,0,RoundingMode.FLOOR)
-                        a.subtract(b.multiply(q,math),math)
+                        // Exact remainder avoids cancellation from rounding a large quotient product.
+                        val remainder=a.remainder(b)
+                        if(remainder.signum()!=0 && remainder.signum()!=b.signum())
+                            remainder.add(b) else remainder
+                    }
+                    "QUOTIENT" -> values[0].divideToIntegralValue(values[1]).setScale(0)
+                    "SUMSQ" -> {
+                        var sum=zero
+                        for(v in values) {
+                            val square=bounded(v.multiply(v,math)) ?: return null
+                            sum=bounded(sum.add(square,math)) ?: return null
+                        }
+                        sum
+                    }
+                    "MEDIAN" -> {
+                        val sorted=values.sorted()
+                        val middle=sorted.size/2
+                        if(sorted.size%2==1) sorted[middle]
+                        else sorted[middle-1].add(sorted[middle],math).divide(BigDecimal(2),math)
                     }
                     "MIN" -> values.minOrNull() ?: return null
                     "MAX" -> values.maxOrNull() ?: return null
@@ -246,14 +268,18 @@ internal object XlsxConditionalFormula {
                     } while(take(","))
                     expect(")")
                 }
-                if(name in setOf("ROW","COLUMN") && args.isEmpty()) return admit(Coordinate(name=="ROW"))
+                if(name in setOf("ROW","COLUMN")) {
+                    if(args.isEmpty()) return admit(Coordinate(name=="ROW"))
+                    val reference=args.singleOrNull() as? Cell ?: throw Invalid()
+                    return admit(Coordinate(name=="ROW",reference))
+                }
                 if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
-                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT")
+                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN")
                 if(args.any { it is Range } && !aggregate) throw Invalid()
                 val valid=when(name) {
-                    "SUM","AVERAGE","MIN","MAX","PRODUCT","AND","OR" -> args.isNotEmpty()
+                    "SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","AND","OR" -> args.isNotEmpty()
                     "ABS","NOT","SIGN","INT" -> args.size==1
-                    "ROUND","ROUNDUP","ROUNDDOWN","MOD","POWER" -> args.size==2
+                    "ROUND","ROUNDUP","ROUNDDOWN","MOD","POWER","QUOTIENT" -> args.size==2
                     "TRUNC" -> args.size in 1..2
                     "IF" -> args.size==3
                     else -> false
