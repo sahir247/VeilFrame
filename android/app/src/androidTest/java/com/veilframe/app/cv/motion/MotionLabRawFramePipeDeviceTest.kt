@@ -261,6 +261,76 @@ class MotionLabRawFramePipeDeviceTest {
         }
     }
 
+    /** Exercise the actual provider, not just a fake stream sink. Only
+     * uniquely named synthetic files created by this test are removed. */
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Suppress("DEPRECATION")
+    @Test fun galleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() = runBlocking<Unit> {
+        withTimeout(60_000) {
+            CvRuntime.requireAvailable()
+            val context=InstrumentationRegistry.getInstrumentation().targetContext
+            val resolver=context.contentResolver
+            val store=android.provider.MediaStore.Video.Media
+                .getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val id=android.provider.BaseColumns._ID
+            val name=android.provider.MediaStore.MediaColumns.DISPLAY_NAME
+            val pending=android.provider.MediaStore.MediaColumns.IS_PENDING
+            data class Row(val uri: android.net.Uri,val pending: Boolean)
+            fun rows(file: File): List<Row> {
+                val projection=arrayOf(id,pending)
+                val cursor=if(android.os.Build.VERSION.SDK_INT>=30) {
+                    val args=android.os.Bundle().apply {
+                        putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,"$name=?")
+                        putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,arrayOf(file.name))
+                        putInt(android.provider.MediaStore.QUERY_ARG_MATCH_PENDING,android.provider.MediaStore.MATCH_INCLUDE)
+                    }
+                    resolver.query(store,projection,args,null)
+                } else resolver.query(android.provider.MediaStore.setIncludePending(store),projection,
+                    "$name=?",arrayOf(file.name),null)
+                return requireNotNull(cursor) { "MediaStore query unavailable" }.use { c ->
+                    buildList {
+                        while(c.moveToNext()) add(Row(android.content.ContentUris.withAppendedId(store,c.getLong(0)),c.getInt(1)!=0))
+                    }
+                }
+            }
+            val source=File.createTempFile("vf_gallery_accept_",".mp4",context.cacheDir)
+            val bitmap=Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(0xff185aaa.toInt())
+            try {
+                MotionLabRawFramePipe.encode(MotionLabRawFramePipe.Geometry(64,48),24.0,4,arrayOf(
+                    "-map","0:v:0","-an","-c:v","libx264","-preset","ultrafast",
+                    "-pix_fmt","yuv420p",source.absolutePath)) { repeat(4) { writeBitmap(bitmap) } }
+                assertTrue(source.length() in 1..1_000_000L)
+                assertTrue(rows(source).isEmpty())
+                val published=com.veilframe.app.media.MotionGalleryPublisher.publishVideo(resolver,source) {}
+                val ready=rows(source).single()
+                assertEquals(published,ready.uri)
+                assertFalse(ready.pending)
+                val reopened=requireNotNull(resolver.openInputStream(published)).use { it.readBytes() }
+                assertArrayEquals(source.readBytes(),reopened)
+                assertEquals(1,resolver.delete(published,null,null))
+                assertTrue(rows(source).isEmpty())
+                for(cancelPending in listOf(true,false)) {
+                    var observed=false
+                    assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+                        com.veilframe.app.media.MotionGalleryPublisher.publishVideo(resolver,source) {
+                            if(rows(source).any { it.pending==cancelPending }) {
+                                observed=true
+                                throw kotlinx.coroutines.CancellationException("synthetic publication cancellation")
+                            }
+                        }
+                    }
+                    assertTrue("Cancellation must occur at the intended real provider state",observed)
+                    assertTrue("Cancelled gallery export left a row behind",rows(source).isEmpty())
+                }
+            } finally {
+                try {
+                    rows(source).forEach { row -> resolver.delete(row.uri,null,null) }
+                } finally { bitmap.recycle();source.delete() }
+            }
+        }
+    }
+
     @Test fun invalidEncoderDoesNotLeaveProducerBlocked() = runBlocking {
         withTimeout(60_000) {
             val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888)
