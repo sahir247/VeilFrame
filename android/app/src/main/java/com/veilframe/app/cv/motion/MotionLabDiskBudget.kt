@@ -50,6 +50,9 @@ object MotionLabDiskBudget {
                 copied = Math.addExact(copied, n.toLong())
             }
         }
+        // A provider may cancel the job during its last blocking read or
+        // during stream close. Never publish a successful staged result then.
+        coroutineContext.ensureActive()
         check(copied > 0 && output.length() == copied) { "Empty or incomplete video source" }
         return copied
     }

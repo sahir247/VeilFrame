@@ -4,6 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class MotionLabDiskBudgetTest {
@@ -28,6 +29,34 @@ class MotionLabDiskBudgetTest {
         val value = MotionLabDiskBudget.monitor(check = { checks++ }, intervalMs = 10) { 42 }
         org.junit.Assert.assertEquals(42, value)
         org.junit.Assert.assertEquals(2, checks)
+    }
+
+    @Test fun cancellationDuringFinalProviderReadCannotReturnSuccess() = runTest {
+        val dir=kotlin.io.path.createTempDirectory("motion-stage").toFile()
+        try {
+            var returned=false
+            var cancellationObserved=false
+            val job=launch {
+                val owner=kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!
+                val input=object: java.io.InputStream() {
+                    override fun read(): Int = -1
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        owner.cancel()
+                        return -1
+                    }
+                }
+                try {
+                    MotionLabDiskBudget.stageInput(input,java.io.File(dir,"owned.mp4"),dir)
+                    returned=true
+                } catch (_: kotlinx.coroutines.CancellationException) {
+                    cancellationObserved=true
+                }
+            }
+            job.join()
+            assertTrue(cancellationObserved)
+            assertFalse(returned)
+            assertTrue(job.isCancelled)
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun reserveIsNonNegotiableAndOverflowSafe() {

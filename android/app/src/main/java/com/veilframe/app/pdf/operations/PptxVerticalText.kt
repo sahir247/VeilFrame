@@ -55,7 +55,16 @@ internal object PptxVerticalText {
      * public beta API exposes width/column count, but not laid-out height.
      * Do not publish a clipped column or infer success from a nonempty layout.
      */
-    private fun ink(column: VerticalTextLayout,height: Float,maxSize: Float): Pair<Int,Int> {
+    internal class InkBudget(private val limit: Long=64_000_000L) {
+        private var used=0L
+        fun charge(pixels: Long) {
+            if(pixels<=0 || pixels>limit-used)
+                throw OfficeTextEncodingException("Vertical text exceeds cumulative ink verification budget")
+            used+=pixels
+        }
+    }
+
+    private fun ink(column: VerticalTextLayout,height: Float,maxSize: Float,budget: InkBudget): Pair<Int,Int> {
         val pad=ceil(maxSize*2+8).toInt()
         val w=ceil(column.width).toInt()
         val h=ceil(height).toInt()
@@ -63,6 +72,7 @@ internal object PptxVerticalText {
         val bh=h+2*pad
         if(bw !in 1..8192 || bh !in 1..8192 || bw.toLong()*bh>4_000_000L)
             throw OfficeTextEncodingException("Vertical text verification exceeds pixel budget")
+        budget.charge(bw.toLong()*bh)
         val bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
         try {
             column.draw(Canvas(bitmap),(pad+w).toFloat(),pad.toFloat())
@@ -92,6 +102,7 @@ internal object PptxVerticalText {
         val columns=mutableListOf<Column>()
         val flow=ColumnFlow(width)
         var attempts=0
+        val inkBudget=InkBudget()
         for(p in paragraphs) {
             if(!listOf(p.before,p.after,p.marginLeft,p.marginRight,p.firstIndent,p.lineMultiplier).all { it.isFinite() } ||
                 p.before<0 || p.after<0 || p.marginLeft<0 || p.marginRight<0 ||
@@ -146,7 +157,7 @@ internal object PptxVerticalText {
                         } else high=mid-1
                     }
                     val column=chosen ?: throw OfficeTextEncodingException("Unbreakable vertical text does not fit")
-                    val (inkTop,inkBottom)=ink(column,available,maxSize)
+                    val (inkTop,inkBottom)=ink(column,available,maxSize,inkBudget)
                     val spare=(available-(inkBottom-inkTop)).coerceAtLeast(0f)
                     val y=inlineStart+when(p.alignment) { "CENTER" -> spare/2; "RIGHT" -> spare; else -> 0f }
                     val before=if(first) p.before else 0f

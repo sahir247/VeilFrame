@@ -29,6 +29,22 @@ class PptxSmartArtConstraintsTest {
         assertEquals(PptxSmartArtLayout.Box(200.0,0.0,400.0,400.0),result["b"])
     }
 
+    @Test fun extremeAspectRatioDoesNotMaskCrossAxisContradictionOrOverflow() {
+        fun literal(p: String,v: Double)=PptxSmartArtConstraints.Equation(k("a",p),null,constant=v)
+        val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(1e9,100.0,listOf("a"),base+literal("h",105.0))
+        }
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(1e9,100.0,listOf("a"),base.dropLast(1)+literal("h",105.0))
+        }
+        val valid=PptxSmartArtConstraints.solve(1e9,100.0,listOf("a"),base)
+        assertEquals(100.0,valid.getValue("a").h,0.0)
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(100.0,1e9,listOf("a"),base+literal("w",105.0))
+        }
+    }
+
     @Test fun refusesCyclesContradictionsAndMissingDimensions() {
         val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
         assertThrows(IOException::class.java) {

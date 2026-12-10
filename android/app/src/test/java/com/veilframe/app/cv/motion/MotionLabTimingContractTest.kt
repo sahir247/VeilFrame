@@ -126,6 +126,22 @@ class MotionLabTimingContractTest {
         }
     }
 
+    @Test fun exactDurationDetectsIrregularFinalFrameEvenWithConstantPriorIntervals() {
+        val source=listOf(0L,40_000L,80_000L,120_000L)
+        val held=MotionLabTimingContract.plan(source,200,false,2,200_000L)
+        org.junit.Assert.assertTrue(held.variableCadence)
+        assertEquals(listOf(0L,20_000L,40_000L,60_000L,80_000L,100_000L,120_000L,160_000L),
+            held.preservedPresentationUs)
+        assertEquals(200_000L,held.preservedDurationUs)
+        val shortened=MotionLabTimingContract.plan(source,140,false,2,140_000L)
+        assertEquals(listOf(0L,20_000L,40_000L,60_000L,80_000L,100_000L,120_000L,130_000L),
+            shortened.preservedPresentationUs)
+        val quantized=MotionLabTimingContract.plan(source,160,false,2,160_001L)
+        org.junit.Assert.assertFalse(quantized.variableCadence)
+        val containerOnly=MotionLabTimingContract.plan(source,160,false,2)
+        org.junit.Assert.assertFalse(containerOnly.variableCadence)
+    }
+
     @Test fun subMicrosecondSubdivisionIsRefused() {
         assertThrows(IllegalArgumentException::class.java) {
             MotionLabTimingContract.plan(listOf(0L,1L,70_000L),150,false,2)

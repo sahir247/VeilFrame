@@ -27,12 +27,16 @@ internal object PptxSmartArtConstraints {
         })
         val values=linkedMapOf<Key,Double>()
         var changed=false
-        val epsilon=maxOf(width,height)*1e-8+1e-6
+        // A wide parent must not mask contradictory vertical constraints
+        // (or vice versa). Keep numerical tolerance axis-local.
+        val epsilonX=width*1e-8+1e-6
+        val epsilonY=height*1e-8+1e-6
+        fun epsilon(k: Key)=if(k.property in horizontal) epsilonX else epsilonY
         fun put(k: Key,v: Double) {
             if(!v.isFinite() || abs(v)>maxOf(width,height)*1000) throw IOException("SmartArt constraint outside budget")
             val old=values[k]
             if(old==null) { values[k]=v;changed=true }
-            else if(abs(old-v)>epsilon) throw IOException("Conflicting SmartArt constraint: "+k)
+            else if(abs(old-v)>epsilon(k)) throw IOException("Conflicting SmartArt constraint: "+k)
         }
         fun seed(name: String,axis: Map<String,Pair<Double,Double>>,start: Double,size: Double) {
             for((p,ab) in axis) put(Key(name,p),ab.first*start+ab.second*size)
@@ -74,7 +78,7 @@ internal object PptxSmartArtConstraints {
                 return names.associateWith { n ->
                     fun get(p: String)=values[Key(n,p)] ?: throw IOException("Underdetermined SmartArt slot: "+n)
                     val x=get("l");val y=get("t");val w=get("w");val h=get("h")
-                    if(w<1 || h<1 || x< -epsilon || y< -epsilon || x+w>width+epsilon || y+h>height+epsilon)
+                    if(w<1 || h<1 || x< -epsilonX || y< -epsilonY || x+w>width+epsilonX || y+h>height+epsilonY)
                         throw IOException("SmartArt composite slot outside its frame")
                     PptxSmartArtLayout.Box(x.coerceAtLeast(0.0),y.coerceAtLeast(0.0),w,h)
                 }

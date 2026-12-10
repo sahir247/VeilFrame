@@ -45,7 +45,6 @@ object MotionLabTimingContract {
             "Input has duplicate timestamps or an unsupported presentation gap"
         }
         val nominalPeriod = deltas.sorted()[deltas.size/2].toDouble()
-        val variable = deltas.any { abs(it-nominalPeriod) > 2.0 }
         val containerUs = durationMs*1000L
         val durationUs = videoDurationUs ?: containerUs
         require(durationUs in 1..MAX_DURATION_MS*1000L &&
@@ -53,6 +52,12 @@ object MotionLabTimingContract {
         require(relative.last() < durationUs && durationUs-relative.last() <= MAX_GAP_US) {
             "Source timestamps disagree with video duration"
         }
+        // Exact track duration can expose a held or shortened final frame
+        // even when every preceding interval is constant. Container-only
+        // millisecond duration is not precise enough for this classification.
+        val tail = durationUs-relative.last()
+        val variable = deltas.any { abs(it-nominalPeriod) > 2.0 } ||
+            (videoDurationUs!=null && abs(tail-nominalPeriod)>2.0)
         // MediaExtractor exposes integer microseconds. A real 30 fps track can
         // therefore have a 33333 us median and appear slightly faster than 30.
         // Snap only a CFR boundary within one microsecond of quantization.
