@@ -22,6 +22,13 @@ internal object XlsxConditionalFormatting {
         // The sorted range is finalized once, before evaluating any numeric
         // cell. Sum is lazy and shared for all above/below-average tests.
         val sum: BigDecimal by lazy { percentileSamples.fold(BigDecimal.ZERO,BigDecimal::add) }
+        // n² times population variance. Exact decimal arithmetic avoids
+        // subtracting nearly equal floating-point values or rounding sqrt.
+        val scaledVariance: BigDecimal by lazy {
+            val n=BigDecimal(percentileSamples.size)
+            val squares=percentileSamples.fold(BigDecimal.ZERO) { acc,v -> acc.add(v.multiply(v)) }
+            n.multiply(squares).subtract(sum.multiply(sum))
+        }
 
         /** Inclusive rank interpolation, with duplicate saved numbers retained. */
         fun percentile(percent: BigDecimal): BigDecimal? {
@@ -47,13 +54,18 @@ internal object XlsxConditionalFormatting {
             return if(bottom) raw<=values[k-1] else raw>=values[values.size-k]
         }
     }
-    data class Average(val above: Boolean,val equal: Boolean) {
+    data class Average(val above: Boolean,val equal: Boolean,val deviations: Int=0) {
+        init { require(deviations in 0..3 && (deviations==0 || !equal)) }
         fun matches(raw: BigDecimal,extent: NumericExtent): Boolean {
             val count=extent.percentileSamples.size
             if(count==0) return false
-            // Compare against the exact arithmetic mean without rounding it.
-            val sign=raw.multiply(BigDecimal(count)).compareTo(extent.sum)
-            return if(above) sign>0 || equal && sign==0 else sign<0 || equal && sign==0
+            val distance=raw.multiply(BigDecimal(count)).subtract(extent.sum)
+                .let { if(above) it else it.negate() }
+            if(deviations==0) return distance.signum()>0 || equal && distance.signum()==0
+            // Strictly above/below mean ± k*population stddev. Square only
+            // after checking the sign, so opposite-side outliers never match.
+            if(distance.signum()<=0) return false
+            return distance.multiply(distance)>extent.scaledVariance.multiply(BigDecimal(deviations*deviations))
         }
     }
     data class ColorScale(val stops: List<ScaleStop>) {

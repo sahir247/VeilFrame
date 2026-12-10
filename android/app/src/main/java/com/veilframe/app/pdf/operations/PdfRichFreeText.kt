@@ -24,9 +24,9 @@ internal object PdfRichFreeText {
         listOf(PDType1Font.HELVETICA,PDType1Font.HELVETICA_BOLD,PDType1Font.HELVETICA_OBLIQUE,PDType1Font.HELVETICA_BOLD_OBLIQUE),
         listOf(PDType1Font.TIMES_ROMAN,PDType1Font.TIMES_BOLD,PDType1Font.TIMES_ITALIC,PDType1Font.TIMES_BOLD_ITALIC),
         listOf(PDType1Font.COURIER,PDType1Font.COURIER_BOLD,PDType1Font.COURIER_OBLIQUE,PDType1Font.COURIER_BOLD_OBLIQUE))
-    private fun style(base: Style,css: String,tag: String): Style {
+    private fun style(base: Style,css: String,tag: String,resolveEmbedded: (String)->PDType0Font?): Style {
         if(css.length>4096) fail("Rich FreeText style exceeds budget")
-        val embedded=base.font as? PDType0Font
+        var embedded=base.font as? PDType0Font
         val baseFont=base.font as? PDType1Font
         var family=if(baseFont==null) -1 else families.indexOfFirst { baseFont in it }
         if(embedded==null && family<0) fail("Unsupported rich FreeText font")
@@ -53,8 +53,14 @@ internal object PdfRichFreeText {
             when(key) {
                 "font-family" -> {
                     val requested=value.trim('\'', '"')
-                    if(embedded!=null) {
-                        val saved=embedded.name.substringAfter('+').lowercase(java.util.Locale.ROOT)
+                    val selected=resolveEmbedded(requested)
+                    if(selected!=null) {
+                        if(bold || italic || tag in setOf("b","strong","i","em") ||
+                            "font-weight" in seen || "font-style" in seen)
+                            fail("Explicit embedded face cannot imply a further variant")
+                        embedded=selected
+                    } else if(embedded!=null) {
+                        val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
                         if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
                     } else family=when(requested) {
                         "helvetica","sans-serif" -> 0
@@ -203,7 +209,8 @@ internal object PdfRichFreeText {
         return result
     }
 
-    fun parse(xml: String,defaultCss: String?,base: Style,contents: String): List<Line> {
+    fun parse(xml: String,defaultCss: String?,base: Style,contents: String,
+        resolveEmbedded: (String)->PDType0Font?={ null }): List<Line> {
         if(xml.length !in 1..65536 || xml.contains("<!DOCTYPE",ignoreCase=true) || xml.contains("<!ENTITY",ignoreCase=true))
             fail("Invalid rich FreeText XML")
         val root=try {
@@ -235,10 +242,10 @@ internal object PdfRichFreeText {
                 if(a.namespaceURI=="http://www.w3.org/2000/xmlns/") continue
                 if(a.namespaceURI!=null || a.nodeName!="style") fail("Unsupported rich FreeText attribute")
             }
-            return style(s,e.getAttribute("style"),e.localName)
+            return style(s,e.getAttribute("style"),e.localName,resolveEmbedded)
         }
         if(root.localName!="body") fail("Rich FreeText requires XHTML body")
-        val rootStyle=styled(root,style(base,defaultCss.orEmpty(),""))
+        val rootStyle=styled(root,style(base,defaultCss.orEmpty(),"",resolveEmbedded))
         val lines=mutableListOf<Line>()
         for(child in children(root)) {
             if(child.nodeType==Node.TEXT_NODE && child.nodeValue.isBlank()) continue

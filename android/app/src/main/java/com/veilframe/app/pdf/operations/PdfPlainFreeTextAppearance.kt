@@ -183,7 +183,27 @@ internal object PdfPlainFreeTextAppearance {
         if(align !in 0..2) fail("Unsupported FreeText alignment")
         val default=PdfRichFreeText.Style(typeface,size,color,align)
         val normalized=text.replace("\r\n","\n").replace('\r','\n')
-        if(typeface is PDType0Font) {
+        val logicalLines=if(d.containsKey(key("RC"))) {
+            val rich=richContent(d)
+            val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
+            val resources=document.documentCatalog.acroForm?.defaultResources
+            val names=resources?.fontNames?.take(65).orEmpty()
+            if(names.size>64) fail("Rich FreeText font resource budget exceeded")
+            val embedded by lazy {
+                names.mapNotNull { name ->
+                    val candidate=resources?.getFont(name) as? PDType0Font ?: return@mapNotNull null
+                    if(!candidate.isEmbedded || candidate.isDamaged || candidate.isVertical ||
+                        candidate.cosObject.getDictionaryObject(key("ToUnicode")) !is COSStream) null
+                    else candidate
+                }.groupBy { it.name.substringAfter('+').lowercase(java.util.Locale.ROOT) }
+            }
+            PdfRichFreeText.parse(rich,ds,default,normalized) { requested ->
+                val matches=embedded[requested].orEmpty().distinctBy { it.cosObject }
+                if(matches.size>1) fail("Ambiguous embedded rich FreeText face")
+                matches.singleOrNull()
+            }
+        } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
+        if(logicalLines.any { line -> line.runs.any { it.style.font is PDType0Font } }) {
             // This appearance writer emits logical glyph order without a
             // shaping engine. Admit only scripts and characters that do not
             // require contextual shaping, bidi reordering or combining marks.
@@ -199,11 +219,6 @@ internal object PdfPlainFreeTextAppearance {
                         Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER)
             }) fail("Embedded FreeText requires unsupported text shaping")
         }
-        val logicalLines=if(d.containsKey(key("RC"))) {
-            val rich=richContent(d)
-            val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
-            PdfRichFreeText.parse(rich,ds,default,normalized)
-        } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
         val lines=PdfRichFreeText.wrap(logicalLines,boxW-2*padding)
         data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
         val measured=lines.map { line ->

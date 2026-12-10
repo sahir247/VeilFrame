@@ -1581,11 +1581,13 @@ object OpenXmlDocumentParser {
                     if(percent==null || bottom==null || count==null || count !in 1..(if(percent) 100 else 1000)) null
                     else XlsxConditionalFormatting.Rank(count,percent,bottom)
                 } else null
-                val average=if(baseSemantics && type=="aboveAverage" && operands.isEmpty() &&
-                    rule.getAttribute("stdDev") in setOf("","0")) {
+                val average=if(baseSemantics && type=="aboveAverage" && operands.isEmpty()) {
                     val above=flag("aboveAverage",true)
                     val equal=flag("equalAverage",false)
-                    if(above==null || equal==null) null else XlsxConditionalFormatting.Average(above,equal)
+                    val deviations=rule.getAttribute("stdDev").ifEmpty { "0" }.toIntOrNull()
+                    if(above==null || equal==null || deviations==null || deviations !in 0..3 ||
+                        equal && deviations!=0) null
+                    else XlsxConditionalFormatting.Average(above,equal,deviations)
                 } else null
                 val delta = if (scale != null || bar != null || icons != null) XlsxConditionalFormatting.Delta() else if (numeric || text || expression != null || rank!=null || average!=null) {
                     if (id == null) XlsxConditionalFormatting.Delta() else differential[id]

@@ -277,6 +277,48 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun explicitEmbeddedFaceSwitchRetainsDistinctFontsAndText() {
+        val context=RuntimeEnvironment.getApplication()
+        val source=PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            fun load(name: String)=context.assets.open("fonts/ocr/"+name+".ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val regular=load("NotoSans-Regular")
+            val bold=load("NotoSans-Bold")
+            doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Regular"),regular);put(key("Bold"),bold)
+                }
+            }
+            page.annotations.add(annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,240f,80f)
+                contents="Plain Ω Bold"
+                cosObject.setString(key("DA"),"/Regular 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Plain Ω <span style="font-family:${bold.name.substringAfter('+')}">Bold</span></p></body>""")
+            })
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        val flattened=PDDocument.load(source).use { doc ->
+            val page=doc.getPage(0)
+            val free=page.annotations.single()
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            val faces=ap.resources.fontNames.map { ap.resources.getFont(it).name.substringAfter('+') }.toSet()
+            assertEquals(2,faces.size)
+            assertTrue(faces.any { it.contains("Bold",ignoreCase=true) })
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        PDDocument.load(flattened).use { doc ->
+            assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains("Plain Ω Bold"))
+        }
+        PDDocument.load(source).use { doc ->
+            val free=doc.getPage(0).annotations.single()
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Plain Ω <span style="font-family:MissingFace">Bold</span></p></body>""")
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+        }
+    }
+
     @Test fun freeTextRejectsOverflowUnsupportedFontAndRichText() {
         PDDocument().use { doc ->
             fun free(text: String,da: String)=annotation("FreeText").apply {
