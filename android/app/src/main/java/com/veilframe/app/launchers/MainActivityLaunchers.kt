@@ -359,15 +359,17 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         pendingDocScannerExportFile = null
         if (destUri != null && file != null) {
             activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
+                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
                 withContext(Dispatchers.Main) {
                     if (ok) {
-                        Toast.makeText(activity, "PDF saved to storage", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Document saved and verified", Toast.LENGTH_LONG).show()
                     } else {
-                        Toast.makeText(activity, "Failed to save PDF to storage", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(activity, "Document save could not be verified", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
+        } else if (destUri != null) {
+            Toast.makeText(activity, "Document export expired; generate it again", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -389,7 +391,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         if (artifact != null && destUri != null) {
             try {
                 val transfer = activity.lifecycleScope.launch(Dispatchers.IO) {
-                    val ok = activity.safStorageManager.copyFileToUri(artifact.file, destUri)
+                    val ok = activity.safStorageManager.copyFileToUriVerified(artifact.file, destUri)
                     withContext(Dispatchers.Main) {
                         if (ok) Toast.makeText(activity, "Cutout saved to storage", Toast.LENGTH_LONG).show()
                         else Toast.makeText(activity, "Failed to save cutout to storage", Toast.LENGTH_SHORT).show()
@@ -768,9 +770,20 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         docScannerFilesLauncher.launch(mimes)
     }
 
-    fun launchDocScannerExport(file: File, mime: String) {
+    fun launchDocScannerExport(file: File, mime: String): Boolean {
+        if (!file.isFile || file.length() <= 0L || pendingDocScannerExportFile != null) {
+            Toast.makeText(activity, "Document unavailable or a save is already pending", Toast.LENGTH_SHORT).show()
+            return false
+        }
         pendingDocScannerExportFile = file
-        docScannerExportLauncher.launch(file.name to mime)
+        return try {
+            docScannerExportLauncher.launch(file.name to mime)
+            true
+        } catch (failure: Exception) {
+            pendingDocScannerExportFile = null
+            Toast.makeText(activity, "Cannot open document save picker", Toast.LENGTH_LONG).show()
+            false
+        }
     }
 
     fun launchBgRemoverPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
