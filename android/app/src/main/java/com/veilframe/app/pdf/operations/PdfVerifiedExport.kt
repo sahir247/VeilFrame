@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.security.MessageDigest
 
 /** Full rewrites invalidate digital signatures. Refuse instead of silently doing so. */
 internal fun requirePdfRewriteAllowed(document: PDDocument) {
@@ -38,14 +39,17 @@ internal suspend fun exportVerifiedPdf(
         document.save(staged)
         val expectedBytes = staged.length()
         if (expectedBytes <= 0) throw IOException("Saved PDF is empty")
+        val expectedDigest=staged.inputStream().use { readVerifiedPdfBytes(it,null,expectedBytes) }
         PDDocument.load(staged, MemoryUsageSetting.setupTempFileOnly()).use { saved ->
             if (saved.numberOfPages != expectedPages) throw IOException("Saved PDF page count changed")
             verify(saved)
         }
         currentCoroutineContext().ensureActive()
-        if (staged.length() != expectedBytes) throw IOException("Verified PDF changed before transfer")
+        if (staged.length() != expectedBytes ||
+            !MessageDigest.isEqual(expectedDigest,staged.inputStream().use { readVerifiedPdfBytes(it,null,expectedBytes) }))
+            throw IOException("Verified PDF changed before transfer")
         openDestination().use { output ->
-            staged.inputStream().use { input -> copyVerifiedPdfBytes(input,output,expectedBytes) }
+            staged.inputStream().use { input -> copyVerifiedPdfBytes(input,output,expectedBytes,expectedDigest) }
             output.flush()
         }
         currentCoroutineContext().ensureActive()
@@ -54,10 +58,18 @@ internal suspend fun exportVerifiedPdf(
     }
 }
 
-/** Copy exactly the admitted length; a truncated or growing staged file
- * cannot produce a successful result. Destination errors are not swallowed. */
-internal suspend fun copyVerifiedPdfBytes(input: InputStream,output: OutputStream,expectedBytes: Long) {
+/** Copy exactly the admitted bytes. A truncated, growing or same-length
+ * mutated staged file cannot produce success. Destination errors propagate. */
+internal suspend fun copyVerifiedPdfBytes(input: InputStream,output: OutputStream,expectedBytes: Long,
+    expectedDigest: ByteArray?=null) {
+    val actual=readVerifiedPdfBytes(input,output,expectedBytes)
+    if(expectedDigest!=null && !MessageDigest.isEqual(expectedDigest,actual))
+        throw IOException("Verified PDF content changed during copy")
+}
+
+private suspend fun readVerifiedPdfBytes(input: InputStream,output: OutputStream?,expectedBytes: Long): ByteArray {
     require(expectedBytes>0)
+    val digest=MessageDigest.getInstance("SHA-256")
     val buffer=ByteArray(64*1024)
     var copied=0L
     while(true) {
@@ -65,9 +77,11 @@ internal suspend fun copyVerifiedPdfBytes(input: InputStream,output: OutputStrea
         val n=input.read(buffer)
         if(n<0) break
         if(n==0 || n.toLong()>expectedBytes-copied) throw IOException("Verified PDF changed during copy")
-        output.write(buffer,0,n)
+        digest.update(buffer,0,n)
+        output?.write(buffer,0,n)
         copied+=n
     }
     if(copied!=expectedBytes) throw IOException("Verified PDF copy was incomplete")
     currentCoroutineContext().ensureActive()
+    return digest.digest()
 }

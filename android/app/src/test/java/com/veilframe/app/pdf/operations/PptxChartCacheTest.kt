@@ -29,10 +29,27 @@ class PptxChartCacheTest {
         assertEquals(0.75f,scales.getValue("20").fraction(0.25),0.001f)
         assertEquals("100.0%",scales.getValue("20").tick(0f))
         assertEquals("0.0%",scales.getValue("20").tick(1f))
-        assertFalse(SharedChartValueAxes.supportedFormat("0.0E+00"))
+        assertTrue(SharedChartValueAxes.supportedFormat("0.0E+00"))
+        assertFalse(SharedChartValueAxes.supportedFormat("##0.0E+00"))
         assertThrows(java.io.IOException::class.java) {
             SharedChartValueAxes.build(chart.copy(series=listOf(chart.series.first())))
         }
+    }
+
+    @Test fun explicitScientificAxisFormatsKeepSavedPrecisionAndExponentSign() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",-12_200_000.0,12_200_000.0,numberFormat="0.00E+00")
+        val chart=XlsxCachedChart("Scientific","line",listOf("A","B"),listOf(
+            XlsxCachedChart.Series("Value",listOf(-12_200_000.0,12_200_000.0),valueAxisId="2")),
+            valueAxes=listOf(axis))
+        val scale=SharedChartValueAxes.build(chart).getValue("2")
+        assertEquals("-1.22E+07",scale.tick(0f))
+        assertEquals("0.00E+00",scale.tick(0.5f))
+        assertEquals("1.22E+07",scale.tick(1f))
+        val small=SharedChartValueAxes.Scale(axis.copy(numberFormat="0.0E+00"),1.0,0.001,0.002)
+        assertEquals("1.0E-03",small.tick(0f))
+        assertEquals("2.0E-03",small.tick(1f))
+        assertFalse(SharedChartValueAxes.supportedFormat("0.0000000E+00"))
+        assertFalse(SharedChartValueAxes.supportedFormat("0.0E-00"))
     }
 
     @Test fun sharedChartInkPreservesNoFillMarkerOutlineDashAndPointOverrides() {

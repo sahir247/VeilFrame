@@ -8,8 +8,10 @@ import kotlin.math.abs
  * Normalize before subtraction to avoid overflow on large signed values.
  */
 internal object SharedChartValueAxes {
+    private val fixedFormat=Regex("(?:0|#,##0)(?:\\.0{1,6})?%?")
+    private val scientificFormat=Regex("0(?:\\.0{1,6})?E\\+00")
     fun supportedFormat(code: String?): Boolean =
-        code==null || code=="General" || code.matches(Regex("(?:0|#,##0)(?:\\.0{1,6})?%?"))
+        code==null || code=="General" || fixedFormat.matches(code) || scientificFormat.matches(code)
     data class Scale(val axis: XlsxCachedChart.ValueAxis,val unit: Double,val low: Double,val high: Double) {
         fun fraction(value: Double): Float {
             val coordinate=if(axis.logBase!=null) {
@@ -30,6 +32,10 @@ internal object SharedChartValueAxes {
             if(!v.isFinite()) return String.format(Locale.US,"%.4g x %.4g",normalized,unit)
             val code=axis.numberFormat
             if(code==null || code=="General") return String.format(Locale.US,"%.4g",v)
+            if(scientificFormat.matches(code)) {
+                val decimals=code.substringBefore('E').substringAfter('.', "").length
+                return String.format(Locale.US,"%."+decimals+"E",if(v==0.0) 0.0 else v)
+            }
             val percent=code.endsWith("%")
             val decimals=code.substringBefore('%').substringAfter('.', "").length
             val scaled=if(percent) v*100 else v

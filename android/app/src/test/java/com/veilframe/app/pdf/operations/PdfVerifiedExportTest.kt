@@ -54,6 +54,41 @@ class PdfVerifiedExportTest {
         } catch(e: IOException) { assertEquals("sink refused",e.message) }
     }
 
+    @Test fun sameLengthMutationCannotPassDigestVerifiedCopy() = runBlocking<Unit> {
+        val bytes=byteArrayOf(1,2,3)
+        val digest=java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+        val output=ByteArrayOutputStream()
+        copyVerifiedPdfBytes(java.io.ByteArrayInputStream(bytes),output,3,digest)
+        assertArrayEquals(bytes,output.toByteArray())
+        try {
+            copyVerifiedPdfBytes(java.io.ByteArrayInputStream(byteArrayOf(1,2,4)),ByteArrayOutputStream(),3,digest)
+            fail("Same-size change accepted")
+        } catch(e: IOException) { assertEquals("Verified PDF content changed during copy",e.message) }
+    }
+
+    @Test fun changedStagedContentBeforeDestinationOpenIsRejected() = runBlocking<Unit> {
+        val context=RuntimeEnvironment.getApplication()
+        val prior=context.cacheDir.listFiles().orEmpty().toSet()
+        PDDocument().use { document ->
+            document.addPage(PDPage())
+            var opened=false
+            try {
+                exportVerifiedPdf(context,document,1,verify={
+                    val staged=context.cacheDir.listFiles().orEmpty().single {
+                        it !in prior && it.name.startsWith("vf_verified_") && it.name.endsWith(".pdf")
+                    }
+                    java.io.RandomAccessFile(staged,"rw").use { file ->
+                        val first=file.readByte()
+                        file.seek(0)
+                        file.writeByte(first.toInt() xor 1)
+                    }
+                }) { opened=true;ByteArrayOutputStream() }
+                fail("Changed staging accepted")
+            } catch(e: IOException) { assertEquals("Verified PDF changed before transfer",e.message) }
+            assertFalse(opened)
+        }
+    }
+
     @Test fun verifiedExportPropagatesDestinationCloseFailure() = runBlocking<Unit> {
         PDDocument().use { document ->
             document.addPage(PDPage())
