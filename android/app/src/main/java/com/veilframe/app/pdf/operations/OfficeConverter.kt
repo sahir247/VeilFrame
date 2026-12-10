@@ -2323,6 +2323,7 @@ class OfficeConverter {
                         val paragraphs = shape.textParagraphs
                          val defaultColor = resolveColor("tx1",android.graphics.Color.BLACK,themeColors)
                         val rendered = mutableListOf<PptxTextLayout.Paragraph>()
+                        val numbering=PptxListNumbering()
                         for (paragraph in paragraphs) {
                             work.ensureActive()
                             val runs = paragraph.textRuns.map { run ->
@@ -2344,14 +2345,28 @@ class OfficeConverter {
                                 PptxTextLayout.Run(run.rawText.orEmpty(),size*fontScale,
                                     cellStyle?.color ?: extractRunColor(run,defaultColor),font,
                                     cellStyle?.bold ?: run.isBold,cellStyle?.italic ?: run.isItalic,
-                                    run.isUnderlined,run.isStrikethrough,run.isSuperscript,run.isSubscript)
+                                    run.isUnderlined,run.isStrikethrough,run.isSuperscript,run.isSubscript,
+                                    (run.characterSpacing*fontScale).toFloat())
                             }.toMutableList()
                             if (runs.isEmpty()) runs.add(PptxTextLayout.Run("",defaultSize*fontScale,defaultColor))
-                            if (paragraph.isBullet && runs.any { it.text.isNotBlank() }) {
-                                if (paragraph.autoNumberingScheme != null)
-                                    throw OfficeTextEncodingException("Automatic slide list numbering is unsupported; export refused")
-                                val bullet = paragraph.bulletCharacter?.takeIf { it.isNotEmpty() } ?: "•"
-                                runs.add(0,runs.first().copy(text=bullet+" ",family=paragraph.bulletFont ?: runs.first().family))
+                            val hasText=runs.any { it.text.isNotBlank() }
+                            val scheme=if(paragraph.isBullet) paragraph.autoNumberingScheme else null
+                            val directNumber=PptxTableStyle.one(
+                                PptxTableStyle.one(paragraph.xmlObject.domNode,"pPr"),"buAutoNum")
+                            val explicitStart=PptxTableStyle.attr(directNumber,"startAt")?.let {
+                                it.toIntOrNull() ?: throw OfficeTextEncodingException("Invalid automatic list start")
+                            }
+                            val label=numbering.next(paragraph.indentLevel,scheme?.name,
+                                if(scheme!=null) paragraph.autoNumberingStartAt ?: 1 else 1,explicitStart,hasText)
+                            if(paragraph.isBullet && hasText) {
+                                val bullet=label ?: paragraph.bulletCharacter?.takeIf { it.isNotEmpty() } ?: "•"
+                                val first=runs.first()
+                                val bulletSize=paragraph.bulletFontSize?.let {
+                                    if(it<0) (-it*fontScale).toFloat() else (first.size*it/100).toFloat()
+                                } ?: first.size
+                                runs.add(0,first.copy(text=bullet+" ",size=bulletSize,
+                                    family=paragraph.bulletFont ?: first.family,trackingPx=0f,
+                                    superscript=false,subscript=false))
                             }
                             val largest = runs.maxOf { it.size }
                             fun spacing(raw: Double?): Float = when {

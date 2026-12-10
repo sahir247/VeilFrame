@@ -354,6 +354,27 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richTextSingleFilterArrayIsEquivalentToNamedFlateFilter() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(20f,30f,240f,80f)
+                contents="Array filter"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+            }
+            val stream=doc.document.createCOSStream()
+            stream.createOutputStream(key("FlateDecode")).use {
+                it.write("""<body xmlns="http://www.w3.org/1999/xhtml"><p>Array filter</p></body>""".toByteArray(Charsets.US_ASCII))
+            }
+            stream.setItem(key("Filter"),COSArray().apply { add(key("FlateDecode")) })
+            stream.setItem(key("DecodeParms"),COSArray().apply { add(com.tom_roush.pdfbox.cos.COSNull.NULL) })
+            a.cosObject.setItem(key("RC"),stream)
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains("Array filter"))
+        }
+    }
+
     @Test fun richDecorationsAndDashedCalloutPreserveVectorInk() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

@@ -51,9 +51,18 @@ internal object PdfPlainFreeTextAppearance {
         if(stream.containsKey(key("F")) || stream.containsKey(key("FFilter")) ||
             stream.containsKey(key("FDecodeParms"))) fail("External rich FreeText stream unsupported")
         val filter=stream.getDictionaryObject(key("Filter"))
-        if(filter!=null && filter!=key("FlateDecode"))
-            fail("Unsupported rich FreeText stream filter")
-        if(stream.containsKey(key("DecodeParms"))) fail("Rich FreeText stream decode parameters unsupported")
+        val admittedFilter=when(filter) {
+            null -> true
+            is COSName -> filter==key("FlateDecode")
+            is COSArray -> filter.size()==1 && filter.getObject(0)==key("FlateDecode")
+            else -> false
+        }
+        if(!admittedFilter) fail("Unsupported rich FreeText stream filter")
+        val parameters=stream.getDictionaryObject(key("DecodeParms"))
+        if(parameters!=null && parameters !is com.tom_roush.pdfbox.cos.COSNull &&
+            !(filter is COSArray && parameters is COSArray && parameters.size()==1 &&
+                parameters.get(0) is com.tom_roush.pdfbox.cos.COSNull))
+            fail("Rich FreeText stream decode parameters unsupported")
         val bytes=stream.createInputStream().use { input ->
             val output=java.io.ByteArrayOutputStream()
             val buffer=ByteArray(8192)

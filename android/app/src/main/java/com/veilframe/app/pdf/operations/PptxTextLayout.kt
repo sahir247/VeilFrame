@@ -9,7 +9,7 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
-import android.text.style.AbsoluteSizeSpan
+import android.text.style.MetricAffectingSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
@@ -17,13 +17,13 @@ import android.text.style.UnderlineSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.SuperscriptSpan
 import android.text.style.SubscriptSpan
-import kotlin.math.ceil
 
 /** Android-native attributed slide text: no per-word measurement or manual bidi reversal. */
 internal object PptxTextLayout {
     data class Run(val text: String,val size: Float,val color: Int,val family: String? = null,
         val bold: Boolean = false,val italic: Boolean = false,val underline: Boolean = false,
-        val strike: Boolean = false,val superscript: Boolean = false,val subscript: Boolean = false)
+        val strike: Boolean = false,val superscript: Boolean = false,val subscript: Boolean = false,
+        val trackingPx: Float=0f)
 
     data class Paragraph(val runs: List<Run>,val alignment: String = "LEFT",
         val marginLeft: Float = 0f,val marginRight: Float = 0f,
@@ -31,6 +31,17 @@ internal object PptxTextLayout {
         val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null)
 
     private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float)
+
+    /** Preserve fractional point sizes and DrawingML absolute tracking
+     * in the platform's shaped text measurement and drawing passes. */
+    internal class RunMetricsSpan(private val size: Float,private val trackingPx: Float): MetricAffectingSpan() {
+        private fun apply(paint: TextPaint) {
+            paint.textSize=size
+            paint.letterSpacing=trackingPx/size
+        }
+        override fun updateMeasureState(tp: TextPaint)=apply(tp)
+        override fun updateDrawState(tp: TextPaint)=apply(tp)
+    }
 
     internal fun prepare(paragraph: Paragraph,width: Float): StaticLayout {
         val available = width-paragraph.marginLeft-paragraph.marginRight
@@ -74,6 +85,8 @@ internal object PptxTextLayout {
         for (run in runs) {
             if (!run.size.isFinite() || run.size !in 1f..2048f)
                 throw OfficeTextEncodingException("Slide font size exceeds rendering budget")
+            if(!run.trackingPx.isFinite() || run.trackingPx/run.size !in -0.5f..4f)
+                throw OfficeTextEncodingException("Slide character spacing exceeds rendering budget")
             val value = run.text.replace("\r\n","\n").replace('\r','\n').replace('\u000b','\n').replace('\t',' ')
             if (value.length > 16384-content.length)
                 throw OfficeTextEncodingException("Slide paragraph exceeds text budget")
@@ -98,7 +111,7 @@ internal object PptxTextLayout {
             content.append(value)
             if (start == content.length) continue
             fun span(value: Any) = content.setSpan(value,start,content.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            span(AbsoluteSizeSpan(ceil(run.size).toInt()))
+            span(RunMetricsSpan(run.size,run.trackingPx))
             span(ForegroundColorSpan(run.color))
             run.family?.takeIf { it.isNotBlank() }?.let { span(TypefaceSpan(it)) }
             if (style != 0) span(StyleSpan(style))

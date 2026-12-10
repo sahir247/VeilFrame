@@ -60,6 +60,30 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("SUMSQ(1E300)"))
         assertNull(eval("MEDIAN(A1:A300)",values))
     }
+    @Test fun boundedRoundingAndVarianceRespectSignAndUnavailableCells() {
+        fun expected(value: String,formula: String) {
+            assertEquals(formula,0,n(value).compareTo(requireNotNull(eval(formula))))
+        }
+        expected("-4","EVEN(-2.1)")
+        expected("3","ODD(2.1)")
+        expected("1","ODD(0)")
+        expected("0","EVEN(0)")
+        expected("-2","CEILING.MATH(-2.5,2)")
+        expected("-4","CEILING.MATH(-2.5,2,1)")
+        expected("-4","FLOOR.MATH(-2.5,2)")
+        expected("-2","FLOOR.MATH(-2.5,2,1)")
+        expected("6","CEILING.MATH(5,-2)")
+        expected("4","FLOOR.MATH(5,2)")
+        expected("0","CEILING.MATH(5,0)")
+        expected("4","VAR.S(1,3,5)")
+        expected("1","VAR.P(1,3)")
+        val values=mapOf((0 to 0) to n("1"),(1 to 0) to n("3"))
+        assertEquals(0,n("1").compareTo(eval("VAR.P(A1:A2)",values)!!))
+        assertNull(eval("VAR.S(1)"))
+        assertNull(eval("VAR.P(A1:A3)",values))
+        assertNull(eval("VAR.P(1E300,0)"))
+    }
+
     @Test fun coordinateReferencesDoNotReadMissingCells() {
         assertEquals(n("5"),eval("ROW()",row=4,col=3))
         assertEquals(n("6"),eval("ROW(A2)",row=4,col=3))
