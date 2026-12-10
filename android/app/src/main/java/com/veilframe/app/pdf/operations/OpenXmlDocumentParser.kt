@@ -700,11 +700,12 @@ object OpenXmlDocumentParser {
     internal fun readPresentationChart(input: InputStream,theme: Map<String,Int>): XlsxCachedChart {
         val xml=XmlReadBudget(totalLimit=2L*1024*1024,partLimit=2L*1024*1024).read(input)
         val root=parseXml(xml).documentElement
-        return parseCachedChart(root,theme)
+        return parseCachedChart(root,theme,allowVariableOpacity=true)
             ?: throw IOException("Unsupported or incomplete PowerPoint chart cache")
     }
 
-    private fun parseCachedChart(root: Element, theme: Map<String, Int>): XlsxCachedChart? {
+    private fun parseCachedChart(root: Element, theme: Map<String, Int>,
+        allowVariableOpacity: Boolean=false): XlsxCachedChart? {
         require(root.localName() == "chartSpace") { "Invalid spreadsheet chart root" }
         val chart = root.childElements("chart").singleOrNull() ?: return null
         val plot = chart.childElements("plotArea").singleOrNull() ?: return null
@@ -833,14 +834,14 @@ object OpenXmlDocumentParser {
                     val style=styleNodes.singleOrNull()
                     val pointExplosion=explosion(point) ?: return null
                     if(point.childElements("explosion").isNotEmpty()) pointExplosions[index]=pointExplosion
-                    val pointFill=SharedChartInk.fill(style,theme)
+                    val pointFill=SharedChartInk.fill(style,theme,allowVariableOpacity)
                     val pointStroke=SharedChartInk.stroke(style,theme,stroke)
                     if(pointFill==null && pointStroke==null && index !in pointExplosions) return null
                     pointFill?.let { pointFills[index]=it }
                     pointStroke?.let { pointStrokes[index]=it }
                 }
-                val fill=SharedChartInk.fill(props,theme)
-                val markerFill=SharedChartInk.fill(marker,theme)
+                val fill=SharedChartInk.fill(props,theme,allowVariableOpacity)
+                val markerFill=SharedChartInk.fill(marker,theme,allowVariableOpacity)
                 val markerStroke=SharedChartInk.stroke(marker,theme)
                 return base.copy(fill=fill,stroke=stroke,markerFill=markerFill,markerStroke=markerStroke,
                     pointFills=pointFills,pointStrokes=pointStrokes,

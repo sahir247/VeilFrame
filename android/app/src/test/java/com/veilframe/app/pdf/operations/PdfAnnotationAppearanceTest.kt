@@ -417,6 +417,32 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun additionalCalloutEndingsPreserveVectorGeometryAndText() {
+        for(style in listOf("Square","Circle","Diamond","Butt","Slash","ROpenArrow","RClosedArrow")) {
+            PDDocument().use { doc ->
+                val page=PDPage();doc.addPage(page)
+                val a=annotation("FreeText").apply {
+                    rectangle=PDRectangle(30f,60f,220f,100f)
+                    contents="Callout"
+                    cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                    cosObject.setName(key("IT"),"FreeTextCallout")
+                    cosObject.setItem(key("RD"),floats(60f,0f,0f,0f))
+                    cosObject.setItem(key("CL"),floats(50f,100f,90f,100f))
+                    cosObject.setName(key("LE"),style)
+                }
+                val appearance=PdfAnnotationAppearance.resolve(doc,a)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+                parser.parse()
+                val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+                assertTrue(style,ops.count { it=="S" || it=="B" }>=3)
+                if(style=="Circle") assertTrue(ops.count { it=="c" }>=4)
+                page.annotations.add(a)
+                assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+                assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains("Callout"))
+            }
+        }
+    }
+
     @Test fun richDecorationsAndDashedCalloutPreserveVectorInk() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

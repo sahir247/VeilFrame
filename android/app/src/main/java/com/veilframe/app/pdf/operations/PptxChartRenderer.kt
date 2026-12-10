@@ -60,7 +60,7 @@ internal object PptxChartRenderer {
                 color=SharedChartInk.argb(ink)
                 ink.gradient?.let { g ->
                     val bounds=gradientBounds ?: RectF().also { path.computeBounds(it,true) }
-                    val colors=g.stops.map { (ink.alpha shl 24) or it.rgb }.toIntArray()
+                    val colors=g.stops.map { ((it.alpha ?: ink.alpha) shl 24) or it.rgb }.toIntArray()
                     val stops=g.stops.map { it.position }.toFloatArray()
                     shader=if(g.radial) android.graphics.RadialGradient(0f,0f,1f,colors,stops,
                         android.graphics.Shader.TileMode.CLAMP).apply {

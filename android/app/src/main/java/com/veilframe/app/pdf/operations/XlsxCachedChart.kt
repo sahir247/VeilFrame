@@ -38,7 +38,9 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
         val toColEmu: Long, val toRowEmu: Long) {
     }
     /** Null Ink means unspecified; Ink(null) means explicitly no paint. */
-    data class GradientStop(val position: Float,val rgb: Int)
+    data class GradientStop(val position: Float,val rgb: Int,val alpha: Int?=null) {
+        init { require(alpha==null || alpha in 0..255) }
+    }
     // Radial uses a normalized centered unit circle mapped to the paint
     // bounds; angle/scaled are ignored in that case.
     data class LinearGradient(val stops: List<GradientStop>,val angle: Int,val scaled: Boolean,

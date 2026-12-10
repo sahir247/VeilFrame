@@ -1693,56 +1693,46 @@ class PdfQuickToolController(
                 binding.btnQuickToolExecute.text = "Applying form values..."
                 val outputName = "${primaryDocName.substringBeforeLast('.', primaryDocName)}_filled.pdf"
                 activeJob = launchTransient {
-                    val file = File.createTempFile("form_filled_", ".pdf", activity.cacheDir)
-                    var handedOff = false
                     try {
-                        val result = file.outputStream().buffered().use { output ->
-                            pdfFormFiller.fillFormToStream(
-                                context = activity,
-                                inputUri = uri,
-                                outputStream = output,
-                                fieldValues = values,
-                                flatten = shouldFlatten
-                            )
-                        }
-                        kotlin.coroutines.coroutineContext.ensureActive()
-                        val legacyBytes = if (result.success && file.length() > 0L &&
-                            onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
-                        withContext(Dispatchers.Main) {
-                            if (generation != selectionGeneration || selectedUris.firstOrNull() != uri) return@withContext
-                            isExecuting = false
-                            binding.btnQuickToolExecute.isEnabled = true
-                            binding.btnQuickToolExecute.text = QuickMode.FILL_FORMS.buttonText
-                            if (generation == selectionGeneration && selectedUris.firstOrNull() == uri) {
-                                if (result.success && file.length() > 0L) {
-                                    val diskSave = onSaveFileFromDiskRequest
-                                    if (diskSave != null) {
-                                        diskSave(file, outputName)
-                                        handedOff = true
-                                    } else {
-                                        onSaveFileRequest(requireNotNull(legacyBytes), outputName)
-                                    }
-                                    markExportPending()
-                                    closeEditor()
-                                    Toast.makeText(activity, "${result.fieldsUpdated} field(s) filled", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(activity, result.errorMessage ?: "Unable to fill this PDF form", Toast.LENGTH_LONG).show()
+                        PdfQuickExportStage.generateResult(activity.cacheDir,
+                            generate={ output ->
+                                pdfFormFiller.fillFormToStream(activity,uri,output,values,shouldFlatten)
+                            },
+                            successful={ result -> result.success }
+                        ) { result,complete,file ->
+                            val legacyBytes=if(complete && onSaveFileFromDiskRequest==null)
+                                PdfQuickExportStage.legacyBytes(file) else null
+                            withContext(Dispatchers.Main) {
+                                if(generation!=selectionGeneration || selectedUris.firstOrNull()!=uri ||
+                                    activeMode!=QuickMode.FILL_FORMS) return@withContext false
+                                isExecuting=false
+                                binding.btnQuickToolExecute.isEnabled=true
+                                binding.btnQuickToolExecute.text=QuickMode.FILL_FORMS.buttonText
+                                if(!complete) {
+                                    Toast.makeText(activity,result.errorMessage ?: "Unable to fill this PDF form",Toast.LENGTH_LONG).show()
+                                    return@withContext false
                                 }
+                                val diskSave=onSaveFileFromDiskRequest
+                                if(diskSave!=null) diskSave(file,outputName)
+                                else onSaveFileRequest(requireNotNull(legacyBytes),outputName)
+                                markExportPending()
+                                closeEditor()
+                                Toast.makeText(activity,"${result.fieldsUpdated} field(s) filled",Toast.LENGTH_SHORT).show()
+                                diskSave!=null
                             }
                         }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    } catch(cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
-                    } catch (error: Exception) {
+                    } catch(error: Exception) {
                         withContext(Dispatchers.Main) {
-                            if (generation == selectionGeneration && selectedUris.firstOrNull() == uri) {
-                                isExecuting = false
-                                binding.btnQuickToolExecute.isEnabled = true
-                                binding.btnQuickToolExecute.text = QuickMode.FILL_FORMS.buttonText
-                                Toast.makeText(activity, "Form export failed: ${error.message}", Toast.LENGTH_LONG).show()
+                            if(generation==selectionGeneration && selectedUris.firstOrNull()==uri &&
+                                activeMode==QuickMode.FILL_FORMS) {
+                                isExecuting=false
+                                binding.btnQuickToolExecute.isEnabled=true
+                                binding.btnQuickToolExecute.text=QuickMode.FILL_FORMS.buttonText
+                                Toast.makeText(activity,"Form export failed: ${error.message}",Toast.LENGTH_LONG).show()
                             }
                         }
-                    } finally {
-                        if (!handedOff) file.delete()
                     }
                 }
         }

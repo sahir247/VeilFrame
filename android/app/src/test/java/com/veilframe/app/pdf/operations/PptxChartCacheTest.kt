@@ -104,6 +104,9 @@ class PptxChartCacheTest {
         assertEquals(listOf(0xff0000,0xff0000,0x0000ff,0x0000ff),g.stops.map { it.rgb })
         val mixed=source.replace("val=\"accent1\"><a:alpha val=\"50000\"","val=\"accent1\"><a:alpha val=\"100000\"")
         assertThrows(IllegalArgumentException::class.java) { SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff)) }
+        val variable=SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff),allowVariableOpacity=true)!!
+        assertEquals(255,variable.alpha)
+        assertEquals(listOf(128,128,255,255),variable.gradient!!.stops.map { it.alpha })
     }
 
     @Test fun chartPaintAdapterWorksWithBothDomModesAndDeclaredAlternatePrefix() {

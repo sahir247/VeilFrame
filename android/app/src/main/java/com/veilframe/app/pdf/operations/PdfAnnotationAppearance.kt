@@ -114,7 +114,7 @@ internal object PdfAnnotationAppearance {
             if(intent=="FreeTextCallout") {
                 val points=numbers(array(d,"CL") ?: reject("Missing FreeText callout"),4,6,2)
                 if(rd==null || width<=0 || points.chunked(2).zipWithNext().any { (a,b)->a==b } ||
-                    d.getNameAsString(key("LE"),"None") !in setOf("None","OpenArrow","ClosedArrow"))
+                    d.getNameAsString(key("LE"),"None") !in PdfCalloutEnding.supported)
                     reject("Unsupported FreeText callout geometry")
             } else if(d.containsKey(key("CL")) || d.containsKey(key("LE"))) reject("Unexpected FreeText callout")
             if(width*4>=rect.width || width*4>=rect.height) reject("FreeText border exceeds rectangle")

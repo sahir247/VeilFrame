@@ -47,4 +47,24 @@ class PdfQuickExportStageTest {
         RandomAccessFile(file,"rw").use { it.setLength(16L*1024*1024+1) }
         assertThrows(IllegalArgumentException::class.java) { PdfQuickExportStage.legacyBytes(file) }
     }
+    @org.junit.Test fun typedOperationFailureCannotTransferPartialOutput() = kotlinx.coroutines.runBlocking<Unit> {
+        val root=java.nio.file.Files.createTempDirectory("typed_pdf_stage").toFile()
+        data class Result(val success: Boolean,val diagnostic: String)
+        try {
+            var seen=false
+            PdfQuickExportStage.generateResult(root,{ out ->
+                out.write(byteArrayOf(1,2,3))
+                Result(false,"invalid field")
+            },{ it.success }) { result,complete,file ->
+                org.junit.Assert.assertFalse(complete)
+                org.junit.Assert.assertEquals("invalid field",result.diagnostic)
+                org.junit.Assert.assertTrue(file.isFile)
+                seen=true
+                true
+            }
+            org.junit.Assert.assertTrue(seen)
+            org.junit.Assert.assertTrue(root.listFiles().orEmpty().isEmpty())
+        } finally { root.deleteRecursively() }
+    }
+
 }

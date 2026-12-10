@@ -67,7 +67,7 @@ internal object SharedChartInk {
         require(v!=null && v.isFinite() && v in (if(signed) -100.0 else 0.0)..100.0) { "Invalid chart ink percentage" }
         return v
     }
-    fun fill(n: Node?,theme: Map<String,Int>): XlsxCachedChart.Ink? {
+    fun fill(n: Node?,theme: Map<String,Int>,allowVariableOpacity: Boolean=false): XlsxCachedChart.Ink? {
         val all=children(n).filter { it.name() in setOf("solidFill","noFill","gradFill","pattFill","blipFill","grpFill") }
         require(all.size<=1) { "Ambiguous chart fill" }
         val f=all.singleOrNull() ?: return null
@@ -82,9 +82,12 @@ internal object SharedChartInk {
                 }
                 else -> throw IOException("Missing chart gradient")
             }
-            val alpha=raw.first().color ushr 24
-            require(raw.all { it.color ushr 24==alpha }) { "Variable chart gradient opacity unsupported" }
-            val stops=raw.map { XlsxCachedChart.GradientStop(it.fraction,it.color and 0xffffff) }.toMutableList()
+            val firstAlpha=raw.first().color ushr 24
+            val variable=raw.any { it.color ushr 24!=firstAlpha }
+            require(!variable || allowVariableOpacity) { "Variable chart gradient opacity unsupported by vector PDF chart renderer" }
+            val alpha=if(variable) 255 else firstAlpha
+            val stops=raw.map { XlsxCachedChart.GradientStop(it.fraction,it.color and 0xffffff,
+                if(variable) it.color ushr 24 else null) }.toMutableList()
             if(stops.first().position>0f) stops.add(0,stops.first().copy(position=0f))
             if(stops.last().position<1f) stops.add(stops.last().copy(position=1f))
             if(alpha==0) return XlsxCachedChart.Ink(null)

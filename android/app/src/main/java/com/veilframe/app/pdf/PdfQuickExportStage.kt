@@ -11,18 +11,24 @@ internal object PdfQuickExportStage {
 
     suspend fun generate(directory: File, generate: suspend (OutputStream)->Boolean,
         publish: suspend (Boolean,File)->Boolean) {
-        val file = File.createTempFile("veilframe_pdf_",".pdf",directory)
-        var transferred = false
+        generateResult(directory,generate,{ it }) { _,complete,file -> publish(complete,file) }
+    }
+
+    /** Preserve operation-specific diagnostics without duplicating the
+     * temporary-file ownership contract in each controller. */
+    suspend fun <T> generateResult(directory: File,generate: suspend (OutputStream)->T,
+        successful: (T)->Boolean,publish: suspend (T,Boolean,File)->Boolean) {
+        currentCoroutineContext().ensureActive()
+        val file=File.createTempFile("veilframe_pdf_",".pdf",directory)
+        var transferred=false
         try {
-            val success = file.outputStream().buffered().use { generate(it) }
+            val result=file.outputStream().buffered().use { generate(it) }
             currentCoroutineContext().ensureActive()
-            val complete=success && file.isFile && file.length()>0
-            val accepted=publish(complete,file)
-            // A callback may report a failed result to the UI, but cannot
-            // take ownership of an incomplete or empty artifact.
+            val complete=successful(result) && file.isFile && file.length()>0
+            val accepted=publish(result,complete,file)
             transferred=complete && accepted
         } finally {
-            if (!transferred) file.delete()
+            if(!transferred) file.delete()
         }
     }
 

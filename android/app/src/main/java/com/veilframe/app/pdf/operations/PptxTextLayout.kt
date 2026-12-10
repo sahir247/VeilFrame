@@ -30,7 +30,26 @@ internal object PptxTextLayout {
         val before: Float = 0f,val after: Float = 0f,val lineMultiplier: Float = 1f,
         val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null)
 
-    private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float)
+    internal data class FixedLine(val top: Float,val bottom: Float,val shift: Float)
+    private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float,
+        val fixed: List<FixedLine>?)
+
+    /** Baseline-to-baseline distance in saved point units; retain each
+     * platform line's native shaped metrics rather than scaling its font. */
+    internal fun fixedLines(tops: List<Int>,baselines: List<Int>,advance: Float): List<FixedLine> {
+        if(baselines.isEmpty() || baselines.size>4096 || tops.size!=baselines.size+1 ||
+            !advance.isFinite() || advance !in 1f..8192f ||
+            tops.zipWithNext().any { (a,b) -> b<=a })
+            throw OfficeTextEncodingException("Invalid fixed slide line spacing")
+        val result=baselines.mapIndexed { i,baseline ->
+            if(baseline !in tops[i]..tops[i+1])
+                throw OfficeTextEncodingException("Invalid native slide baseline")
+            val shift=baselines.first()+i*advance-baseline
+            FixedLine(tops[i]+shift,tops[i+1]+shift,shift)
+        }
+        val origin=result.minOf { it.top }
+        return result.map { it.copy(top=it.top-origin,bottom=it.bottom-origin,shift=it.shift-origin) }
+    }
 
     /** Preserve fractional point sizes and DrawingML absolute tracking
      * in the platform's shaped text measurement and drawing passes. */
@@ -46,7 +65,10 @@ internal object PptxTextLayout {
     internal fun prepare(paragraph: Paragraph,width: Float): StaticLayout {
         val available = width-paragraph.marginLeft-paragraph.marginRight
         if (!available.isFinite() || available !in 4f..8192f ||
-            !paragraph.lineMultiplier.isFinite() || paragraph.lineMultiplier !in 0.5f..5f ||
+            !paragraph.lineMultiplier.isFinite() ||
+            (paragraph.verticalAdvancePx==null && paragraph.lineMultiplier !in 0.5f..5f) ||
+            (paragraph.verticalAdvancePx!=null && (!paragraph.verticalAdvancePx.isFinite() ||
+                paragraph.verticalAdvancePx !in 1f..8192f)) ||
             !paragraph.firstIndent.isFinite() || kotlin.math.abs(paragraph.firstIndent)>available-4f)
             throw OfficeTextEncodingException("Unsupported slide paragraph geometry")
         val (content,paint) = attributed(paragraph.runs)
@@ -61,7 +83,7 @@ internal object PptxTextLayout {
         }
         val builder = StaticLayout.Builder.obtain(content,0,content.length,paint,available.toInt())
             .setAlignment(align).setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-            .setIncludePad(true).setLineSpacing(0f,paragraph.lineMultiplier)
+            .setIncludePad(true).setLineSpacing(0f,if(paragraph.verticalAdvancePx==null) paragraph.lineMultiplier else 1f)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
         if (paragraph.firstIndent != 0f) builder.setIndents(
             if (rtl) null else intArrayOf(paragraph.firstIndent.toInt(),0),
@@ -248,8 +270,12 @@ internal object PptxTextLayout {
                 throw OfficeTextEncodingException("Invalid slide paragraph spacing")
             val layout = prepare(p,width)
             y += p.before
-            positions.add(Positioned(layout,p.marginLeft,y))
-            y += layout.height+p.after
+            val fixed=p.verticalAdvancePx?.let { advance ->
+                fixedLines((0..layout.lineCount).map(layout::getLineTop),
+                    (0 until layout.lineCount).map(layout::getLineBaseline),advance)
+            }
+            positions.add(Positioned(layout,p.marginLeft,y,fixed))
+            y += (fixed?.maxOf { it.bottom } ?: layout.height.toFloat())+p.after
             if (y>height+1f) throw OfficeTextEncodingException("Slide text exceeds its visible text box; export refused instead of omitting text")
         }
         val spare = (height-y).coerceAtLeast(0f)
@@ -263,7 +289,18 @@ internal object PptxTextLayout {
             val save = canvas.save()
             try {
                 canvas.translate(left+position.x,top+offset+position.y)
-                position.layout.draw(canvas)
+                val fixed=position.fixed
+                if(fixed==null) position.layout.draw(canvas)
+                else for((i,line) in fixed.withIndex()) {
+                    val lineSave=canvas.save()
+                    try {
+                        canvas.translate(0f,line.shift)
+                        // Restrict draw to this original native line box.
+                        canvas.clipRect(-8192f,position.layout.getLineTop(i).toFloat(),
+                            16384f,position.layout.getLineTop(i+1).toFloat())
+                        position.layout.draw(canvas)
+                    } finally { canvas.restoreToCount(lineSave) }
+                }
             } finally { canvas.restoreToCount(save) }
         }
     }

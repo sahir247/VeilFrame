@@ -162,6 +162,27 @@ class PptxSmartArtCacheTest {
         }
     }
 
+    @Test fun rootConditionalBranchesUseFirstMatchingCountAndDoNotMutateSource() {
+        val source=xml("""<dgm:layoutNode xmlns:dgm="$dgm">
+            <dgm:choose>
+                <dgm:if func="cnt" axis="ch" ptType="node" op="gte" val="3">
+                    <dgm:alg type="snake"/>
+                </dgm:if>
+                <dgm:if func="cnt" axis="ch" ptType="node" op="equ" val="2">
+                    <dgm:choose><dgm:if func="cnt" axis="ch" ptType="node" op="eqUnsupported" val="2"><dgm:alg type="lin"/></dgm:if></dgm:choose>
+                </dgm:if>
+                <dgm:else><dgm:alg type="cycle"/></dgm:else>
+            </dgm:choose></dgm:layoutNode>""").documentElement
+        fun algorithm(count: Int): String {
+            val selected=PptxSmartArtLayout.selectRootBranches(source,count)
+            return (selected.getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type")
+        }
+        assertEquals("snake",algorithm(3))
+        assertEquals("cycle",algorithm(1))
+        assertThrows(java.io.IOException::class.java) { algorithm(2) }
+        assertEquals(2,source.getElementsByTagNameNS(dgm,"choose").length)
+    }
+
     @Test fun physicalLinearConstraintsUseMillimetresRatherThanRawEmus() {
         val data=xml("""<dgm:dataModel xmlns:dgm="$dgm"><dgm:ptLst><dgm:pt modelId="root" type="doc"/><dgm:pt modelId="a"/><dgm:pt modelId="b"/></dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="a" srcOrd="0"/><dgm:cxn srcId="root" destId="b" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
         val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"/><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="10"/><dgm:constr type="h" for="ch" forName="node" val="5"/><dgm:constr type="sibSp" val="2"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")

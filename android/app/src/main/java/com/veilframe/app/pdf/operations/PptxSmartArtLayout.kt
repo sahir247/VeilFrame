@@ -453,13 +453,60 @@ internal object PptxSmartArtLayout {
         return ordered.map { it.second }
     }
 
+    /** Select direct root condition branches in the document-point context.
+     * This bounded subset admits only child-node count, not arbitrary rules
+     * or variable/default inference. A detached clone keeps the source immutable. */
+    internal fun selectRootBranches(source: Element,count: Int): Element {
+        if(count !in 1..256) fail("invalid conditional data count")
+        val root=source.cloneNode(true) as Element
+        var expanded=0
+        fun matches(n: Element): Boolean {
+            if(attr(n,"func")!="cnt" || attr(n,"axis")!="ch" || attr(n,"ptType")!="node" ||
+                attr(n,"arg") !in setOf(null,"none") ||
+                listOf("st","cnt","step","hideLastTrans").any { attr(n,it)!=null })
+                fail("unsupported root conditional expression")
+            val value=attr(n,"val")?.toIntOrNull()?.takeIf { it in 0..256 }
+                ?: fail("invalid root conditional comparison")
+            return when(attr(n,"op")) {
+                "equ" -> count==value
+                "neq" -> count!=value
+                "gt" -> count>value
+                "lt" -> count<value
+                "gte" -> count>=value
+                "lte" -> count<=value
+                else -> fail("unsupported root conditional operator")
+            }
+        }
+        while(true) {
+            val choice=children(root).firstOrNull { it.namespaceURI==D && it.localName=="choose" } ?: break
+            if(++expanded>32) fail("root conditional expansion budget exceeded")
+            allowed(choice,setOf("if","else"))
+            val branches=children(choice)
+            if(branches.isEmpty() || branches.size>32 || branches.first().localName!="if" ||
+                branches.count { it.localName=="else" }>1 ||
+                branches.dropLast(1).any { it.localName=="else" })
+                fail("invalid root conditional branch order")
+            val selected=branches.firstOrNull { it.localName=="else" || matches(it) }
+            if(selected!=null) for(child in children(selected)) {
+                if(child.namespaceURI!=D || child.localName !in setOf("alg","presOf","shape","constrLst","ruleLst","forEach","varLst","layoutNode","choose"))
+                    fail("unsupported selected root conditional content")
+                root.insertBefore(child.cloneNode(true),choice)
+            }
+            root.removeChild(choice)
+            if(children(root).size>1024) fail("root conditional child budget exceeded")
+        }
+        return root
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
         val lo=root(layout,"layoutDef")
         val qs=root(quick,"styleDef")
         val cs=root(colors,"colorsDef")
-        val node=one(lo,"layoutNode") ?: fail("missing layout node")
+        val original=one(lo,"layoutNode") ?: fail("missing layout node")
+        val node=if(children(original).any { it.namespaceURI==D && it.localName=="choose" })
+            selectRootBranches(original,flatPoints(dm).size) else original
         if(attr(one(node,"alg"),"type")=="hierChild")
             return render(hierarchyItems(dm,node,frame),qs,cs)
         if(attr(one(node,"alg"),"type")=="composite")

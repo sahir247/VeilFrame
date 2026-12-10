@@ -167,17 +167,9 @@ internal object PdfPlainFreeTextAppearance {
             p.second in width/2..rect.height-width/2
         if(callout.any { !admitted(it) }) fail("Callout extends beyond annotation appearance")
         val ending=d.getNameAsString(key("LE"),"None")
-        val arrow=if(callout.isNotEmpty() && ending!="None") {
-            val tip=callout[0]; val back=callout[1]
-            val dx=back.first-tip.first;val dy=back.second-tip.second
-            val len=kotlin.math.hypot(dx,dy)
-            val size=width*6
-            if(len<size) fail("FreeText callout arrow is longer than its segment")
-            val ux=dx/len;val uy=dy/len
-            listOf((tip.first+ux*size-uy*size/2) to (tip.second+uy*size+ux*size/2),
-                tip,(tip.first+ux*size+uy*size/2) to (tip.second+uy*size-ux*size/2))
-                .also { if(it.any { p -> !admitted(p) }) fail("Callout arrow exceeds annotation appearance") }
-        } else emptyList()
+        val endpoint=if(callout.isNotEmpty()) PdfCalloutEnding.geometry(ending,callout[0],callout[1],width) else null
+        if(endpoint!=null && (!admitted(endpoint.shaftStart) || endpoint.extent.any { !admitted(it) }))
+            fail("Callout endpoint exceeds annotation appearance")
         val padding=maxOf(2f,width*2)
         val align=d.getInt(key("Q"),0)
         if(align !in 0..2) fail("Unsupported FreeText alignment")
@@ -273,20 +265,33 @@ internal object PdfPlainFreeTextAppearance {
             if(callout.isNotEmpty()) {
                 ink(color,true);cs.setLineWidth(width)
                 if(dash!=null) cs.setLineDashPattern(dash,0f)
-                val start=if(ending=="ClosedArrow") {
-                    val a=arrow.first();val b=arrow.last()
-                    (a.first+b.first)/2 to (a.second+b.second)/2
-                } else callout.first()
+                val start=endpoint?.shaftStart ?: callout.first()
                 cs.moveTo(start.first,start.second)
                 for(p in callout.drop(1)) cs.lineTo(p.first,p.second)
                 cs.stroke()
-                if(arrow.isNotEmpty()) {
-                    // A dashed callout shaft must not fragment its endpoint symbol.
+                if(endpoint!=null && endpoint.extent.isNotEmpty()) {
                     if(dash!=null) cs.setLineDashPattern(floatArrayOf(),0f)
-                    cs.moveTo(arrow[0].first,arrow[0].second)
-                    cs.lineTo(arrow[1].first,arrow[1].second);cs.lineTo(arrow[2].first,arrow[2].second)
-                    if(ending=="ClosedArrow") { ink(color,false);cs.closePath();cs.fillAndStroke() }
-                    else cs.stroke()
+                    val circle=endpoint.circle
+                    if(circle!=null) {
+                        val (cx,cy)=callout.first()
+                        val k=circle*0.55228475f
+                        cs.moveTo(cx+circle,cy)
+                        cs.curveTo(cx+circle,cy+k,cx+k,cy+circle,cx,cy+circle)
+                        cs.curveTo(cx-k,cy+circle,cx-circle,cy+k,cx-circle,cy)
+                        cs.curveTo(cx-circle,cy-k,cx-k,cy-circle,cx,cy-circle)
+                        cs.curveTo(cx+k,cy-circle,cx+circle,cy-k,cx+circle,cy)
+                    } else {
+                        cs.moveTo(endpoint.extent.first().first,endpoint.extent.first().second)
+                        for(p in endpoint.extent.drop(1)) cs.lineTo(p.first,p.second)
+                    }
+                    if(endpoint.closed) {
+                        cs.closePath()
+                        val interior=d.getDictionaryObject(key("IC")) as? COSArray
+                        val fill=if(interior!=null && interior.size()>0)
+                            (0 until interior.size()).map { num(interior.getObject(it)) }
+                            else if(ending=="ClosedArrow" || ending=="RClosedArrow") color else null
+                        if(fill!=null) { ink(fill,false);cs.fillAndStroke() } else cs.stroke()
+                    } else cs.stroke()
                 }
             }
             val background=d.getDictionaryObject(key("C")) as? COSArray
