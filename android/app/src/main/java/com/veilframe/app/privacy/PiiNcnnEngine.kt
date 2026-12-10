@@ -211,6 +211,20 @@ class PiiNcnnEngine(
             }
         }
 
+        /** Outward rounding includes every pixel intersecting the selected box. */
+        internal fun redactionBounds(rect: RectF,width: Int,height: Int): android.graphics.Rect {
+            require(width>0 && height>0 &&
+                listOf(rect.left,rect.top,rect.right,rect.bottom).all { it.isFinite() } &&
+                rect.right>rect.left && rect.bottom>rect.top) { "Invalid redaction geometry" }
+            val result=android.graphics.Rect(
+                kotlin.math.floor(rect.left).toInt().coerceIn(0,width),
+                kotlin.math.floor(rect.top).toInt().coerceIn(0,height),
+                kotlin.math.ceil(rect.right).toInt().coerceIn(0,width),
+                kotlin.math.ceil(rect.bottom).toInt().coerceIn(0,height))
+            require(result.width()>0 && result.height()>0) { "Redaction outside image" }
+            return result
+        }
+
         /**
          * Dispatches redaction using the requested [PiiRedactionStyle].
          */
@@ -246,10 +260,11 @@ class PiiNcnnEngine(
             }
 
             for (det in detections) {
-                val left = Math.round(det.rect.left).coerceIn(0, width)
-                val top = Math.round(det.rect.top).coerceIn(0, height)
-                val right = Math.round(det.rect.right).coerceIn(0, width)
-                val bottom = Math.round(det.rect.bottom).coerceIn(0, height)
+                val bounds=redactionBounds(det.rect,width,height)
+                val left=bounds.left
+                val top=bounds.top
+                val right=bounds.right
+                val bottom=bounds.bottom
                 val blockW = right - left
                 val blockH = bottom - top
                 if (blockW <= 0 || blockH <= 0) continue
@@ -264,8 +279,8 @@ class PiiNcnnEngine(
                     val dstRect = android.graphics.Rect(left, top, right, bottom)
                     canvas.drawBitmap(tinyBmp, null, dstRect, paint)
                 } finally {
-                    if (tinyBmp != null && !tinyBmp.isRecycled) tinyBmp.recycle()
-                    if (roiBmp != null && !roiBmp.isRecycled) roiBmp.recycle()
+                    if (tinyBmp != null && tinyBmp!==mutable && tinyBmp!==roiBmp && !tinyBmp.isRecycled) tinyBmp.recycle()
+                    if (roiBmp != null && roiBmp!==mutable && !roiBmp.isRecycled) roiBmp.recycle()
                 }
             }
             return mutable
@@ -286,28 +301,29 @@ class PiiNcnnEngine(
             val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
 
             for (det in detections) {
-                val left = Math.round(det.rect.left).coerceIn(0, width)
-                val top = Math.round(det.rect.top).coerceIn(0, height)
-                val right = Math.round(det.rect.right).coerceIn(0, width)
-                val bottom = Math.round(det.rect.bottom).coerceIn(0, height)
+                val bounds=redactionBounds(det.rect,width,height)
+                val left=bounds.left
+                val top=bounds.top
+                val right=bounds.right
+                val bottom=bounds.bottom
                 val blockW = right - left
                 val blockH = bottom - top
                 if (blockW <= 0 || blockH <= 0) continue
 
-                val sampleW = (blockW / 12).coerceIn(2, blockW)
-                val sampleH = (blockH / 12).coerceIn(2, blockH)
+                val sampleW = (blockW / 12).coerceIn(1, blockW)
+                val sampleH = (blockH / 12).coerceIn(1, blockH)
                 var work = Bitmap.createBitmap(mutable, left, top, blockW, blockH)
                 try {
                     repeat(blurPasses.coerceIn(1, 3)) {
                         val down = Bitmap.createScaledBitmap(work, sampleW, sampleH, true)
                         val up = Bitmap.createScaledBitmap(down, blockW, blockH, true)
-                        down.recycle()
-                        if (!work.isRecycled) work.recycle()
+                        if(down!==up && down!==work && down!==mutable && !down.isRecycled) down.recycle()
+                        if(work!==up && work!==mutable && !work.isRecycled) work.recycle()
                         work = up
                     }
                     canvas.drawBitmap(work, left.toFloat(), top.toFloat(), paint)
                 } finally {
-                    if (!work.isRecycled) work.recycle()
+                    if (work!==mutable && !work.isRecycled) work.recycle()
                 }
             }
             return mutable
@@ -327,16 +343,24 @@ class PiiNcnnEngine(
             val height = mutable.height
 
             for (det in detections) {
-                val left = Math.round(det.rect.left).coerceIn(0, width)
-                val top = Math.round(det.rect.top).coerceIn(0, height)
-                val right = Math.round(det.rect.right).coerceIn(0, width)
-                val bottom = Math.round(det.rect.bottom).coerceIn(0, height)
+                val bounds=redactionBounds(det.rect,width,height)
+                val left=bounds.left
+                val top=bounds.top
+                val right=bounds.right
+                val bottom=bounds.bottom
                 val blockW = right - left
                 val blockH = bottom - top
 
                 if (blockW > 0 && blockH > 0) {
-                    val solidPixels = IntArray(blockW * blockH) { fillColor }
-                    mutable.setPixels(solidPixels, 0, blockW, left, top, blockW, blockH)
+                    val chunk=IntArray(minOf(blockW,16384)) { fillColor }
+                    for(y in top until bottom) {
+                        var x=left
+                        while(x<right) {
+                            val n=minOf(chunk.size,right-x)
+                            mutable.setPixels(chunk,0,n,x,y,n,1)
+                            x+=n
+                        }
+                    }
                 }
             }
             return mutable
@@ -374,33 +398,19 @@ class PiiNcnnEngine(
             detections: List<PiiDetection>,
             expectedColor: Int = Color.BLACK
         ): Boolean {
-            val width = bitmap.width
-            val height = bitmap.height
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-
-            val expA = (expectedColor ushr 24) and 0xFF
-            val expR = (expectedColor ushr 16) and 0xFF
-            val expG = (expectedColor ushr 8) and 0xFF
-            val expB = expectedColor and 0xFF
-
-            for (det in detections) {
-                val left = Math.round(det.rect.left).coerceIn(0, width)
-                val top = Math.round(det.rect.top).coerceIn(0, height)
-                val right = Math.round(det.rect.right).coerceIn(0, width)
-                val bottom = Math.round(det.rect.bottom).coerceIn(0, height)
-
-                for (y in top until bottom) {
-                    val rowOffset = y * width
-                    for (x in left until right) {
-                        val p = pixels[rowOffset + x]
-                        val a = (p ushr 24) and 0xFF
-                        val r = (p ushr 16) and 0xFF
-                        val g = (p ushr 8) and 0xFF
-                        val b = p and 0xFF
-                        if (a != expA || r != expR || g != expG || b != expB) {
-                            return false
-                        }
+            val width=bitmap.width
+            val height=bitmap.height
+            val chunk=IntArray(minOf(width,16384))
+            for(det in detections) {
+                val bounds=try { redactionBounds(det.rect,width,height) }
+                    catch(_: IllegalArgumentException) { return false }
+                for(y in bounds.top until bounds.bottom) {
+                    var x=bounds.left
+                    while(x<bounds.right) {
+                        val n=minOf(chunk.size,bounds.right-x)
+                        bitmap.getPixels(chunk,0,n,x,y,n,1)
+                        for(k in 0 until n) if(chunk[k]!=expectedColor) return false
+                        x+=n
                     }
                 }
             }
