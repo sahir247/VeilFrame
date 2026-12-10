@@ -264,14 +264,22 @@ class MotionLabRawFramePipeDeviceTest {
     /** Exercise the actual provider, not just a fake stream sink. Only
      * uniquely named synthetic files created by this test are removed. */
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun galleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() =
+        runBlocking<Unit> { assertGalleryPublication(image = false) }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    @Test fun imageGalleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() =
+        runBlocking<Unit> { assertGalleryPublication(image = true) }
+
     @Suppress("DEPRECATION")
-    @Test fun galleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() = runBlocking<Unit> {
+    private suspend fun assertGalleryPublication(image: Boolean) {
         withTimeout(60_000) {
-            CvRuntime.requireAvailable()
+            if (!image) CvRuntime.requireAvailable()
             val context=InstrumentationRegistry.getInstrumentation().targetContext
             val resolver=context.contentResolver
-            val store=android.provider.MediaStore.Video.Media
-                .getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val volume = android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY
+            val store = if (image) android.provider.MediaStore.Images.Media.getContentUri(volume)
+                else android.provider.MediaStore.Video.Media.getContentUri(volume)
             val id=android.provider.BaseColumns._ID
             val name=android.provider.MediaStore.MediaColumns.DISPLAY_NAME
             val pending=android.provider.MediaStore.MediaColumns.IS_PENDING
@@ -293,16 +301,23 @@ class MotionLabRawFramePipeDeviceTest {
                     }
                 }
             }
-            val source=File.createTempFile("vf_gallery_accept_",".mp4",context.cacheDir)
+            val source=File.createTempFile("vf_gallery_accept_",if (image) ".png" else ".mp4",context.cacheDir)
             val bitmap=Bitmap.createBitmap(64,48,Bitmap.Config.ARGB_8888)
             bitmap.eraseColor(0xff185aaa.toInt())
             try {
-                MotionLabRawFramePipe.encode(MotionLabRawFramePipe.Geometry(64,48),24.0,4,arrayOf(
-                    "-map","0:v:0","-an","-c:v","libx264","-preset","ultrafast",
-                    "-pix_fmt","yuv420p",source.absolutePath)) { repeat(4) { writeBitmap(bitmap) } }
+                if (image) {
+                    source.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } else {
+                    MotionLabRawFramePipe.encode(MotionLabRawFramePipe.Geometry(64,48),24.0,4,arrayOf(
+                        "-map","0:v:0","-an","-c:v","libx264","-preset","ultrafast",
+                        "-pix_fmt","yuv420p",source.absolutePath)) { repeat(4) { writeBitmap(bitmap) } }
+                }
+                fun publish(checkpoint: () -> Unit): android.net.Uri =
+                    if (image) com.veilframe.app.media.MotionGalleryPublisher.publishImage(resolver,source,"image/png",checkpoint)
+                    else com.veilframe.app.media.MotionGalleryPublisher.publishVideo(resolver,source,checkpoint)
                 assertTrue(source.length() in 1..1_000_000L)
                 assertTrue(rows(source).isEmpty())
-                val published=com.veilframe.app.media.MotionGalleryPublisher.publishVideo(resolver,source) {}
+                val published=publish {}
                 val ready=rows(source).single()
                 assertEquals(published,ready.uri)
                 assertFalse(ready.pending)
@@ -313,7 +328,7 @@ class MotionLabRawFramePipeDeviceTest {
                 for(cancelPending in listOf(true,false)) {
                     var observed=false
                     assertThrows(kotlinx.coroutines.CancellationException::class.java) {
-                        com.veilframe.app.media.MotionGalleryPublisher.publishVideo(resolver,source) {
+                        publish {
                             if(rows(source).any { it.pending==cancelPending }) {
                                 observed=true
                                 throw kotlinx.coroutines.CancellationException("synthetic publication cancellation")
