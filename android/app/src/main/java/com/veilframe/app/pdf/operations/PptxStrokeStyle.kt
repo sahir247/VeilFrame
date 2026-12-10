@@ -10,8 +10,8 @@ import java.io.IOException
  */
 internal object PptxStrokeStyle {
     data class End(val type: String="none",val width: String="med",val length: String="med")
-    data class Spec(val width: Float,val cap: String="flat",val join: String="miter",
-        val miter: Float=4f,val dash: List<Float> = emptyList(),val compound: String="sng",
+    data class Spec(val width: Float,val cap: String="flat",val join: String="round",
+        val miter: Float=8f,val dash: List<Float> = emptyList(),val compound: String="sng",
         val head: End=End(),val tail: End=End(),val alignment: String="ctr") {
         fun paint(rgb: Int)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color=rgb; style=Paint.Style.STROKE; strokeWidth=width
@@ -86,10 +86,19 @@ internal object PptxStrokeStyle {
         if(!straightConnector && ((!closedOutline && compound!="sng") || head.type!="none" || tail.type!="none"))
             throw IOException("Decorated/compound non-straight outline unsupported")
         fun joinsOf(n: Node)=children(n).filter { it.namespaceURI in a && it.localName in setOf("miter","round","bevel") }
-        val joins=joinsOf(line).ifEmpty { inherited?.let(::joinsOf).orEmpty() }
-        require(joins.size<=1) { "Ambiguous outline join" }
-        val join=joins.singleOrNull()?.localName ?: "miter"
-        val miter=joins.singleOrNull()?.let { if(join=="miter") attr(it,"lim")?.let(::percentage) else null } ?: 4f
+        val localJoins=joinsOf(line)
+        val baseJoins=inherited?.let(::joinsOf).orEmpty()
+        require(localJoins.size<=1 && baseJoins.size<=1) { "Ambiguous outline join" }
+        val localJoin=localJoins.singleOrNull()
+        val baseJoin=baseJoins.singleOrNull()
+        // Office's hard-coded join is round. An explicit miter inherits its
+        // missing limit only from another miter; Office's base limit is 800%.
+        val join=localJoin?.localName ?: baseJoin?.localName ?: "round"
+        val miter=if(join=="miter") {
+            val limit=localJoin?.let { attr(it,"lim") } ?:
+                baseJoin?.takeIf { it.localName=="miter" }?.let { attr(it,"lim") }
+            limit?.let(::percentage) ?: 8f
+        } else 8f
         require(miter>=1f) { "Invalid outline miter limit" }
         val localPreset=one(line,"prstDash")
         val localCustom=one(line,"custDash")
@@ -111,7 +120,9 @@ internal object PptxStrokeStyle {
             }
             org.apache.poi.sl.usermodel.StrokeStyle.LineDash.valueOf(name).pattern?.map { it.toFloat() }.orEmpty()
         } else emptyList()
-        val dash=ratios.map { it*width.coerceAtLeast(1f) }
+        // OOXML dash stops are relative to actual line width, including
+        // subpixel widths. A zero-width outline has no visible dash geometry.
+        val dash=if(width==0f) emptyList() else ratios.map { it*width }
         require(dash.all { it.isFinite() && it in 0.001f..819200f }) { "Outline dash exceeds budget" }
          return Spec(width,cap,join,miter,dash,compound,head,tail,alignment)
     }

@@ -23,6 +23,35 @@ class PptxStrokeStyleTest {
         assertTrue(PptxStrokeStyle.parse(line("","""<a:prstDash val="solid"/>"""),2f,1f).dash.isEmpty())
     }
 
+    @Test fun officeJoinDefaultsAndSameKindInheritanceArePreserved() {
+        val empty=line("","")
+        val implicit=PptxStrokeStyle.parse(empty,1f,1f)
+        assertEquals("round",implicit.join)
+        assertEquals("round",PptxStrokeStyle.Spec(1f).join)
+        val miter=line("","""<a:miter/>""")
+        val explicit=PptxStrokeStyle.parse(miter,1f,1f)
+        assertEquals("miter",explicit.join)
+        assertEquals(8f,explicit.miter,0f)
+        val base=line("","""<a:miter lim="600000"/>""")
+        assertEquals(6f,PptxStrokeStyle.parse(miter,1f,1f,inherited=base).miter,0f)
+        assertEquals(6f,PptxStrokeStyle.parse(empty,1f,1f,inherited=base).miter,0f)
+        assertEquals(3f,PptxStrokeStyle.parse(line("","""<a:miter lim="300%"/>"""),1f,1f,inherited=base).miter,0f)
+        assertEquals(8f,PptxStrokeStyle.parse(miter,1f,1f,inherited=line("","""<a:bevel/>""")).miter,0f)
+        assertEquals("bevel",PptxStrokeStyle.parse(line("","""<a:bevel/>"""),1f,1f,inherited=base).join)
+        assertTrue(runCatching { PptxStrokeStyle.parse(line("","""<a:miter lim="50000"/>"""),1f,1f) }.isFailure)
+    }
+
+    @Test fun thinDashesUseActualWidthRatherThanOnePixelFloor() {
+        val custom=line("""w="6350" ""","""<a:custDash><a:ds d="200000" sp="100000"/></a:custDash>""")
+        val spec=PptxStrokeStyle.parse(custom,1f,1f)
+        assertEquals(0.5f,spec.width,0f)
+        assertEquals(listOf(1f,0.5f),spec.dash)
+        val preset=PptxStrokeStyle.parse(line("""w="6350" ""","""<a:prstDash val="dash"/>"""),1f,1f)
+        assertEquals(listOf(1.5f,2f),preset.dash)
+        val zero=PptxStrokeStyle.parse(line("""w="0" ""","""<a:prstDash val="dash"/>"""),1f,1f)
+        assertTrue(zero.dash.isEmpty())
+    }
+
     @Test fun centeredClosedCompoundCapsAreAdmittedAndContinuousSeamsHaveNoCaps() {
         val spec=PptxStrokeStyle.parse(line("""w="152400" cmpd="dbl" cap="rnd" """,
             """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
