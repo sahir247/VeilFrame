@@ -102,6 +102,26 @@ class PdfVerifiedExportTest {
         }
     }
 
+    @Test fun rewriteGuardRejectsEmptyRightsEnabledAndEncryptedDocuments() {
+        PDDocument().use { doc ->
+            assertThrows(IOException::class.java) { requirePdfRewriteAllowed(doc) }
+            doc.addPage(PDPage())
+            requirePdfRewriteAllowed(doc)
+            doc.documentCatalog.cosObject.setItem(COSName.getPDFName("Perms"),com.tom_roush.pdfbox.cos.COSDictionary())
+            assertThrows(IOException::class.java) { requirePdfRewriteAllowed(doc) }
+        }
+        val encrypted=PDDocument().use { doc ->
+            doc.addPage(PDPage())
+            val permission=com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission()
+            doc.protect(com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy("owner","user",permission))
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        PDDocument.load(encrypted,"owner").use { doc ->
+            assertTrue(doc.isEncrypted)
+            assertThrows(IOException::class.java) { requirePdfRewriteAllowed(doc) }
+        }
+    }
+
     @Test
     fun rotatedCropPlacementMapsImageCorners() {
         val crop = PDRectangle(10f, 20f, 100f, 200f)

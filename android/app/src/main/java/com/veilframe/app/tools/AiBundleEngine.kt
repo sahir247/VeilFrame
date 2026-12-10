@@ -343,10 +343,9 @@ object AiBundleEngine {
                             omit(path, "potential credential container (masking enabled)")
                             return
                         }
-                        val ext = name.substringAfterLast('.', "").lowercase(Locale.US)
-                        if (ext in BINARY_EXTENSIONS) { omit(path, "binary file type"); return }
-                        if (config.excludeTests && isTestFile(name, path)) { omit(path, "test filter"); return }
-                        if (reportedSize > MAX_FILE_BYTES) { omit(path, "input exceeds 500 KiB"); return }
+                        automaticFileExclusion(path,reportedSize,config.excludeTests)?.let { reason ->
+                            omit(path,reason);return
+                        }
                         val source = try {
                             readBoundedText(context.contentResolver, uri)
                         } catch (e: InputTooLarge) {
@@ -420,7 +419,13 @@ object AiBundleEngine {
                             } else if (name.startsWith(".") && name != ".env.example") {
                                 excludedIdentities.exclude(entry.uri)
                                 omit(entry.path, "hidden entry")
-                            } else candidates.add(entry)
+                            } else {
+                                val reason=automaticFileExclusion(entry.path,entry.size,config.excludeTests)
+                                if(reason!=null) {
+                                    excludedIdentities.exclude(entry.uri)
+                                    omit(entry.path,reason)
+                                } else candidates.add(entry)
+                            }
                         }
                         exclusions.requireAllMatched()
                         for (entry in candidates) {
@@ -584,6 +589,17 @@ object AiBundleEngine {
         isSafeBundlePath(path) &&
         path.none { it == '"' || it == '\\' || it.code < 32 || it.code == 127 } &&
             content.lineSequence().none { it.trim() == ">>>" || it.trim() == "<<<" }
+
+    internal fun automaticFileExclusion(path: String,reportedSize: Long,excludeTests: Boolean): String? {
+        val name=path.substringAfterLast('/')
+        val ext=name.substringAfterLast('.', "").lowercase(Locale.US)
+        return when {
+            ext in BINARY_EXTENSIONS -> "binary file type"
+            excludeTests && isTestFile(name,path) -> "test filter"
+            reportedSize>MAX_FILE_BYTES -> "input exceeds 500 KiB"
+            else -> null
+        }
+    }
 
     private fun isTestFile(name: String, path: String): Boolean {
         val lowerName = name.lowercase(Locale.US)

@@ -165,6 +165,34 @@ class AiBundleSecretMaskingTest {
     }
 
     @Test
+    fun reviewedSnapshotRejectsSameLengthMutationAtTransfer() {
+        val root=java.nio.file.Files.createTempDirectory("review_identity").toFile()
+        try {
+            val source=java.io.File(root,"bundle.json").apply { writeText("value=A") }
+            val snapshotFile=java.io.File(java.io.File(root,"review"),"bundle.json")
+            val stamp=BundleReviewReader.freeze(source,snapshotFile)
+            BundleReviewReader.verify(snapshotFile,stamp)
+            val modified=snapshotFile.lastModified()
+            snapshotFile.writeText("value=B")
+            snapshotFile.setLastModified(modified)
+            org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+                BundleReviewReader.verify(snapshotFile,stamp)
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @org.junit.Test fun automaticPathFiltersAreAppliedBeforeAliasAdmission() {
+        val engine=AiBundleEngine
+        val aliases=engine.ExcludedDocumentIdentities()
+        val inputs=listOf("content://test/1" to "source.kt","content://test/1" to "src/test/FooTest.kt",
+            "content://test/2" to "data.png","content://test/2" to "data.txt")
+        for((uri,path) in inputs) if(engine.automaticFileExclusion(path,10,true)!=null) aliases.exclude(uri)
+        org.junit.Assert.assertTrue(inputs.all { aliases.contains(it.first) })
+        org.junit.Assert.assertNull(engine.automaticFileExclusion("src/main/Foo.kt",10,true))
+        org.junit.Assert.assertEquals("input exceeds 500 KiB",engine.automaticFileExclusion("text.txt",512001,false))
+    }
+
+    @org.junit.Test
     fun reviewSnapshotDoesNotFollowSourceReplacement() {
         val root = java.nio.file.Files.createTempDirectory("bundle_snapshot").toFile()
         try {

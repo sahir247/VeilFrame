@@ -999,8 +999,9 @@ class MainActivity : AppCompatActivity() {
         }
         val reviewDirectory = File(cacheDir, "bundle_review_${java.util.UUID.randomUUID()}")
         val reviewedFile = File(reviewDirectory, file.name)
-        var frozen = false
+        var snapshot: com.veilframe.app.tools.BundleReviewReader.Snapshot? = null
         var handedOff = false
+        var verifyingTransfer = false
         val originalLength = file.length()
         val originalModified = file.lastModified()
         fun stillCurrent(): Boolean = !isFinishing && !isDestroyed &&
@@ -1053,10 +1054,10 @@ class MainActivity : AppCompatActivity() {
 
         fun refreshTransferGate() {
             if (!dialog.isShowing) return
-            allowUnread.isEnabled = reviewGate.pageReady && !reviewGate.reachedEnd
+            allowUnread.isEnabled = !verifyingTransfer && reviewGate.pageReady && !reviewGate.reachedEnd
             val button = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
             button.text = if (reviewGate.reachedEnd) "$action after review" else "$action with unread pages"
-            button.isEnabled = reviewGate.canTransfer(allowUnread.isChecked)
+            button.isEnabled = !verifyingTransfer && reviewGate.canTransfer(allowUnread.isChecked)
         }
         allowUnread.setOnCheckedChangeListener { _, _ -> refreshTransferGate() }
 
@@ -1072,11 +1073,10 @@ class MainActivity : AppCompatActivity() {
             pageJob = lifecycleScope.launch {
                 val page = try {
                     withContext(Dispatchers.IO) {
-                        if (!frozen) {
-                            val cc = kotlin.coroutines.coroutineContext
-                            com.veilframe.app.tools.BundleReviewReader.freeze(file, reviewedFile) { cc.ensureActive() }
-                        }
-                        com.veilframe.app.tools.BundleReviewReader.read(reviewedFile, offset)
+                        val cc = kotlin.coroutines.coroutineContext
+                        val admitted=snapshot ?: com.veilframe.app.tools.BundleReviewReader.freeze(file, reviewedFile) { cc.ensureActive() }
+                        val read=com.veilframe.app.tools.BundleReviewReader.read(reviewedFile,offset)
+                        admitted to read
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -1089,9 +1089,9 @@ class MainActivity : AppCompatActivity() {
                     pageText.text = ""
                     return@launch
                 }
-                frozen = true
-                following = page.nextOffset
-                pageText.text = page.text
+                snapshot = page.first
+                following = page.second.nextOffset
+                pageText.text = page.second.text
                 reviewGate.loaded(following == null)
                 status.text = "Page ${index + 1}" + if (following == null) " — end of bundle" else " — more content follows"
                 scroll.scrollTo(0, 0)
@@ -1120,11 +1120,32 @@ class MainActivity : AppCompatActivity() {
         activeBundleReview = dialog
         dialog.show()
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            if (reviewGate.canTransfer(allowUnread.isChecked) && frozen && reviewedFile.isFile && stillCurrent()) {
-                handedOff = proceed(reviewedFile, true)
-                dialog.dismiss()
-            } else {
+            val admitted=snapshot
+            if(verifyingTransfer) return@setOnClickListener
+            if(!reviewGate.canTransfer(allowUnread.isChecked) || admitted==null || !stillCurrent()) {
                 Toast.makeText(this, "Bundle changed; review it again", Toast.LENGTH_LONG).show()
+                dialog.dismiss()
+                return@setOnClickListener
+            }
+            verifyingTransfer=true
+            previous.isEnabled=false
+            next.isEnabled=false
+            allowUnread.isEnabled=false
+            refreshTransferGate()
+            status.text="Verifying reviewed bundle…"
+            pageJob=lifecycleScope.launch {
+                val valid=try {
+                    withContext(Dispatchers.IO) {
+                        val cc=kotlin.coroutines.coroutineContext
+                        com.veilframe.app.tools.BundleReviewReader.verify(reviewedFile,admitted) { cc.ensureActive() }
+                    }
+                    true
+                } catch(cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch(_: Exception) { false }
+                if(!dialog.isShowing) return@launch
+                if(valid && stillCurrent()) handedOff=proceed(reviewedFile,true)
+                else Toast.makeText(this@MainActivity,"Bundle changed; review it again",Toast.LENGTH_LONG).show()
                 dialog.dismiss()
             }
         }

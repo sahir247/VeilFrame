@@ -9,9 +9,23 @@ import java.security.MessageDigest
  */
 internal object BundleReviewReader {
     data class Page(val text: String, val nextOffset: Long?)
+    class Snapshot internal constructor(val length: Long, digest: ByteArray) {
+        private val expected=digest.copyOf()
+        internal fun matches(actual: ByteArray)=MessageDigest.isEqual(expected,actual)
+    }
+
+    /** Check the exact private artifact immediately before handing it off.
+     * This is not a guarantee against concurrent writers after verification. */
+    fun verify(file: File,snapshot: Snapshot,checkpoint: ()->Unit={}) {
+        checkpoint()
+        if(!file.isFile || file.length()!=snapshot.length ||
+            !snapshot.matches(digestExact(file,snapshot.length,checkpoint)))
+            throw IOException("Reviewed bundle changed; review it again")
+        checkpoint()
+    }
 
     /** An owned private copy, never rewritten by a new bundle job or workspace reset. */
-    fun freeze(source: File, destination: File, checkpoint: () -> Unit = {}) {
+    fun freeze(source: File, destination: File, checkpoint: () -> Unit = {}): Snapshot {
         val initialLength = source.length()
         val initialModified = source.lastModified()
         require(source.isFile && initialLength in 1L..(32L * 1024 * 1024)) { "Invalid review source" }
@@ -47,6 +61,7 @@ internal object BundleReviewReader {
                 throw IOException("Bundle changed while snapshotting")
             }
             checkpoint()
+            return Snapshot(initialLength,expected)
         } catch (failure: Throwable) {
             directory.deleteRecursively()
             throw failure
