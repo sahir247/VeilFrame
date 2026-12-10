@@ -92,26 +92,14 @@ class MotionLabController(
     override val isProcessing: Boolean get() = activeJobId != null || job?.isActive == true || isTrimming
     override val supportsBackgroundExecution: Boolean get() = true
     @Volatile private var cancelRequested = false
-    private var outputFile: File? = null
-    // File keys use path equality since service restoration creates new File objects.
-    private val outputLeases = ResourceLeases<File>(identity = false) { file ->
-        runCatching { if (file.exists()) file.delete() }
+    private val results=MotionResultOwner { file ->
+        runCatching { check(!file.exists() || file.delete()) { "Motion output deletion refused" } }
             .onFailure { Log.w(TAG, "Failed retiring motion output", it) }
     }
+    private val outputFile: File? get()=results.currentFile
 
-    private fun retireOutput() {
-        val old = outputFile ?: return
-        outputFile = null
-        outputLeases.retire(old)
-    }
+    private fun retireOutput() = results.discard()
 
-    private fun adoptOutput(file: File) {
-        val path = file.absoluteFile.normalize()
-        if (outputFile == path || outputLeases.isRetired(path)) return
-        // Completed outputs belong to the Library. Replacing the editor selection
-        // must not delete an earlier Library export unless explicitly discarded.
-        outputFile = path
-    }
 
     init {
         wire()
@@ -265,7 +253,10 @@ class MotionLabController(
         // service likewise owns its native sessions. Never cancel globally.
         MotionLabForegroundService.stop(activity)
         retireOutput()
+        val cancelledGeneration=sourceGeneration
         scope.launch(Dispatchers.Main) {
+            if(cancelledGeneration!=sourceGeneration || activeJobId!=null ||
+                activity.isDestroyed || activity.isFinishing) return@launch
             binding.containerMotionLabProgress.visibility = View.GONE
             binding.cardMotionLabResult.visibility = View.GONE
             binding.tvMotionLabStatus.text = "Cancelled"
@@ -430,7 +421,7 @@ class MotionLabController(
             ownedTrimFile = null
         }
         sourceUri = uri
-        outputFile = null
+        results.clearSelection()
         videoDurationMs = durationMs
         binding.cardMotionLabResult.visibility = View.GONE
         binding.btnMotionLabTrim.visibility = View.VISIBLE
@@ -769,7 +760,7 @@ class MotionLabController(
 
         val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
         val resultFile = File(exportDir, "motionlab_$jobId.mp4")
-        outputFile = null
+        results.clearSelection()
 
         attachJobCallback(jobId)
         updateControlStates()
@@ -787,14 +778,14 @@ class MotionLabController(
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun saveToGallery() {
-        val out = outputFile ?: return
-        val releaseOutput = outputLeases.acquire(out)
+        val lease=results.acquireCurrent() ?: return
+        val out=lease.file
         scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
                 val cc = kotlinx.coroutines.currentCoroutineContext()
                 MotionGalleryPublisher.publishVideo(activity.contentResolver,out) { cc.ensureActive() }
                 withContext(Dispatchers.Main) {
-                    if (!activity.isDestroyed && !activity.isFinishing && outputFile === out)
+                    if (!activity.isDestroyed && !activity.isFinishing && results.isCurrent(lease))
                         Toast.makeText(activity, "Saved to Gallery (Movies/VeilFrame)", Toast.LENGTH_SHORT).show()
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -802,11 +793,11 @@ class MotionLabController(
             } catch (e: Exception) {
                 Log.e(TAG, "Gallery save failed", e)
                 withContext(Dispatchers.Main) {
-                    if (!activity.isDestroyed && !activity.isFinishing && outputFile === out)
+                    if (!activity.isDestroyed && !activity.isFinishing && results.isCurrent(lease))
                         Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
             } finally {
-                releaseOutput()
+                lease.release()
             }
         }
     }
@@ -814,12 +805,15 @@ class MotionLabController(
     fun syncWithActiveService() {
         val currentJob = VeilFrameProcessingService.activeJob
         if (currentJob != null && currentJob.type == com.veilframe.app.media.JobType.MOTION_LAB_RIFE) {
+            if (activeJobId!=null && activeJobId!=currentJob.id) return
+            if (sourceUri!=null && sourceUri!=currentJob.inputUri) return
             when (currentJob.state) {
                 com.veilframe.app.media.JobState.RUNNING -> {
-                    activeJobId = currentJob.id
                     if (sourceUri == null) {
-                        setSource(currentJob.inputUri)
+                        // Restore metadata before the busy flag would block intake.
+                        setSourceInternal(currentJob.inputUri,restoringCompleted=true)
                     }
+                    activeJobId = currentJob.id
                     binding.containerMotionLabProgress.visibility = View.VISIBLE
                     binding.cardMotionLabResult.visibility = View.GONE
                     val pct = currentJob.progressPercent
@@ -837,12 +831,12 @@ class MotionLabController(
                 com.veilframe.app.media.JobState.COMPLETED -> {
                     val outUri = currentJob.outputUri
                     val outFile = outUri?.path?.let { File(it) }
-                    if (outFile != null && outFile.exists() && outFile.length() > 0L &&
-                        !outputLeases.isRetired(outFile.absoluteFile.normalize())) {
+                    if(activeJobId==currentJob.id) activeJobId=null
+                    if (outFile != null && results.admissible(outFile)) {
                         if (sourceUri == null) {
                             setSourceInternal(currentJob.inputUri, restoringCompleted = true)
                         }
-                        adoptOutput(outFile)
+                        if(!results.adopt(outFile)) return
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = outFile.length() / (1024.0 * 1024.0)
@@ -865,11 +859,16 @@ class MotionLabController(
     }
 
     private fun attachJobCallback(jobId: UUID) {
-        MotionLabForegroundService.cancelHook = { cancel() }
+        MotionLabForegroundService.cancelHook = {
+            scope.launch(Dispatchers.Main) {
+                if(activeJobId==jobId && !activity.isDestroyed && !activity.isFinishing) cancel()
+            }
+        }
         VeilFrameProcessingService.jobCallback = object : VeilFrameProcessingService.Companion.JobCallback {
             override fun onProgress(id: UUID, percent: Int, status: String) {
                 if (id == jobId) {
                     scope.launch(Dispatchers.Main) {
+                        if(activeJobId!=id || activity.isDestroyed || activity.isFinishing) return@launch
                         binding.tvMotionLabStatus.text = status
                         binding.progressMotionLab.isIndeterminate = false
                         binding.progressMotionLab.setProgressCompat(percent, true)
@@ -883,13 +882,12 @@ class MotionLabController(
                     scope.launch(Dispatchers.Main) {
                         if (activeJobId != id || activity.isDestroyed || activity.isFinishing) return@launch
                         activeJobId = null
-                        if (!out.isFile || out.length() <= 0L || outputLeases.isRetired(out.absoluteFile.normalize())) {
+                        if (!results.adopt(out)) {
                             binding.containerMotionLabProgress.visibility = View.GONE
                             binding.tvMotionLabStatus.text = "Motion output unavailable"
                             updateControlStates()
                             return@launch
                         }
-                        adoptOutput(out)
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = out.length() / (1024.0 * 1024.0)
@@ -903,8 +901,9 @@ class MotionLabController(
 
             override fun onFailed(id: UUID, error: String) {
                 if (id == jobId) {
-                    activeJobId = null
                     scope.launch(Dispatchers.Main) {
+                        if(activeJobId!=id || activity.isDestroyed || activity.isFinishing) return@launch
+                        activeJobId = null
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.tvMotionLabStatus.text = "Failed: $error"
                         updateControlStates()

@@ -1,0 +1,44 @@
+package com.veilframe.app.media
+
+import java.io.File
+
+/** UI-confined result selection; lease release may occur on any thread.
+ * A completed Library export is retained when selection changes. Explicit
+ * discard retires the normalized path and waits for outstanding readers. */
+internal class MotionResultOwner(dispose: (File)->Unit) {
+    private class Selection(val file: File)
+    class Lease internal constructor(val file: File,internal val token: Any,val release: ()->Unit)
+    private val leases=ResourceLeases<File>(identity=false,dispose=dispose)
+    private var selected: Selection?=null
+    val currentFile: File? get()=selected?.file
+
+    private fun normalize(file: File)=file.absoluteFile.normalize()
+
+    fun admissible(file: File): Boolean {
+        val path=normalize(file)
+        return path.isFile && path.length()>0L && !leases.isRetired(path)
+    }
+
+    fun adopt(file: File): Boolean {
+        val path=normalize(file)
+        if(!admissible(path)) return false
+        if(selected?.file!=path) selected=Selection(path)
+        return true
+    }
+
+    fun clearSelection() { selected=null }
+
+    fun discard() {
+        val old=selected ?: return
+        selected=null
+        leases.retire(old.file)
+    }
+
+    fun acquireCurrent(): Lease? {
+        val current=selected ?: return null
+        if(!admissible(current.file)) return null
+        return Lease(current.file,current,leases.acquire(current.file))
+    }
+
+    fun isCurrent(lease: Lease): Boolean = selected===lease.token
+}
