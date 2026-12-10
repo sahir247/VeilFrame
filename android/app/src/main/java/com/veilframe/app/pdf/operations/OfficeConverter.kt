@@ -1813,7 +1813,7 @@ class OfficeConverter {
                         // Wrapping across the entire merge is invalid on a narrower
                         // anchor tile. Rewrap inside its actual visible rectangle.
                         val anchorLines = SpreadsheetLayoutEngine.wrapCellText(geom.text,
-                            font, cellSize, (sliceWidth - 8f - (if (style.icon != null) 13f else 0f)).coerceAtLeast(1f))
+                            font, cellSize, (sliceWidth - 8f - (if (style.icon?.let { it.shape!="none" } == true) 13f else 0f)).coerceAtLeast(1f))
                         val requiredHeight = 4f + cellSize +
                             (anchorLines.size - 1).coerceAtLeast(0) * cellLeading
                         require(requiredHeight <= sliceHeight - 1f) {
@@ -2036,6 +2036,7 @@ class OfficeConverter {
             }
         }
         style.icon?.let { icon ->
+            if(icon.shape=="none") return@let
             if (width < 14f || height < 12f) return@let
             val cx = left + 8f; val cy = top - height/2f; val radius = 4f
             val k = radius * 0.55228475f
@@ -2109,7 +2110,7 @@ class OfficeConverter {
 
     private fun spreadsheetTextX(text: String, font: PDFont, size: Float, left: Float,
                                  width: Float, style: XlsxCellStyle): Float {
-        if (style.horizontal == "left") return left + if (style.icon != null) 17f else 4f
+        if (style.horizontal == "left") return left + if (style.icon?.let { it.shape!="none" } == true) 17f else 4f
         val textWidth = try { font.getStringWidth(text) / 1000f * size }
             catch (_: Exception) { return left + 4f }
         val offset = if (style.horizontal == "center") (width - textWidth) / 2f

@@ -174,31 +174,56 @@ internal object XlsxConditionalFormatting {
         }
     }
 
-    data class IconSet(val stops: List<ScaleStop>, val reverse: Boolean, val showValue: Boolean,
-        val kind: String = "3TrafficLights1") {
-        fun visual(raw: BigDecimal, extent: NumericExtent): XlsxIconVisual? {
-            val count = if (kind.startsWith("4")) 4 else if (kind.startsWith("5")) 5 else 3
-            if (stops.size != count) return null
-            val values = stops.map { threshold(it.type,it.value,extent) ?: return null }
-            if (values.zipWithNext().any { (left,right) -> left > right }) return null
-            fun passed(index: Int): Boolean = if (stops[index].inclusive) raw >= values[index]
-                else raw > values[index]
-            var tier = 0
-            for (index in 1 until count) if (passed(index)) tier = index
-            val selected = if (reverse) count - 1 - tier else tier
-            val palette = when (count) {
+    private val supportedIconKinds=setOf("3TrafficLights1","3TrafficLights2","3Arrows",
+        "3ArrowsGray","4Arrows","4ArrowsGray","5Arrows","5ArrowsGray")
+
+    fun iconCount(kind: String): Int? = when {
+        kind=="NoIcons" -> 1
+        kind !in supportedIconKinds -> null
+        kind.startsWith("4") -> 4
+        kind.startsWith("5") -> 5
+        else -> 3
+    }
+
+    data class IconChoice(val kind: String,val id: Int) {
+        fun visual(showValue: Boolean): XlsxIconVisual? {
+            val count=iconCount(kind) ?: return null
+            if(id !in 0 until count) return null
+            if(kind=="NoIcons") return XlsxIconVisual(0,showValue,"none")
+            val palette=when(count) {
                 4 -> intArrayOf(0xD94A3A,0xE0B63C,0xE0B63C,0x48A65E)
                 5 -> intArrayOf(0xD94A3A,0xE28A44,0xE0B63C,0x98C45C,0x48A65E)
                 else -> intArrayOf(0xD94A3A,0xE0B63C,0x48A65E)
             }
-            val arrows = "Arrows" in kind
-            val shape = when (count) {
-                4 -> listOf("down","right","up-right","up")[selected]
-                5 -> listOf("down","down-right","right","up-right","up")[selected]
-                else -> listOf("down","right","up")[selected]
+            val shape=when(count) {
+                4 -> listOf("down","right","up-right","up")[id]
+                5 -> listOf("down","down-right","right","up-right","up")[id]
+                else -> listOf("down","right","up")[id]
             }
-            return XlsxIconVisual(if (kind.endsWith("Gray")) 0x858585 else palette[selected],
-                showValue, if (arrows) shape else "circle")
+            return XlsxIconVisual(if(kind.endsWith("Gray")) 0x858585 else palette[id],
+                showValue,if("Arrows" in kind) shape else "circle")
+        }
+    }
+
+    data class IconSet(val stops: List<ScaleStop>,val reverse: Boolean,val showValue: Boolean,
+        val kind: String="3TrafficLights1",val choices: List<IconChoice>?=null,
+        val ignoreFirstThreshold: Boolean=false) {
+        fun visual(raw: BigDecimal,extent: NumericExtent): XlsxIconVisual? {
+            val count=choices?.size ?: iconCount(kind) ?: return null
+            if(count !in 3..5 || stops.size!=count) return null
+            val values=stops.mapIndexed { index,stop ->
+                if(ignoreFirstThreshold && index==0) BigDecimal.ZERO
+                else threshold(stop.type,stop.value,extent) ?: return null
+            }
+            if((if(ignoreFirstThreshold) values.drop(1) else values).zipWithNext()
+                .any { (left,right) -> left>right }) return null
+            var tier=0
+            for(index in 1 until count) {
+                if(if(stops[index].inclusive) raw>=values[index] else raw>values[index]) tier=index
+            }
+            // Explicit custom mappings are independent of the reverse flag.
+            val choice=choices?.get(tier) ?: IconChoice(kind,if(reverse) count-1-tier else tier)
+            return choice.visual(showValue)
         }
     }
 

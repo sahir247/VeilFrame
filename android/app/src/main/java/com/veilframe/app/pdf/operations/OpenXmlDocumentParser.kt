@@ -1754,28 +1754,41 @@ object OpenXmlDocumentParser {
 
     private fun parseConditionalIconSet(rule: Element, extended: Boolean = false): XlsxConditionalFormatting.IconSet? {
         val icons = rule.childElements("iconSet").singleOrNull() ?: return null
-        if (icons.getAttribute("iconSet") !in setOf("","3TrafficLights1","3TrafficLights2",
-                "3Arrows","3ArrowsGray","4Arrows","4ArrowsGray","5Arrows","5ArrowsGray") ||
-            icons.childElements("cfIcon").isNotEmpty() || icons.getAttribute("custom") !in setOf("","0","false") ||
-            icons.childElements("extLst").isNotEmpty()) return null
-        val stops = conditionalStops(icons.childElements("cfvo"), extended) ?: return null
-        val kind = icons.getAttribute("iconSet").ifEmpty { "3TrafficLights1" }
-        val count = when {
-            kind.startsWith("4") -> 4
-            kind.startsWith("5") -> 5
-            else -> 3
-        }
-        if (stops.size != count) return null
-        fun flag(key: String, default: Boolean): Boolean? = when (icons.getAttribute(key)) {
+        if(icons.childElements("extLst").isNotEmpty()) return null
+        fun flag(key: String,default: Boolean): Boolean? = when(icons.getAttribute(key)) {
             "" -> default
             "0","false" -> false
             "1","true" -> true
             else -> null
         }
-        val reverse = flag("reverse",false) ?: return null
-        val show = flag("showValue",true) ?: return null
-        if (flag("percent",true) != true) return null
-        return XlsxConditionalFormatting.IconSet(stops,reverse,show,kind)
+        val custom=flag("custom",false) ?: return null
+        if(custom && !extended) return null
+        val elements=icons.childElements("cfIcon")
+        val thresholds=icons.childElements("cfvo")
+        if(thresholds.size !in 3..5) return null
+        val kind=icons.getAttribute("iconSet").ifEmpty { "3TrafficLights1" }
+        val choices=if(custom) {
+            if(elements.size!=thresholds.size) return null
+            elements.map { icon ->
+                val selected=icon.getAttribute("iconSet")
+                val count=XlsxConditionalFormatting.iconCount(selected) ?: return null
+                val id=icon.getAttribute("iconId").toIntOrNull()?.takeIf { it in 0 until count } ?: return null
+                if(icon.hasChildNodes() && icon.textContent.isNotBlank()) return null
+                XlsxConditionalFormatting.IconChoice(selected,id)
+            }
+        } else {
+            if(elements.isNotEmpty() || XlsxConditionalFormatting.iconCount(kind)!=thresholds.size) return null
+            null
+        }
+        // x14 ignores the first threshold and percent attribute.
+        val stops=if(extended) listOf(XlsxConditionalFormatting.ScaleStop("min",null,0))+
+            (conditionalStops(thresholds.drop(1),true) ?: return null)
+        else conditionalStops(thresholds,false) ?: return null
+        val reverse=flag("reverse",false) ?: return null
+        val show=flag("showValue",true) ?: return null
+        val percent=flag("percent",true) ?: return null
+        if(!extended && !percent) return null
+        return XlsxConditionalFormatting.IconSet(stops,reverse,show,kind,choices,extended)
     }
 
     private fun optionalDimension(element: Element, name: String, maximum: Float): Float? {

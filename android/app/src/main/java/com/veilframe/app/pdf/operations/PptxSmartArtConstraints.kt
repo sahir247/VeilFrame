@@ -10,7 +10,8 @@ import kotlin.math.abs
  * siblings; no guessed geometry for underdetermined slots. */
 internal object PptxSmartArtConstraints {
     data class Key(val name: String,val property: String)
-    data class Equation(val target: Key,val source: Key?,val factor: Double=1.0,val constant: Double=0.0)
+    data class Equation(val target: Key,val source: Key?,val factor: Double=1.0,val constant: Double=0.0,
+        val relation: String="equ")
     private val horizontal=mapOf("l" to (1.0 to 0.0),"r" to (1.0 to 1.0),
         "ctrX" to (1.0 to .5),"w" to (0.0 to 1.0))
     private val vertical=mapOf("t" to (1.0 to 0.0),"b" to (1.0 to 1.0),
@@ -24,8 +25,10 @@ internal object PptxSmartArtConstraints {
         require(equations.all { e ->
             e.target.name in names && e.target.property in properties &&
                 (e.source==null || (e.source.name=="" || e.source.name in names) && e.source.property in properties) &&
-                e.factor.isFinite() && abs(e.factor)<=1000 && e.constant.isFinite()
+                e.factor.isFinite() && abs(e.factor)<=1000 && e.constant.isFinite() &&
+                e.relation in setOf("equ","gte","lte")
         })
+        val equalities=equations.filter { it.relation=="equ" }
         val values=linkedMapOf<Key,Double>()
         var changed=false
         // A wide parent must not mask contradictory vertical constraints
@@ -63,9 +66,9 @@ internal object PptxSmartArtConstraints {
         // matrix and scaled partial pivoting; no inequality/rule inference.
         fun solveCoupled() {
             val n=names.size*4
-            if(equations.size<n) throw IOException("Underdetermined SmartArt geometry")
+            if(equalities.size<n) throw IOException("Underdetermined SmartArt geometry")
             val index=names.withIndex().associate { it.value to it.index*4 }
-            val matrix=Array(equations.size) { DoubleArray(n+1) }
+            val matrix=Array(equalities.size) { DoubleArray(n+1) }
             fun add(row: DoubleArray,key: Key,factor: Double) {
                 if(key.name=="") {
                     row[n]-=factor*values.getValue(key)
@@ -77,7 +80,7 @@ internal object PptxSmartArtConstraints {
                 row[offset]+=factor*a
                 row[offset+1]+=factor*b
             }
-            for((i,e) in equations.withIndex()) {
+            for((i,e) in equalities.withIndex()) {
                 val row=matrix[i]
                 row[n]=e.constant
                 add(row,e.target,1.0)
@@ -116,7 +119,7 @@ internal object PptxSmartArtConstraints {
             }
             // Re-evaluate every original equation in its own target units;
             // elimination residuals alone are not an acceptance witness.
-            for(e in equations) {
+            for(e in equalities) {
                 val rhs=e.constant+(e.source?.let { values.getValue(it)*e.factor } ?: 0.0)
                 if(!rhs.isFinite() || abs(values.getValue(e.target)-rhs)>epsilon(e.target))
                     throw IOException("Conflicting SmartArt equality solution")
@@ -124,7 +127,7 @@ internal object PptxSmartArtConstraints {
         }
         repeat(names.size*8+2) {
             changed=false
-            for(e in equations) {
+            for(e in equalities) {
                 val source=e.source
                 if(source==null || e.factor==0.0) put(e.target,e.constant)
                 else {
@@ -141,6 +144,19 @@ internal object PptxSmartArtConstraints {
             if(!changed) {
                 if(names.any { name -> properties.any { Key(name,it) !in values } })
                     solveCoupled()
+                // Validate all saved bounds against the uniquely determined solution.
+                for(e in equations) {
+                    val lhs=values.getValue(e.target)
+                    val rhs=e.constant+(e.source?.let { values.getValue(it)*e.factor } ?: 0.0)
+                    val difference=lhs-rhs
+                    val tolerance=epsilon(e.target)
+                    val satisfied=rhs.isFinite() && when(e.relation) {
+                        "gte" -> difference>=-tolerance
+                        "lte" -> difference<=tolerance
+                        else -> abs(difference)<=tolerance
+                    }
+                    if(!satisfied) throw IOException("Unsatisfied SmartArt constraint: "+e.target)
+                }
                 return names.associateWith { n ->
                     fun get(p: String)=values[Key(n,p)] ?: throw IOException("Underdetermined SmartArt slot: "+n)
                     val x=get("l");val y=get("t");val w=get("w");val h=get("h")

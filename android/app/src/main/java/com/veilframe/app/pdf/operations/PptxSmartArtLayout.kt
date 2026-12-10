@@ -225,7 +225,7 @@ internal object PptxSmartArtLayout {
         val nodes=children(node).filter { it.namespaceURI==D && it.localName=="layoutNode" }
         val names=nodes.map { identity(it,"name") }
         val equations=children(one(node,"constrLst")).map { c ->
-            if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"none","equ") ||
+            if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"none","equ","gte","lte") ||
                 attr(c,"for")!="ch" || attr(c,"ptType") !in setOf(null,"all","node") ||
                 attr(c,"refPtType") !in setOf(null,"all","node")) fail("unsupported composite constraint")
             empty(c)
@@ -245,7 +245,8 @@ internal object PptxSmartArtLayout {
                 null
             }
             PptxSmartArtConstraints.Equation(target,source,factor,
-                if(source==null) absoluteLength(requireNotNull(value)) else 0.0)
+                if(source==null) absoluteLength(requireNotNull(value)) else 0.0,
+                attr(c,"op")?.takeUnless { it=="none" } ?: "equ")
         }
         val positions=PptxSmartArtConstraints.solve(box.w,box.h,names,equations)
         return nodes.mapIndexed { i,child ->

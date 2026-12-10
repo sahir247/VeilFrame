@@ -1949,6 +1949,30 @@ class OfficeConverterFidelityTest {
         assertNull(unsupported.styles.at(0,0).icon)
     }
 
+    @Test fun x14CustomIconsUseExplicitTierOrderAndNoIconChoice() {
+        val workbook="""<workbook><sheets><sheet name="Icons" sheetId="1"/></sheets></workbook>"""
+        fun sheet(id: Int=4)= """<worksheet xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+            <sheetData><row r="1"><c r="A1"><v>0</v></c></row><row r="2"><c r="A2"><v>50</v></c></row><row r="3"><c r="A3"><v>100</v></c></row></sheetData>
+            <extLst><ext><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="iconSet" priority="1">
+            <x14:iconSet iconSet="3Arrows" custom="1" reverse="1" percent="0" showValue="1">
+            <x14:cfvo type="formula"><xm:f>IGNORED()</xm:f></x14:cfvo>
+            <x14:cfvo type="num"><xm:f>50</xm:f></x14:cfvo><x14:cfvo type="num"><xm:f>100</xm:f></x14:cfvo>
+            <x14:cfIcon iconSet="5ArrowsGray" iconId="$id"/><x14:cfIcon iconSet="NoIcons" iconId="0"/>
+            <x14:cfIcon iconSet="3Arrows" iconId="0"/>
+            </x14:iconSet></x14:cfRule><xm:sqref>A1:A3</xm:sqref></x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst></worksheet>"""
+        fun parse(xml: String)=OpenXmlDocumentParser.parseXlsx(createZip(mapOf(
+            "xl/workbook.xml" to workbook,"xl/worksheets/sheet1.xml" to xml))).sheets.single()
+        val result=parse(sheet())
+        assertEquals(0,result.unsupportedConditionalRules)
+        assertEquals("up",result.styles.at(0,0).icon!!.shape)
+        assertEquals(0x858585,result.styles.at(0,0).icon!!.rgb)
+        assertEquals("none",result.styles.at(1,0).icon!!.shape)
+        assertTrue(result.styles.at(1,0).icon!!.showValue)
+        assertEquals("down",result.styles.at(2,0).icon!!.shape)
+        assertEquals(1,parse(sheet(5)).unsupportedConditionalRules)
+        assertEquals(1,parse(sheet().replace("NoIcons","Unsupported")).unsupportedConditionalRules)
+    }
+
     @Test
     fun boundedFormulaConditionalFormattingRespectsRelativeCellsAndModulo() = runBlocking {
         val range = listOf(OpenXmlDocumentParser.CellRangeAddress(0,2,0,0))

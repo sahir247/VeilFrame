@@ -61,6 +61,21 @@ class PptxSmartArtConstraintsTest {
         }
     }
 
+    @Test fun inequalityBoundsValidateUniqueGeometryButNeverInventSizes() {
+        val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w",.5),e("a","h","","h"))
+        val min=e("a","w","","w",.4).copy(relation="gte")
+        val max=e("a","w","","w",.6).copy(relation="lte")
+        val equal=e("a","w","","w",.5).copy(relation="gte")
+        val result=PptxSmartArtConstraints.solve(800.0,400.0,listOf("a"),base+min+max+equal)
+        assertEquals(400.0,result.getValue("a").w,0.001)
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(800.0,400.0,listOf("a"),base+min.copy(factor=.7))
+        }
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(800.0,400.0,listOf("a"),base.filter { it.target.property!="w" }+min+max)
+        }
+    }
+
     @Test fun refusesCyclesContradictionsAndMissingDimensions() {
         val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
         assertThrows(IOException::class.java) {
