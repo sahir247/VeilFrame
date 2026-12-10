@@ -104,7 +104,8 @@ object DocumentExportEngine {
     suspend fun exportDocument(
         context: Context,
         session: DocumentSession,
-        options: ExportOptions = ExportOptions()
+        options: ExportOptions = ExportOptions(),
+        onStaged: (ExportResult) -> Unit = {}
     ): ExportResult = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
@@ -138,7 +139,7 @@ object DocumentExportEngine {
                 val primary = outFiles.firstOrNull() ?: File(exportDir, "empty.${options.imageFormat.extension}")
                 ExportResult(primary, outFiles, session.pageCount, options.imageFormat.mimeType)
             }
-        }
+        }.also(onStaged)
     }
 
     suspend fun exportSinglePage(
@@ -146,7 +147,8 @@ object DocumentExportEngine {
         page: ScannedPage,
         pageIndex: Int,
         title: String,
-        options: ExportOptions = ExportOptions()
+        options: ExportOptions = ExportOptions(),
+        onStaged: (ExportResult) -> Unit = {}
     ): ExportResult = withContext(Dispatchers.IO) {
         currentCoroutineContext().ensureActive()
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
@@ -187,7 +189,7 @@ object DocumentExportEngine {
                 ExportResult(outFile, listOf(outFile), 1, options.imageFormat.mimeType)
             }
             }
-        }
+        }.also(onStaged)
     }
 
     private suspend fun createSinglePdf(
