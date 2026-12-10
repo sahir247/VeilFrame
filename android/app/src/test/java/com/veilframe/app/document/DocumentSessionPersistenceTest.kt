@@ -2,6 +2,7 @@ package com.veilframe.app.document
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -260,5 +261,44 @@ class DocumentSessionPersistenceTest {
         assertEquals(oldId, snapshot.sessionId)
         assertEquals(90, snapshot.pages.single().second.rotationDegrees)
         assertTrue(session.pages.isEmpty())
+    }
+
+    @Test
+    fun completedScannerImageIsCapturedBeforeCancelledDispatcherReturn() = kotlinx.coroutines.runBlocking<Unit> {
+        val context = RuntimeEnvironment.getApplication()
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        val page = ScannedPage(originalBitmapCache = bitmap, processedBitmapCache = bitmap,
+            renderedVersion = 0L, persistedRenderVersion = -1L)
+        val session = DocumentSession().apply { addPage(page) }
+        val options = DocumentExportEngine.ExportOptions(
+            format = DocumentExportEngine.OutputFormat.IMAGES,
+            imageFormat = DocumentExportEngine.ImageFormat.PNG)
+        try {
+            for (single in listOf(true, false)) {
+                var staged: DocumentExportEngine.ExportResult? = null
+                var returned = false
+                try {
+                    val job = launch {
+                        val owner = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!
+                        val capture: (DocumentExportEngine.ExportResult) -> Unit = {
+                            staged = it
+                            owner.cancel()
+                        }
+                        if (single) DocumentExportEngine.exportSinglePage(context, page, 0, "handoff", options, capture)
+                        else DocumentExportEngine.exportDocument(context, session, options, capture)
+                        returned = true
+                    }
+                    job.join()
+                    assertTrue(job.isCancelled)
+                    assertFalse(returned)
+                    val result = checkNotNull(staged)
+                    assertEquals("image/png", result.mimeType)
+                    assertTrue(result.files.single().length() > 0)
+                } finally {
+                    staged?.files?.forEach { it.delete() }
+                }
+            }
+        } finally { bitmap.recycle() }
     }
 }
