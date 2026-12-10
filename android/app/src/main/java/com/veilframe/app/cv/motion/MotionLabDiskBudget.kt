@@ -2,13 +2,11 @@ package com.veilframe.app.cv.motion
 
 import java.io.File
 import java.io.InputStream
-import java.io.IOException
+import com.veilframe.app.storage.VideoSourceStaging
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.coroutines.coroutineContext
 
 /**
  * Bounded cache-workspace guard. The legacy JPEG bridge can consume large
@@ -20,42 +18,16 @@ import kotlin.coroutines.coroutineContext
  * source-frame and duration caps remain independent.
  */
 object MotionLabDiskBudget {
-    const val RESERVED_FREE_BYTES: Long = 256L * 1024L * 1024L
+    const val RESERVED_FREE_BYTES: Long = VideoSourceStaging.RESERVED_FREE_BYTES
 
-    fun requireHeadroom(workDirectory: File, upcomingBytes: Long = 0) {
-        require(workDirectory.isDirectory) { "Motion Lab cache directory is unavailable" }
-        val usable = workDirectory.usableSpace
-        check(hasHeadroom(usable, upcomingBytes)) {
-            "Motion Lab needs at least 256 MiB free working storage; " +
-                "available: ${usable / (1024L * 1024L)} MiB. Free space or shorten the video."
-        }
-    }
+    fun requireHeadroom(workDirectory: File, upcomingBytes: Long = 0) =
+        VideoSourceStaging.requireHeadroom(workDirectory, upcomingBytes)
 
     fun hasHeadroom(usableBytes: Long, upcomingBytes: Long = 0): Boolean =
-        upcomingBytes >= 0 && usableBytes >= RESERVED_FREE_BYTES &&
-            upcomingBytes <= usableBytes - RESERVED_FREE_BYTES
+        VideoSourceStaging.hasHeadroom(usableBytes, upcomingBytes)
 
-    /** Copy directly into an owned file, maintaining reserve before each write. */
-    suspend fun stageInput(input: InputStream, output: File, directory: File): Long {
-        val buffer = ByteArray(1024 * 1024)
-        var copied = 0L
-        output.outputStream().use { sink ->
-            while (true) {
-                coroutineContext.ensureActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (n == 0) throw IOException("Video source made no read progress")
-                requireHeadroom(directory, n.toLong())
-                sink.write(buffer, 0, n)
-                copied = Math.addExact(copied, n.toLong())
-            }
-        }
-        // A provider may cancel the job during its last blocking read or
-        // during stream close. Never publish a successful staged result then.
-        coroutineContext.ensureActive()
-        check(copied > 0 && output.length() == copied) { "Empty or incomplete video source" }
-        return copied
-    }
+    suspend fun stageInput(input: InputStream, output: File, directory: File): Long =
+        VideoSourceStaging.stageInput(input, output, directory)
 
     /** A sampled safety guard, not a hard disk reservation. */
     internal suspend fun <T> monitor(
