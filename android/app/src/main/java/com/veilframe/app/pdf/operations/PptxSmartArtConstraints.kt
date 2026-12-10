@@ -6,7 +6,8 @@ import kotlin.math.abs
 /** Affine equality constraints in local DrawingML coordinates. Resolve
  * either axis from any two independent edge/center/size properties, then
  * propagate named sibling references until every declared equation is
- * satisfied. No guessed geometry for cycles or underdetermined slots. */
+ * satisfied. A bounded linear solve handles uniquely determined coupled
+ * siblings; no guessed geometry for underdetermined slots. */
 internal object PptxSmartArtConstraints {
     data class Key(val name: String,val property: String)
     data class Equation(val target: Key,val source: Key?,val factor: Double=1.0,val constant: Double=0.0)
@@ -56,6 +57,71 @@ internal object PptxSmartArtConstraints {
                 return
             }
         }
+        // Propagation cannot resolve simultaneous equations such as two
+        // adjacent boxes with a declared width ratio and fixed outer edges.
+        // Solve only the admitted affine equalities, with a bounded dense
+        // matrix and scaled partial pivoting; no inequality/rule inference.
+        fun solveCoupled() {
+            val n=names.size*4
+            if(equations.size<n) throw IOException("Underdetermined SmartArt geometry")
+            val index=names.withIndex().associate { it.value to it.index*4 }
+            val matrix=Array(equations.size) { DoubleArray(n+1) }
+            fun add(row: DoubleArray,key: Key,factor: Double) {
+                if(key.name=="") {
+                    row[n]-=factor*values.getValue(key)
+                    return
+                }
+                val axis=if(key.property in horizontal) horizontal else vertical
+                val offset=index.getValue(key.name)+if(axis===horizontal) 0 else 2
+                val (a,b)=axis.getValue(key.property)
+                row[offset]+=factor*a
+                row[offset+1]+=factor*b
+            }
+            for((i,e) in equations.withIndex()) {
+                val row=matrix[i]
+                row[n]=e.constant
+                add(row,e.target,1.0)
+                e.source?.let { add(row,it,-e.factor) }
+                val scale=(0 until n).maxOf { abs(row[it]) }
+                if(scale>0.0) for(j in 0..n) row[j]/=scale
+            }
+            for(col in 0 until n) {
+                var pivot=col
+                for(i in col+1 until matrix.size)
+                    if(abs(matrix[i][col])>abs(matrix[pivot][col])) pivot=i
+                if(abs(matrix[pivot][col])<1e-10)
+                    throw IOException("Underdetermined or ill-conditioned SmartArt geometry")
+                val tmp=matrix[col];matrix[col]=matrix[pivot];matrix[pivot]=tmp
+                val row=matrix[col]
+                val divisor=row[col]
+                for(j in col..n) row[j]/=divisor
+                for(i in col+1 until matrix.size) {
+                    val other=matrix[i]
+                    val factor=other[col]
+                    if(factor==0.0) continue
+                    other[col]=0.0
+                    for(j in col+1..n) other[j]-=factor*row[j]
+                }
+            }
+            val result=DoubleArray(n)
+            for(i in n-1 downTo 0) {
+                var value=matrix[i][n]
+                for(j in i+1 until n) value-=matrix[i][j]*result[j]
+                if(!value.isFinite()) throw IOException("Invalid SmartArt equality solution")
+                result[i]=value
+            }
+            for((i,name) in names.withIndex()) {
+                seed(name,horizontal,result[i*4],result[i*4+1])
+                seed(name,vertical,result[i*4+2],result[i*4+3])
+            }
+            // Re-evaluate every original equation in its own target units;
+            // elimination residuals alone are not an acceptance witness.
+            for(e in equations) {
+                val rhs=e.constant+(e.source?.let { values.getValue(it)*e.factor } ?: 0.0)
+                if(!rhs.isFinite() || abs(values.getValue(e.target)-rhs)>epsilon(e.target))
+                    throw IOException("Conflicting SmartArt equality solution")
+            }
+        }
         repeat(names.size*8+2) {
             changed=false
             for(e in equations) {
@@ -73,8 +139,8 @@ internal object PptxSmartArtConstraints {
             }
             for(name in names) { derive(name,horizontal);derive(name,vertical) }
             if(!changed) {
-                if(equations.any { it.target !in values || it.source!=null && it.factor!=0.0 && it.source !in values })
-                    throw IOException("Unresolved SmartArt constraint dependency")
+                if(names.any { name -> properties.any { Key(name,it) !in values } })
+                    solveCoupled()
                 return names.associateWith { n ->
                     fun get(p: String)=values[Key(n,p)] ?: throw IOException("Underdetermined SmartArt slot: "+n)
                     val x=get("l");val y=get("t");val w=get("w");val h=get("h")

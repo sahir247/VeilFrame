@@ -45,6 +45,22 @@ class PptxSmartArtConstraintsTest {
         }
     }
 
+    @Test fun simultaneousSiblingWidthsResolveWithoutGuessing() {
+        val rules=listOf(zero("a","l"),zero("a","t"),e("a","h","","h"),
+            e("a","w","b","w",2.0),e("b","l","a","r"),e("b","r","","r"),
+            zero("b","t"),e("b","h","","h"))
+        val result=PptxSmartArtConstraints.solve(900.0,400.0,listOf("a","b"),rules)
+        assertEquals(PptxSmartArtLayout.Box(0.0,0.0,600.0,400.0),result["a"])
+        assertEquals(PptxSmartArtLayout.Box(600.0,0.0,300.0,400.0),result["b"])
+        assertEquals(result,PptxSmartArtConstraints.solve(900.0,400.0,listOf("a","b"),rules.reversed()))
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(900.0,400.0,listOf("a","b"),rules.drop(1))
+        }
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(900.0,400.0,listOf("a","b"),rules+e("a","w","b","w",3.0))
+        }
+    }
+
     @Test fun refusesCyclesContradictionsAndMissingDimensions() {
         val base=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
         assertThrows(IOException::class.java) {

@@ -13,9 +13,13 @@ internal object SharedChartDates {
         "d-mmm" to "d-MMM","mmm-yy" to "MMM-uu","yyyy" to "uuuu")
     fun supportedFormat(format: String)=format.lowercase(Locale.ROOT) in patterns
     fun serial(raw: String?): Long? {
-        val number=raw?.toDoubleOrNull() ?: return null
-        if(!number.isFinite() || number<0 || number>2958465 || number!=kotlin.math.floor(number)) return null
-        return number.toLong()
+        if(raw==null || raw.length !in 1..128) return null
+        val number=raw.toBigDecimalOrNull() ?: return null
+        // Binary double rounding can erase a fractional saved date near a
+        // whole day. Admit only exact whole-day decimal values.
+        if(number.scale() !in -128..128 || number.signum()<0 ||
+            number>java.math.BigDecimal.valueOf(2958465L)) return null
+        return try { number.longValueExact() } catch(_: ArithmeticException) { null }
     }
     private fun date(day: Long,date1904: Boolean): LocalDate {
         require(day in 0..2958465 && (date1904 || day!=60L))

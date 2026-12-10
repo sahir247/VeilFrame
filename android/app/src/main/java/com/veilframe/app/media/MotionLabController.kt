@@ -36,6 +36,8 @@ import kotlinx.coroutines.withContext
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.motion.MotionLabTimingContract
+import com.veilframe.app.cv.motion.MotionLabDiskBudget
+import com.veilframe.app.cv.motion.MotionLabTrimContract
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -655,29 +657,16 @@ class MotionLabController(
                     val temp = File(activity.cacheDir, "motion_temp_in_${UUID.randomUUID()}.mp4")
                     ownedInput = temp
                     activity.contentResolver.openInputStream(inputUri)?.use { input ->
-                        temp.outputStream().use { output ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                ensureActive()
-                                val count = input.read(buffer)
-                                if (count < 0) break
-                                output.write(buffer, 0, count)
-                            }
-                        }
+                        MotionLabDiskBudget.stageInput(input,temp,activity.cacheDir)
                     } ?: error("Cannot open source video")
                     temp
                 }
                 check(localInputFile.isFile && localInputFile.length() > 0) { "Failed to read source video" }
-                val startStr = String.format(Locale.US, "%.3f", startSec)
-                val durStr = String.format(Locale.US, "%.3f", durationSec)
-                // Decode and seek accurately; a stream copy can start at an earlier
-                // keyframe and include footage outside the selected clip.
-                val session = executeOwnedFfmpeg(arrayOf(
-                    "-y", "-nostdin", "-ss", startStr, "-i", localInputFile.absolutePath,
-                    "-t", durStr, "-map", "0:v:0", "-map", "0:a:0?",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18",
-                    "-c:a", "aac", "-movflags", "+faststart", trimmedFile.absolutePath
-                ))
+                val args=MotionLabTrimContract.arguments(localInputFile.absolutePath,
+                    trimmedFile.absolutePath,startSec,durationSec)
+                val session = MotionLabDiskBudget.monitor(check={
+                    MotionLabDiskBudget.requireHeadroom(activity.cacheDir)
+                }) { executeOwnedFfmpeg(args) }
                 check(ReturnCode.isSuccess(session.returnCode) && trimmedFile.isFile && trimmedFile.length() > 0) {
                     "Trim failed. Please try another segment."
                 }
@@ -687,6 +676,8 @@ class MotionLabController(
                     retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
                         ?.toLongOrNull()?.takeIf { it > 0L } ?: error("Trimmed video has no readable duration")
                 } finally { retriever.release() }
+                MotionLabTrimContract.verifyDuration(clipDuration,durationSec)
+                ensureActive()
                 withContext(Dispatchers.Main) {
                     if (generation != sourceGeneration || sourceUri != inputUri) return@withContext
                     // setSource() rejects an active trim job; commit the validated

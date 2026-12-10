@@ -70,6 +70,23 @@ class MotionLabAudioTimelineTest {
         MotionLabAudioTimeline.verify(discontinuous,discontinuous,0,0,2_000)
     }
 
+    @Test fun invalidClockAndMissingContinuityEvidenceFailClosed() {
+        val source=span(0,1_900_000).copy(largestGapUs=23_000)
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verify(source,source.copy(largestGapUs=null),0,0,2_000)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionLabAudioTimeline.verify(source,source,0,0,Long.MAX_VALUE)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionLabAudioTimeline.verify(source,source,-1,0,2_000)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verify(span(0,1_900_000),
+                span(Long.MAX_VALUE-1,Long.MAX_VALUE),Long.MAX_VALUE,0,2_000)
+        }
+    }
+
     @Test fun endOfClipAudioIsAllowedToBeTrimmedByTargetDuration() {
         MotionLabAudioTimeline.verify(
             span(0, 2_100_000), span(0, 1_990_000), 0, 0, 2_000)

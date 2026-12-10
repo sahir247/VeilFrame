@@ -1,7 +1,5 @@
 package com.veilframe.app.cv.motion
 
-import kotlin.math.abs
-
 /**
  * Fail-closed source/output compressed-audio stream integrity check.
  *
@@ -52,7 +50,12 @@ object MotionLabAudioTimeline {
         outputVideoFirstUs: Long,
         durationMs: Long
     ) {
-        require(durationMs > 0L) { "Source duration unavailable" }
+        require(durationMs in 1..Long.MAX_VALUE/1000L &&
+            sourceVideoFirstUs>=0L && outputVideoFirstUs>=0L) { "Invalid source duration or video timestamp" }
+        fun withinTolerance(a: Long,b: Long): Boolean {
+            val delta=try { Math.subtractExact(a,b) } catch(_: ArithmeticException) { return false }
+            return delta in -SYNC_TOLERANCE_US..SYNC_TOLERANCE_US
+        }
         if (source == null) {
             check(output == null) { "Motion Lab unexpectedly introduced an audio stream" }
             return
@@ -60,7 +63,7 @@ object MotionLabAudioTimeline {
         check(output != null) { "Motion Lab output is missing the source audio track" }
         val sourceRelativeStart = source.firstPtsUs - sourceVideoFirstUs
         val outputRelativeStart = output.firstPtsUs - outputVideoFirstUs
-        check(abs(sourceRelativeStart - outputRelativeStart) <= SYNC_TOLERANCE_US) {
+        check(withinTolerance(sourceRelativeStart,outputRelativeStart)) {
             "Motion Lab audio start shifted relative to video"
         }
 
@@ -70,7 +73,7 @@ object MotionLabAudioTimeline {
             requestedDurationUs
         )
         val actualAudioTail = output.lastPtsUs - outputVideoFirstUs
-        check(abs(expectedAudioTail - actualAudioTail) <= SYNC_TOLERANCE_US) {
+        check(withinTolerance(expectedAudioTail,actualAudioTail)) {
             "Motion Lab audio tail was truncated, extended, or shifted"
         }
         // Endpoints alone miss a long interior hole. Retain the largest
@@ -78,7 +81,8 @@ object MotionLabAudioTimeline {
         // This is a coarse continuity check, not packet-content verification.
         val sourceGap=source.largestGapUs
         val outputGap=output.largestGapUs
-        if(sourceGap!=null && outputGap!=null) {
+        if(sourceGap!=null) {
+            check(outputGap!=null) { "Motion Lab output audio continuity evidence is missing" }
             check(outputGap<=sourceGap || outputGap-sourceGap<=SYNC_TOLERANCE_US) {
                 "Motion Lab output introduced an audio timestamp gap"
             }

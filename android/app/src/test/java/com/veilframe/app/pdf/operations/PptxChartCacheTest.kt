@@ -194,6 +194,17 @@ class PptxChartCacheTest {
         assertTrue(runCatching { OpenXmlDocumentParser.readPresentationChart(source.replace("crossAx val=\"21\"","crossAx val=\"999\"").byteInputStream(),emptyMap()) }.isFailure)
     }
 
+    @Test fun wholeDayCacheAdmissionUsesExactDecimalRatherThanRoundedDouble() {
+        assertEquals(44197L,SharedChartDates.serial("44197.000000"))
+        assertEquals(44197L,SharedChartDates.serial("4.4197E4"))
+        assertEquals(0L,SharedChartDates.serial("0"))
+        assertNull(SharedChartDates.serial("44197.00000000000000001"))
+        assertNull(SharedChartDates.serial("2958465.0000000000001"))
+        assertNull(SharedChartDates.serial("1E-1000000"))
+        assertNull(SharedChartDates.serial("NaN"))
+        assertNull(SharedChartDates.serial("-1"))
+    }
+
     @Test fun dateAxisUsesElapsedDaysAndRespectsCalendarEpoch() {
         val source=xml("""<c:lineChart><c:ser>
             <c:cat><c:numLit><c:ptCount val="3"/><c:pt idx="0"><c:v>44197</c:v></c:pt><c:pt idx="1"><c:v>44198</c:v></c:pt><c:pt idx="2"><c:v>44207</c:v></c:pt></c:numLit></c:cat>
