@@ -50,6 +50,9 @@ dependencyResolutionManagement {
                     // Connected CI's unit-test classpath was rate-limited
                     // while downloading these pinned transitive JARs.
                     includeGroup("org.ow2.asm")
+                    // ASM's parent POM is in a different group; canonical
+                    // Central returned HTTP 429 resolving org.ow2:ow2:1.5.1.
+                    includeModule("org.ow2", "ow2")
                     includeGroup("org.jetbrains.kotlinx")
                     includeGroup("com.google.guava")
                     // Guava/listenablefuture parent POM resolution also needs the

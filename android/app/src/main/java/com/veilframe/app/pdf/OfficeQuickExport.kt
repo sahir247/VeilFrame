@@ -12,11 +12,18 @@ import java.io.File
 internal object OfficeQuickExport {
     suspend fun generate(context: Context,uri: Uri,name: String,expected: OfficeSourceSnapshot.Identity,
         savedPrint: Boolean,converter: OfficeConverter,publish: suspend (File)->Boolean) {
+        generateOwned(context,uri,name,expected,savedPrint,converter) { file,handoff ->
+            if(publish(file)) handoff.claim()
+        }
+    }
+
+    suspend fun generateOwned(context: Context,uri: Uri,name: String,expected: OfficeSourceSnapshot.Identity,
+        savedPrint: Boolean,converter: OfficeConverter,publish: suspend (File,PdfQuickExportStage.Handoff)->Unit) {
         val format = OfficeSourceFormat.fromName(name)
         OfficeSourceSnapshot.open(context,uri,format).use { source ->
             expected.requireSame(source.identity)
             val output = File.createTempFile("office_output_",".pdf",context.cacheDir)
-            var handedOff = false
+            val handoff=PdfQuickExportStage.Handoff(true)
             try {
                 when(format) {
                     OfficeSourceFormat.XLSX -> converter.convertXlsxToPdf(source.file,output,context,savedPrintLayout=savedPrint)
@@ -26,8 +33,8 @@ internal object OfficeQuickExport {
                 }
                 currentCoroutineContext().ensureActive()
                 check(output.isFile && output.length()>0) { "Office conversion produced no output" }
-                handedOff = publish(output)
-            } finally { if (!handedOff) output.delete() }
+                publish(output,handoff)
+            } finally { if(!handoff.accepted) output.delete() }
         }
     }
 }

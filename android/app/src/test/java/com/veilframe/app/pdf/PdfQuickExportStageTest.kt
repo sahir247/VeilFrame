@@ -67,4 +67,29 @@ class PdfQuickExportStageTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun explicitHandoffSurvivesCancellationAfterPickerAcceptance() = runBlocking<Unit> {
+        val dir=temp.newFolder()
+        var accepted: java.io.File?=null
+        val result=runCatching {
+            PdfQuickExportStage.generateOwnedResult(dir,{ it.write(42); true },{ it }) { _,complete,file,handoff ->
+                assertTrue(complete)
+                accepted=file
+                handoff.claim()
+                throw kotlinx.coroutines.CancellationException("dispatcher return cancelled")
+            }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertTrue(requireNotNull(accepted).isFile)
+        assertArrayEquals(byteArrayOf(42),requireNotNull(accepted).readBytes())
+        requireNotNull(accepted).delete()
+        val rejected=runCatching {
+            PdfQuickExportStage.generateOwnedResult(dir,{ it.write(42); false },{ it }) { _,complete,_,handoff ->
+                assertFalse(complete)
+                handoff.claim()
+            }
+        }
+        assertTrue(rejected.isFailure)
+        assertTrue(dir.listFiles().orEmpty().isEmpty())
+    }
+
 }

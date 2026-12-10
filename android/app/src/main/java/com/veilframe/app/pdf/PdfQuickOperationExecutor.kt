@@ -45,28 +45,28 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
     private val office by lazy { OfficeConverter() }
 
     suspend fun execute(request: QuickPdfRequest, displayStem: String,
-        publish: suspend (Boolean, File, String) -> Boolean) {
+        publish: suspend (Boolean, File, String, PdfQuickExportStage.Handoff) -> Unit) {
         val base = QuickPdfExportIntegrity.safeStem(displayStem)
         suspend fun pdf(name: String, generate: suspend (OutputStream) -> Unit) {
-            PdfQuickExportStage.generate(context.cacheDir, {
+            PdfQuickExportStage.generateOwnedResult(context.cacheDir,{
                 generate(it)
                 true
-            }) { success, file -> publish(success, file, name) }
+            },{ it }) { _,success,file,handoff -> publish(success,file,name,handoff) }
         }
         suspend fun archive(name: String, expected: Int,
             generate: suspend (ZipOutputStream, QuickPdfExportIntegrity.Sequence) -> Int) {
             require(expected in 1..10_000) { "Unsupported archive entry count" }
             val file = File.createTempFile("quick_pdf_", ".zip", context.cacheDir)
-            var transferred = false
+            val handoff=PdfQuickExportStage.Handoff(true)
             try {
                 val sequence = QuickPdfExportIntegrity.Sequence(expected)
                 val reported = ZipOutputStream(file.outputStream().buffered()).use { generate(it, sequence) }
                 sequence.requireComplete(reported)
                 currentCoroutineContext().ensureActive()
                 check(file.length() > 0) { "Archive is empty" }
-                transferred = publish(true, file, name)
+                publish(true,file,name,handoff)
             } finally {
-                if (!transferred) file.delete()
+                if(!handoff.accepted) file.delete()
             }
         }
         when (request) {
@@ -154,8 +154,8 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 else input
                 html.convertHtmlToPdf(context, content, it).getOrThrow()
             }
-            is QuickPdfRequest.Office -> OfficeQuickExport.generate(context, request.uri, request.name,
-                request.identity, request.savedPrint, office) { publish(true, it, "$base.pdf") }
+            is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
+                request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }
             is QuickPdfRequest.PdfImages -> archive("${base}_images.zip", request.expectedPages) { zip, sequence ->
                 images.pdfToImages(context, request.uri, format = ImageFormat.WEBP, dpi = 150,
                     outputCallback = { page, bitmap ->

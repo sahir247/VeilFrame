@@ -1619,8 +1619,8 @@ class PdfQuickToolController(
         }
         activeJob = launchTransient(ExecutionGeneration(generation)) {
             try {
-                quickExecutor.execute(request, operationBase) { success, file, name ->
-                    finishDiskExecution(success, file, name, origText)
+                quickExecutor.execute(request,operationBase) { success,file,name,handoff ->
+                    finishDiskExecution(success,file,name,origText,handoff)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1694,31 +1694,32 @@ class PdfQuickToolController(
                 val outputName = "${primaryDocName.substringBeforeLast('.', primaryDocName)}_filled.pdf"
                 activeJob = launchTransient {
                     try {
-                        PdfQuickExportStage.generateResult(activity.cacheDir,
+                        PdfQuickExportStage.generateOwnedResult(activity.cacheDir,
                             generate={ output ->
                                 pdfFormFiller.fillFormToStream(activity,uri,output,values,shouldFlatten)
                             },
                             successful={ result -> result.success }
-                        ) { result,complete,file ->
+                        ) { result,complete,file,handoff ->
                             val legacyBytes=if(complete && onSaveFileFromDiskRequest==null)
                                 PdfQuickExportStage.legacyBytes(file) else null
                             withContext(Dispatchers.Main) {
                                 if(generation!=selectionGeneration || selectedUris.firstOrNull()!=uri ||
-                                    activeMode!=QuickMode.FILL_FORMS) return@withContext false
+                                    activeMode!=QuickMode.FILL_FORMS) return@withContext
                                 isExecuting=false
                                 binding.btnQuickToolExecute.isEnabled=true
                                 binding.btnQuickToolExecute.text=QuickMode.FILL_FORMS.buttonText
                                 if(!complete) {
                                     Toast.makeText(activity,result.errorMessage ?: "Unable to fill this PDF form",Toast.LENGTH_LONG).show()
-                                    return@withContext false
+                                    return@withContext
                                 }
                                 val diskSave=onSaveFileFromDiskRequest
-                                if(diskSave!=null) diskSave(file,outputName)
-                                else onSaveFileRequest(requireNotNull(legacyBytes),outputName)
+                                if(diskSave!=null) {
+                                    diskSave(file,outputName)
+                                    handoff.claim()
+                                } else onSaveFileRequest(requireNotNull(legacyBytes),outputName)
                                 markExportPending()
                                 closeEditor()
                                 Toast.makeText(activity,"${result.fieldsUpdated} field(s) filled",Toast.LENGTH_SHORT).show()
-                                diskSave!=null
                             }
                         }
                     } catch(cancelled: kotlinx.coroutines.CancellationException) {
@@ -1752,36 +1753,32 @@ class PdfQuickToolController(
         originalButtonText: String,
         generate: suspend (java.io.OutputStream) -> Boolean
     ) {
-        PdfQuickExportStage.generate(activity.cacheDir,generate) { success,file ->
-            finishDiskExecution(success,file,fileName,originalButtonText)
+        PdfQuickExportStage.generateOwnedResult(activity.cacheDir,generate,{ it }) { _,success,file,handoff ->
+            finishDiskExecution(success,file,fileName,originalButtonText,handoff)
         }
     }
 
     private suspend fun finishDiskExecution(
-        success: Boolean, file: File, fileName: String, origBtnText: String
-    ): Boolean {
+        success: Boolean,file: File,fileName: String,origBtnText: String,
+        handoff: PdfQuickExportStage.Handoff
+    ) {
         val owner = requireNotNull(kotlin.coroutines.coroutineContext[ExecutionGeneration])
         val complete = success && file.isFile && file.length() > 0L
         val legacyBytes = if (complete && onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
-        return withContext(Dispatchers.Main) {
-            if (owner.value != selectionGeneration) return@withContext false
+        withContext(Dispatchers.Main) {
+            if(owner.value!=selectionGeneration) return@withContext
             isExecuting = false
             binding.btnQuickToolExecute.isEnabled = true
             binding.btnQuickToolExecute.text = origBtnText
             if (!complete) {
                 Toast.makeText(activity, "Operation completed with errors or empty output", Toast.LENGTH_LONG).show()
-                false
             } else {
-                val diskSave = onSaveFileFromDiskRequest
-                if (diskSave != null) {
-                    diskSave(file, fileName)
-                    markExportPending()
-                    true
-                } else {
-                    onSaveFileRequest(requireNotNull(legacyBytes), fileName)
-                    markExportPending()
-                    false
-                }
+                val diskSave=onSaveFileFromDiskRequest
+                if(diskSave!=null) {
+                    diskSave(file,fileName)
+                    handoff.claim()
+                } else onSaveFileRequest(requireNotNull(legacyBytes),fileName)
+                markExportPending()
             }
         }
     }
