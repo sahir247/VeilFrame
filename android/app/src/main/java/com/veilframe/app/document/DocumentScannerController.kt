@@ -1576,7 +1576,7 @@ class DocumentScannerController(
 
     private suspend fun saveImageToMediaStore(context: android.content.Context, file: File, mimeType: String): Uri? {
         return try {
-            val cc=kotlin.coroutines.currentCoroutineContext()
+            val cc = kotlinx.coroutines.currentCoroutineContext()
             com.veilframe.app.media.MotionGalleryPublisher.publishImage(context.contentResolver,file,mimeType) {
                 cc.ensureActive()
             }
