@@ -6,6 +6,11 @@ package com.veilframe.app.media
  * bitmaps must never bleed from the selected photo to other photos.
  */
 object ImageStudioBatchEditContract {
+    /** False when the old item no longer owns the draft (initial load/removal). */
+    internal fun persistDraft(previous: ImageEditState?,draft: ImageEditState,ownsDraft: Boolean) {
+        if(ownsDraft) previous?.copyFrom(draft)
+    }
+
     fun snapshot(
         perImage: List<ImageEditState>,
         activeIndex: Int,
