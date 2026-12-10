@@ -98,7 +98,7 @@ internal object PdfPlainFreeTextAppearance {
                         // Only reuse a verified, author-supplied horizontal font.
                         // Rich XHTML font-family substitution and complex shaping
                         // are not implied by the ability to encode individual glyphs.
-                        if(d.containsKey(key("RC")) || !actual.isEmbedded || actual.isDamaged ||
+                        if(!actual.isEmbedded || actual.isDamaged ||
                             actual.isVertical || actual.cosObject.getDictionaryObject(key("ToUnicode")) !is COSStream)
                             fail("Unsupported embedded FreeText font")
                         actual

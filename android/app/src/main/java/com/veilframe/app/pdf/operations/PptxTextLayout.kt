@@ -28,7 +28,7 @@ internal object PptxTextLayout {
     data class Paragraph(val runs: List<Run>,val alignment: String = "LEFT",
         val marginLeft: Float = 0f,val marginRight: Float = 0f,
         val before: Float = 0f,val after: Float = 0f,val lineMultiplier: Float = 1f,
-        val firstIndent: Float = 0f)
+        val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null)
 
     private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float)
 
@@ -159,7 +159,7 @@ internal object PptxTextLayout {
         for(p in paragraphs) {
             if(!listOf(p.before,p.after,p.marginLeft,p.marginRight,p.firstIndent,p.lineMultiplier).all { it.isFinite() } ||
                 p.before<0 || p.after<0 || p.marginLeft<0 || p.marginRight<0 ||
-                p.lineMultiplier !in 0.5f..5f || p.alignment !in setOf("LEFT","CENTER","RIGHT"))
+                (p.verticalAdvancePx==null && p.lineMultiplier !in 0.5f..5f) || p.alignment !in setOf("LEFT","CENTER","RIGHT"))
                 throw OfficeTextEncodingException("Unsupported stacked paragraph geometry")
             PptxVerticalText.inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,true)
             PptxVerticalText.inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,false)
@@ -173,7 +173,7 @@ internal object PptxTextLayout {
                 val (inlineStart,available)=bounds()
                 val w=if(glyphs.isEmpty()) (p.runs.maxOfOrNull { it.size } ?: 14f).coerceAtLeast(1f) else columnWidth
                 val position=flow.admit(w,if(first) p.before else 0f,
-                    if(last) p.after else w*(p.lineMultiplier-1f))
+                    if(last) p.after else PptxVerticalText.columnGap(w,p.lineMultiplier,p.verticalAdvancePx))
                 columns.add(StackColumn(glyphs.toList(),w,columnHeight,position,inlineStart,available,p.alignment))
                 glyphs=mutableListOf(); columnWidth=0f; columnHeight=0f
                 first=false

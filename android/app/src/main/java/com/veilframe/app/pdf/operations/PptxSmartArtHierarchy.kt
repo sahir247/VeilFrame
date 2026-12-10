@@ -1,9 +1,11 @@
 package com.veilframe.app.pdf.operations
 
 /** Equal-size, ordered hierarchy layout. Subtrees reserve disjoint cross-axis
- * intervals; each parent is centered over its immediate child centers.
+ * intervals; each parent follows its saved child/descendant alignment.
  * A single contain-fit preserves relative sizes at every depth. */
 internal object PptxSmartArtHierarchy {
+    val alignments=setOf("bCtrCh","tCtrCh","lCtrCh","rCtrCh",
+        "bCtrDes","tCtrDes","lCtrDes","rCtrDes","bL","bR","tL","tR","lT","lB","rT","rB")
     data class Node<T>(val value: T,val children: List<Node<T>>)
     data class Placement<T>(val value: T,val box: PptxSmartArtLayout.Box,val depth: Int)
     private data class Measured<T>(val value: T,val span: Double,val center: Double,
@@ -12,7 +14,7 @@ internal object PptxSmartArtHierarchy {
         siblingGap: Double,levelGap: Double,alignment: String): List<Placement<T>> {
         require(roots.size in 1..256 && listOf(width,height,nodeWidth,nodeHeight,siblingGap,levelGap).all { it.isFinite() } &&
             width>0 && height>0 && nodeWidth>0 && nodeHeight>0 && siblingGap>=0 && levelGap>=0)
-        require(alignment in setOf("bCtrCh","tCtrCh","lCtrCh","rCtrCh"))
+        require(alignment in alignments)
         val vertical=alignment.startsWith("b") || alignment.startsWith("t")
         val cross=if(vertical) nodeWidth else nodeHeight
         val advance=if(vertical) nodeHeight else nodeWidth
@@ -29,7 +31,13 @@ internal object PptxSmartArtHierarchy {
             }
             if(children.isEmpty()) return Measured(n.value,cross,cross/2,emptyList())
             val childSpan=cursor-siblingGap
-            val center=(children.first().second.center+children.last().first+children.last().second.center)/2
+            val center=when {
+                alignment.endsWith("CtrCh") ->
+                    (children.first().second.center+children.last().first+children.last().second.center)/2
+                alignment.endsWith("CtrDes") -> childSpan/2
+                alignment.endsWith("L") || alignment.endsWith("T") -> cross/2
+                else -> childSpan-cross/2
+            }
             // A parent with an off-center child distribution may extend
             // beyond its children's span. Reserve both extents.
             val start=minOf(0.0,center-cross/2)

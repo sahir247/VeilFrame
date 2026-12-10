@@ -36,6 +36,15 @@ internal object PptxVerticalText {
         fun room(before: Float)=limit-cursor-before
     }
 
+    /** OOXML point spacing is an absolute column advance for vertical text;
+     * a percentage remains relative to the measured column width. */
+    internal fun columnGap(width: Float,multiplier: Float,absoluteAdvance: Float?): Float {
+        if(!width.isFinite() || width<=0f || !multiplier.isFinite() ||
+            (absoluteAdvance!=null && (!absoluteAdvance.isFinite() || absoluteAdvance !in 0.5f..8192f)))
+            throw OfficeTextEncodingException("Invalid vertical line spacing")
+        return absoluteAdvance?.minus(width) ?: width*(multiplier-1f)
+    }
+
     internal fun inlineBounds(height: Float,marginStart: Float,marginEnd: Float,indent: Float,first: Boolean): Pair<Float,Float> {
         val start=marginStart+if(first) indent else 0f
         val available=height-start-marginEnd
@@ -106,7 +115,7 @@ internal object PptxVerticalText {
         for(p in paragraphs) {
             if(!listOf(p.before,p.after,p.marginLeft,p.marginRight,p.firstIndent,p.lineMultiplier).all { it.isFinite() } ||
                 p.before<0 || p.after<0 || p.marginLeft<0 || p.marginRight<0 ||
-                p.lineMultiplier !in 0.5f..5f || p.alignment !in setOf("LEFT","CENTER","RIGHT"))
+                (p.verticalAdvancePx==null && p.lineMultiplier !in 0.5f..5f) || p.alignment !in setOf("LEFT","CENTER","RIGHT"))
                 throw OfficeTextEncodingException("Unsupported vertical paragraph spacing or indentation")
             val (text,paint)=PptxTextLayout.attributed(p.runs)
             inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,true)
@@ -120,7 +129,7 @@ internal object PptxVerticalText {
                 // manufacturing a visible glyph or invoking ink verification.
                 val w=maxSize.coerceAtLeast(1f)
                 val position=flow.admit(w,if(first) p.before else 0f,
-                    if(last) p.after else w*(p.lineMultiplier-1f))
+                    if(last) p.after else columnGap(w,p.lineMultiplier,p.verticalAdvancePx))
                 columns.add(Column(null,w,position,inlineStart,0))
             }
             while(start<=text.length) {
@@ -162,7 +171,7 @@ internal object PptxVerticalText {
                     val y=inlineStart+when(p.alignment) { "CENTER" -> spare/2; "RIGHT" -> spare; else -> 0f }
                     val before=if(first) p.before else 0f
                     val last=ends[best]==section.length && newline==text.length
-                    val after=if(last) p.after else column.width*(p.lineMultiplier-1f)
+                    val after=if(last) p.after else columnGap(column.width,p.lineMultiplier,p.verticalAdvancePx)
                     val position=flow.admit(column.width,before,after)
                     columns.add(Column(column,column.width,position,y,inkTop))
                     offset=ends[best]; boundary=best+1

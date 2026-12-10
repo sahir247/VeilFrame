@@ -26,10 +26,13 @@ internal object PdfRichFreeText {
         listOf(PDType1Font.COURIER,PDType1Font.COURIER_BOLD,PDType1Font.COURIER_OBLIQUE,PDType1Font.COURIER_BOLD_OBLIQUE))
     private fun style(base: Style,css: String,tag: String): Style {
         if(css.length>4096) fail("Rich FreeText style exceeds budget")
-        val baseFont=base.font as? PDType1Font ?: fail("Unsupported rich FreeText font")
-        var family=families.indexOfFirst { baseFont in it }
-        if(family<0) fail("Unsupported rich FreeText font")
-        val variant=families[family].indexOf(baseFont)
+        val embedded=base.font as? PDType0Font
+        val baseFont=base.font as? PDType1Font
+        var family=if(baseFont==null) -1 else families.indexOfFirst { baseFont in it }
+        if(embedded==null && family<0) fail("Unsupported rich FreeText font")
+        if(embedded!=null && tag in setOf("b","strong","i","em"))
+            fail("Embedded rich FreeText font variant is not supplied")
+        val variant=if(family>=0) families[family].indexOf(baseFont) else 0
         var bold=variant and 1!=0
         var italic=variant and 2!=0
         if(tag in setOf("b","strong")) bold=true
@@ -48,19 +51,31 @@ internal object PdfRichFreeText {
             val value=parts[1].trim().lowercase(java.util.Locale.ROOT)
             if(!seen.add(key)) fail("Duplicate rich FreeText CSS property")
             when(key) {
-                "font-family" -> family=when(value.trim('\'', '"')) {
-                    "helvetica","sans-serif" -> 0
-                    "times","times-roman","serif" -> 1
-                    "courier","monospace" -> 2
-                    else -> fail("Unsupported rich FreeText font family")
+                "font-family" -> {
+                    val requested=value.trim('\'', '"')
+                    if(embedded!=null) {
+                        val saved=embedded.name.substringAfter('+').lowercase(java.util.Locale.ROOT)
+                        if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
+                    } else family=when(requested) {
+                        "helvetica","sans-serif" -> 0
+                        "times","times-roman","serif" -> 1
+                        "courier","monospace" -> 2
+                        else -> fail("Unsupported rich FreeText font family")
+                    }
                 }
                 "font-size" -> {
                     if(!value.endsWith("pt")) fail("Rich FreeText size must use points")
                     size=value.dropLast(2).toFloatOrNull()?.takeIf { it.isFinite() && it in 1f..144f }
                         ?: fail("Invalid rich FreeText size")
                 }
-                "font-weight" -> bold=when(value) { "bold","700" -> true;"normal","400" -> false;else -> fail("Unsupported weight") }
-                "font-style" -> italic=when(value) { "italic","oblique" -> true;"normal" -> false;else -> fail("Unsupported style") }
+                "font-weight" -> {
+                    if(embedded!=null) fail("Embedded rich FreeText font weight override unsupported")
+                    bold=when(value) { "bold","700" -> true;"normal","400" -> false;else -> fail("Unsupported weight") }
+                }
+                "font-style" -> {
+                    if(embedded!=null) fail("Embedded rich FreeText font style override unsupported")
+                    italic=when(value) { "italic","oblique" -> true;"normal" -> false;else -> fail("Unsupported style") }
+                }
                 "color" -> {
                     if(!value.matches(Regex("#[0-9a-f]{6}"))) fail("Unsupported rich FreeText color")
                     color=(0..2).map { value.substring(1+2*it,3+2*it).toInt(16)/255f }
@@ -77,7 +92,7 @@ internal object PdfRichFreeText {
                 else -> fail("Unsupported rich FreeText CSS property: "+key)
             }
         }
-        return Style(families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align,underline,strike)
+        return Style(embedded ?: families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align,underline,strike)
     }
     internal fun width(run: Run): Float=try {
         val font=run.style.font

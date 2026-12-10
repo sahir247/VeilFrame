@@ -300,7 +300,7 @@ internal object PptxSmartArtLayout {
                 params.any { attr(it,"type") !in setOf("hierAlign","chDir") }) fail("unsupported hierarchy parameter")
             val a=params.singleOrNull { attr(it,"type")=="hierAlign" }?.let { identity(it,"val") }
             if(a!=null) {
-                if(a !in setOf("bCtrCh","tCtrCh","lCtrCh","rCtrCh") || align!=null && align!=a)
+                if(a !in PptxSmartArtHierarchy.alignments || align!=null && align!=a)
                     fail("mixed or unsupported hierarchy alignment")
                 align=a
             }

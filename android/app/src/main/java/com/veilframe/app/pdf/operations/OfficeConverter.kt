@@ -2367,7 +2367,8 @@ class OfficeConverter {
                                 (paragraph.leftMargin ?: 0.0).toFloat()*fontScale,
                                 (paragraph.rightMargin ?: 0.0).toFloat()*fontScale,
                                 spacing(paragraph.spaceBefore),spacing(paragraph.spaceAfter),multiplier,
-                                (paragraph.indent ?: 0.0).toFloat()*fontScale))
+                                (paragraph.indent ?: 0.0).toFloat()*fontScale,
+                                lineSpace?.takeIf { it<0 }?.let { (-it*fontScale).toFloat() }))
                         }
                         if (rendered.any { it.runs.any { run -> run.text.isNotBlank() } }) {
                             val l = shape.leftInset.toFloat()*fontScale

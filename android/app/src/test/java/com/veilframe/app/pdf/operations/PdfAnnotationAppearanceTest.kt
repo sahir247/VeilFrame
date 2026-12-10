@@ -234,6 +234,49 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun embeddedRichFreeTextRetainsFontAndStyledUnicodeAfterFlatten() {
+        val context=RuntimeEnvironment.getApplication()
+        val text="Résumé Ω"
+        val source=PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val font=context.assets.open("fonts/ocr/NotoSans-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key("Custom"),font) }
+            }
+            page.annotations.add(annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,240f,80f)
+                contents=text
+                cosObject.setString(key("DA"),"/Custom 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="color:#ff0000;font-size:14pt">Résumé </span><u>Ω</u></p></body>""")
+            })
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        val flattened=PDDocument.load(source).use { doc ->
+            val page=doc.getPage(0)
+            val free=page.annotations.single()
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(ap.resources.fontNames.all { ap.resources.getFont(it) is com.tom_roush.pdfbox.pdmodel.font.PDType0Font })
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertTrue(ops.contains("rg"))
+            assertTrue(ops.contains("S"))
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        PDDocument.load(flattened).use { doc ->
+            assertTrue(doc.getPage(0).annotations.isEmpty())
+            assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc).contains(text))
+        }
+        PDDocument.load(source).use { doc ->
+            val free=doc.getPage(0).annotations.single()
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Résumé Ω</b></p></body>""")
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+        }
+    }
+
     @Test fun freeTextRejectsOverflowUnsupportedFontAndRichText() {
         PDDocument().use { doc ->
             fun free(text: String,da: String)=annotation("FreeText").apply {

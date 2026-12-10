@@ -6,6 +6,32 @@ import org.junit.Test
 class PptxSmartArtHierarchyTest {
     private fun n(name: String,vararg children: PptxSmartArtHierarchy.Node<String>)=
         PptxSmartArtHierarchy.Node(name,children.toList())
+    @Test fun allStandardHierarchyAlignmentsKeepDescendantsInDisjointSubtrees() {
+        val tree=n("A",n("B",n("D"),n("E"),n("F")),n("C",n("G")))
+        for(mode in PptxSmartArtHierarchy.alignments) {
+            val placed=PptxSmartArtHierarchy.place(listOf(tree),1000.0,800.0,100.0,80.0,20.0,30.0,mode)
+            assertEquals(7,placed.size)
+            val vertical=mode.startsWith("b") || mode.startsWith("t")
+            fun low(box: PptxSmartArtLayout.Box)=if(vertical) box.x else box.y
+            fun high(box: PptxSmartArtLayout.Box)=low(box)+if(vertical) box.w else box.h
+            val root=placed.first().box
+            val descendants=placed.drop(1)
+            val left=descendants.minOf { low(it.box) }
+            val right=descendants.maxOf { high(it.box) }
+            when {
+                mode.endsWith("CtrDes") -> assertEquals((left+right)/2,(low(root)+high(root))/2,.001)
+                mode.endsWith("L") || mode.endsWith("T") -> assertEquals(left,low(root),.001)
+                mode.endsWith("R") || mode.endsWith("B") -> assertEquals(right,high(root),.001)
+            }
+            for(level in placed.groupBy { it.depth }.values) {
+                val boxes=level.map { it.box }.sortedBy(::low)
+                assertTrue(boxes.zipWithNext().all { (a,b)->high(a)<=low(b)+.001 })
+            }
+            assertTrue(placed.all { it.box.x>=-.001 && it.box.y>=-.001 &&
+                it.box.x+it.box.w<=1000.001 && it.box.y+it.box.h<=800.001 })
+        }
+    }
+
     @Test fun unequalSubtreeBreadthsStayDisjointWithCommonNodeSize() {
         val tree=n("A",n("B",n("D"),n("E"),n("F")),n("C",n("G")))
         val p=PptxSmartArtHierarchy.place(listOf(tree),1000.0,600.0,200.0,100.0,20.0,30.0,"bCtrCh")

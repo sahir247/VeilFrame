@@ -34,6 +34,19 @@ class PptxRemainingGeometryTest {
         assertTrue(paths[1].stroke)
     }
 
+    @Test fun absoluteVerticalLineSpacingDoesNotDependOnGlyphWidth() {
+        assertEquals(8f,PptxVerticalText.columnGap(12f,1f,20f),0f)
+        assertEquals(-4f,PptxVerticalText.columnGap(24f,1f,20f),0f)
+        assertEquals(6f,PptxVerticalText.columnGap(12f,1.5f,null),0f)
+        val flow=PptxVerticalText.ColumnFlow(60f)
+        assertEquals(0f,flow.admit(12f,0f,PptxVerticalText.columnGap(12f,1f,20f)),0f)
+        assertEquals(20f,flow.admit(24f,0f,PptxVerticalText.columnGap(24f,1f,20f)),0f)
+        assertEquals(44f,flow.extent,0f)
+        assertThrows(OfficeTextEncodingException::class.java) {
+            PptxVerticalText.columnGap(12f,1f,0f)
+        }
+    }
+
     @Test fun verticalIndentOnlyAppliesToFirstColumnAndCannotEscapeFrame() {
         assertEquals(25f to 65f,PptxVerticalText.inlineBounds(100f,10f,10f,15f,true))
         assertEquals(10f to 80f,PptxVerticalText.inlineBounds(100f,10f,10f,15f,false))
