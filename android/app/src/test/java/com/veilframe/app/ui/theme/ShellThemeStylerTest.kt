@@ -119,6 +119,26 @@ class ShellThemeStylerTest {
 
     @Test
     @Config(qualifiers = "night")
+    fun existingNavigationViewRebindsAllRolesWhenPaletteChanges() {
+        val old=themed(R.style.ThemeOverlay_VeilFrame_Palette_Ocean)
+        val next=themed(R.style.ThemeOverlay_VeilFrame_Amoled)
+        val nav=BottomNavigationView(old)
+        ShellThemeStyler.styleNavigation(old,nav)
+        ShellThemeStyler.styleNavigation(next,nav)
+        assertEquals(Color.BLACK,(nav.background as ColorDrawable).color)
+        val expected=ShellThemeStyler.navigationItemTint(next)
+        for(state in listOf(enabledChecked,enabledUnchecked,disabledChecked,disabledUnchecked)) {
+            assertEquals(expected.getColorForState(state,Color.MAGENTA),
+                nav.itemIconTintList!!.getColorForState(state,Color.MAGENTA))
+            assertEquals(expected.getColorForState(state,Color.MAGENTA),
+                nav.itemTextColor!!.getColorForState(state,Color.MAGENTA))
+        }
+        assertEquals(MaterialColors.getColor(next,com.google.android.material.R.attr.colorSecondaryContainer,Color.MAGENTA),
+            nav.itemActiveIndicatorColor!!.defaultColor)
+    }
+
+    @Test
+    @Config(qualifiers = "night")
     fun newAccentChangesSelectedNavigationTint() {
         val neutralContext = themed(R.style.ThemeOverlay_VeilFrame_Palette_Monochrome)
         val oceanContext = themed(R.style.ThemeOverlay_VeilFrame_Palette_Ocean)

@@ -4,6 +4,25 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ResourceLeasesTest {
+    @Test fun repeatedConcurrentReadersAndRetirementDisposeExactlyOncePerGeneration() {
+        val disposed=java.util.concurrent.atomic.AtomicInteger()
+        val registry=ResourceLeases<Any> { disposed.incrementAndGet() }
+        val pool=java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            repeat(100) {
+                val item=Any()
+                val releases=List(8) { registry.acquire(item) }
+                val start=java.util.concurrent.CountDownLatch(1)
+                val futures=releases.map { release -> pool.submit { start.await();release();release() } }
+                val retire=pool.submit { start.await();registry.retire(item);registry.retire(item) }
+                start.countDown()
+                (futures+retire).forEach { it.get(5,java.util.concurrent.TimeUnit.SECONDS) }
+                assertEquals(it+1,disposed.get())
+                org.junit.Assert.assertTrue(registry.isRetired(item))
+            }
+        } finally { pool.shutdownNow() }
+    }
+
     @Test fun retirementWaitsForEveryReader() {
         val freed = mutableListOf<Any>()
         val registry = ResourceLeases<Any> { freed.add(it) }

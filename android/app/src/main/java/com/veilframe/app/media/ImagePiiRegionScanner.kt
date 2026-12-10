@@ -53,13 +53,39 @@ object ImagePiiRegionScanner {
 
     fun toSource(detection: PiiDetection, tile: Tile, fullWidth: Int, fullHeight: Int): PiiDetection {
         val local = detection.rect
-        require(local.right > local.left && local.bottom > local.top) { "Invalid local PII box" }
-        return detection.copy(rect = RectF(
-            (tile.left + local.left).coerceIn(0f, fullWidth.toFloat()),
-            (tile.top + local.top).coerceIn(0f, fullHeight.toFloat()),
-            (tile.left + local.right).coerceIn(0f, fullWidth.toFloat()),
-            (tile.top + local.bottom).coerceIn(0f, fullHeight.toFloat())
-        ))
+        require(fullWidth>0 && fullHeight>0 && tile.left>=0 && tile.top>=0 &&
+            tile.right in (tile.left+1)..fullWidth && tile.bottom in (tile.top+1)..fullHeight)
+        require(listOf(local.left,local.top,local.right,local.bottom).all { it.isFinite() } &&
+            local.right>local.left && local.bottom>local.top) { "Invalid local PII box" }
+        val width=(tile.right-tile.left).toFloat()
+        val height=(tile.bottom-tile.top).toFloat()
+        val clipped=RectF(local.left.coerceIn(0f,width),local.top.coerceIn(0f,height),
+            local.right.coerceIn(0f,width),local.bottom.coerceIn(0f,height))
+        require(clipped.width()>0 && clipped.height()>0) { "PII box is outside decoded tile" }
+        clipped.offset(tile.left.toFloat(),tile.top.toFloat())
+        return detection.copy(rect=clipped)
+    }
+
+    /** Merge duplicate detections conservatively: unlike ordinary NMS,
+     * the retained redaction rectangle must contain every suppressed box. */
+    internal fun mergeRegionDetections(detections: List<PiiDetection>,threshold: Float=0.45f): List<PiiDetection> {
+        require(detections.size<=MAX_DETECTIONS && threshold.isFinite() && threshold in 0f..1f)
+        val remaining=detections.sortedByDescending { it.score }.toMutableList()
+        val result=mutableListOf<PiiDetection>()
+        while(remaining.isNotEmpty()) {
+            val best=remaining.removeAt(0)
+            val union=RectF(best.rect)
+            val iterator=remaining.iterator()
+            while(iterator.hasNext()) {
+                val next=iterator.next()
+                if(next.piiClass==best.piiClass && PiiNcnnEngine.calculateIoU(best.rect,next.rect)>threshold) {
+                    union.union(next.rect)
+                    iterator.remove()
+                }
+            }
+            result.add(best.copy(rect=union))
+        }
+        return result
     }
 
     fun scan(
@@ -117,7 +143,7 @@ object ImagePiiRegionScanner {
                 checkActive()
             }
             return PiiScanSummary(
-                detections = PiiNcnnEngine.applyNMS(found),
+                detections = mergeRegionDetections(found),
                 successfulEngines = successful,
                 failedEngines = failed
             )

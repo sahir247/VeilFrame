@@ -106,9 +106,13 @@ class ImageStudioController(
 
     // On-device AI PII Detection Engine (UltraFace & YOLOv8 NCNN)
     private var piiEngine: PiiNcnnEngine? = null
+    private val piiEngineLock=Any()
+    @Volatile private var released=false
+    private var piiReviewGeneration=0L
 
-    private fun getOrInitPiiEngine(): PiiNcnnEngine? {
-        return try {
+    private fun getOrInitPiiEngine(): PiiNcnnEngine? = synchronized(piiEngineLock) {
+        if(released) return@synchronized null
+        try {
             if (piiEngine == null) {
                 piiEngine = PiiNcnnEngine(activity)
             }
@@ -786,6 +790,8 @@ class ImageStudioController(
             return
         }
 
+        if(released) return
+        val scanId=++piiReviewGeneration
         val progressDialog = M3ExpressiveProgressDialog(activity)
         progressDialog.show(
             title = "AI PII Redaction Scan",
@@ -793,16 +799,21 @@ class ImageStudioController(
             isIndeterminate = true,
             cancelable = true,
             onCancel = {
-                piiJob?.cancel()
-                piiJob = null
+                if(piiReviewGeneration==scanId) {
+                    piiReviewGeneration++
+                    piiJob?.cancel()
+                    piiJob = null
+                }
             }
         )
 
         val gen = activeGeneration
+        fun current() = !released && !activity.isDestroyed && !activity.isFinishing &&
+            activeGeneration==gen && piiReviewGeneration==scanId && currentItem===item
         piiJob?.cancel()
         piiJob = scope.launch(Dispatchers.Default) {
-            val engine = getOrInitPiiEngine()
             try {
+                val engine = getOrInitPiiEngine()
                 // Analyze the actual source pixels in bounded, overlapping native-size
                 // regions. Scanning the 1280px preview used to erase small identifiers
                 // that remain visible in the higher-resolution exported image.
@@ -820,9 +831,7 @@ class ImageStudioController(
 
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
-                    if (activeGeneration != gen) return@withContext
-
-                    if (currentItem !== item) return@withContext
+                    if (!current()) return@withContext
                     if (summary.failedEngines.isNotEmpty()) {
                         // Engine failures on even ONE source-resolution tile mean the
                         // scan is incomplete. A short toast disappears too quickly
@@ -850,8 +859,8 @@ class ImageStudioController(
                             .setPositiveButton("OK", null)
                         if (detections.isNotEmpty()) {
                             warning.setPositiveButton("Review available boxes") { _, _ ->
-                                if (activeGeneration == gen && currentItem === item) {
-                                    showPiiRedactionSelectionDialog(detections, item)
+                                if (current()) {
+                                    showPiiRedactionSelectionDialog(detections, item, ::current)
                                 }
                             }.setNegativeButton("Cancel", null)
                         }
@@ -860,26 +869,22 @@ class ImageStudioController(
                     }
 
                     if (detections.isEmpty()) {
-                        if (editState.piiDetections.isNotEmpty()) {
-                            editState.piiDetections = emptyList()
-                            refreshPreview()
-                            Toast.makeText(activity, "No PII targets detected; cleared prior redactions", Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(activity, "No PII detected (0 targets found across active engines)", Toast.LENGTH_SHORT).show()
-                        }
+                        Toast.makeText(activity,
+                            "No additional PII targets detected; existing redactions preserved. Inspect the image before export.",
+                            Toast.LENGTH_LONG).show()
                         return@withContext
                     }
 
-                    showPiiRedactionSelectionDialog(detections, item)
+                    showPiiRedactionSelectionDialog(detections, item, ::current)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                withContext(Dispatchers.Main) { progressDialog.dismiss() }
+                withContext(kotlinx.coroutines.NonCancellable+Dispatchers.Main) { progressDialog.dismiss() }
                 throw e
             } catch (e: Exception) {
                 Log.e("VeilFrame.ImageStudio", "PII detection failed: ${e.message}", e)
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
-                    if (activeGeneration != gen) return@withContext
+                    if (!current()) return@withContext
                     Toast.makeText(activity, "PII detection error: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -888,8 +893,10 @@ class ImageStudioController(
 
     private fun showPiiRedactionSelectionDialog(
         detections: List<PiiDetection>,
-        item: StudioImageItem
+        item: StudioImageItem,
+        isCurrent: ()->Boolean
     ) {
+        if(!isCurrent()) return
         val items = detections.mapIndexed { idx, det ->
             val subtext = "Confidence: ${(det.score * 100).toInt()}% • Box: [${det.rect.left.toInt()}, ${det.rect.top.toInt()}, ${det.rect.right.toInt()}, ${det.rect.bottom.toInt()}]"
             PiiRedactableItem(
@@ -910,6 +917,7 @@ class ImageStudioController(
             initialStyle = editState.piiRedactionStyle,
             hasActiveRedactions = editState.piiDetections.isNotEmpty(),
             onApply = { chosenIds, chosenStyle ->
+                if(!isCurrent()) return@showItemSelectionDialog
                 val selectedDetections = detections.filterIndexed { idx, _ -> "pii_$idx" in chosenIds }
                 if (selectedDetections.isEmpty()) {
                     Toast.makeText(activity, "No targets selected for redaction", Toast.LENGTH_SHORT).show()
@@ -951,9 +959,11 @@ class ImageStudioController(
                     imageHeight = item.origHeight,
                     style = chosenStyle
                 )
-                Log.i("VeilFrame.PiiRedaction", "Privacy Manifest Generated:\n$manifestJson")
+                // The manifest contains sensitive target labels/coordinates; do not emit it to logcat.
+                Log.i("VeilFrame.PiiRedaction", "Redaction manifest generated for ${selectedDetections.size} selected targets")
             },
             onClear = {
+                if(!isCurrent()) return@showItemSelectionDialog
                 editState.piiDetections = emptyList()
                 refreshPreview()
                 Toast.makeText(activity, "AI PII redactions cleared", Toast.LENGTH_SHORT).show()
@@ -966,12 +976,17 @@ class ImageStudioController(
         piiJob = null
         compressionJob?.cancel()
         compressionJob = null
-        try {
-            piiEngine?.close()
-        } catch (e: Exception) {
-            Log.w("VeilFrame.ImageStudio", "Error closing PII engine: ${e.message}")
+        released=true
+        piiReviewGeneration++
+        val retired=synchronized(piiEngineLock) { piiEngine.also { piiEngine=null } }
+        // Native close may wait for in-flight inference. Do not block UI teardown.
+        if(retired!=null) {
+            kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                runCatching { retired.close() }.onFailure {
+                    Log.w("VeilFrame.ImageStudio","Error closing PII engine",it)
+                }
+            }
         }
-        piiEngine = null
     }
 
     private fun handleExecute() {
@@ -1393,6 +1408,8 @@ class ImageStudioController(
     }
 
     fun cancelProcessing() {
+        activeGeneration++
+        piiReviewGeneration++
         piiJob?.cancel()
         piiJob = null
         compressionJob?.cancel()

@@ -35,6 +35,27 @@ class ImagePiiRegionScannerTest {
         assertEquals(tiles[1].left + 42f, shifted.rect.right, 0.01f)
     }
 
+    @Test fun mergedOverlapPreservesBothRedactionExtentsAndDoesNotMutateInputs() {
+        val first=PiiDetection(RectF(100f,100f,200f,200f),PiiClass.FACE,0.9f)
+        val second=PiiDetection(RectF(120f,100f,220f,200f),PiiClass.FACE,0.8f)
+        val merged=ImagePiiRegionScanner.mergeRegionDetections(listOf(first,second)).single()
+        assertEquals(RectF(100f,100f,220f,200f),merged.rect)
+        assertEquals(RectF(100f,100f,200f,200f),first.rect)
+        val different=second.copy(piiClass=PiiClass.TEXT_PII)
+        assertEquals(2,ImagePiiRegionScanner.mergeRegionDetections(listOf(first,different)).size)
+    }
+
+    @Test fun invalidOrOutsideRegionBoxesCannotBecomeCleanDetections() {
+        val tile=ImagePiiRegionScanner.Tile(100,200,200,300)
+        fun map(box: RectF)=ImagePiiRegionScanner.toSource(
+            PiiDetection(box,PiiClass.FACE,0.9f),tile,400,400)
+        assertEquals(RectF(100f,200f,200f,300f),map(RectF(-5f,-8f,105f,120f)).rect)
+        for(box in listOf(RectF(110f,10f,130f,30f),RectF(Float.NaN,0f,10f,20f),
+            RectF(0f,0f,Float.POSITIVE_INFINITY,20f))) {
+            assertThrows(IllegalArgumentException::class.java) { map(box) }
+        }
+    }
+
     @Test fun refusesUnboundedCoverageOrInvalidLocalBoxes() {
         assertThrows(IllegalArgumentException::class.java) {
             ImagePiiRegionScanner.planTiles(100_000, 100_000)
