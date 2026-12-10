@@ -34,6 +34,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.veilframe.app.cv.core.CvRuntime
@@ -47,7 +49,6 @@ import com.veilframe.app.privacy.PiiRedactableItem
 import com.veilframe.app.privacy.PiiRedactionStyle
 import com.veilframe.app.ui.dialogs.M3ExpressiveProgressDialog
 import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
 
 /**
@@ -100,12 +101,31 @@ class VideoStudioController(
     private var isScrubbing: Boolean = false
     @Volatile private var activeGeneration: Long = 0L
     private val loadToken = java.util.concurrent.atomic.AtomicLong(0L)
+    private var loadJob: Job?=null
+    @Volatile private var released=false
+    private val ownedVideoFiles=linkedSetOf<File>()
+    private val videoFileLeases=ResourceLeases<File>(identity=false) { it.delete() }
+
+    private fun launchVideoRead(files: List<File>,block: suspend CoroutineScope.()->Unit): Job {
+        val leases=mutableListOf<()->Unit>()
+        try {
+            for(file in files.distinct()) leases.add(videoFileLeases.acquire(file))
+            return scope.launch(Dispatchers.IO,block=block).also { job ->
+                job.invokeOnCompletion { leases.forEach { it() } }
+            }
+        } catch(failure: Throwable) {
+            leases.forEach { it() }
+            throw failure
+        }
+    }
     private lateinit var floatingDockController: FloatingDockStateController
 
     private val TAG = "VeilFrame.VideoStudio"
     private var piiEngine: PiiNcnnEngine? = null
+    private val piiLock=Any()
 
-    private fun getOrInitPiiEngine(): PiiNcnnEngine? {
+    private fun getOrInitPiiEngine(): PiiNcnnEngine? = synchronized(piiLock) {
+        if(released) return@synchronized null
         if (piiEngine == null) {
             try {
                 piiEngine = PiiNcnnEngine(activity)
@@ -113,7 +133,7 @@ class VideoStudioController(
                 Log.w(TAG, "PiiNcnnEngine initialization failed: ${t.message}")
             }
         }
-        return piiEngine
+        piiEngine
     }
 
     fun initWorkspace() {
@@ -660,13 +680,13 @@ class VideoStudioController(
     }
 
     fun handleVideosSelected(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || released) return
         clear()
         loadVideos(uris, isAppend = false)
     }
 
     fun handleVideosAdded(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || released) return
         loadVideos(uris, isAppend = true)
     }
 
@@ -674,141 +694,63 @@ class VideoStudioController(
         val currentToken = loadToken.incrementAndGet()
         binding.playerBufferingBar.visibility = View.VISIBLE
 
-        if (!isAppend && uris.isNotEmpty()) {
-            val firstUri = uris.first()
-            scope.launch(Dispatchers.IO) {
-                try {
-                    val instantBmp: Bitmap? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                        activity.contentResolver.loadThumbnail(firstUri, android.util.Size(640, 480), null)
-                    } else null
-                    if (instantBmp != null && currentToken == loadToken.get()) {
-                        withContext(Dispatchers.Main) {
-                            binding.imgVidThumb.setImageBitmap(instantBmp)
-                            binding.imgVidPreview.setImageBitmap(instantBmp)
-                            binding.imgVidPreview.visibility = View.VISIBLE
-                        }
-                    }
-                } catch (_: Exception) {}
-            }
-        }
-
-        scope.launch(Dispatchers.IO) {
-            val newItems = mutableListOf<StudioVideoItem>()
-            for (uri in uris) {
-                val mimeType = activity.contentResolver.getType(uri) ?: ""
-                val displayName = getDisplayName(uri)
-                val ext = displayName.substringAfterLast('.', "").lowercase(Locale.US)
-                val supportedExts = setOf("mp4", "mov", "m4v", "webm", "mkv", "avi", "3gp", "flv", "ts", "wmv")
-                val isVideoMime = mimeType.startsWith("video/") || mimeType.contains("matroska") || mimeType == "application/octet-stream"
-
-                if (!supportedExts.contains(ext) && !isVideoMime && mimeType.isNotEmpty()) {
-                    continue
-                }
-
-                val size = queryFileSize(uri)
-                val cacheFile = File(activity.cacheDir, "studio_vid_${System.currentTimeMillis()}_$displayName")
-
-                var duration = 0L
-                var width = 0
-                var height = 0
-                var thumbFrame: Bitmap? = null
-
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(activity, uri)
-                    val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                    if (durStr != null) duration = durStr.toLong()
-                    val wStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                    if (wStr != null) width = wStr.toInt()
-                    val hStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    if (hStr != null) height = hStr.toInt()
-                    val rotStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-                    val rot = rotStr?.toIntOrNull() ?: 0
-                    if (rot == 90 || rot == 270) {
-                        val tmp = width
-                        width = height
-                        height = tmp
-                    }
-                    // This bitmap is only a studio thumbnail/preview. Decoding a full
-                    // 4K/8K frame can allocate tens or hundreds of MB unnecessarily.
-                    thumbFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 &&
-                        width > 0 && height > 0
-                    ) {
-                        val (targetWidth, targetHeight) = VideoThumbnailPolicy.fitWithin(width, height)
-                        runCatching {
-                            retriever.getScaledFrameAtTime(
-                                0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                                targetWidth, targetHeight
-                            )
-                        }.getOrNull()
-                    } else null
-                    // Retain a codec compatibility fallback for devices that cannot
-                    // supply a scaled thumbnail directly.
-                    if (thumbFrame == null) {
-                        thumbFrame = retriever.getFrameAtTime(
-                            0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-                        )
-                    }
-                } catch (e: Exception) {
-                    Log.w("VeilFrame.VideoStudio", "MediaMetadataRetriever error: ${e.message}")
-                } finally {
+        loadJob?.cancel()
+        loadJob=scope.launch(Dispatchers.IO) {
+            val newItems=mutableListOf<StudioVideoItem>()
+            var adopted=false
+            val cc=kotlin.coroutines.coroutineContext
+            try {
+                for(uri in uris) {
+                    cc.ensureActive()
+                    if(released || currentToken!=loadToken.get()) break
+                    var staged: File?=null
+                    var thumbnail: Bitmap?=null
                     try {
-                        retriever.release()
-                    } catch (_: Exception) {}
-                }
-
-                if (newItems.isEmpty() && !isAppend && thumbFrame != null && currentToken == loadToken.get()) {
-                    val initialThumb = thumbFrame
-                    withContext(Dispatchers.Main) {
-                        binding.imgVidThumb.setImageBitmap(initialThumb)
-                        binding.imgVidPreview.setImageBitmap(initialThumb)
-                        binding.imgVidPreview.visibility = View.VISIBLE
-                    }
-                }
-
-                // Asynchronously copy URI to cache file for background encoding needs
-                val copyJob = scope.launch(Dispatchers.IO) {
-                    try {
-                        if (!cacheFile.exists() || cacheFile.length() == 0L) {
-                            copyUriToFile(uri, cacheFile)
+                        val displayName=getDisplayName(uri)
+                        val ext=displayName.substringAfterLast('.', "").lowercase(Locale.US)
+                        val supported=setOf("mp4","mov","m4v","webm","mkv","avi","3gp","flv","ts","wmv")
+                        val mime=activity.contentResolver.getType(uri).orEmpty()
+                        if(ext !in supported && mime.isNotEmpty() && !mime.startsWith("video/") &&
+                            !mime.contains("matroska") && mime!="application/octet-stream") continue
+                        val file=VideoStudioIntake.stage(activity.cacheDir,displayName) {
+                            activity.contentResolver.openInputStream(uri)
                         }
-                    } catch (e: Exception) {
-                        Log.w("VeilFrame.VideoStudio", "Async copyUriToFile error: ${e.message}")
-                    }
+                        staged=file
+                        val retriever=MediaMetadataRetriever()
+                        try {
+                            // Inspect and preview the same private bytes that will be encoded.
+                            retriever.setDataSource(file.absolutePath)
+                            val duration=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                                ?.takeIf { it>0 } ?: error("Unreadable video duration")
+                            var width=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                                ?.takeIf { it>0 } ?: error("Unreadable video width")
+                            var height=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                                ?.takeIf { it>0 } ?: error("Unreadable video height")
+                            val rotation=retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                            if(rotation==90 || rotation==270) { val tmp=width;width=height;height=tmp }
+                            thumbnail=if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.O_MR1) {
+                                val (tw,th)=VideoThumbnailPolicy.fitWithin(width,height)
+                                runCatching { retriever.getScaledFrameAtTime(0L,
+                                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,tw,th) }.getOrNull()
+                            } else null
+                            if(thumbnail==null && width.toLong()*height<=2_100_000L)
+                                thumbnail=runCatching { retriever.getFrameAtTime(0L,MediaMetadataRetriever.OPTION_CLOSEST_SYNC) }.getOrNull()
+                            cc.ensureActive()
+                            val initial=VideoEditState().apply {
+                                reset(duration);originalWidth=width;originalHeight=height
+                            }
+                            newItems.add(StudioVideoItem(uri,file,displayName,file.length(),duration,width,height,thumbnail,initial))
+                            staged=null
+                            thumbnail=null
+                        } finally { retriever.release() }
+                    } catch(cancelled: CancellationException) { throw cancelled }
+                    catch(failure: Exception) { Log.w(TAG,"Video import failed",failure) }
+                    finally { thumbnail?.recycle();staged?.delete() }
                 }
-
-                if (duration <= 0L) duration = 1000L
-                if (width <= 0) width = 1280
-                if (height <= 0) height = 720
-
-                val initialItemEditState = VideoEditState()
-                initialItemEditState.reset(duration)
-                initialItemEditState.originalWidth = width
-                initialItemEditState.originalHeight = height
-
-                newItems.add(
-                    StudioVideoItem(
-                        uri = uri,
-                        file = cacheFile,
-                        displayName = displayName,
-                        originalBytes = size,
-                        durationMs = duration,
-                        width = width,
-                        height = height,
-                        thumbnailBitmap = thumbFrame,
-                        editState = initialItemEditState,
-                        copyJob = copyJob
-                    )
-                )
-            }
-
-            withContext(Dispatchers.Main) {
-                binding.playerBufferingBar.visibility = View.GONE
-                if (currentToken != loadToken.get()) {
-                    newItems.forEach { it.thumbnailBitmap?.recycle() }
-                    return@withContext
-                }
-
+                withContext(Dispatchers.Main) {
+                    if(released || currentToken!=loadToken.get() || activity.isFinishing || activity.isDestroyed)
+                        return@withContext
+                    binding.playerBufferingBar.visibility=View.GONE
                 if (newItems.isEmpty()) {
                     if (!isAppend && selectedMediaList.isEmpty()) {
                         MaterialAlertDialogBuilder(activity)
@@ -822,6 +764,8 @@ class VideoStudioController(
 
                 val previousSize = selectedMediaList.size
                 selectedMediaList.addAll(newItems)
+                ownedVideoFiles.addAll(newItems.map { it.file })
+                adopted=true
 
                 binding.layoutVidEmptyState.visibility = View.GONE
                 binding.layoutVidSelectedState.visibility = View.VISIBLE
@@ -859,17 +803,22 @@ class VideoStudioController(
                 binding.btnFloatingExecute.alpha = 1.0f
 
                 if (!isAppend || previousSize == 0) {
-                    selectMediaIndex(0)
+                    selectMediaIndexInternal(0,false)
                 } else {
                     selectMediaIndex(previousSize)
                 }
                 binding.btnVidExecute.text = "Compress"
+                }
+            } finally {
+                if(!adopted) newItems.forEach { it.thumbnailBitmap?.recycle();it.file.delete() }
             }
         }
     }
 
-    fun selectMediaIndex(index: Int) {
-        if (index !in selectedMediaList.indices) return
+    fun selectMediaIndex(index: Int)=selectMediaIndexInternal(index,true)
+
+    private fun selectMediaIndexInternal(index: Int,persistDraft: Boolean) {
+        if(released || index !in selectedMediaList.indices) return
         activeGeneration++
         reframeJob?.cancel()
         reframeJob = null
@@ -886,8 +835,7 @@ class VideoStudioController(
         videoRedactionJob = null
         lastResultFile = null
 
-        // Save current edits into currently selected item
-        currentItem?.editState?.copyFrom(editState)
+        VideoStudioIntake.persistDraft(currentItem?.editState,editState,persistDraft)
 
         currentMediaIndex = index
         val item = selectedMediaList[index]
@@ -915,11 +863,9 @@ class VideoStudioController(
         val baseName = item.displayName.substringBeforeLast('.')
         binding.etVidOutputFilename.setText("compressed_${baseName}.${outputConfig.format.lowercase(Locale.US)}")
 
-        if (item.thumbnailBitmap != null) {
-            binding.imgVidThumb.setImageBitmap(item.thumbnailBitmap)
-            binding.imgVidPreview.setImageBitmap(item.thumbnailBitmap)
-            binding.imgVidPreview.visibility = View.VISIBLE
-        }
+        binding.imgVidThumb.setImageBitmap(item.thumbnailBitmap)
+        binding.imgVidPreview.setImageBitmap(item.thumbnailBitmap)
+        binding.imgVidPreview.visibility=if(item.thumbnailBitmap!=null) View.VISIBLE else View.GONE
 
         binding.playerBufferingBar.visibility = View.VISIBLE
         playerController.onPreparedListener = { _, _, _ ->
@@ -930,7 +876,7 @@ class VideoStudioController(
             binding.playerBufferingBar.visibility = View.GONE
             Log.w("VeilFrame.VideoStudio", "MediaPlayer error: what=$what extra=$extra")
         }
-        playerController.setDataSource(item.uri)
+        playerController.setDataSource(Uri.fromFile(item.file))
 
         applyAspectRatioPreview()
         applyColorProfile(editState.colorProfile)
@@ -995,14 +941,18 @@ class VideoStudioController(
 
     fun removeCurrentItem() {
         if (selectedMediaList.isEmpty()) return
-        val item = selectedMediaList.removeAt(currentMediaIndex)
-        item.thumbnailBitmap?.recycle()
-        if (selectedMediaList.isEmpty()) {
-            clear()
-        } else {
-            currentMediaIndex = currentMediaIndex.coerceAtMost(selectedMediaList.size - 1)
-            selectMediaIndex(currentMediaIndex)
+        val item=selectedMediaList.removeAt(currentMediaIndex)
+        binding.imgVidThumb.setImageDrawable(null)
+        binding.imgVidPreview.setImageDrawable(null)
+        binding.layoutVidThumbStrip.removeAllViews()
+        if(selectedMediaList.isEmpty()) clear()
+        else {
+            currentMediaIndex=currentMediaIndex.coerceAtMost(selectedMediaList.lastIndex)
+            selectMediaIndexInternal(currentMediaIndex,false)
         }
+        item.thumbnailBitmap?.recycle()
+        // Retain prior comparison sources until workspace retirement; native
+        // readers hold their own lease even when a job reference is replaced.
     }
 
     fun applyAspectRatioPreview() {
@@ -1460,6 +1410,10 @@ class VideoStudioController(
     }
 
     fun release() {
+        released=true
+        activeGeneration++
+        loadToken.incrementAndGet()
+        loadJob?.cancel()
         reframeJob?.cancel()
         reframeJob = null
         stabilizationJob?.cancel()
@@ -1471,10 +1425,16 @@ class VideoStudioController(
         compressionJob?.cancel()
         compressionJob = null
         videoSessionRegistry.cancelAll()
-        try {
-            piiEngine?.close()
-            piiEngine = null
-        } catch (ignored: Throwable) {}
+        val engine=synchronized(piiLock) { piiEngine.also { piiEngine=null } }
+        if(engine!=null) CoroutineScope(Dispatchers.IO).launch { runCatching { engine.close() } }
+        playerController.clearMedia()
+        binding.imgVidThumb.setImageDrawable(null)
+        binding.imgVidPreview.setImageDrawable(null)
+        binding.layoutVidThumbStrip.removeAllViews()
+        selectedMediaList.forEach { it.thumbnailBitmap?.recycle() }
+        selectedMediaList.clear()
+        ownedVideoFiles.forEach(videoFileLeases::retire)
+        ownedVideoFiles.clear()
     }
 
     private fun trackEncodingSession(id: Long, ownerJob: Job) {
@@ -1501,13 +1461,18 @@ class VideoStudioController(
     }
 
     private fun executeCompression() {
-        val itemsToProcess = selectedMediaList.toList()
-        if (itemsToProcess.isEmpty()) return
-
-        val outDir = File(activity.cacheDir, "studio_output").apply { mkdirs() }
-        val ext = if (outputConfig.outputMode == VideoOutputMode.GIF) "gif" else outputConfig.format.lowercase(Locale.US)
-        val rawName = binding.etVidOutputFilename.text.toString().trim()
-        val base = rawName.substringBeforeLast('.', rawName).ifBlank { "compressed_video" }
+        if(released) return
+        currentItem?.editState?.copyFrom(editState)
+        val itemsToProcess=selectedMediaList.toList()
+        if(itemsToProcess.isEmpty()) return
+        val capturedEdits=itemsToProcess.map { it.editState.copy(eisConfig=it.editState.eisConfig.copy()) }
+        val config=outputConfig.copy()
+        val destination=safManager.videoDestinationUri
+        val outDir=File(activity.cacheDir,"studio_output/${java.util.UUID.randomUUID()}").apply { mkdirs() }
+        val ext=if(config.outputMode==VideoOutputMode.GIF) "gif" else config.format.lowercase(Locale.US)
+        require(ext.matches(Regex("[a-z0-9]{1,8}")))
+        val rawName=binding.etVidOutputFilename.text.toString().trim()
+        val base=VideoStudioIntake.safeStem(rawName.substringBeforeLast('.',rawName))
 
         if (outputConfig.codec.equals("copy", ignoreCase = true) && editState.hasVideoTransforms()) {
             Toast.makeText(activity, "Notice: Active transforms require re-encoding. Stream copy promoted to H.264.", Toast.LENGTH_SHORT).show()
@@ -1523,7 +1488,7 @@ class VideoStudioController(
         VideoStudioForegroundService.cancelHook = { cancelProcessing() }
         VideoStudioForegroundService.start(activity, "Compressing ${itemsToProcess.size} video(s)")
 
-        compressionJob = scope.launch(Dispatchers.IO) {
+        compressionJob = launchVideoRead(itemsToProcess.map { it.file }) {
             val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
             ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
             try {
@@ -1531,56 +1496,15 @@ class VideoStudioController(
                 var exportedCount = 0
                 val total = itemsToProcess.size
                 var lastSavedFile: File? = null
-                var lastProcessedTrimMs = editState.trimmedDurationMs
-                var totalOriginalBytes = 0L
-                var totalCompressedBytes = 0L
-                val destUri = safManager.videoDestinationUri
+                var lastProcessedTrimMs=capturedEdits.first().trimmedDurationMs
+                var totalOriginalBytes=0L
+                var totalCompressedBytes=0L
+                val destUri=destination
 
-                // Persist current editState back into currently active item
-                currentItem?.editState?.copyFrom(editState)
-
-                for ((idx, item) in itemsToProcess.withIndex()) {
-                    if (!isActive) break
-
-                    if (item.copyJob?.isActive == true) {
-                        item.copyJob?.join()
-                    }
-                    if (!item.file.exists() || item.file.length() == 0L) {
-                        copyUriToFile(item.uri, item.file)
-                    }
-
-                    val itemEditState = if (item == currentItem) {
-                        editState.copy()
-                    } else {
-                        item.editState.copy().apply {
-                            originalWidth = item.width
-                            originalHeight = item.height
-                            if (trimEndMs <= 0L || trimEndMs > item.durationMs) {
-                                trimEndMs = item.durationMs
-                            }
-                            if (durationMs <= 0L) {
-                                durationMs = item.durationMs
-                            }
-                            if (editState.scalePreset != "Original (No scaling)" && scalePreset == "Original (No scaling)") {
-                                scalePreset = editState.scalePreset
-                            }
-                            if (editState.speed != 1.0f && speed == 1.0f) {
-                                speed = editState.speed
-                            }
-                            if (editState.colorProfile != "Original" && colorProfile == "Original") {
-                                colorProfile = editState.colorProfile
-                            }
-                            if (editState.audioMode != AudioMode.KEEP && audioMode == AudioMode.KEEP) {
-                                audioMode = editState.audioMode
-                            }
-                            if (editState.isStabilized && !isStabilized) {
-                                isStabilized = true
-                                eisConfig = editState.eisConfig
-                                stabilizationMarginPercent = editState.stabilizationMarginPercent
-                            }
-                        }
-                    }
-
+                for((idx,item) in itemsToProcess.withIndex()) {
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
+                    val itemEditState=capturedEdits[idx]
                     val outFilename = if (total == 1) "$base.$ext" else "${base}_${idx + 1}.$ext"
                     val outFile = File(outDir, outFilename)
 
@@ -1594,7 +1518,7 @@ class VideoStudioController(
                         srcFile = item.file,
                         outFile = outFile,
                         editState = itemEditState,
-                        outputConfig = outputConfig,
+                        outputConfig = config,
                         onSessionId = { id -> trackEncodingSession(id, ownerJob) },
                         onProgressPhase = { phaseLabel, encMs, pct ->
                             val encSec = encMs / 1000.0
@@ -1612,6 +1536,8 @@ class VideoStudioController(
                         }
                     )
 
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    if(generation!=activeGeneration) { outFile.delete();throw CancellationException("Stale video export") }
                     if (result.success && outFile.exists() && outFile.length() > 0L) {
                         successCount++
                         lastSavedFile = outFile
@@ -1620,7 +1546,7 @@ class VideoStudioController(
                         totalCompressedBytes += outFile.length()
 
                         if (destUri != null) {
-                            val mime = when (outputConfig.format.uppercase()) {
+                            val mime = when (config.format.uppercase(Locale.US)) {
                                 "MKV" -> "video/x-matroska"
                                 "WEBM" -> "video/webm"
                                 "MOV" -> "video/quicktime"
@@ -1628,8 +1554,15 @@ class VideoStudioController(
                                 "GIF" -> "image/gif"
                                 else -> "video/mp4"
                             }
-                            val copied = safManager.copyFileToDocumentTree(outFile, destUri, mime)
-                            if (copied != null) exportedCount++
+                            val cc=kotlin.coroutines.coroutineContext
+                            try {
+                                safManager.copyVerifiedFileToDocumentTree(outFile,destUri,mime) {
+                                    cc.ensureActive()
+                                    if(generation!=activeGeneration) throw CancellationException("Stale video export")
+                                }
+                                exportedCount++
+                            } catch(cancelled: CancellationException) { throw cancelled }
+                            catch(failure: Exception) { Log.w(TAG,"Video destination verification failed",failure) }
                         }
                     } else {
                         withContext(Dispatchers.Main) {
@@ -1650,7 +1583,7 @@ class VideoStudioController(
                             lastSavedFile.absolutePath
                         )
                         lastResultFile = lastSavedFile
-                        binding.tvVidAfterStats.text = "${formatBytes(lastSavedFile.length())} • ${formatDuration(lastProcessedTrimMs)} • ${outputConfig.format}"
+                        binding.tvVidAfterStats.text = "${formatBytes(lastSavedFile.length())} • ${formatDuration(lastProcessedTrimMs)} • ${config.format}"
                         val ratio = if (totalOriginalBytes > 0) {
                             (100.0 - (totalCompressedBytes.toDouble() / totalOriginalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
                         } else 0
@@ -1658,8 +1591,8 @@ class VideoStudioController(
                         binding.tvVidActualStats.text = "Processed $successCount of $total videos • Exported $exportedCount • Saved $ratio%"
                         binding.layoutVidResultActions.visibility = View.VISIBLE
 
-                        val destMsg = if (safManager.videoDestinationUri != null) "\nSaved to: ${safManager.videoDestinationName}" else ""
-                        Toast.makeText(activity, "Successfully compressed $successCount video(s)! (-$ratio%)$destMsg", Toast.LENGTH_SHORT).show()
+                        val destMsg=if(destUri!=null) "\nVerified destination copies: $exportedCount of $total" else ""
+                        Toast.makeText(activity,"Compressed $successCount of $total video(s) (-$ratio%)$destMsg",Toast.LENGTH_LONG).show()
                         ExpressiveMotion.playJellyBounce(binding.btnVidExecute)
                         ExpressiveMotion.playJellyBounce(binding.btnFloatingExecute)
 
@@ -1687,8 +1620,11 @@ class VideoStudioController(
                         }
                     }
                 }
+            } catch(cancelled: CancellationException) {
+                if(generation==activeGeneration) VideoStudioForegroundService.stop(activity)
+                throw cancelled
             } catch (e: Exception) {
-                VideoStudioForegroundService.stop(activity)
+                if(generation==activeGeneration) VideoStudioForegroundService.stop(activity)
                 withContext(Dispatchers.Main) {
                     if (generation != activeGeneration) return@withContext
                     binding.layoutVidProgress.visibility = View.GONE
@@ -1720,6 +1656,7 @@ class VideoStudioController(
     }
 
     fun cancelProcessing() {
+        activeGeneration++
         VideoStudioForegroundService.stop(activity)
         compressionJob?.cancel()
         videoSessionRegistry.cancel(compressionJob)
@@ -1732,6 +1669,8 @@ class VideoStudioController(
     fun clear() {
         activeGeneration++
         loadToken.incrementAndGet()
+        loadJob?.cancel()
+        loadJob=null
         reframeJob?.cancel()
         reframeJob = null
         piiScanJob?.cancel()
@@ -1744,10 +1683,10 @@ class VideoStudioController(
         videoSessionRegistry.cancel(videoRedactionJob)
         videoRedactionJob = null
         videoSessionRegistry.cancelAll()
-        selectedMediaList.forEach {
-            it.copyJob?.cancel()
-            it.thumbnailBitmap?.recycle()
-        }
+        binding.imgVidThumb.setImageDrawable(null)
+        binding.imgVidPreview.setImageDrawable(null)
+        binding.layoutVidThumbStrip.removeAllViews()
+        selectedMediaList.forEach { it.thumbnailBitmap?.recycle() }
         selectedMediaList.clear()
         currentMediaIndex = 0
         lastResultFile = null
@@ -1759,12 +1698,10 @@ class VideoStudioController(
         binding.videoTextureView.scaleX = 1f
         binding.videoTextureView.scaleY = 1f
 
-        // Delete temporary cached studio video files
-        try {
-            activity.cacheDir.listFiles { _, name -> name.startsWith("studio_vid_") }?.forEach {
-                it.delete()
-            }
-        } catch (_: Exception) {}
+        // Only retire files admitted by this controller. Cancelled native
+        // readers release their own leases after completion, not on cancel().
+        ownedVideoFiles.forEach(videoFileLeases::retire)
+        ownedVideoFiles.clear()
 
         binding.layoutVidNavRow.visibility = View.GONE
         binding.scrollVidThumbnails.visibility = View.GONE
@@ -2386,12 +2323,9 @@ class VideoStudioController(
         binding.layoutVidProgress.visibility = View.VISIBLE
         binding.tvVidProgressStatus.text = "Analyzing subject trajectory for ${target.ratioLabel} Auto-Reframe…"
 
-        reframeJob = scope.launch(Dispatchers.IO) {
+        reframeJob = launchVideoRead(listOf(item.file)) {
             try {
-                if (item.copyJob?.isActive == true) item.copyJob?.join()
-                if (!item.file.exists() || item.file.length() == 0L) {
-                    copyUriToFile(item.uri, item.file)
-                }
+                check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
 
                 val retriever = MediaMetadataRetriever()
                 try {
@@ -2512,15 +2446,12 @@ class VideoStudioController(
 
         val tempStabilizedFile = File(activity.cacheDir, "vf_stabilized_${java.util.UUID.randomUUID()}.mp4")
 
-        stabilizationJob = scope.launch(Dispatchers.IO) {
+        stabilizationJob = launchVideoRead(listOf(item.file)) {
             var outputHandedToComparison = false
             val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
             ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
             try {
-                if (item.copyJob?.isActive == true) item.copyJob?.join()
-                if (!item.file.exists() || item.file.length() == 0L) {
-                    copyUriToFile(item.uri, item.file)
-                }
+                check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
 
                 val result = MediaProcessor.video.stabilizeVideoStandalone(
                     srcFile = item.file,
@@ -2556,9 +2487,15 @@ class VideoStudioController(
                                 } else {
                                 val updatedItem = item.copy(
                                     file = tempStabilizedFile,
-                                    originalBytes = tempStabilizedFile.length()
+                                    originalBytes = tempStabilizedFile.length(),
+                                    thumbnailBitmap=null
                                 )
+                                ownedVideoFiles.add(tempStabilizedFile)
                                 selectedMediaList[currentMediaIndex] = updatedItem
+                                binding.imgVidThumb.setImageDrawable(null)
+                                binding.imgVidPreview.setImageDrawable(null)
+                                binding.layoutVidThumbStrip.removeAllViews()
+                                item.thumbnailBitmap?.recycle()
                                 editState.isStabilized = true
                                 editState.isStabilizationBaked = true
                                 editState.eisConfig = config
@@ -2678,12 +2615,9 @@ class VideoStudioController(
             }
         )
 
-        piiScanJob = scope.launch(Dispatchers.IO) {
+        piiScanJob = launchVideoRead(listOf(item.file)) {
             try {
-                if (item.copyJob?.isActive == true) item.copyJob?.join()
-                if (!item.file.exists() || item.file.length() == 0L) {
-                    copyUriToFile(item.uri, item.file)
-                }
+                check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
 
                 MediaProcessor.video.requireSingleVideoTrack(item.file)
                 val retriever = MediaMetadataRetriever()
@@ -2893,14 +2827,12 @@ class VideoStudioController(
 
         val tempRedactedFile = File(activity.cacheDir, "vf_redacted_${java.util.UUID.randomUUID()}.mp4")
 
-        videoRedactionJob = scope.launch(Dispatchers.IO) {
+        videoRedactionJob = launchVideoRead(listOf(item.file)) {
             var outputHandedToWorkspace = false
             val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
             ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
             try {
-                if (!item.file.exists() || item.file.length() == 0L) {
-                    copyUriToFile(item.uri, item.file)
-                }
+                check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
 
                 val result = MediaProcessor.video.redactVideoStandalone(
                     srcFile = item.file,
@@ -2924,9 +2856,15 @@ class VideoStudioController(
                     if (result.success && tempRedactedFile.exists() && tempRedactedFile.length() > 0L) {
                         val updatedItem = item.copy(
                             file = tempRedactedFile,
-                            originalBytes = tempRedactedFile.length()
+                            originalBytes = tempRedactedFile.length(),
+                            thumbnailBitmap=null
                         )
+                        ownedVideoFiles.add(tempRedactedFile)
                         selectedMediaList[currentMediaIndex] = updatedItem
+                        binding.imgVidThumb.setImageDrawable(null)
+                        binding.imgVidPreview.setImageDrawable(null)
+                        binding.layoutVidThumbStrip.removeAllViews()
+                        item.thumbnailBitmap?.recycle()
                         outputHandedToWorkspace = true
                         editState.isPiiBaked = true
                         editState.piiRedactionFilter = null // Baked directly into preview & base video!
@@ -3087,32 +3025,6 @@ class VideoStudioController(
                 if (cursor.moveToFirst() && nameIndex != -1) cursor.getString(nameIndex) else "video.mp4"
             } ?: "video.mp4"
         } catch (_: Exception) { "video.mp4" }
-    }
-
-    private fun copyUriToFile(uri: Uri, target: File) {
-        val partFile = File(target.parentFile ?: activity.cacheDir, "${target.name}.part.${System.currentTimeMillis()}")
-        try {
-            activity.contentResolver.openInputStream(uri)?.use { inStream ->
-                FileOutputStream(partFile).use { outStream ->
-                    inStream.copyTo(outStream)
-                    outStream.flush()
-                    try {
-                        outStream.fd.sync()
-                    } catch (_: Exception) {}
-                }
-            }
-            if (partFile.exists() && partFile.length() > 0L) {
-                if (target.exists()) target.delete()
-                if (!partFile.renameTo(target)) {
-                    partFile.copyTo(target, overwrite = true)
-                    partFile.delete()
-                }
-            }
-        } finally {
-            if (partFile.exists()) {
-                partFile.delete()
-            }
-        }
     }
 
     private fun formatBytes(bytes: Long): String {

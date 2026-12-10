@@ -67,17 +67,30 @@ internal object MotionGalleryPublisher {
         }
     }
 
-    fun publishVideo(resolver: ContentResolver,file: File,checkpoint: ()->Unit): Uri {
-        check(file.isFile) { "Motion output unavailable" }
+    fun publishVideo(resolver: ContentResolver,file: File,checkpoint: ()->Unit): Uri =
+        publishMedia(resolver,file,"video/mp4",false,checkpoint)
+
+    fun publishImage(resolver: ContentResolver,file: File,mime: String,checkpoint: ()->Unit): Uri {
+        require(mime in setOf("image/png","image/jpeg","image/webp","image/bmp","image/tiff")) { "Unsupported gallery image MIME" }
+        return publishMedia(resolver,file,mime,true,checkpoint)
+    }
+
+    private fun publishMedia(resolver: ContentResolver,file: File,mime: String,image: Boolean,checkpoint: ()->Unit): Uri {
+        check(file.isFile) { "Media output unavailable" }
         val modern=Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q
-        val collection=if(modern) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val collection=if(image) {
+            if(modern) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        } else {
+            if(modern) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
         val values=ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME,file.name)
-            put(MediaStore.Video.Media.MIME_TYPE,"video/mp4")
+            put(MediaStore.MediaColumns.DISPLAY_NAME,file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE,mime)
             if(modern) {
-                put(MediaStore.Video.Media.RELATIVE_PATH,"${Environment.DIRECTORY_MOVIES}/VeilFrame")
-                put(MediaStore.Video.Media.IS_PENDING,1)
+                put(MediaStore.MediaColumns.RELATIVE_PATH,(if(image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES)+"/VeilFrame")
+                put(MediaStore.MediaColumns.IS_PENDING,1)
             }
         }
         return publish(file.length(),{ file.inputStream() },object: Sink<Uri> {
@@ -86,7 +99,7 @@ internal object MotionGalleryPublisher {
             override fun reopen(target: Uri)=resolver.openInputStream(target)
             override fun commit(target: Uri): Boolean {
                 if(!modern) return true
-                val ready=ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING,0) }
+                val ready=ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING,0) }
                 return resolver.update(target,ready,null,null)==1
             }
             override fun rollback(target: Uri) {

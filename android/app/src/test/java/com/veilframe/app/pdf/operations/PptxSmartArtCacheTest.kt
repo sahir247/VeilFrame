@@ -90,6 +90,21 @@ class PptxSmartArtCacheTest {
         assertTrue(boxes[1].x<boxes[2].x)
         assertEquals(boxes[0].width,boxes[2].width,0.001)
         assertEquals(3,org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document).sld.cSld.spTree.sizeOfSpArray())
+        val recursive=layout.cloneNode(true) as org.w3c.dom.Document
+        val loops=recursive.getElementsByTagNameNS(dgm,"forEach")
+        val outer=loops.item(0) as org.w3c.dom.Element
+        outer.setAttribute("name","recursiveChildren")
+        val inner=loops.item(1) as org.w3c.dom.Element
+        inner.removeAttribute("axis");inner.removeAttribute("ptType")
+        while(inner.firstChild!=null) inner.removeChild(inner.firstChild)
+        inner.setAttribute("ref","recursiveChildren")
+        val recursiveResult=PptxSmartArtLayout.reconstruct(data,recursive,quick,colors,frame)
+        val texts=recursiveResult.getElementsByTagNameNS(a,"t")
+        assertEquals(listOf("Manager","First","Second"),(0 until texts.length).map { texts.item(it).textContent })
+        inner.setAttribute("ref","missing")
+        assertThrows(java.io.IOException::class.java) {
+            PptxSmartArtLayout.reconstruct(data,recursive,quick,colors,frame)
+        }
         // A disconnected/cyclic connection must not produce partial cards.
         val connections=data.getElementsByTagNameNS(dgm,"cxn")
         (connections.item(0) as org.w3c.dom.Element).setAttribute("srcId","b")

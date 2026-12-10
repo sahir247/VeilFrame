@@ -1576,45 +1576,9 @@ class DocumentScannerController(
 
     private suspend fun saveImageToMediaStore(context: android.content.Context, file: File, mimeType: String): Uri? {
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return null
-                var published = false
-                try {
-                    val sink = context.contentResolver.openOutputStream(uri)
-                        ?: throw java.io.IOException("Cannot open image destination")
-                    sink.use { out ->
-                        file.inputStream().use { input ->
-                            val buffer = ByteArray(64 * 1024)
-                            while (true) {
-                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                out.write(buffer, 0, n)
-                            }
-                        }
-                    }
-                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                    cv.clear()
-                    cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    check(context.contentResolver.update(uri, cv, null, null) == 1) { "Image publication failed" }
-                    published = true
-                    uri
-                } finally {
-                    if (!published) runCatching { context.contentResolver.delete(uri, null, null) }
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                check(dir.isDirectory || dir.mkdirs())
-                val dest = File(dir, file.name)
-                try { file.copyTo(dest, overwrite = false); Uri.fromFile(dest) }
-                catch (failure: Exception) { if (failure !is kotlin.io.FileAlreadyExistsException) dest.delete(); throw failure }
+            val cc=kotlin.coroutines.currentCoroutineContext()
+            com.veilframe.app.media.MotionGalleryPublisher.publishImage(context.contentResolver,file,mimeType) {
+                cc.ensureActive()
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled

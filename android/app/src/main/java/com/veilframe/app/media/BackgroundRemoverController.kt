@@ -84,7 +84,7 @@ class BackgroundRemoverController(
 ) : com.veilframe.app.navigation.ToolWorkStateContract {
     private var processingJob: Job? = null
     private var sourceLoadJob: Job? = null
-    private var sourceGeneration = 0L
+    @Volatile private var sourceGeneration = 0L
 
     private fun invalidateSourceLoad() {
         sourceGeneration++
@@ -1538,7 +1538,8 @@ class BackgroundRemoverController(
             val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
             val ext = if (isJpg) "jpg" else "png"
             val mimeType = if (isJpg) "image/jpeg" else "image/png"
-            val outFile = File(exportDir, "${exportBaseName}_BGREMOVED_${System.currentTimeMillis()}.$ext")
+            val safeName=VideoStudioIntake.safeStem(exportBaseName)
+            val outFile=File.createTempFile("${safeName}_BGREMOVED_",".$ext",exportDir)
 
             val finalExportBmp = if (isJpg) {
                 val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
@@ -1573,7 +1574,6 @@ class BackgroundRemoverController(
             var savedToGallery = false
             var encodedSuccessfully = false
             var saveErrorMessage: String? = null
-            var galleryUri: Uri? = null
             try {
                 FileOutputStream(outFile).buffered().use { output ->
                     val encoded = if (isJpg) {
@@ -1585,35 +1585,16 @@ class BackgroundRemoverController(
                 }
                 encodedSuccessfully = true
 
-                // MediaStore gallery save
-                val resolver = activity.contentResolver
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val cc=kotlin.coroutines.coroutineContext
+                MotionGalleryPublisher.publishImage(activity.contentResolver,outFile,mimeType) {
+                    cc.ensureActive()
+                    if(capturedGeneration!=sourceGeneration) throw kotlinx.coroutines.CancellationException("Stale cutout export")
                 }
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, outFile.name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
-                }
-                val savedUri = resolver.insert(collection, values)
-                    ?: throw java.io.IOException("MediaStore insert refused")
-                galleryUri = savedUri
-                resolver.openOutputStream(savedUri)?.use { out ->
-                    outFile.inputStream().buffered().use { inp -> inp.copyTo(out, 64 * 1024) }
-                } ?: throw java.io.IOException("openOutputStream returned null")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    check(resolver.update(savedUri, values, null, null) > 0) { "Could not publish gallery image" }
-                }
-                savedToGallery = true
+                savedToGallery=true
+            } catch(cancelled: kotlinx.coroutines.CancellationException) {
+                outFile.delete()
+                throw cancelled
             } catch (e: Exception) {
-                galleryUri?.let { runCatching { activity.contentResolver.delete(it, null, null) } }
                 if (!encodedSuccessfully) outFile.delete()
                 Log.e(TAG, "Gallery save failed, falling back to SAF", e)
                 saveErrorMessage = e.message
