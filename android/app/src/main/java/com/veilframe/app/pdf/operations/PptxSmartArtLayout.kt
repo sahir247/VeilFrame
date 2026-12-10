@@ -181,7 +181,8 @@ internal object PptxSmartArtLayout {
     private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
         val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0)
 
-    private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean): Item {
+    private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean,
+        rootMapped: Boolean=false): Item {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst"))
         empty(one(node,"ruleLst"));empty(one(node,"constrLst"))
         val alg=one(node,"alg")
@@ -190,7 +191,11 @@ internal object PptxSmartArtLayout {
         empty(alg)
         val pres=one(node,"presOf")
         val axis=attr(pres,"axis")
-        if(axis !in (if(composite) setOf(null,"self") else setOf("self")) ||
+        if(rootMapped) {
+            if(axis!="ch" || attr(pres,"ptType")!="node" || attr(pres,"cnt")!="1" ||
+                attr(pres,"step") !in setOf(null,"1") || attr(pres,"hideLastTrans")!=null)
+                fail("unsupported root composite point mapping")
+        } else if(axis !in (if(composite) setOf(null,"self") else setOf("self")) ||
             attr(pres,"ptType") !in setOf(null,"node","all") ||
             listOf("st","cnt","step","hideLastTrans").any { attr(pres,it)!=null }) fail("unsupported presentation mapping")
         empty(pres)
@@ -202,16 +207,14 @@ internal object PptxSmartArtLayout {
         val hidden=attr(shape,"hideGeom") in setOf("1","true")
         if(attr(shape,"hideGeom") !in setOf(null,"0","false","1","true") ||
             hidden && (!composite || type!="tx" || kind!="rect")) fail("unsupported hidden geometry")
-        if(composite && type=="tx" && axis!="self") fail("text leaf has no self mapping")
-        return Item(if(axis=="self") point else null,box,kind,attr(node,"styleLbl") ?: "node1",
+        if(composite && type=="tx" && axis!="self" && !rootMapped) fail("text leaf has no self mapping")
+        return Item(if(axis=="self" || rootMapped) point else null,box,kind,attr(node,"styleLbl") ?: "node1",
             hidden,!composite || type=="tx",index)
     }
 
     /** Composite layout nodes are local coordinate systems; child
      * constraints refer to the parent frame or a named sibling. */
-    private fun expandComposite(node: Element,point: Element,box: Box,index: Int,depth: Int,
-        output: MutableList<Item>) {
-        require(depth in 1..8 && output.size<1024) { "SmartArt composite expansion budget exceeded" }
+    private fun compositeSlots(node: Element,box: Box): List<Pair<Element,Box>> {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode"))
         empty(one(node,"ruleLst"));empty(one(node,"presOf"));empty(one(node,"shape"))
         if(attr(one(node,"shape"),"type")!=null || attr(one(node,"presOf"),"axis")!=null)
@@ -245,9 +248,16 @@ internal object PptxSmartArtLayout {
                 if(source==null) absoluteLength(requireNotNull(value)) else 0.0)
         }
         val positions=PptxSmartArtConstraints.solve(box.w,box.h,names,equations)
-        for((i,child) in nodes.withIndex()) {
+        return nodes.mapIndexed { i,child ->
             val local=positions.getValue(names[i])
-            val placed=local.copy(x=box.x+local.x,y=box.y+local.y)
+            child to local.copy(x=box.x+local.x,y=box.y+local.y)
+        }
+    }
+
+    private fun expandComposite(node: Element,point: Element,box: Box,index: Int,depth: Int,
+        output: MutableList<Item>) {
+        require(depth in 1..8 && output.size<1024) { "SmartArt composite expansion budget exceeded" }
+        for((child,placed) in compositeSlots(node,box)) {
             if(attr(one(child,"alg"),"type")=="composite")
                 expandComposite(child,point,placed,index,depth+1,output)
             else {
@@ -255,6 +265,36 @@ internal object PptxSmartArtLayout {
                 output.add(leafItem(child,point,placed,index,true))
             }
         }
+    }
+
+    /** Root context starts at the document point. Direct named composite
+     * slots may explicitly map one ordered child (one-based st, cnt=1).
+     * Unmapped decoration slots paint geometry only. No guessed mapping. */
+    private fun rootCompositeItems(dm: Element,node: Element,frame: PptxShapeTransform.Rect): List<Item> {
+        val points=flatPoints(dm)
+        val items=mutableListOf<Item>()
+        for((child,box) in compositeSlots(node,Box(0.0,0.0,frame.width,frame.height))) {
+            if(items.size>=1024) fail("root composite shape budget exceeded")
+            val pres=one(child,"presOf")
+            val axis=attr(pres,"axis")
+            if(axis==null) {
+                if(attr(one(child,"alg"),"type")!="sp" ||
+                    listOf("st","cnt","step","ptType","hideLastTrans").any { attr(pres,it)!=null })
+                    fail("unsupported unmapped root composite slot")
+                items.add(leafItem(child,null,box,0,true))
+            } else {
+                val raw=attr(pres,"st")
+                val start=if(raw==null) 1 else raw.toIntOrNull() ?: fail("invalid root composite start")
+                val point=points.getOrNull(start-1) ?: fail("root composite mapping outside child data")
+                items.add(leafItem(child,point,box,start-1,true,rootMapped=true))
+            }
+        }
+        for(point in points) {
+            if(items.none { it.point===point } ||
+                one(point,"t")!=null && items.count { it.point===point && it.paintText }!=1)
+                fail("root composite point mapping is missing or ambiguous")
+        }
+        return items
     }
 
     private data class HierarchyPoint(val data: Element,val leaf: Element)
@@ -386,6 +426,32 @@ internal object PptxSmartArtLayout {
         return result
     }
 
+    private fun flatPoints(dm: Element): List<Element> {
+        val pts=children(one(dm,"ptLst"))
+        if(pts.any { it.namespaceURI!=D || it.localName!="pt" }) fail("unsupported data point")
+        val byId=pts.associateBy { identity(it,"modelId") }
+        if(byId.size!=pts.size) fail("duplicate point identity")
+        val doc=pts.singleOrNull { attr(it,"type")=="doc" } ?: fail("missing document point")
+        val docId=identity(doc,"modelId")
+        val content=pts.filter { attr(it,"type") in setOf(null,"node") }
+        if(pts.any { attr(it,"type")=="asst" }) fail("unsupported assistant point in flat layout")
+        if(content.size !in 1..256) fail("unsupported content count")
+        val edges=children(one(dm,"cxnLst"))
+        val childEdges=edges.filter { attr(it,"type") in setOf(null,"parOf") }
+        if(childEdges.any { attr(it,"srcId")!=docId }) fail("nested content requires another algorithm")
+        val ordered=childEdges.map {
+            val id=identity(it,"destId")
+            val point=byId[id] ?: fail("unknown child")
+            if(point !in content) fail("noncontent child")
+            val order=attr(it,"srcOrd")?.toIntOrNull() ?: fail("missing child order")
+            require(order>=0)
+            order to point
+        }.sortedBy { it.first }
+        if(ordered.size!=content.size || ordered.map { it.first }.distinct().size!=ordered.size ||
+            ordered.map { it.second }.distinct().size!=ordered.size) fail("ambiguous or disconnected data")
+        return ordered.map { it.second }
+    }
+
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
         frame: PptxShapeTransform.Rect): Document {
         val dm=root(data,"dataModel")
@@ -395,6 +461,8 @@ internal object PptxSmartArtLayout {
         val node=one(lo,"layoutNode") ?: fail("missing layout node")
         if(attr(one(node,"alg"),"type")=="hierChild")
             return render(hierarchyItems(dm,node,frame),qs,cs)
+        if(attr(one(node,"alg"),"type")=="composite")
+            return render(rootCompositeItems(dm,node,frame),qs,cs)
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","forEach","varLst"))
         empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"ruleLst"));empty(one(node,"varLst"))
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
@@ -458,27 +526,7 @@ internal object PptxSmartArtLayout {
                 require(gap.isFinite() && gap>=0)
             } else fail("unsupported constraint "+type)
         }
-        val pts=children(one(dm,"ptLst"))
-        if(pts.any { it.namespaceURI!=D || it.localName!="pt" }) fail("unsupported data point")
-        val byId=pts.associateBy { identity(it,"modelId") }
-        if(byId.size!=pts.size) fail("duplicate point identity")
-        val doc=pts.singleOrNull { attr(it,"type")=="doc" } ?: fail("missing document point")
-        val docId=identity(doc,"modelId")
-        val content=pts.filter { attr(it,"type") in setOf(null,"node") }
-        if(content.size !in 1..256) fail("unsupported content count")
-        val edges=children(one(dm,"cxnLst"))
-        val childEdges=edges.filter { attr(it,"type") in setOf(null,"parOf") }
-        if(childEdges.any { attr(it,"srcId")!=docId }) fail("nested content requires another algorithm")
-        val ordered=childEdges.map {
-            val id=identity(it,"destId")
-            val point=byId[id] ?: fail("unknown child")
-            if(point !in content) fail("noncontent child")
-            val order=attr(it,"srcOrd")?.toIntOrNull() ?: fail("missing child order")
-            require(order>=0)
-            order to point
-        }.sortedBy { it.first }
-        if(ordered.size!=content.size || ordered.map { it.first }.distinct().size!=ordered.size ||
-            ordered.map { it.second }.distinct().size!=ordered.size) fail("ambiguous or disconnected data")
+        val ordered=flatPoints(dm)
         val boxes=when(algorithm) {
             "cycle" -> cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
                 angleParam("stAng",0.0),angleParam("spanAng",360.0))
@@ -498,13 +546,13 @@ internal object PptxSmartArtLayout {
 
         val items=mutableListOf<Item>()
         for((i,entry) in ordered.withIndex()) {
-            if(composite) expandComposite(leaf,entry.second,boxes[i],i,1,items)
-            else items.add(leafItem(leaf,entry.second,boxes[i],i,false))
+            if(composite) expandComposite(leaf,entry,boxes[i],i,1,items)
+            else items.add(leafItem(leaf,entry,boxes[i],i,false))
         }
         // A composite card may have separate shape and text slots, but
         // must not silently drop or duplicate the source content.
         if(composite) for(entry in ordered) {
-            if(one(entry.second,"t")!=null && items.count { it.point===entry.second && it.paintText }!=1)
+            if(one(entry,"t")!=null && items.count { it.point===entry && it.paintText }!=1)
                 fail("composite text mapping is missing or ambiguous")
         }
         return render(items,qs,cs)
