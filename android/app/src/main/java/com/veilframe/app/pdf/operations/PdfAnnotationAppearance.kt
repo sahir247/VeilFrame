@@ -144,6 +144,18 @@ internal object PdfAnnotationAppearance {
             if(rd!=null && (rd.any { it<0 } || rd[0]+rd[2]>=rect.width || rd[1]+rd[3]>=rect.height))
                 reject("Invalid annotation rectangle differences")
             if(stroke && (width>=rect.width || width>=rect.height)) reject("Annotation border exceeds rectangle")
+            if(subtype=="Square" && border!=null) {
+                val rx=number(border.getObject(0),"horizontal corner radius")
+                val ry=number(border.getObject(1),"vertical corner radius")
+                if(rx>0f || ry>0f) {
+                    // Only the unambiguous legacy rounded rectangle contract is admitted.
+                    val inset=if(stroke) width/2f else 0f
+                    if(rx<=0f || ry<=0f || bs!=null || effect!=null || rd!=null ||
+                        rx>(rect.width-2*inset)/2f || ry>(rect.height-2*inset)/2f ||
+                        border.size()==4 && (!stroke || width<=0f))
+                        reject("Unsupported rounded square border geometry")
+                }
+            }
         } else {
             if(!stroke || width<=0) reject("Missing annotation stroke")
             when(subtype) {
@@ -206,6 +218,12 @@ internal object PdfAnnotationAppearance {
             "FreeText" -> PdfPlainFreeTextAppearance.generate(document,annotation)
             "Highlight" -> generateHighlight(document,annotation)
             "Stamp" -> PdfStandardStampAppearance.generate(document,annotation)
+            "Square" -> {
+                val border=array(d,"Border")
+                if(border!=null && number(border.getObject(0),"horizontal corner radius")>0f)
+                    generateRoundedSquare(document,annotation,border)
+                else annotation.constructAppearances(document)
+            }
             "Line" -> {
                 // The upstream handler accounts for arrows and leaders but
                 // does not pad for displaced caption text. Expand the source
@@ -238,6 +256,69 @@ internal object PdfAnnotationAppearance {
                 reject("Line caption missing from generated appearance")
         }
         return appearance
+    }
+
+    /** Explicit native vector appearance for the validated legacy rounded square.
+     * Radii describe the path inside the stroke inset; no cloudy or /RD mixing. */
+    private fun generateRoundedSquare(document: PDDocument,annotation: PDAnnotation,border: COSArray) {
+        val d=annotation.cosObject
+        val rect=bounds(annotation.rectangle)
+        val width=number(border.getObject(2),"border width")
+        val stroke=color(d,"C") && width>0f
+        val fill=color(d,"IC")
+        val inset=if(stroke) width/2f else 0f
+        val x=inset;val y=inset;val r=rect.width-inset;val t=rect.height-inset
+        val rx=number(border.getObject(0),"horizontal corner radius")
+        val ry=number(border.getObject(1),"vertical corner radius")
+        val k=0.55228475f
+        val appearance=PDAppearanceStream(document).apply {
+            resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+            bBox=PDRectangle(rect.width,rect.height)
+        }
+        com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(appearance,true).use { cs ->
+            val opacity=scalar(d,"CA",1f,0f,1f)
+            cs.setGraphicsStateParameters(com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply {
+                setAlphaSourceFlag(false)
+                setStrokingAlphaConstant(opacity)
+                setNonStrokingAlphaConstant(opacity)
+            })
+            if(stroke) {
+                cs.setStrokingColor(annotation.color ?: reject("Missing rounded square stroke"))
+                cs.setLineWidth(width)
+                if(border.size()==4) {
+                    val dash=border.getObject(3) as? COSArray ?: reject("Invalid rounded square dash")
+                    cs.setLineDashPattern(numbers(dash,1,64).toFloatArray(),0f)
+                }
+            }
+            if(fill) {
+                val values=numbers(array(d,"IC") ?: reject("Missing rounded square fill"),1,4)
+                when(values.size) {
+                    1 -> cs.setNonStrokingColor(values[0])
+                    3 -> cs.setNonStrokingColor(values[0],values[1],values[2])
+                    4 -> cs.setNonStrokingColor(values[0],values[1],values[2],values[3])
+                    else -> reject("Invalid rounded square fill")
+                }
+            }
+            cs.moveTo(x+rx,y)
+            cs.lineTo(r-rx,y)
+            cs.curveTo(r-rx+k*rx,y,r,y+ry-k*ry,r,y+ry)
+            cs.lineTo(r,t-ry)
+            cs.curveTo(r,t-ry+k*ry,r-rx+k*rx,t,r-rx,t)
+            cs.lineTo(x+rx,t)
+            cs.curveTo(x+rx-k*rx,t,x,t-ry+k*ry,x,t-ry)
+            cs.lineTo(x,y+ry)
+            cs.curveTo(x,y+ry-k*ry,x+rx-k*rx,y,x+rx,y)
+            cs.closePath()
+            when {
+                stroke && fill -> cs.fillAndStroke()
+                fill -> cs.fill()
+                stroke -> cs.stroke()
+                else -> reject("Rounded square contains no visible paint")
+            }
+        }
+        annotation.appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
+            setNormalAppearance(appearance)
+        }
     }
 
     /** Paint the union of the validated quads once, with a single alpha and

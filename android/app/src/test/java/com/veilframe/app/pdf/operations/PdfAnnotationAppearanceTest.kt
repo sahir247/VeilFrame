@@ -363,6 +363,64 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun legacyRoundedSquareUsesNativeCurvesAndPreservesDashAfterFlatten() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("Square").apply {
+                cosObject.setItem(key("Border"),floats(12f,8f,2f).apply { add(floats(4f,2f)) })
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            assertEquals(110f,ap.bBox.width,0f)
+            assertEquals(60f,ap.bBox.height,0f)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertEquals(4,ops.count { it=="c" })
+            assertEquals(1,ops.count { it=="B" })
+            assertEquals(1,ops.count { it=="d" })
+            val state=ap.resources.getExtGState(ap.resources.extGStateNames.single())
+            assertEquals(0.8f,state.strokingAlphaConstant,0.001f)
+            assertEquals(0.8f,state.nonStrokingAlphaConstant,0.001f)
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                val p=saved.getPage(0)
+                assertTrue(p.annotations.isEmpty())
+                val form=p.resources.getXObject(p.resources.xObjectNames.single()) as
+                    com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+                val reopened=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(form)
+                reopened.parse()
+                assertEquals(4,reopened.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>()
+                    .count { it.name=="c" })
+            }
+        }
+    }
+
+    @Test fun roundedSquareRejectsAmbiguousAndOverflowingGeometry() {
+        PDDocument().use { doc ->
+            for(border in listOf(floats(12f,0f,2f),floats(55f,8f,2f),floats(12f,30f,2f))) {
+                val a=annotation("Square").apply { cosObject.setItem(key("Border"),border) }
+                assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,a) }
+                assertNull(a.normalAppearanceStream)
+            }
+            val ambiguous=annotation("Square").apply {
+                cosObject.setItem(key("Border"),floats(12f,8f,2f))
+                cosObject.setItem(key("RD"),floats(1f,1f,1f,1f))
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,ambiguous) }
+            val fillOnly=annotation("Square").apply {
+                cosObject.setItem(key("Border"),floats(12f,8f,0f))
+            }
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(PdfAnnotationAppearance.resolve(doc,fillOnly))
+            parser.parse()
+            val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertEquals(4,ops.count { it=="c" })
+            assertTrue(ops.contains("f"))
+            assertFalse(ops.contains("B"))
+        }
+    }
+
     @Test fun cloudySquareCircleAndPlainCalloutGeneratePaint() {
         PDDocument().use { doc ->
             for(kind in listOf("Square","Circle")) {
