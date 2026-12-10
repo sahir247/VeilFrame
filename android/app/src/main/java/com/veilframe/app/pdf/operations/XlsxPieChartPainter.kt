@@ -50,25 +50,27 @@ internal object XlsxPieChartPainter {
             Ring(s,hole+i*width,hole+(i+1)*width,shares(s.values),explosions(s))
         }
     }
-    fun drawChart(stream: PDPageContentStream,chart: XlsxCachedChart,cx: Float,cy: Float,radius: Float,checkpoint: ()->Unit) {
+    fun drawChart(stream: PDPageContentStream,chart: XlsxCachedChart,cx: Float,cy: Float,radius: Float,checkpoint: ()->Unit,
+        document: com.tom_roush.pdfbox.pdmodel.PDDocument?=null) {
         for(ring in rings(chart,radius)) {
             val colors=ring.shares.indices.map { SharedChartInk.pointInk(ring.series,it,palette[it]) }
             val outlines=ring.shares.indices.map { SharedChartInk.pointStroke(ring.series,it) }
             drawStyled(stream,ring.shares,cx,cy,ring.outer,checkpoint,colors,outlines,
-                chart.firstSliceAngle,explosions=ring.explosions,absoluteInner=ring.inner)
+                chart.firstSliceAngle,explosions=ring.explosions,absoluteInner=ring.inner,document=document)
         }
     }
 
     fun drawStyled(stream: PDPageContentStream,shares: List<Double>,cx: Float,cy: Float,radius: Float,checkpoint: ()->Unit,
         colors: List<XlsxCachedChart.Ink?>,outlines: List<XlsxCachedChart.Stroke?>,firstSliceAngle: Int,
-        hole: Int=0,explosions: List<Int> = List(shares.size) { 0 },absoluteInner: Float?=null) {
+        hole: Int=0,explosions: List<Int> = List(shares.size) { 0 },absoluteInner: Float?=null,
+        document: com.tom_roush.pdfbox.pdmodel.PDDocument?=null) {
         require(radius.isFinite() && radius>0f && colors.size==shares.size && outlines.size==shares.size && firstSliceAngle in 0..360)
         require(hole==0 || hole in 10..90)
         require(explosions.size==shares.size)
         val r=if(absoluteInner==null) fittedRadius(radius,explosions) else radius
         val inner=absoluteInner ?: r*hole/100f
         require(inner.isFinite() && inner>=0f && inner<r && explosions.all { it in 0..400 })
-        val painter=PdfChartPaint(stream)
+        val painter=PdfChartPaint(stream,document)
         var angle = Math.PI/2-Math.toRadians(firstSliceAngle.toDouble())
         for ((index,share) in shares.withIndex()) {
             checkpoint()

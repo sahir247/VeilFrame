@@ -105,7 +105,8 @@ internal object SharedChartInk {
         return XlsxCachedChart.Ink(argb and 0xffffff,alpha)
     }
 
-    fun stroke(n: Node?,theme: Map<String,Int>,inherited: XlsxCachedChart.Stroke?=null): XlsxCachedChart.Stroke? {
+    fun stroke(n: Node?,theme: Map<String,Int>,inherited: XlsxCachedChart.Stroke?=null,
+        allowGradient: Boolean=false): XlsxCachedChart.Stroke? {
         val ln=one(n,"ln") ?: return null
         require(ln.getAttribute("cmpd") in setOf("","sng") && ln.getAttribute("algn") in setOf("","ctr"))
         require(listOf("headEnd","tailEnd").all { one(ln,it)?.getAttribute("type") in setOf(null,"","none") })
@@ -141,8 +142,8 @@ internal object SharedChartInk {
                 ?: inherited?.takeIf { it.join=="miter" }?.miterLimit ?: 8f
         } else 8f
         require(limit.isFinite() && limit in 1f..100f) { "Invalid chart miter limit" }
-        val strokeInk=fill(ln,theme) ?: inherited?.ink
-        require(strokeInk?.gradient==null) { "Gradient chart strokes unsupported" }
+        val strokeInk=fill(ln,theme,allowGradient) ?: inherited?.ink
+        require(allowGradient || strokeInk?.gradient==null) { "Gradient vector PDF chart strokes unsupported" }
         return XlsxCachedChart.Stroke(strokeInk,width ?: inherited?.widthPt,ratios,cap,join,limit)
     }
 

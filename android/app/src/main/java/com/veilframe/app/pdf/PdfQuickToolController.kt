@@ -1399,44 +1399,36 @@ class PdfQuickToolController(
             val sourceName = primaryDocName
             launchTransient {
                 val exportName = "${sourceName.removeSuffix(".pdf")}_sanitized.pdf"
-                val file = File.createTempFile("metadata_clean_", ".pdf", activity.cacheDir)
-                var handedOff = false
                 try {
-                    val res = file.outputStream().buffered().use { output ->
-                        metadataManager.removeMetadata(activity, uri, output)
-                    }
-                    kotlin.coroutines.coroutineContext.ensureActive()
-                    val legacyBytes = if (res.isSuccess && file.length() > 0L &&
-                        onSaveFileFromDiskRequest == null) PdfQuickExportStage.legacyBytes(file) else null
-                    withContext(Dispatchers.Main) {
-                        if (generation == selectionGeneration && selectedUris.firstOrNull() == uri &&
-                            activeMode == QuickMode.METADATA
-                        ) {
-                            if (res.isSuccess && file.length() > 0L) {
-                                val diskSave = onSaveFileFromDiskRequest
-                                if (diskSave != null) {
-                                    diskSave(file, exportName)
-                                    handedOff = true
-                                } else {
-                                    onSaveFileRequest(requireNotNull(legacyBytes), exportName)
-                                }
-                                markExportPending()
-                            } else {
-                                Toast.makeText(activity, "Failed to remove PDF metadata", Toast.LENGTH_SHORT).show()
+                    PdfQuickExportStage.generateOwnedResult(activity.cacheDir,
+                        generate={ output -> metadataManager.removeMetadata(activity,uri,output) },
+                        successful={ it.isSuccess }
+                    ) { _,complete,file,handoff ->
+                        val legacyBytes=if(complete && onSaveFileFromDiskRequest==null)
+                            PdfQuickExportStage.legacyBytes(file) else null
+                        withContext(Dispatchers.Main) {
+                            if(generation!=selectionGeneration || selectedUris.firstOrNull()!=uri ||
+                                activeMode!=QuickMode.METADATA) return@withContext
+                            if(!complete) {
+                                Toast.makeText(activity,"Failed to remove PDF metadata",Toast.LENGTH_SHORT).show()
+                                return@withContext
                             }
+                            val diskSave=onSaveFileFromDiskRequest
+                            if(diskSave!=null) {
+                                diskSave(file,exportName)
+                                handoff.claim()
+                            } else onSaveFileRequest(requireNotNull(legacyBytes),exportName)
+                            markExportPending()
                         }
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                } catch(cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
-                } catch (error: Exception) {
+                } catch(error: Exception) {
                     withContext(Dispatchers.Main) {
-                        if (generation == selectionGeneration && selectedUris.firstOrNull() == uri &&
-                            activeMode == QuickMode.METADATA) {
-                            Toast.makeText(activity, "Metadata export failed: ${error.message}", Toast.LENGTH_LONG).show()
-                        }
+                        if(generation==selectionGeneration && selectedUris.firstOrNull()==uri &&
+                            activeMode==QuickMode.METADATA)
+                            Toast.makeText(activity,"Metadata export failed: ${error.message}",Toast.LENGTH_LONG).show()
                     }
-                } finally {
-                    if (!handedOff) file.delete()
                 }
             }
         }

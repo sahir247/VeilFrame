@@ -154,6 +154,20 @@ class PptxSmartArtCacheTest {
         assertEquals("Two",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
         assertEquals("One",(shapes.item(1) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
         assertEquals(600.0,PptxShapeTransform.shape(shapes.item(1))!!.bounds.x,0.001)
+        val nested=layout(1)
+        val slots=nested.getElementsByTagNameNS(dgm,"layoutNode")
+        val left=slots.item(1) as org.w3c.dom.Element
+        val replacement=xml("""<dgm:layoutNode xmlns:dgm="$dgm" name="left">
+            <dgm:alg type="composite"/><dgm:presOf axis="ch" ptType="node" st="2" cnt="1"/><dgm:shape/>
+            <dgm:constrLst><dgm:constr type="w" for="ch" forName="text" refType="w"/>
+            <dgm:constr type="h" for="ch" forName="text" refType="h"/>
+            <dgm:constr type="l" for="ch" forName="text" val="0"/>
+            <dgm:constr type="t" for="ch" forName="text" val="0"/></dgm:constrLst>
+            <dgm:layoutNode name="text"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+        </dgm:layoutNode>""").documentElement
+        left.parentNode.replaceChild(nested.importNode(replacement,true),left)
+        val nestedResult=PptxSmartArtLayout.reconstruct(data,nested,quick,colors,frame)
+        assertEquals("Two",nestedResult.getElementsByTagNameNS(a,"t").item(0).textContent)
         assertThrows(java.io.IOException::class.java) {
             PptxSmartArtLayout.reconstruct(data,layout(2),quick,colors,frame)
         }

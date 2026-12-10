@@ -107,6 +107,13 @@ class PptxChartCacheTest {
         val variable=SharedChartInk.fill(parse(mixed),mapOf("accent1" to 0x0000ff),allowVariableOpacity=true)!!
         assertEquals(255,variable.alpha)
         assertEquals(listOf(128,128,255,255),variable.gradient!!.stops.map { it.alpha })
+        val line=mixed.replace("<a:gradFill>","<a:ln w=\"12700\"><a:gradFill>").replace("</a:gradFill>","</a:gradFill></a:ln>")
+        assertThrows(IllegalArgumentException::class.java) {
+            SharedChartInk.stroke(parse(line),mapOf("accent1" to 0x0000ff))
+        }
+        val stroke=SharedChartInk.stroke(parse(line),mapOf("accent1" to 0x0000ff),allowGradient=true)!!
+        assertEquals(1f,stroke.widthPt!!,0.001f)
+        assertEquals(listOf(128,128,255,255),stroke.ink!!.gradient!!.stops.map { it.alpha })
     }
 
     @Test fun chartPaintAdapterWorksWithBothDomModesAndDeclaredAlternatePrefix() {

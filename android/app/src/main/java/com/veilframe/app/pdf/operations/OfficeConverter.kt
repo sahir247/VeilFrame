@@ -1201,7 +1201,7 @@ class OfficeConverter {
                         { y(it) - layout.rowHeights[it] }, { x(it) }, true, true, checkpoint)
                     for ((chart,placement) in anchoredCharts) if (placement.plan == planIndex && placement.tile == tileIndex) {
                         checkpoint()
-                        XlsxAnchoredChartRenderer.draw(stream,chart,placement,checkpoint) { value,x,y,size,width ->
+                        XlsxAnchoredChartRenderer.draw(stream,chart,placement,checkpoint,pdf) { value,x,y,size,width ->
                             shapedCells.label(page,stream,value,x,y,size,width,
                                 coordinateScale=plan.scale,offsetX=left,offsetY=top)
                         }
@@ -1325,7 +1325,7 @@ class OfficeConverter {
             val page = PDPage(PDRectangle(842f, 595f))
             pdf.addPage(page)
             PDPageContentStream(pdf, page).use { stream ->
-                val painter=PdfChartPaint(stream)
+                val painter=PdfChartPaint(stream,pdf)
                 fun label(value: String, x: Float, y: Float, size: Float = 9f, bold: Boolean = false) {
                     shapedCells.label(page,stream,value,x,y,size,812f-x,bold)
                 }
@@ -1453,7 +1453,7 @@ class OfficeConverter {
             val page = PDPage(PDRectangle(842f,595f))
             pdf.addPage(page)
             PDPageContentStream(pdf,page).use { stream ->
-                val painter=PdfChartPaint(stream)
+                val painter=PdfChartPaint(stream,pdf)
                 fun textAt(s: String, x: Float, y: Float, size: Float = 9f) {
                     shapedCells.label(page,stream,s,x,y,size,812f-x)
                 }
@@ -1535,8 +1535,8 @@ class OfficeConverter {
             label(chart.title.take(85),30f,543f,14f)
             label("Saved chart cache; reconstructed appearance, not recalculated",30f,523f)
             val cx = 225f; val cy = 300f; val radius = 170f
-            val painter=PdfChartPaint(stream)
-            XlsxPieChartPainter.drawChart(stream,chart,cx,cy,radius,checkpoint)
+            val painter=PdfChartPaint(stream,pdf)
+            XlsxPieChartPainter.drawChart(stream,chart,cx,cy,radius,checkpoint,pdf)
             if(chart.series.size>1) {
                 val count=chart.series.size
                 val colWidth=252f/count

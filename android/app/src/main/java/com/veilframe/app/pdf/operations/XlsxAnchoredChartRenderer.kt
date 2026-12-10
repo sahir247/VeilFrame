@@ -63,6 +63,7 @@ internal object XlsxAnchoredChartRenderer {
 
     fun draw(stream: PDPageContentStream, chart: XlsxCachedChart, p: Placement,
         checkpoint: () -> Unit,
+        document: com.tom_roush.pdfbox.pdmodel.PDDocument?=null,
         label: ((String,Float,Float,Float,Float)->Unit)? = null) {
         require(chart.series.size in 1..6 && chart.categories.size in 1..240)
         val font = PDType1Font.HELVETICA
@@ -73,7 +74,7 @@ internal object XlsxAnchoredChartRenderer {
                 "Saved chart title exceeds the verified drawing rectangle"
             }
         } catch (_: Exception) { throw IllegalArgumentException("Unsupported saved chart title or glyphs") }
-        val painter=PdfChartPaint(stream)
+        val painter=PdfChartPaint(stream,document)
         val palette = intArrayOf(0x2463A0,0xD15A36,0x36845B,0x8354AA,0xA47715,0x247D82)
         fun color(rgb: Int) = stream.setNonStrokingColor(rgb ushr 16 and 255,rgb ushr 8 and 255,rgb and 255)
         fun stroke(rgb: Int) = stream.setStrokingColor(rgb ushr 16 and 255,rgb ushr 8 and 255,rgb and 255)
@@ -95,7 +96,7 @@ internal object XlsxAnchoredChartRenderer {
                 }
             }
             if (chart.kind == "pie") {
-                drawPie(stream,chart,p,font,checkpoint,label)
+                drawPie(stream,chart,p,font,checkpoint,label,document)
                 return
             }
             val axes=SharedChartValueAxes.build(chart)
@@ -229,7 +230,8 @@ internal object XlsxAnchoredChartRenderer {
     }
 
     private fun drawPie(stream: PDPageContentStream,chart: XlsxCachedChart,p: Placement,
-        font: PDType1Font,checkpoint: ()->Unit,labelRenderer: ((String,Float,Float,Float,Float)->Unit)?) {
+        font: PDType1Font,checkpoint: ()->Unit,labelRenderer: ((String,Float,Float,Float,Float)->Unit)?,
+        document: com.tom_roush.pdfbox.pdmodel.PDDocument?) {
         val values=chart.series.first().values
         val shares=XlsxPieChartPainter.shares(values)
         val multi=chart.series.size>1
@@ -250,8 +252,8 @@ internal object XlsxAnchoredChartRenderer {
             require(font.getStringWidth(label)*labelSize/1000f <= labelW) { "Saved pie legend exceeds chart width" }
         }
         val radius=minOf(p.width*0.24f-4f,availableH/2f-3f)
-        val painter=PdfChartPaint(stream)
-        XlsxPieChartPainter.drawChart(stream,chart,p.left+p.width*0.25f,p.top-19f-availableH/2f,radius,checkpoint)
+        val painter=PdfChartPaint(stream,document)
+        XlsxPieChartPainter.drawChart(stream,chart,p.left+p.width*0.25f,p.top-19f-availableH/2f,radius,checkpoint,document)
         fun text(value: String,x: Float,y: Float,width: Float) {
             if(labelRenderer!=null) labelRenderer(value,x,y,labelSize,width)
             else {

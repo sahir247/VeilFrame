@@ -5,7 +5,8 @@ import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 
 /** Per-content-stream paint state cache. Scoped graphics state prevents
  * translucent marks from leaking opacity, dash or color to unrelated content. */
-internal class PdfChartPaint(private val stream: PDPageContentStream) {
+internal class PdfChartPaint(private val stream: PDPageContentStream,
+    private val document: com.tom_roush.pdfbox.pdmodel.PDDocument?=null) {
     private val states=mutableMapOf<Pair<Int,Int>,PDExtendedGraphicsState>()
     private fun alpha(fill: Int,stroke: Int) {
         if(fill==255 && stroke==255) return
@@ -31,18 +32,20 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
         stream.setLineDashPattern(SharedChartInk.dashes(spec,width),0f)
     }
     data class Bounds(val x: Float,val y: Float,val width: Float,val height: Float)
-    private fun gradient(g: XlsxCachedChart.LinearGradient,b: Bounds): com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2 {
+    private fun gradient(g: XlsxCachedChart.LinearGradient,b: Bounds,opacity: Int?=null): com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2 {
         fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
         fun array(values: List<Float>)=com.tom_roush.pdfbox.cos.COSArray().apply {
             for(v in values) add(com.tom_roush.pdfbox.cos.COSFloat(v))
         }
-        fun rgb(color: Int)=array(listOf(((color ushr 16) and 255)/255f,((color ushr 8) and 255)/255f,(color and 255)/255f))
+        fun components(stop: XlsxCachedChart.GradientStop)=if(opacity!=null)
+            array(listOf((stop.alpha ?: opacity)/255f))
+            else array(listOf(((stop.rgb ushr 16) and 255)/255f,((stop.rgb ushr 8) and 255)/255f,(stop.rgb and 255)/255f))
         val functions=com.tom_roush.pdfbox.cos.COSArray()
         val encode=mutableListOf<Float>()
         for((a,z) in g.stops.zipWithNext()) {
             functions.add(com.tom_roush.pdfbox.cos.COSDictionary().apply {
                 setInt(key("FunctionType"),2);setItem(key("Domain"),array(listOf(0f,1f)))
-                setItem(key("C0"),rgb(a.rgb));setItem(key("C1"),rgb(z.rgb));setInt(key("N"),1)
+                setItem(key("C0"),components(a));setItem(key("C1"),components(z));setInt(key("N"),1)
             })
             encode.add(0f);encode.add(1f)
         }
@@ -57,7 +60,8 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
             else com.tom_roush.pdfbox.pdmodel.graphics.shading.PDShadingType2(dictionary)
         return shading.apply {
             setShadingType(if(g.radial) 3 else 2)
-            setColorSpace(com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
+            setColorSpace(if(opacity!=null) com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray.INSTANCE
+                else com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE)
             if(g.radial) setCoords(array(listOf(0f,0f,0f,0f,0f,1f)))
             else {
                 val e=PptxTablePaint.endpoints(b.x,0f,b.width,b.height,g.angle,g.scaled)
@@ -68,6 +72,38 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
             })
         }
     }
+    /** A matching DeviceGray shading in an isolated transparency group
+     * supplies luminosity alpha in the current user coordinate system.
+     * Set the mask before the color shading's optional radial transform. */
+    private fun variableAlpha(g: XlsxCachedChart.LinearGradient,b: Bounds,base: Int) {
+        val doc=requireNotNull(document) { "Variable chart opacity requires a document owner" }
+        fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
+        val form=com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject(doc).apply {
+            resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+            bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(b.x,b.y,b.width,b.height)
+            cosObject.setItem(key("Group"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                setName(key("S"),"Transparency")
+                setName(key("CS"),"DeviceGray")
+                setBoolean(key("I"),true)
+                setBoolean(key("K"),false)
+            })
+        }
+        PDPageContentStream(doc,form,form.cosObject.createOutputStream(key("FlateDecode"))).use { mask ->
+            if(g.radial) mask.transform(com.tom_roush.pdfbox.util.Matrix(
+                b.width/2,0f,0f,b.height/2,b.x+b.width/2,b.y+b.height/2))
+            mask.shadingFill(gradient(g,b,base))
+        }
+        val state=PDExtendedGraphicsState()
+        state.cosObject.setItem(key("SMask"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+            setName(key("S"),"Luminosity")
+            setItem(key("G"),form.cosObject)
+            setItem(key("BC"),com.tom_roush.pdfbox.cos.COSArray().apply {
+                add(com.tom_roush.pdfbox.cos.COSFloat(0f))
+            })
+        })
+        stream.setGraphicsStateParameters(state)
+    }
+
     fun closed(fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,
         bounds: Bounds?=null,path: ()->Unit) {
         val border=SharedChartInk.outlineInk(outline,fallback)
@@ -77,7 +113,8 @@ internal class PdfChartPaint(private val stream: PDPageContentStream) {
             val shading=gradient(fill.gradient,box)
             stream.saveGraphicsState()
             try {
-                alpha(fill.alpha,255)
+                if(fill.gradient.stops.any { it.alpha!=null }) variableAlpha(fill.gradient,box,fill.alpha)
+                else alpha(fill.alpha,255)
                 path()
                 stream.clip()
                 // The clipping path is already in page coordinates. Map the

@@ -46,38 +46,46 @@ internal object PptxChartRenderer {
             paint.color=rgb; paint.style=Paint.Style.STROKE; paint.strokeWidth=stroke
             canvas.drawLine(x,y,x2,y2,paint)
         }
-        fun pen(ink: XlsxCachedChart.Ink,spec: XlsxCachedChart.Stroke?,width: Float)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color=SharedChartInk.argb(ink); style=Paint.Style.STROKE; strokeWidth=width
-            strokeCap=when(spec?.cap) { "rnd" -> Paint.Cap.ROUND; "sq" -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
-            strokeJoin=when(spec?.join) { "round" -> Paint.Join.ROUND; "bevel" -> Paint.Join.BEVEL; else -> Paint.Join.MITER }
+        fun applyGradient(paint: Paint,ink: XlsxCachedChart.Ink,bounds: RectF) {
+            val g=ink.gradient ?: return
+            require(bounds.width()>0f && bounds.height()>0f) { "Invalid chart gradient bounds" }
+            val colors=g.stops.map { ((it.alpha ?: ink.alpha) shl 24) or it.rgb }.toIntArray()
+            val stops=g.stops.map { it.position }.toFloatArray()
+            paint.shader=if(g.radial) android.graphics.RadialGradient(0f,0f,1f,colors,stops,
+                android.graphics.Shader.TileMode.CLAMP).apply {
+                setLocalMatrix(android.graphics.Matrix().apply {
+                    setScale(bounds.width()/2,bounds.height()/2)
+                    postTranslate(bounds.centerX(),bounds.centerY())
+                })
+            } else {
+                val e=PptxTablePaint.endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),g.angle,g.scaled)
+                android.graphics.LinearGradient(e[0],e[1],e[2],e[3],colors,stops,android.graphics.Shader.TileMode.CLAMP)
+            }
+            paint.alpha=255
+        }
+        fun pen(ink: XlsxCachedChart.Ink,spec: XlsxCachedChart.Stroke?,width: Float,path: Path)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=SharedChartInk.argb(ink);style=Paint.Style.STROKE;strokeWidth=width
+            strokeCap=when(spec?.cap) { "rnd" -> Paint.Cap.ROUND;"sq" -> Paint.Cap.SQUARE;else -> Paint.Cap.BUTT }
+            strokeJoin=when(spec?.join) { "round" -> Paint.Join.ROUND;"bevel" -> Paint.Join.BEVEL;else -> Paint.Join.MITER }
             strokeMiter=spec?.miterLimit ?: 4f
             val dash=SharedChartInk.dashes(spec,width)
             if(dash.isNotEmpty()) pathEffect=android.graphics.DashPathEffect(dash,0f)
+            if(ink.gradient!=null) {
+                val bounds=RectF().also { path.computeBounds(it,true) }
+                if(bounds.width()<=0f) { bounds.left-=width/2;bounds.right+=width/2 }
+                if(bounds.height()<=0f) { bounds.top-=width/2;bounds.bottom+=width/2 }
+                applyGradient(this,ink,bounds)
+            }
         }
         fun closed(path: Path,fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,
             gradientBounds: RectF?=null) {
             fill?.let { ink -> canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color=SharedChartInk.argb(ink)
-                ink.gradient?.let { g ->
-                    val bounds=gradientBounds ?: RectF().also { path.computeBounds(it,true) }
-                    val colors=g.stops.map { ((it.alpha ?: ink.alpha) shl 24) or it.rgb }.toIntArray()
-                    val stops=g.stops.map { it.position }.toFloatArray()
-                    shader=if(g.radial) android.graphics.RadialGradient(0f,0f,1f,colors,stops,
-                        android.graphics.Shader.TileMode.CLAMP).apply {
-                        setLocalMatrix(android.graphics.Matrix().apply {
-                            setScale(bounds.width()/2,bounds.height()/2)
-                            postTranslate(bounds.centerX(),bounds.centerY())
-                        })
-                    } else {
-                        val e=PptxTablePaint.endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),g.angle,g.scaled)
-                        android.graphics.LinearGradient(e[0],e[1],e[2],e[3],colors,stops,android.graphics.Shader.TileMode.CLAMP)
-                    }
-                    // Shader colors already contain the saved opacity.
-                    alpha=255
-                }
+                if(ink.gradient!=null) applyGradient(this,ink,
+                    gradientBounds ?: RectF().also { path.computeBounds(it,true) })
             }) }
             SharedChartInk.outlineInk(outline,fallback)?.let {
-                canvas.drawPath(path,pen(it,outline,(outline?.widthPt ?: 1f)*scale))
+                canvas.drawPath(path,pen(it,outline,(outline?.widthPt ?: 1f)*scale,path))
             }
         }
         fun closedRect(x1: Float,y1: Float,x2: Float,y2: Float,fill: XlsxCachedChart.Ink?,
@@ -313,7 +321,7 @@ internal object PptxChartRenderer {
                     }
                 }
                 if(hasLine) SharedChartInk.resolveInk(s.stroke?.ink,rgb)?.let {
-                    canvas.drawPath(linePath,pen(it,s.stroke,stroke))
+                    canvas.drawPath(linePath,pen(it,s.stroke,stroke,linePath))
                 }
                 for((x,y) in markers) marker(x,y,s,rgb)
                 if(!isLine && !scatter) barIndex++

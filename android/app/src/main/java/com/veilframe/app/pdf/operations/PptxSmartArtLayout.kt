@@ -287,7 +287,15 @@ internal object PptxSmartArtLayout {
                 val raw=attr(pres,"st")
                 val start=if(raw==null) 1 else raw.toIntOrNull() ?: fail("invalid root composite start")
                 val point=points.getOrNull(start-1) ?: fail("root composite mapping outside child data")
-                items.add(leafItem(child,point,box,start-1,true,rootMapped=true))
+                if(attr(one(child,"alg"),"type")=="composite") {
+                    if(axis!="ch" || attr(pres,"ptType")!="node" || attr(pres,"cnt")!="1" ||
+                        attr(pres,"step") !in setOf(null,"1") || attr(pres,"hideLastTrans")!=null)
+                        fail("unsupported root composite point mapping")
+                    empty(pres)
+                    val mapped=child.cloneNode(true) as Element
+                    mapped.removeChild(requireNotNull(one(mapped,"presOf")))
+                    expandComposite(mapped,point,box,start-1,1,items)
+                } else items.add(leafItem(child,point,box,start-1,true,rootMapped=true))
             }
         }
         for(point in points) {
@@ -352,12 +360,31 @@ internal object PptxSmartArtLayout {
                 if(direction!=expected) fail("unsupported hierarchy child direction")
             }
         }
+        val loops=linkedMapOf<String,Element>()
+        var visitedLayoutNodes=0
+        fun collect(n: Element,depth: Int) {
+            if(depth>64 || ++visitedLayoutNodes>4096) fail("hierarchy template budget exceeded")
+            if(n.namespaceURI==D && n.localName=="forEach") attr(n,"name")?.let { name ->
+                if(name.length>128 || loops.put(name,n)!=null) fail("duplicate hierarchy iterator name")
+            }
+            for(child in children(n)) collect(child,depth+1)
+        }
+        collect(root,0)
         fun iterator(holder: Element): Element {
             if(children(holder).any { it.localName=="layoutNode" }) fail("unexpected direct hierarchy child")
-            val loop=one(holder,"forEach") ?: fail("missing hierarchy iterator")
+            var loop=one(holder,"forEach") ?: fail("missing hierarchy iterator")
+            val references=mutableSetOf<String>()
+            while(true) {
+                val ref=attr(loop,"ref") ?: break
+                if(ref.length>128 || !references.add(ref) || references.size>16)
+                    fail("cyclic or excessive hierarchy iterator reference")
+                if(children(loop).isNotEmpty() || listOf("axis","ptType","st","cnt","step","hideLastTrans").any { attr(loop,it)!=null })
+                    fail("ambiguous hierarchy iterator reference")
+                loop=loops[ref] ?: fail("missing named hierarchy iterator")
+            }
             allowed(loop,setOf("layoutNode"))
             if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
-                listOf("ref","st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported hierarchy iterator")
+                listOf("st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported hierarchy iterator")
             return one(loop,"layoutNode") ?: fail("missing hierarchy root template")
         }
         container(root,"hierChild")
