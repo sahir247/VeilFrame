@@ -132,9 +132,11 @@ internal object SharedChartInk {
         require(ratios.all { it.isFinite() && it>0f })
         val joins=children(ln).filter { it.name() in setOf("round","bevel","miter") }
         require(joins.size<=1) { "Ambiguous chart line join" }
-        val join=joins.singleOrNull()?.name() ?: inherited?.join ?: "miter"
-        val limit=if(joins.isEmpty()) inherited?.miterLimit ?: 4f else joins.single().getAttribute("lim")
-            .takeIf { it.isNotBlank() }?.let { percent(it).toFloat() } ?: 4f
+        val join=joins.singleOrNull()?.name() ?: inherited?.join ?: "round"
+        val limit=if(join=="miter") {
+            joins.singleOrNull()?.getAttribute("lim")?.takeIf { it.isNotBlank() }?.let { percent(it).toFloat() }
+                ?: inherited?.takeIf { it.join=="miter" }?.miterLimit ?: 8f
+        } else 8f
         require(limit.isFinite() && limit in 1f..100f) { "Invalid chart miter limit" }
         val strokeInk=fill(ln,theme) ?: inherited?.ink
         require(strokeInk?.gradient==null) { "Gradient chart strokes unsupported" }
@@ -157,6 +159,11 @@ internal object SharedChartInk {
     fun outlineInk(stroke: XlsxCachedChart.Stroke?,fallback: Int): XlsxCachedChart.Ink? =
         stroke?.let { resolveInk(it.ink,fallback) }
 
-    fun dashes(stroke: XlsxCachedChart.Stroke?,width: Float): FloatArray =
-        stroke?.dashRatios.orEmpty().map { (it*width).coerceAtLeast(0.01f) }.toFloatArray()
+    fun dashes(stroke: XlsxCachedChart.Stroke?,width: Float): FloatArray {
+        require(width.isFinite() && width>=0f) { "Invalid chart stroke width" }
+        if(width==0f) return floatArrayOf()
+        return stroke?.dashRatios.orEmpty().map { ratio ->
+            (ratio*width).also { require(it.isFinite() && it>0f) { "Invalid chart dash geometry" } }
+        }.toFloatArray()
+    }
 }

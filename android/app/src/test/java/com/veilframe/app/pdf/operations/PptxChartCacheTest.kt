@@ -135,6 +135,27 @@ class PptxChartCacheTest {
         assertEquals(0x505050,gray!!.rgb)
     }
 
+    @Test fun chartStrokeOfficeDefaultsAndFractionalDashesMatchShapeContract() {
+        fun parse(body: String,inherited: XlsxCachedChart.Stroke?=null): XlsxCachedChart.Stroke {
+            val node=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+                .newDocumentBuilder().parse("""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:ln>$body</a:ln></a:spPr>""".byteInputStream()).documentElement
+            return SharedChartInk.stroke(node,emptyMap(),inherited)!!
+        }
+        assertEquals("round",parse("").join)
+        assertEquals("round",XlsxCachedChart.Stroke().join)
+        assertEquals(8f,parse("<a:miter/>").miterLimit,0f)
+        val base=parse("""<a:miter lim="600000"/>""")
+        assertEquals(6f,parse("<a:miter/>",base).miterLimit,0f)
+        assertEquals(6f,parse("",base).miterLimit,0f)
+        assertEquals(3f,parse("""<a:miter lim="300000"/>""",base).miterLimit,0f)
+        assertEquals("bevel",parse("<a:bevel/>",base).join)
+        assertEquals(8f,parse("<a:miter/>",parse("<a:bevel/>")).miterLimit,0f)
+        val dash=parse("""<a:custDash><a:ds d="1000" sp="2000"/></a:custDash>""")
+        assertArrayEquals(floatArrayOf(0.005f,0.01f),SharedChartInk.dashes(dash,0.5f),0.000001f)
+        assertTrue(SharedChartInk.dashes(dash,0f).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) { SharedChartInk.dashes(dash,Float.NaN) }
+    }
+
     @Test fun translucentClosedChartInkAndPartialPointOutlineInheritance() {
         val series="""<c:ser xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
             <c:spPr><a:solidFill><a:srgbClr val="FF0000"><a:alpha val="80000"/><a:alphaMod val="50000"/><a:alphaOff val="10000"/></a:srgbClr></a:solidFill>

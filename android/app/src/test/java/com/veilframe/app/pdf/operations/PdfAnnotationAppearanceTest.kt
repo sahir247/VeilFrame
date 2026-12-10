@@ -185,6 +185,19 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun eastAsianLineBreaksAdmitIdeographsWithoutSplittingSurrogatePairs() {
+        val text="漢字仮名"
+        val breaks=PdfRichFreeText.eastAsianBreaks(text)
+        assertTrue(breaks.any { it in 1 until text.length })
+        assertEquals(text.length,breaks.last())
+        val supplementary=String(Character.toChars(0x20000))+"漢字"
+        val positions=PdfRichFreeText.eastAsianBreaks(supplementary)
+        assertFalse(positions.contains(1))
+        assertEquals(supplementary.length,positions.last())
+        val unbroken="ABCDEF"
+        assertEquals(listOf(unbroken.length),PdfRichFreeText.eastAsianBreaks(unbroken))
+    }
+
     @Test fun embeddedHorizontalFreeTextFontRetainsUnicodeAfterFlatten() {
         val text="Résumé Ω"
         val context=RuntimeEnvironment.getApplication()

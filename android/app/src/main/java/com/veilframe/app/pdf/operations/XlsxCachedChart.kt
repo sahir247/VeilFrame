@@ -48,7 +48,7 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     }
     data class Stroke(val ink: Ink?=null,val widthPt: Float?=null,
         val dashRatios: List<Float> = emptyList(),val cap: String="flat",
-        val join: String="miter",val miterLimit: Float=4f)
+        val join: String="round",val miterLimit: Float=8f)
     data class Series(val name: String, val values: List<Double?>,
         val xValues: List<Double?> = emptyList(), val chartKind: String? = null,
         val rgb: Int? = null, val strokeWidthPt: Float? = null,

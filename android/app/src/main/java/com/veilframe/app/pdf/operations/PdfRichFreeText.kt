@@ -98,6 +98,21 @@ internal object PdfRichFreeText {
         }
     } catch(e: IllegalArgumentException) { throw IOException("Unsupported FreeText glyph",e) }
 
+    /** Use the platform Unicode line breaker for East Asian text, where
+     * word separators are not necessarily spaces. Keep UTF-16 codepoint
+     * boundaries intact; do not manufacture emergency breaks. */
+    internal fun eastAsianBreaks(text: String): List<Int> {
+        val iterator=java.text.BreakIterator.getLineInstance(java.util.Locale.JAPANESE)
+        iterator.setText(text)
+        return buildList {
+            var end=iterator.next()
+            while(end!=java.text.BreakIterator.DONE) {
+                if(end>0 && (end==text.length || !Character.isLowSurrogate(text[end]))) add(end)
+                end=iterator.next()
+            }
+        }
+    }
+
     /** Greedy wrapping across styled run boundaries. Keep indivisible
      * words intact, retain all non-break characters and never shrink glyphs. */
     fun wrap(lines: List<Line>,maxWidth: Float): List<Line> {
@@ -127,6 +142,28 @@ internal object PdfRichFreeText {
                     prefix[end]=prefix[i]+width(Run(text.substring(i,end),r.style))
                     i=end
                 }
+            }
+            // For East Asian text admit Unicode line-break opportunities
+            // without requiring ASCII spaces; preserve all source characters.
+            // The plain embedded-font path already rejects complex shaping.
+            if(text.codePoints().anyMatch { cp ->
+                    Character.UnicodeScript.of(cp) in setOf(Character.UnicodeScript.HAN,
+                        Character.UnicodeScript.HIRAGANA,Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL)
+                }) {
+                val breaks=eastAsianBreaks(text)
+                var from=0
+                var next=0
+                while(from<text.length) {
+                    if(result.size>=512) fail("FreeText wrapped line budget exceeded")
+                    var fit=from
+                    while(next<breaks.size && prefix[breaks[next]]-prefix[from]<=maxWidth) {
+                        fit=breaks[next++]
+                    }
+                    if(fit<=from) fail("FreeText word exceeds visible box")
+                    result.add(Line(slice(from,fit),line.align))
+                    from=fit
+                }
+                continue
             }
             // Keep all spaces except an ordinary space used as a soft line
             // break. Nonbreaking spaces remain part of the word.
