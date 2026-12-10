@@ -1,6 +1,6 @@
 package com.veilframe.app.media
 
-import com.veilframe.app.cv.motion.MotionLabDiskBudget
+import com.veilframe.app.storage.VideoSourceStaging
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -24,7 +24,7 @@ internal object VideoStudioIntake {
         var complete=false
         try {
             val input=open() ?: throw IOException("Cannot open video source")
-            input.use { MotionLabDiskBudget.stageInput(it,file,directory) }
+            input.use { VideoSourceStaging.stageInput(it,file,directory) }
             currentCoroutineContext().ensureActive()
             complete=true
             return file
