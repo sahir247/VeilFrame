@@ -1535,46 +1535,41 @@ class BackgroundRemoverController(
         val exportBaseName = sourceFileName
         val capturedGeneration = sourceGeneration
         launchCutoutExport(bmp) {
-            val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
-            val ext = if (isJpg) "jpg" else "png"
-            val mimeType = if (isJpg) "image/jpeg" else "image/png"
-            val safeName=VideoStudioIntake.safeStem(exportBaseName)
-            val outFile=File.createTempFile("${safeName}_BGREMOVED_",".$ext",exportDir)
-
-            val finalExportBmp = if (isJpg) {
-                val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(flat)
-                val bgColor = when (backgroundMode) {
-                    BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> Color.BLACK
-                    else -> Color.WHITE
-                }
-                canvas.drawColor(bgColor)
-                canvas.drawBitmap(bmp, 0f, 0f, null)
-                flat
-            } else {
-                when (backgroundMode) {
-                    BeforeAfterSplitView.BackgroundMode.PURE_WHITE -> {
-                        val comp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(comp)
-                        canvas.drawColor(Color.WHITE)
-                        canvas.drawBitmap(bmp, 0f, 0f, null)
-                        comp
-                    }
-                    BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> {
-                        val comp = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
-                        val canvas = Canvas(comp)
-                        canvas.drawColor(Color.BLACK)
-                        canvas.drawBitmap(bmp, 0f, 0f, null)
-                        comp
-                    }
-                    else -> bmp
+            var staged: File? = null
+            var composite: Bitmap? = null
+            var retained = false
+            val cc = kotlinx.coroutines.currentCoroutineContext()
+            fun checkpoint() {
+                cc.ensureActive()
+                if (capturedGeneration != sourceGeneration) {
+                    throw kotlinx.coroutines.CancellationException("Stale cutout export")
                 }
             }
-
-            var savedToGallery = false
-            var encodedSuccessfully = false
-            var saveErrorMessage: String? = null
             try {
+                checkpoint()
+                val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+                val ext = if (isJpg) "jpg" else "png"
+                val mimeType = if (isJpg) "image/jpeg" else "image/png"
+                val safeName = VideoStudioIntake.safeStem(exportBaseName)
+                val outFile = File.createTempFile("${safeName}_BGREMOVED_", ".$ext", exportDir)
+                staged = outFile
+
+                val background = when {
+                    backgroundMode == BeforeAfterSplitView.BackgroundMode.PURE_BLACK -> Color.BLACK
+                    isJpg || backgroundMode == BeforeAfterSplitView.BackgroundMode.PURE_WHITE -> Color.WHITE
+                    else -> null
+                }
+                val finalExportBmp = if (background != null) {
+                    val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+                    composite = flat
+                    Canvas(flat).apply {
+                        drawColor(background)
+                        drawBitmap(bmp, 0f, 0f, null)
+                    }
+                    flat
+                } else bmp
+
+                checkpoint()
                 FileOutputStream(outFile).buffered().use { output ->
                     val encoded = if (isJpg) {
                         finalExportBmp.compress(Bitmap.CompressFormat.JPEG, 90, output)
@@ -1583,51 +1578,60 @@ class BackgroundRemoverController(
                     }
                     if (!encoded) throw java.io.IOException("Cutout image encoding failed")
                 }
-                encodedSuccessfully = true
+                check(outFile.length() > 0) { "Cutout image encoding produced no bytes" }
+                checkpoint()
+                val savedToGallery = try {
+                    MotionGalleryPublisher.publishImage(activity.contentResolver, outFile, mimeType, ::checkpoint)
+                    // The gallery operation completed successfully; retain the internal Library copy.
+                    retained = true
+                    true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.e(TAG, "Gallery save failed, falling back to SAF", failure)
+                    false
+                }
 
-                val cc=kotlin.coroutines.coroutineContext
-                MotionGalleryPublisher.publishImage(activity.contentResolver,outFile,mimeType) {
-                    cc.ensureActive()
-                    if(capturedGeneration!=sourceGeneration) throw kotlinx.coroutines.CancellationException("Stale cutout export")
-                }
-                savedToGallery=true
-            } catch(cancelled: kotlinx.coroutines.CancellationException) {
-                outFile.delete()
-                throw cancelled
-            } catch (e: Exception) {
-                if (!encodedSuccessfully) outFile.delete()
-                Log.e(TAG, "Gallery save failed, falling back to SAF", e)
-                saveErrorMessage = e.message
-            } finally {
-                if (finalExportBmp !== bmp) {
-                    finalExportBmp.recycle()
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                if (capturedGeneration != sourceGeneration) {
-                    outFile.delete()
-                    return@withContext
-                }
-                if (savedToGallery) {
-                    Toast.makeText(activity, "Saved to Gallery (Pictures/VeilFrame)", Toast.LENGTH_SHORT).show()
-                    currentSaveCutoutState = SaveCutoutState.SAVED
-                    updateSaveCutoutButton()
-                    saveStateJob = scope.launch {
-                        delay(2000)
+                withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration || activity.isFinishing || activity.isDestroyed) {
+                        return@withContext
+                    }
+                    if (savedToGallery) {
+                        val message = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            "Saved to Gallery (Pictures/VeilFrame)"
+                        } else "Saved to Gallery"
+                        Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
+                        currentSaveCutoutState = SaveCutoutState.SAVED
+                        updateSaveCutoutButton()
+                        saveStateJob = scope.launch {
+                            delay(2000)
+                            currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
+                            updateSaveCutoutButton()
+                        }
+                    } else {
+                        // Claim ownership at synchronous picker acceptance, before crossing dispatchers.
+                        retained = onExportPngRequest(outFile, false)
+                        if (!retained) {
+                            Toast.makeText(activity, "Save destination unavailable", Toast.LENGTH_SHORT).show()
+                        }
                         currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
                         updateSaveCutoutButton()
                     }
-                } else if (outFile.exists() && outFile.length() > 0) {
-                    // Launching a destination chooser is not a completed save.
-                    onExportPngRequest(outFile, false)
-                    currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
-                    updateSaveCutoutButton()
-                } else {
-                    Toast.makeText(activity, "Save failed: ${saveErrorMessage ?: "Unknown error"}", Toast.LENGTH_SHORT).show()
-                    currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
-                    updateSaveCutoutButton()
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.e(TAG, "Cutout export failed", failure)
+                withContext(Dispatchers.Main) {
+                    if (capturedGeneration == sourceGeneration && !activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(activity, "Save failed: ${failure.message ?: "Unknown error"}", Toast.LENGTH_SHORT).show()
+                        currentSaveCutoutState = SaveCutoutState.SAVE_AGAIN
+                        updateSaveCutoutButton()
+                    }
+                }
+            } finally {
+                composite?.recycle()
+                if (!retained) staged?.delete()
             }
         }
     }
