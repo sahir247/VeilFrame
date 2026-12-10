@@ -104,13 +104,13 @@ class DocumentScannerController(
     private val scope: CoroutineScope,
     private val onTakePhotoRequest: () -> Unit,
     private val onChoosePhotosRequest: () -> Unit,
-    private val onExportFileRequest: (File, String) -> Unit,
+    private val onExportFileRequest: (File, String) -> Boolean,
     private val onNavigateBack: () -> Unit,
     private val onRequestCameraPermission: () -> Unit = {}
 ) : com.veilframe.app.navigation.ToolWorkStateContract {
     val session = DocumentSession()
     // Main-thread ownership token for asynchronous import, restore and discard.
-    private var sessionGeneration = 0L
+    @Volatile private var sessionGeneration = 0L
     private var importJob: Job? = null
     private var restoreJob: Job? = null
     private var exportJob: Job? = null
@@ -1541,28 +1541,27 @@ class DocumentScannerController(
             try {
                 val exported = if (isCurrentPageOnly) {
                     val index = snapshot.activePageIndex
-                    DocumentExportEngine.exportSinglePage(activity, snapshot.pages[index], index, snapshot.title, options)
+                    DocumentExportEngine.exportSinglePage(activity, snapshot.pages[index], index, snapshot.title, options) { result = it }
                 } else {
-                    DocumentExportEngine.exportDocument(activity, snapshot, options)
+                    DocumentExportEngine.exportDocument(activity, snapshot, options) { result = it }
                 }
                 result = exported
                 if (generation != sessionGeneration) return@launch
                 if (exported.files.size > 1 && options.format == DocumentExportEngine.OutputFormat.IMAGES && !options.isZipArchive) {
+                    // A complete Library export remains available even if gallery delivery is interrupted.
+                    handedOff = true
                     val saved = withContext(Dispatchers.IO) {
                         var count = 0
                         for (file in exported.files) {
                             kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            if (saveImageToMediaStore(activity, file, options.imageFormat.mimeType) != null) count++
+                            if (saveImageToMediaStore(activity, file, options.imageFormat.mimeType, generation) != null) count++
                         }
                         count
                     }
                     if (generation == sessionGeneration) Toast.makeText(activity,
-                        "Saved $saved of ${exported.files.size} images to Pictures/VeilFrame", Toast.LENGTH_LONG).show()
-                    // Keep the complete internal export in Library, even if external storage fails.
-                    handedOff = true
+                        "Saved $saved of ${exported.files.size} images to Gallery", Toast.LENGTH_LONG).show()
                 } else {
-                    onExportFileRequest(exported.file, exported.mimeType)
-                    handedOff = true
+                    handedOff = onExportFileRequest(exported.file, exported.mimeType)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -1574,11 +1573,12 @@ class DocumentScannerController(
         }
     }
 
-    private suspend fun saveImageToMediaStore(context: android.content.Context, file: File, mimeType: String): Uri? {
+    private suspend fun saveImageToMediaStore(context: android.content.Context, file: File, mimeType: String, generation: Long): Uri? {
         return try {
             val cc = kotlinx.coroutines.currentCoroutineContext()
             com.veilframe.app.media.MotionGalleryPublisher.publishImage(context.contentResolver,file,mimeType) {
                 cc.ensureActive()
+                if (generation != sessionGeneration) throw kotlinx.coroutines.CancellationException("Stale document export")
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
