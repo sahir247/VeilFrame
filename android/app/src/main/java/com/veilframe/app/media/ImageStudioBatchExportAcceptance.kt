@@ -12,7 +12,9 @@ object ImageStudioBatchExportAcceptance {
     internal fun <T> rollbackCreated(created: MutableList<T>, delete: (T) -> Boolean): Int {
         var failures = 0
         for (entry in created.asReversed()) {
-            if (!delete(entry)) failures++
+            // A throwing provider must not prevent cleanup of the other
+            // owned documents. Never let cleanup replace the primary error.
+            if (!try { delete(entry) } catch (_: Exception) { false }) failures++
         }
         created.clear()
         return failures

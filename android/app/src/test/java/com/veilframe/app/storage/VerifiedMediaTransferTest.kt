@@ -1,0 +1,61 @@
+package com.veilframe.app.storage
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import org.junit.Assert.*
+import org.junit.Test
+
+class VerifiedMediaTransferTest {
+    private val source=ByteArray(150_000) { (it%251).toByte() }
+    private fun snapshot()=VerifiedMediaTransfer.snapshot(source.size.toLong(),{source.inputStream()},{})
+    @Test fun exactReadbackAndMultiChunkTransfer() {
+        val output=ByteArrayOutputStream()
+        VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{source.inputStream()},
+            {output},{output.toByteArray().inputStream()},{})
+        assertArrayEquals(source,output.toByteArray())
+    }
+
+    @Test fun sameSizeMutationFailsBeforeReadbackAndCorruptReadbackFails() {
+        val mutated=source.copyOf().apply { this[lastIndex]=(this[lastIndex].toInt() xor 1).toByte() }
+        var reopened=false
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{mutated.inputStream()},
+                {ByteArrayOutputStream()},{reopened=true;source.inputStream()},{})
+        }
+        assertFalse(reopened)
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{source.inputStream()},
+                {ByteArrayOutputStream()},{mutated.inputStream()},{})
+        }
+    }
+
+    @Test fun providerCloseFailureAndMissingOrShortReadbackCannotSucceed() {
+        val failing=object: ByteArrayOutputStream() {
+            override fun close() { throw IOException("close refused") }
+        }
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{source.inputStream()},
+                {failing},{source.inputStream()},{})
+        }
+        for(reopen in listOf<()->java.io.InputStream?>({null},{ByteArrayInputStream(byteArrayOf(1))})) {
+            assertThrows(IOException::class.java) {
+                VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{source.inputStream()},
+                    {ByteArrayOutputStream()},reopen,{})
+            }
+        }
+    }
+
+    @Test fun cancellationDuringReadbackCloseCannotReturnSuccess() {
+        var cancelled=false
+        val input=object: ByteArrayInputStream(source) {
+            override fun close() { cancelled=true }
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{source.inputStream()},
+                {ByteArrayOutputStream()},{input},{
+                    if(cancelled) throw kotlinx.coroutines.CancellationException("cancelled")
+                })
+        }
+    }
+}

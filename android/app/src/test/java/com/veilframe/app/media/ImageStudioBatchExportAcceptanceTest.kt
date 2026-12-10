@@ -16,6 +16,19 @@ class ImageStudioBatchExportAcceptanceTest {
         org.junit.Assert.assertTrue(owned.isEmpty())
     }
 
+    @Test fun throwingDeleteDoesNotStrandOtherOwnedDocuments() {
+        val owned=mutableListOf("a","b","c")
+        val visited=mutableListOf<String>()
+        val failed=ImageStudioBatchExportAcceptance.rollbackCreated(owned) {
+            visited.add(it)
+            if(it=="b") throw java.io.IOException("provider disconnected")
+            true
+        }
+        org.junit.Assert.assertEquals(listOf("c","b","a"),visited)
+        org.junit.Assert.assertEquals(1,failed)
+        org.junit.Assert.assertTrue(owned.isEmpty())
+    }
+
     @Test fun fullResolutionExportNeverAcceptsPreviewFallback() {
         ImageStudioBatchExportAcceptance.requireOriginalDimensions(4000, 3000, 4000, 3000)
         assertThrows(IllegalStateException::class.java) {

@@ -1,0 +1,56 @@
+package com.veilframe.app.storage
+
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+/** Verify one immutable-length source snapshot and the actual bytes reopened
+ * from a newly created destination. Stream factories must produce independent
+ * streams positioned at byte zero. No claim of provider atomicity after return. */
+internal object VerifiedMediaTransfer {
+    fun snapshot(expected: Long, source: ()->InputStream, checkpoint: ()->Unit): ByteArray {
+        require(expected>0L) { "Invalid source length" }
+        return source().use { digest(it,null,expected,checkpoint) }.also { checkpoint() }
+    }
+
+    fun copyAndVerify(expected: Long, admittedDigest: ByteArray,
+        source: ()->InputStream, open: ()->OutputStream?, reopen: ()->InputStream?,
+        checkpoint: ()->Unit) {
+        require(expected>0L && admittedDigest.size==32)
+        checkpoint()
+        val output=open() ?: throw IOException("Destination returned no output stream")
+        val copied=output.use { sink ->
+            val result=source().use { input -> digest(input,sink,expected,checkpoint) }
+            sink.flush()
+            result
+        }
+        checkpoint()
+        if(!MessageDigest.isEqual(admittedDigest,copied))
+            throw IOException("Source content changed during transfer")
+        val input=reopen() ?: throw IOException("Destination cannot be reopened for verification")
+        val saved=input.use { digest(it,null,expected,checkpoint) }
+        checkpoint()
+        if(!MessageDigest.isEqual(admittedDigest,saved))
+            throw IOException("Destination content verification failed")
+    }
+
+    private fun digest(input: InputStream,output: OutputStream?,expected: Long,checkpoint: ()->Unit): ByteArray {
+        val sha=MessageDigest.getInstance("SHA-256")
+        val buffer=ByteArray(64*1024)
+        var total=0L
+        while(true) {
+            checkpoint()
+            val count=input.read(buffer)
+            if(count<0) break
+            if(count==0 || count.toLong()>expected-total)
+                throw IOException("Transfer length changed or stream made no progress")
+            sha.update(buffer,0,count)
+            output?.write(buffer,0,count)
+            total+=count
+        }
+        if(total!=expected) throw IOException("Incomplete transfer")
+        checkpoint()
+        return sha.digest()
+    }
+}
