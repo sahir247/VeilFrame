@@ -806,6 +806,37 @@ class OfficeRenderingDeviceTest {
         } finally { bitmap.recycle() }
     }
 
+    @Test fun mixedCustomCompoundContoursUnionOnceAndPreserveHoles() {
+        val bitmap=Bitmap.createBitmap(220,220,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            val canvas=android.graphics.Canvas(bitmap)
+            fun c(kind: String,vararg args: Double)=PptxCustomGeometry.Command(kind,args.toList())
+            val commands=listOf(
+                c("moveTo",30.0,30.0),c("lnTo",170.0,30.0),c("lnTo",170.0,170.0),
+                c("lnTo",30.0,170.0),c("close"),
+                c("moveTo",70.0,70.0),c("lnTo",70.0,130.0),c("lnTo",130.0,130.0),
+                c("lnTo",130.0,70.0),c("close"),
+                c("moveTo",10.0,30.0),c("lnTo",190.0,30.0),
+                c("moveTo",10.0,190.0),c("lnTo",190.0,190.0))
+            val path=PptxCustomGeometry.Subpath(200.0,200.0,false,true,commands)
+            val spec=PptxStrokeStyle.Spec(12f,compound="dbl")
+            val bounds=android.graphics.RectF(10f,10f,210f,210f)
+            PptxCustomGeometry.draw(canvas,listOf(path),bounds,spec.paint(0x800000ff.toInt()),spec)
+            assertEquals(Color.WHITE,bitmap.getPixel(110,110))
+            assertEquals(Color.WHITE,bitmap.getPixel(110,40))
+            assertTrue(Color.red(bitmap.getPixel(110,35)) in 115..145)
+            assertTrue(Color.red(bitmap.getPixel(110,195)) in 115..145)
+            for(y in 0 until 220) for(x in 0 until 220) {
+                val p=bitmap.getPixel(x,y)
+                if(Color.blue(p)>245 && Color.red(p)<230)
+                    assertTrue("Overlapping compound ink accumulated opacity",Color.red(p)>=115)
+            }
+            val arrow=spec.copy(head=PptxStrokeStyle.End("triangle"))
+            assertTrue(runCatching { PptxCustomGeometry.draw(canvas,listOf(path),bounds,arrow.paint(Color.BLUE),arrow) }.isFailure)
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun curvedCompoundConnectorUsesTangentArrowheadsAndTransparentGaps() {
         val bitmap=Bitmap.createBitmap(220,180,Bitmap.Config.ARGB_8888)
         try {

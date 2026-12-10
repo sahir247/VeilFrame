@@ -41,6 +41,40 @@ internal object PdfPlainFreeTextAppearance {
         "CoBO","Courier-BoldOblique" -> PDType1Font.COURIER_BOLD_OBLIQUE
         else -> fail("Unsupported FreeText font: "+name)
     }
+    /** PDF 1.5+ permits /RC as a text stream as well as a text string.
+     * Restrict the stream to local unfiltered/Flate data and cap decoded
+     * bytes before the existing XHTML parser sees them. */
+    private fun richContent(d: COSDictionary): String {
+        val value=d.getDictionaryObject(key("RC"))
+        if(value is com.tom_roush.pdfbox.cos.COSString) return value.string
+        val stream=value as? COSStream ?: fail("Unsupported FreeText rich content representation")
+        if(stream.containsKey(key("F")) || stream.containsKey(key("FFilter")) ||
+            stream.containsKey(key("FDecodeParms"))) fail("External rich FreeText stream unsupported")
+        val filter=stream.getDictionaryObject(key("Filter"))
+        if(filter!=null && filter!=key("FlateDecode"))
+            fail("Unsupported rich FreeText stream filter")
+        if(stream.containsKey(key("DecodeParms"))) fail("Rich FreeText stream decode parameters unsupported")
+        val bytes=stream.createInputStream().use { input ->
+            val output=java.io.ByteArrayOutputStream()
+            val buffer=ByteArray(8192)
+            while(true) {
+                val n=input.read(buffer)
+                if(n<0) break
+                if(n==0 || n>262144-output.size()) fail("Rich FreeText stream exceeds decoded byte budget")
+                output.write(buffer,0,n)
+            }
+            output.toByteArray()
+        }
+        fun unsigned(i: Int)=bytes.getOrNull(i)?.toInt()?.and(255)
+        return when {
+            unsigned(0)==0xfe && unsigned(1)==0xff ->
+                Charsets.UTF_16BE.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,2,bytes.size-2)).toString()
+            unsigned(0)==0xef && unsigned(1)==0xbb && unsigned(2)==0xbf ->
+                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes,3,bytes.size-3)).toString()
+            else -> com.tom_roush.pdfbox.cos.COSString(bytes).string
+        }
+    }
+
     fun generate(document: PDDocument,annotation: PDAnnotation) {
         val d=annotation.cosObject
         val text=annotation.contents ?: fail("Missing FreeText contents")
@@ -157,7 +191,7 @@ internal object PdfPlainFreeTextAppearance {
             }) fail("Embedded FreeText requires unsupported text shaping")
         }
         val logicalLines=if(d.containsKey(key("RC"))) {
-            val rich=d.getString(key("RC")) ?: fail("Unsupported FreeText rich content representation")
+            val rich=richContent(d)
             val ds=if(d.containsKey(key("DS"))) d.getString(key("DS")) ?: fail("Invalid rich default style") else null
             PdfRichFreeText.parse(rich,ds,default,normalized)
         } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }

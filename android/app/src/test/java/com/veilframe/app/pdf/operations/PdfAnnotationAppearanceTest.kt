@@ -275,6 +275,42 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun compressedRichTextStreamRetainsStyleAndTextAfterSerializedFlatten() {
+        val xml="""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Café</b> <i>Note</i></p></body>"""
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,220f,80f)
+                contents="Café Note"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                val stream=doc.document.createCOSStream()
+                stream.createOutputStream(key("FlateDecode")).use {
+                    it.write(byteArrayOf(0xfe.toByte(),0xff.toByte()))
+                    it.write(xml.toByteArray(Charsets.UTF_16BE))
+                }
+                cosObject.setItem(key("RC"),stream)
+            }
+            page.annotations.add(a)
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val fonts=a.normalAppearanceStream!!.resources
+            assertTrue(fonts.fontNames.map { fonts.getFont(it).name }.containsAll(listOf("Helvetica-Bold","Helvetica-Oblique")))
+            val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            PDDocument.load(bytes).use { saved ->
+                assertTrue(saved.getPage(0).annotations.isEmpty())
+                assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved).contains("Café Note"))
+            }
+            val invalid=annotation("FreeText").apply {
+                contents="Note"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                val stream=doc.document.createCOSStream()
+                stream.createOutputStream(key("FlateDecode")).use { it.write(ByteArray(262145){65}) }
+                cosObject.setItem(key("RC"),stream)
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,invalid) }
+            assertNull(invalid.normalAppearanceStream)
+        }
+    }
+
     @Test fun richDecorationsAndDashedCalloutPreserveVectorInk() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

@@ -152,6 +152,32 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    /** Standard snake break modes for the admitted identical-size slots.
+     * Balanced chooses a near-square grid; end-of-canvas packs the
+     * requested natural child size until the next one would not fit.
+     * The existing contain-fit step then handles the orthogonal extent. */
+    internal fun snakeBreak(width: Double,height: Double,count: Int,desiredW: Double,desiredH: Double,
+        spacing: Double,flow: String,mode: String,fixed: Int?=null): Int {
+        require(count in 1..256 && width.isFinite() && height.isFinite() &&
+            desiredW.isFinite() && desiredH.isFinite() && spacing.isFinite() &&
+            width>0 && height>0 && desiredW>0 && desiredH>0 && spacing>=0 &&
+            flow in setOf("row","col"))
+        return when(mode) {
+            "fixed" -> requireNotNull(fixed).also { require(it in 1..256) }
+            "bal" -> {
+                require(fixed==null)
+                kotlin.math.ceil(kotlin.math.sqrt(count.toDouble())).toInt()
+            }
+            "endCnv" -> {
+                require(fixed==null)
+                val available=if(flow=="row") width else height
+                val size=if(flow=="row") desiredW else desiredH
+                kotlin.math.floor((available+spacing)/(size+spacing)).toInt().coerceIn(1,count)
+            }
+            else -> fail("unsupported snake breakpoint")
+        }
+    }
+
     private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
         val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0)
 
@@ -457,9 +483,10 @@ internal object PptxSmartArtLayout {
             "cycle" -> cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
                 angleParam("stAng",0.0),angleParam("spanAng",360.0))
             "snake" -> {
-                if(param("bkpt")!="fixed") fail("only explicit fixed snake break supported")
-                val limit=param("bkPtFixedVal")?.toIntOrNull() ?: fail("missing fixed snake break")
+                val breakpoint=param("bkpt") ?: fail("missing snake breakpoint")
+                val fixed=param("bkPtFixedVal")?.let { it.toIntOrNull() ?: fail("invalid fixed snake break") }
                 val flow=param("flowDir") ?: fail("missing snake flow direction")
+                val limit=snakeBreak(frame.width,frame.height,ordered.size,dw,dh,gap,flow,breakpoint,fixed)
                 val grow=param("grDir") ?: fail("missing snake grow direction")
                 val continuation=param("contDir") ?: fail("missing snake continuation direction")
                 if(continuation !in setOf("sameDir","revDir")) fail("invalid snake continuation direction")

@@ -146,6 +146,23 @@ class PptxSmartArtCacheTest {
         assertEquals(72_000.0,second.x-first.x-first.width,0.001)
     }
 
+    @Test fun balancedAndEndCanvasSnakeUseSavedNaturalSizesAndDirection() {
+        fun breaks(flow: String,mode: String,fixed: Int?=null)=
+            PptxSmartArtLayout.snakeBreak(340.0,220.0,7,100.0,100.0,20.0,flow,mode,fixed)
+        assertEquals(3,breaks("row","bal"))
+        assertEquals(3,breaks("col","bal"))
+        assertEquals(3,breaks("row","endCnv"))
+        assertEquals(2,breaks("col","endCnv"))
+        assertEquals(4,breaks("row","fixed",4))
+        assertThrows(IllegalArgumentException::class.java) { breaks("row","bal",4) }
+        assertThrows(IllegalArgumentException::class.java) { breaks("row","fixed") }
+        val boxes=PptxSmartArtLayout.snake(340.0,220.0,7,100.0,100.0,20.0,"row","tL",true,breaks("row","endCnv"))
+        assertEquals(7,boxes.distinct().size)
+        assertTrue(boxes[0].x<boxes[1].x && boxes[1].x<boxes[2].x)
+        assertEquals(boxes[2].x,boxes[3].x,0.001)
+        assertTrue(boxes.all { it.x>=-0.001 && it.y>=-0.001 && it.x+it.w<=340.001 && it.y+it.h<=220.001 })
+    }
+
     @Test fun fixedSnakePreservesPartialTrackAndAllCornerDirections() {
         fun layout(flow: String,grow: String,reverse: Boolean)=
             PptxSmartArtLayout.snake(1000.0,1000.0,5,100.0,100.0,20.0,flow,grow,reverse,3)
