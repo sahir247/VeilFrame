@@ -183,7 +183,7 @@ class AiBundleSecretMaskingTest {
 
     @org.junit.Test fun automaticPathFiltersAreAppliedBeforeAliasAdmission() {
         val engine=AiBundleEngine
-        val aliases=engine.ExcludedDocumentIdentities()
+        val aliases=AiBundleEngine.ExcludedDocumentIdentities()
         val inputs=listOf("content://test/1" to "source.kt","content://test/1" to "src/test/FooTest.kt",
             "content://test/2" to "data.png","content://test/2" to "data.txt")
         for((uri,path) in inputs) if(engine.automaticFileExclusion(path,10,true)!=null) aliases.exclude(uri)

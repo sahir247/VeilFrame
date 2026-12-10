@@ -21,7 +21,7 @@ class PiiTaskBitmapOwnerTest {
         try {
             worker.submit {
                 assertThrows(TimeoutException::class.java) {
-                    PiiTaskBitmapOwner.await(source,20,{closed.incrementAndGet()}) { owned ->
+                    PiiTaskBitmapOwner.await<String>(source,20,{closed.incrementAndGet()}) { owned ->
                         copy=owned;task.task
                     }
                 }
