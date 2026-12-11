@@ -5,12 +5,12 @@ import java.io.File
 /** UI-confined result selection; lease release may occur on any thread.
  * A completed Library export is retained when selection changes. Explicit
  * discard retires the normalized path and waits for outstanding readers. */
-internal class MotionResultOwner(dispose: (File)->Unit) {
+internal class MotionResultOwner(private val leases: ResourceLeases<File>) {
+    constructor(dispose: (File)->Unit): this(ResourceLeases<File>(identity=false,dispose=dispose))
     private class Selection(val file: File)
     class Lease internal constructor(val file: File,internal val token: Any,val release: ()->Unit)
-    private val leases=ResourceLeases<File>(identity=false,dispose=dispose)
     private var selected: Selection?=null
-    val currentFile: File? get()=selected?.file
+    val currentFile: File? get()=selected?.file?.takeIf(::admissible)
 
     private fun normalize(file: File)=file.absoluteFile.normalize()
 
@@ -40,5 +40,5 @@ internal class MotionResultOwner(dispose: (File)->Unit) {
         return Lease(current.file,current,leases.acquire(current.file))
     }
 
-    fun isCurrent(lease: Lease): Boolean = selected===lease.token
+    fun isCurrent(lease: Lease): Boolean = selected===lease.token && admissible(lease.file)
 }

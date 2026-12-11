@@ -93,7 +93,9 @@ class SearchableOcrFontsTest {
         val next="English"
         val bytes=ByteArrayOutputStream()
         PDDocument().use { document ->
-            SearchableOcrFonts(context,document).use { fonts ->
+            SearchableOcrFonts(context,document) {
+                throw AssertionError("Bundled mixed-script coverage must not enumerate installed fonts")
+            }.use { fonts ->
                 val runs=fonts.selectRuns(word)
                 assertEquals(word,runs.joinToString("") { it.text })
                 assertTrue(runs.size>=2)
@@ -107,7 +109,7 @@ class SearchableOcrFontsTest {
             }
         }
         PDDocument.load(bytes.toByteArray()).use { saved ->
-            assertArrayEquals(digestOcrWords(sequenceOf(word,next)),digestSerializedOcrLayer(saved.getPage(0)))
+            assertArrayEquals(digestOcrWords(sequenceOf(word,next)),digestVerifiedInvisibleOcrLayer(saved.getPage(0)))
             assertFalse(digestOcrWords(sequenceOf("हिन्दी","বাংলা",next)).contentEquals(digestSerializedOcrLayer(saved.getPage(0))))
         }
     }
@@ -126,6 +128,25 @@ class SearchableOcrFontsTest {
                 stream.endMarkedContent()
             }
             assertThrows(java.io.IOException::class.java) { digestSerializedOcrLayer(page) }
+        }
+    }
+
+    @Test fun visibleTextOrMissingMatrixCannotSatisfyProductionInvisibleLayerVerifier() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        for(visible in listOf(true,false)) PDDocument().use { doc ->
+            val page=PDPage()
+            doc.addPage(page)
+            PDPageContentStream(doc,page).use { stream ->
+                stream.beginText()
+                stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,12f)
+                if(visible) stream.setTextMatrix(com.tom_roush.pdfbox.util.Matrix(1f,0f,0f,1f,10f,20f))
+                else stream.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER)
+                stream.showText("word")
+                stream.endText()
+            }
+            assertArrayEquals(digestOcrWords(sequenceOf("word")),digestSerializedOcrLayer(page))
+            assertThrows(java.io.IOException::class.java) { digestVerifiedInvisibleOcrLayer(page) }
         }
     }
 }

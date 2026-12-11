@@ -71,6 +71,12 @@ class MotionLabController(
         const val MAX_DURATION_S = 60
         const val MAX_FRAMES = 1800
         const val WARN_DURATION_S = 30
+        // Save readers can outlive a controller during recreation. Keep
+        // retirement and leases process-wide, not tied to an Activity.
+        private val resultLeases=ResourceLeases<File>(identity=false) { file ->
+            runCatching { check(!file.exists() || file.delete()) { "Motion output deletion refused" } }
+                .onFailure { Log.w(TAG, "Failed retiring motion output", it) }
+        }
     }
 
     enum class MotionMethod {
@@ -93,10 +99,7 @@ class MotionLabController(
     override val isProcessing: Boolean get() = activeJobId != null || job?.isActive == true || isTrimming
     override val supportsBackgroundExecution: Boolean get() = true
     @Volatile private var cancelRequested = false
-    private val results=MotionResultOwner { file ->
-        runCatching { check(!file.exists() || file.delete()) { "Motion output deletion refused" } }
-            .onFailure { Log.w(TAG, "Failed retiring motion output", it) }
-    }
+    private val results=MotionResultOwner(resultLeases)
     private val outputFile: File? get()=results.currentFile
 
     private fun retireOutput() = results.discard()

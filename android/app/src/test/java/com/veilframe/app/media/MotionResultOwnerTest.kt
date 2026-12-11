@@ -61,4 +61,25 @@ class MotionResultOwnerTest {
         assertFalse(owner.adopt(a))
         assertNull(owner.acquireCurrent())
     }
+
+    @Test fun recreationSharesRetirementAndOutstandingReadersAcrossOwners() = fixture { a,b ->
+        val disposed=mutableListOf<File>()
+        val registry=ResourceLeases<File>(identity=false) { disposed.add(it) }
+        val old=MotionResultOwner(registry)
+        val recreated=MotionResultOwner(registry)
+        assertTrue(old.adopt(a))
+        val save=old.acquireCurrent()!!
+        assertTrue(recreated.adopt(a))
+        val second=recreated.acquireCurrent()!!
+        recreated.discard()
+        assertNull(old.currentFile)
+        assertFalse(old.isCurrent(save))
+        assertFalse(old.adopt(a))
+        assertTrue(recreated.adopt(b))
+        save.release()
+        assertTrue(disposed.isEmpty())
+        second.release()
+        assertEquals(listOf(a.absoluteFile.normalize()),disposed)
+        assertFalse(MotionResultOwner(registry).adopt(a))
+    }
 }

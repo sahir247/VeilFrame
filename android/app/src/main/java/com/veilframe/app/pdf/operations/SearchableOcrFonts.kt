@@ -14,7 +14,8 @@ import java.io.IOException
  * substitution. Bundled static OFL TrueType fonts are the deterministic path.
  * Additional compatible system TrueType fonts may extend device coverage.
  */
-internal class SearchableOcrFonts(private val context: Context, private val document: PDDocument) : AutoCloseable {
+internal class SearchableOcrFonts(private val context: Context, private val document: PDDocument,
+    private val discoverFonts: ()->List<File> = ::discoverOcrSystemFonts) : AutoCloseable {
     private val candidates = listOf<() -> PDType0Font>(
         { context.assets.open("fonts/Helvetica-Regular.ttf").use { PDType0Font.load(document,it) } },
         { context.assets.open("fonts/ocr/NotoSans-Regular.ttf").use { PDType0Font.load(document,it) } },
@@ -30,9 +31,7 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
     // Only static glyf-based system fonts with explicit unrestricted embedding
     // permissions. CFF and variable fonts remain unsupported.
     private val installedFontFiles by lazy {
-        val files = if (Build.VERSION.SDK_INT >= 29) {
-            attempt { android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { it.file } }.orEmpty()
-        } else File("/system/fonts").listFiles()?.toList().orEmpty()
+        val files = discoverFonts()
         files.filter { it.isFile &&
             (it.name.startsWith("NotoSans") || it.name.startsWith("DroidSansFallback")) &&
             !it.name.contains("Bold",true) && !it.name.contains("Italic",true) }
@@ -64,8 +63,17 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
     fun selectRuns(text: String): List<Run> {
         check(!closed)
         require(text.isNotBlank() && text.length<=16384)
-        val single=try { select(text) } catch (_: NoCompatibleFont) { null }
-        if(single!=null) return listOf(Run(text,single.first,single.second))
+        val known=available(text)
+        if(known!=null) return listOf(Run(text,known.first,known.second))
+        // Bundled mixed-script words should not need native system-font
+        // enumeration. Only probe installed fonts if known faces cannot
+        // cover the word by complete grapheme clusters.
+        splitAvailable(text)?.let { return it }
+        val single=select(text)
+        return listOf(Run(text,single.first,single.second))
+    }
+
+    private fun splitAvailable(text: String): List<Run>? {
         val iterator=android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
         iterator.setText(text)
         val runs=mutableListOf<Run>()
@@ -74,14 +82,13 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
         while(true) {
             val end=iterator.next()
             if(end==android.icu.text.BreakIterator.DONE) break
-            if(++clusters>256 || end<=start || end>text.length ||
-                end<text.length && Character.isLowSurrogate(text[end]))
-                throw IOException("Mixed OCR word exceeds grapheme budget")
+            if(++clusters>256) return null
+            if(end<=start || end>text.length || end<text.length && Character.isLowSurrogate(text[end]))
+                throw IOException("Invalid OCR grapheme boundary")
             val part=text.substring(start,end)
             val last=runs.lastOrNull()
             val same=last?.let { width(it.font,part) }
-            val (font,w)=same ?: available(part)
-                ?: throw IOException("No compatible font for a complete OCR grapheme")
+            val (font,w)=same ?: available(part) ?: return null
             if(last!=null && font===last.font) {
                 val combined=last.text+part
                 val total=width(font,combined)?.second ?: throw IOException("Mixed OCR font width changed")
@@ -149,4 +156,19 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
         catch (failure: IOException) { null }
         catch (failure: IllegalArgumentException) { null }
         catch (failure: SecurityException) { null }
+}
+
+/** Vendor/native font discovery is optional. A broken enumeration must not
+ * prevent an otherwise supported bundled or static system font export. */
+private fun discoverOcrSystemFonts(): List<File> {
+    if(Build.VERSION.SDK_INT>=29) {
+        try {
+            val files=android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { it.file }
+            if(files.isNotEmpty()) return files
+        } catch (_: RuntimeException) {
+            // Some Android implementations cannot enumerate native fonts.
+        }
+    }
+    return try { File("/system/fonts").listFiles()?.toList().orEmpty() }
+    catch (_: SecurityException) { emptyList() }
 }

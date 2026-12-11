@@ -359,7 +359,7 @@ class PdfOcrProcessor(private val context: Context, language: OcrLanguage = OcrL
             exportVerifiedPdf(context, document, totalPages, verify = { saved ->
                 for ((index, digest) in layerDigests) {
                     verificationContext.ensureActive()
-                    if (!digest.contentEquals(digestSerializedOcrLayer(saved.getPage(index)) { verificationContext.ensureActive() })) {
+                    if (!digest.contentEquals(digestVerifiedInvisibleOcrLayer(saved.getPage(index)) { verificationContext.ensureActive() })) {
                         throw IOException("OCR text did not survive serialization on page ${index + 1}")
                     }
                 }

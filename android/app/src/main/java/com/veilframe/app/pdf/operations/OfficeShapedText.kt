@@ -152,18 +152,12 @@ internal class OfficeShapedText(context: Context, private val pdf: PDDocument) :
             PDPageContentStream(pdf,page,PDPageContentStream.AppendMode.APPEND,true,true).use { stream ->
                 for (word in entries) {
                     checkpoint()
-                    val (font,em) = try { fonts.select(word.text) }
+                    val runs=try { fonts.selectRuns(word.text) }
                         catch (failure: java.io.IOException) {
                             throw OfficeTextEncodingException("No embeddable font for the shaped search layer",failure)
                         }
-                    val stretch = word.width/(em*word.size)
-                    require(stretch.isFinite() && stretch>0f)
-                    stream.beginText()
-                    stream.setFont(font,word.size)
-                    stream.setRenderingMode(RenderingMode.NEITHER)
-                    stream.setTextMatrix(Matrix(word.cosine*stretch,word.sine*stretch,-word.sine,word.cosine,word.x,word.y))
-                    stream.showText(word.text)
-                    stream.endText()
+                    writeOcrWord(stream,runs,OcrPageGeometry.Placement(word.x,word.y,
+                        word.cosine,word.sine,word.width,word.size),word.size)
                 }
             }
             expected[pageIndex] = digestOcrWords(entries.asSequence().map { it.text })
@@ -174,7 +168,7 @@ internal class OfficeShapedText(context: Context, private val pdf: PDDocument) :
     fun verify(saved: PDDocument,checkpoint: ()->Unit) {
         for ((index,digest) in expected) {
             checkpoint()
-            if (!digest.contentEquals(digestSerializedOcrLayer(saved.getPage(index),checkpoint)))
+            if (!digest.contentEquals(digestVerifiedInvisibleOcrLayer(saved.getPage(index),checkpoint)))
                 throw OfficeTextEncodingException("Shaped text failed serialized Unicode verification")
         }
     }
