@@ -15,6 +15,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,12 +118,16 @@ def parse_result(output, class_name, method, returncode):
     invalid = False
     for line in output.splitlines():
         if line.startswith("INSTRUMENTATION_STATUS: "):
+            if codes:
+                invalid = True
             pair = line[len("INSTRUMENTATION_STATUS: "):].split("=", 1)
             if len(pair) == 2 and pair[0] in ("class", "test", "numtests"):
                 if pair[0] in fields:
                     invalid = True
                 fields[pair[0]] = pair[1].strip()
         elif line.startswith("INSTRUMENTATION_STATUS_CODE: "):
+            if codes:
+                invalid = True
             try:
                 code = int(line.split(": ", 1)[1])
             except ValueError:
@@ -131,12 +136,14 @@ def parse_result(output, class_name, method, returncode):
             events.append((code, fields.get("class"), fields.get("test"), fields.get("numtests")))
             fields = {}
         elif line.startswith("INSTRUMENTATION_CODE: "):
+            if fields or len(events) != 2 or codes:
+                invalid = True
             codes.append(line.split(": ", 1)[1].strip())
     expected = [(1, class_name, method, "1"), (0, class_name, method, "1")]
     # Runner implementations may omit numtests on the terminal event.
     if len(events) == 2 and events[1][3] is None:
         events[1] = (*events[1][:3], "1")
-    passed = (not invalid and returncode == 0 and codes == ["-1"] and events == expected
+    passed = (not invalid and not fields and returncode == 0 and codes == ["-1"] and events == expected
               and "INSTRUMENTATION_FAILED" not in output
               and "INSTRUMENTATION_ABORTED" not in output
               and not re.search(r"(?m)^INSTRUMENTATION_RESULT: (shortMsg|longMsg)=", output))
@@ -151,12 +158,16 @@ def installed_hash(adb, package):
     # Android-generated paths may contain URL-safe base64, hyphens and equals.
     if not re.fullmatch(r"/[A-Za-z0-9_./+=~-]+\.apk", path):
         raise ValueError("Unexpected installed APK path")
-    with subprocess.Popen(adb + ["exec-out", "cat", path], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as process:
-        result = digest_stream(process.stdout)
-        if process.wait(timeout=60):
+    # A pipe read before wait(timeout) can hang forever on a stalled adb.
+    # Spool to a temporary file so subprocess.run owns the entire deadline
+    # without retaining an APK-sized byte array in memory.
+    with tempfile.TemporaryFile() as stream:
+        result = subprocess.run(adb + ["exec-out", "cat", path], stdout=stream,
+                                stderr=subprocess.DEVNULL, timeout=60, check=False)
+        if result.returncode:
             raise RuntimeError("Cannot read installed APK")
-        return result
+        stream.seek(0)
+        return digest_stream(stream)
 
 
 def main():

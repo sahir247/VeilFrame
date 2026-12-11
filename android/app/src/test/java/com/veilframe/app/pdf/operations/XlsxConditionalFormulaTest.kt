@@ -173,4 +173,16 @@ class XlsxConditionalFormulaTest {
             "SUMIF(A1:A3,1,2)","SUMIFS(B1:B3,A1:A3)","IF(TRUE,\">2\",1)"))
             assertNull(formula,XlsxConditionalFormula.parse(formula,0,0))
     }
+
+    @Test fun minimumAndMaximumIfsKeepNumericRangeShapeAndNoMatchZero() {
+        val values=mapOf((0 to 0) to n("1"),(1 to 0) to n("2"),(2 to 0) to n("3"),
+            (0 to 1) to n("-7"),(1 to 1) to n("-4"),(2 to 1) to n("-9"))
+        assertEquals(n("-9"),eval("MINIFS(B1:B3,A1:A3,\">=2\")",values))
+        assertEquals(n("-4"),eval("MAXIFS(B1:B3,A1:A3,\">=2\")",values))
+        assertEquals(n("0"),eval("MINIFS(B1:B3,A1:A3,99)",values))
+        assertEquals(n("0"),eval("MAXIFS(B1:B3,A1:A3,99)",values))
+        assertNull(eval("MINIFS(B1:B2,A1:A3,1)",values))
+        assertNull(eval("MAXIFS(B1:B4,A1:A4,1)",values))
+        assertNull(XlsxConditionalFormula.parse("MINIFS(B1:B3,A1:A3)",0,0))
+    }
 }

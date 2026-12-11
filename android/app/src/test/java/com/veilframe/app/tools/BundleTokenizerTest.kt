@@ -51,4 +51,27 @@ class BundleTokenizerTest {
             }
         } finally { file.delete() }
     }
+
+    @Test fun exactCountRejectsMalformedUtf16InsteadOfCountingReplacement() {
+        for(text in listOf("\uD800","\uDC00","\uD800x")) {
+            assertThrows(IllegalArgumentException::class.java) { BundleTokenizer.count(text) }
+        }
+        assertTrue(BundleTokenizer.count("\uD83D\uDE00")>0)
+    }
+    @Test fun sameSizeSameMtimeMutationDuringCountingIsRejected() {
+        val file=File.createTempFile("bundle_tokens",".txt")
+        try {
+            file.writeText("hello")
+            val mtime=file.lastModified()
+            var checkpoints=0
+            assertThrows(IOException::class.java) {
+                BundleTokenizer.verify(file,100) {
+                    if(++checkpoints==5) {
+                        file.writeText("world")
+                        assertTrue(file.setLastModified(mtime))
+                    }
+                }
+            }
+        } finally { file.delete() }
+    }
 }

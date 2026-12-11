@@ -349,4 +349,27 @@ class PptxChartCacheTest {
             assertThrows(java.io.IOException::class.java) { parse(settings) }
         assertThrows(java.io.IOException::class.java) { parse("""<c:overlap val="0"/>""","stacked") }
     }
+
+    @Test fun singleDateLineAutoAxisExpandsWithoutInventingObservations() {
+        val chart=XlsxCachedChart("Single","line",listOf("Jan"),listOf(
+            XlsxCachedChart.Series("S",listOf(1.0))),
+            dateAxis=XlsxCachedChart.DateAxis(listOf(44197L),false,null,null,false,1,"yyyy-mm-dd"))
+        val scale=SharedChartDates.build(chart)!!
+        assertEquals(0f,scale.fractionAt(0),0f)
+        assertEquals(listOf(44197L,44198L),scale.ticks)
+        assertThrows(IllegalArgumentException::class.java) {
+            SharedChartDates.build(chart.copy(dateAxis=chart.dateAxis!!.copy(minimum=44197L,maximum=44197L)))
+        }
+    }
+    @Test fun logarithmicAutoMinimumCanExpandBelowSavedMaximumAtExactPower() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",null,100.0,false,null,10.0)
+        val chart=XlsxCachedChart("Single","line",listOf("A"),listOf(
+            XlsxCachedChart.Series("S",listOf(100.0),valueAxisId="2")),valueAxes=listOf(axis))
+        val scale=SharedChartValueAxes.build(chart).getValue("2")
+        assertEquals(1f,scale.fraction(100.0),0.001f)
+        assertEquals(0f,scale.fraction(10.0),0.001f)
+        assertThrows(IllegalArgumentException::class.java) {
+            SharedChartValueAxes.build(chart.copy(valueAxes=listOf(axis.copy(minimum=100.0))))
+        }
+    }
 }

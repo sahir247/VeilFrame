@@ -28,7 +28,12 @@ internal object PptxSmartArtConstraints {
                 e.factor.isFinite() && abs(e.factor)<=1000 && e.constant.isFinite() &&
                 e.relation in setOf("equ","gte","lte")
         })
-        val equalities=equations.filter { it.relation=="equ" }
+        // Identical lower and upper affine bounds imply equality without
+        // inventing a layout preference. Distinct bounds remain validation
+        // only, and every original inequality is still checked below.
+        val lower=equations.filter { it.relation=="gte" }.map { it.copy(relation="equ") }.toSet()
+        val upper=equations.filter { it.relation=="lte" }.map { it.copy(relation="equ") }.toSet()
+        val equalities=(equations.filter { it.relation=="equ" }+lower.intersect(upper)).distinct()
         val values=linkedMapOf<Key,Double>()
         var changed=false
         // A wide parent must not mask contradictory vertical constraints

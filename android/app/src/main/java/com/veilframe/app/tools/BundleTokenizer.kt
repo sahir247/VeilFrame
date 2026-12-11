@@ -18,6 +18,16 @@ internal object BundleTokenizer {
     private val registry by lazy { Encodings.newLazyEncodingRegistry() }
 
     fun count(text: String, name: String = NAME): Long {
+        // UTF-8 encoders otherwise replace isolated UTF-16 surrogates,
+        // making an "exact" token count describe different source text.
+        var i=0
+        while(i<text.length) {
+            val ch=text[i++]
+            if(Character.isHighSurrogate(ch)) {
+                require(i<text.length && Character.isLowSurrogate(text[i])) { "Malformed bundle Unicode" }
+                i++
+            } else require(!Character.isLowSurrogate(ch)) { "Malformed bundle Unicode" }
+        }
         val type = when (name) {
             NAME -> EncodingType.O200K_BASE
             CL100K -> EncodingType.CL100K_BASE
@@ -33,11 +43,25 @@ internal object BundleTokenizer {
         val length = file.length()
         if (length !in 1L..MAX_TOKENIZED_BYTES)
             throw IOException("Bundle exceeds 2 MiB exact-tokenization safety limit")
-        val bytes = ByteArray(length.toInt())
-        file.inputStream().use { input ->
-            java.io.DataInputStream(input).readFully(bytes)
-            if (input.read() != -1) throw IOException("Bundle changed during token validation")
+        val modified=file.lastModified()
+        fun readBytes(): ByteArray {
+            val bytes=ByteArray(length.toInt())
+            file.inputStream().use { input ->
+                var offset=0
+                while(offset<bytes.size) {
+                    checkpoint()
+                    val n=input.read(bytes,offset,minOf(65536,bytes.size-offset))
+                    if(n<=0) throw IOException("Bundle changed during token validation")
+                    offset+=n
+                }
+                if(input.read()!=-1) throw IOException("Bundle changed during token validation")
+            }
+            checkpoint()
+            if(file.length()!=length || file.lastModified()!=modified)
+                throw IOException("Bundle changed during token validation")
+            return bytes
         }
+        val bytes=readBytes()
         val text = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
@@ -45,6 +69,7 @@ internal object BundleTokenizer {
         checkpoint()
         val tokens = count(text, name)
         checkpoint()
+        if(!bytes.contentEquals(readBytes())) throw IOException("Bundle changed during token validation")
         if (tokens > budget) throw IOException("Complete bundle exceeds " + name +
             " token budget (" + tokens + " > " + budget + "); increase budget or narrow selection")
         return tokens

@@ -58,8 +58,11 @@ internal object SharedChartDates {
         private val padding=if(axis.columns?.between==true) 0.5 else 0.0
         private val origin=unit(low,axis)
         private val span=unit(high,axis)-origin+2*padding
+        init { require(span.isFinite() && span>0.0) { "Invalid date-axis extent" } }
         fun fraction(day: Long): Float {
+            date(day,axis.date1904)
             val raw=((unit(day,axis)-origin).toDouble()+padding)/span
+            require(raw.isFinite() && kotlin.math.abs(raw)<=100000) { "Date-axis coordinate exceeds budget" }
             return (if(axis.reversed) 1-raw else raw).toFloat()
         }
         /** Physical, normalized left/right edges of one column. The gap is
@@ -90,8 +93,23 @@ internal object SharedChartDates {
             val d=date(day,a.date1904)
             return serial(if(a.baseUnit=="months") d.withDayOfMonth(1) else d.withDayOfYear(1),a.date1904)
         }
-        val low=a.minimum ?: periodStart(a.serials.first())
-        val high=a.maximum ?: periodStart(a.serials.last())
+        var low=a.minimum ?: periodStart(a.serials.first())
+        var high=a.maximum ?: periodStart(a.serials.last())
+        // A single observed date on an automatic line axis still needs
+        // nonzero extent. Expand exactly one base period, never alter
+        // an explicitly saved bound or invent additional observations.
+        if(chart.kind=="line" && low==high && a.minimum==null && a.maximum==null) {
+            val d=date(low,a.date1904)
+            fun adjacent(direction: Long)=when(a.baseUnit) {
+                "days" -> d.plusDays(direction)
+                "months" -> d.plusMonths(direction)
+                "years" -> d.plusYears(direction)
+                else -> throw IllegalArgumentException("Unsupported date base unit")
+            }
+            val next=adjacent(1)
+            if(next.year<=9999) high=serial(next,a.date1904)
+            else low=serial(adjacent(-1),a.date1904)
+        }
         require((high>low || high==low && a.columns?.between==true) && (a.date1904 || !(low<=60 && high>=60)))
         (a.serials+listOf(low,high)).forEach { label(it,a.date1904,a.format) }
         require(a.baseUnit in setOf("days","months","years"))

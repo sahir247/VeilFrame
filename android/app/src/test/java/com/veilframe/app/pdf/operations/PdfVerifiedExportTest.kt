@@ -177,4 +177,26 @@ class PdfVerifiedExportTest {
         assertFalse(String(saved, Charsets.ISO_8859_1).contains("VeilFrameUniquePrivateAuthor_4719"))
         PDDocument.load(saved).use(::verifyStrippedPdfMetadata)
     }
+
+    @Test fun invalidPageCountAndDigestFailBeforeDestinationWrites() = runBlocking<Unit> {
+        PDDocument().use { doc ->
+            doc.addPage(PDPage())
+            var opened=false
+            for(expected in listOf(0,2)) {
+                try {
+                    exportVerifiedPdf(RuntimeEnvironment.getApplication(),doc,expected) {
+                        opened=true;ByteArrayOutputStream()
+                    }
+                    fail("Invalid expected count accepted")
+                } catch(_: IOException) {}
+            }
+            assertFalse(opened)
+        }
+        val sink=ByteArrayOutputStream()
+        try {
+            copyVerifiedPdfBytes(byteArrayOf(1,2).inputStream(),sink,2,byteArrayOf(1))
+            fail("Invalid digest accepted")
+        } catch(_: IllegalArgumentException) {}
+        assertEquals(0,sink.size())
+    }
 }

@@ -33,6 +33,8 @@ internal suspend fun exportVerifiedPdf(
     verify: (PDDocument) -> Unit = {},
     openDestination: () -> OutputStream
 ) {
+    if(expectedPages<=0 || document.numberOfPages!=expectedPages)
+        throw IOException("Invalid expected PDF page count before serialization")
     val staged = File.createTempFile("vf_verified_", ".pdf", context.cacheDir)
     try {
         currentCoroutineContext().ensureActive()
@@ -62,6 +64,7 @@ internal suspend fun exportVerifiedPdf(
  * mutated staged file cannot produce success. Destination errors propagate. */
 internal suspend fun copyVerifiedPdfBytes(input: InputStream,output: OutputStream,expectedBytes: Long,
     expectedDigest: ByteArray?=null) {
+    require(expectedDigest==null || expectedDigest.size==32) { "Invalid PDF SHA-256 digest" }
     val actual=readVerifiedPdfBytes(input,output,expectedBytes)
     if(expectedDigest!=null && !MessageDigest.isEqual(expectedDigest,actual))
         throw IOException("Verified PDF content changed during copy")

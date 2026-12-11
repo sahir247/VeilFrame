@@ -161,11 +161,11 @@ internal object XlsxConditionalFormula {
             }
         }
     }
-    private val conditionalAggregates=setOf("COUNTIF","SUMIF","AVERAGEIF","COUNTIFS","SUMIFS","AVERAGEIFS")
+    private val conditionalAggregates=setOf("COUNTIF","SUMIF","AVERAGEIF","COUNTIFS","SUMIFS","AVERAGEIFS","MINIFS","MAXIFS")
     private fun criterionSlot(name: String,index: Int): Boolean = when(name) {
         "COUNTIF","SUMIF","AVERAGEIF" -> index==1
         "COUNTIFS" -> index%2==1
-        "SUMIFS","AVERAGEIFS" -> index>=2 && index%2==0
+        "SUMIFS","AVERAGEIFS","MINIFS","MAXIFS" -> index>=2 && index%2==0
         else -> false
     }
     private data class ConditionalAggregate(val name: String,val args: List<Expression>): Expression {
@@ -194,6 +194,10 @@ internal object XlsxConditionalFormula {
             // result range from its top-left cell; this subset refuses it.
             if(data.shape(c)!=shape) return null
             val values=data.values(c) ?: return null
+            if(name=="MINIFS" || name=="MAXIFS") {
+                val matched=values.filterIndexed { i,_->selected[i] }
+                return (if(name=="MINIFS") matched.minOrNull() else matched.maxOrNull()) ?: zero
+            }
             var sum=zero
             var matches=0
             for(i in selected.indices) if(selected[i]) {

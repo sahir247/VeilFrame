@@ -1,6 +1,9 @@
+import hashlib
+import subprocess
 import unittest
+from unittest.mock import patch
 
-from run_pr47_arm64_acceptance import parse_result, device_identity
+from run_pr47_arm64_acceptance import parse_result, device_identity, installed_hash
 
 
 class AcceptanceTest(unittest.TestCase):
@@ -44,3 +47,23 @@ class AcceptanceTest(unittest.TestCase):
                      ("arm64-v8a", "", "1", "35"), ("arm64-v8a", "", "", "")):
             with self.assertRaises(ValueError):
                 device_identity(*args)
+
+    def test_final_code_must_follow_both_events_without_dangling_status(self):
+        valid = self.fixture()
+        final = "INSTRUMENTATION_CODE: -1\n"
+        self.assertFalse(self.check(final + valid.removesuffix(final)))
+        self.assertFalse(self.check(valid + "INSTRUMENTATION_STATUS: class=Other\n"))
+        self.assertFalse(self.check(valid.replace(final, "INSTRUMENTATION_STATUS: test=other\n" + final)))
+
+    @patch("run_pr47_arm64_acceptance.checked", return_value="package:/data/app/base.apk\n")
+    @patch("run_pr47_arm64_acceptance.subprocess.run")
+    def test_installed_apk_stream_has_whole_command_timeout(self, run, checked):
+        def transfer(argv, **kwargs):
+            self.assertEqual(60, kwargs["timeout"])
+            kwargs["stdout"].write(b"apk bytes")
+            return subprocess.CompletedProcess(argv, 0)
+        run.side_effect = transfer
+        self.assertEqual(hashlib.sha256(b"apk bytes").hexdigest(), installed_hash(["adb"], "example"))
+        run.side_effect = subprocess.TimeoutExpired("adb", 60)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            installed_hash(["adb"], "example")

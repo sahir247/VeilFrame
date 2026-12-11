@@ -31,7 +31,16 @@ object MotionLabAudioTimeline {
     const val MAX_PACKET_BYTES = 1024 * 1024
     private const val PACKET_PTS_TOLERANCE_US = 50L
 
-    data class Packet(val ptsUs: Long,val sha256: String)
+    data class Packet(val ptsUs: Long,val sha256: String) {
+        init {
+            require(ptsUs>=0)
+            val bytes=try { java.util.Base64.getDecoder().decode(sha256) }
+                catch(_: IllegalArgumentException) { throw IllegalArgumentException("Invalid AAC packet digest") }
+            require(bytes.size==32 && java.util.Base64.getEncoder().encodeToString(bytes)==sha256) {
+                "Invalid AAC packet SHA-256 witness"
+            }
+        }
+    }
     data class AacFormat(val sampleRate: Int,val channels: Int,val configSha256: String) {
         init {
             require(sampleRate in 1..384_000 && channels in 1..32 &&
@@ -80,6 +89,9 @@ object MotionLabAudioTimeline {
         source: List<Track>, output: List<Track>, sourceVideoFirstUs: Long,
         outputVideoFirstUs: Long, durationMs: Long
     ) {
+        require(sourceVideoFirstUs>=0 && outputVideoFirstUs>=0 && durationMs in 1..60_100L) {
+            "Invalid Motion Lab audio verification clock"
+        }
         require(source.size <= MAX_AUDIO_TRACKS && output.size <= MAX_AUDIO_TRACKS) {
             "Audio track count exceeds bounded verification budget"
         }
@@ -94,6 +106,13 @@ object MotionLabAudioTimeline {
             }
             if(before.mime=="audio/mp4a-latm" || before.packets!=null || after.packets!=null) {
                 check(before.packets!=null && after.packets!=null) { "Missing AAC packet evidence" }
+                for(track in listOf(before,after)) {
+                    val packets=requireNotNull(track.packets)
+                    check(packets.size<=track.span.packets &&
+                        packets.all { it.ptsUs in track.span.firstPtsUs..track.span.lastPtsUs }) {
+                        "AAC packet evidence contradicts observed track span"
+                    }
+                }
                 verifyPackets(before.packets,after.packets,sourceVideoFirstUs,outputVideoFirstUs,durationMs*1000L)
             }
         }

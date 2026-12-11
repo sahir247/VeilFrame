@@ -88,4 +88,16 @@ class PptxSmartArtConstraintsTest {
             PptxSmartArtConstraints.solve(800.0,400.0,listOf("a","b"),listOf(e("a","w","b","w"),e("b","w","a","w")))
         }
     }
+
+    @Test fun identicalOpposingBoundsResolveUniqueSizeWithoutInventingPreference() {
+        val base=listOf(zero("a","l"),zero("a","t"),e("a","h","","h"))
+        val equal=e("a","w","","w",.5)
+        val resolved=PptxSmartArtConstraints.solve(800.0,400.0,listOf("a"),
+            base+equal.copy(relation="gte")+equal.copy(relation="lte"))
+        assertEquals(400.0,resolved.getValue("a").w,0.0)
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(800.0,400.0,listOf("a"),
+                base+equal.copy(relation="gte")+equal.copy(relation="lte",factor=.6))
+        }
+    }
 }

@@ -74,10 +74,15 @@ internal object SharedChartValueAxes {
                 low=a.minimum?.div(unit) ?: minOf(0.0,values.minOrNull()!!/unit)
                 high=a.maximum?.div(unit) ?: maxOf(0.0,values.maxOrNull()!!/unit)
             }
-            val top=if(high==low && a.maximum==null) low+1.0 else high
-            if(a.logBase!=null) require(Math.pow(a.logBase,low)>0 && Math.pow(a.logBase,top).isFinite())
-            require(low.isFinite() && top.isFinite() && top>low) { "Invalid value-axis scale" }
-            val scale=Scale(a,unit,low,top)
+            val bottom=if(a.logBase!=null && high==low && a.minimum==null && a.maximum!=null) high-1.0 else low
+            val top=if(high==bottom && a.maximum==null) bottom+1.0 else high
+            if(a.logBase!=null) {
+                val first=Math.pow(a.logBase,bottom)
+                val last=Math.pow(a.logBase,top)
+                require(first.isFinite() && first>0 && last.isFinite() && last>first)
+            }
+            require(bottom.isFinite() && top.isFinite() && top>bottom) { "Invalid value-axis scale" }
+            val scale=Scale(a,unit,bottom,top)
             values.forEach { scale.fraction(it) }
             scale.zero()
             a.id to scale
