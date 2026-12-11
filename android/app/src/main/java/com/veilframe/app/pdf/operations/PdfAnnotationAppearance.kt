@@ -98,7 +98,6 @@ internal object PdfAnnotationAppearance {
             val intent=d.getNameAsString(key("IT"))
             val rotation=scalar(d,"Rotate",0f,0f,270f)
             if(rotation !in setOf(0f,90f,180f,270f) ||
-                rotation!=0f && (intent=="FreeTextCallout" || d.containsKey(key("RD"))) ||
                 d.containsKey(key("DR")) ||
                 d.containsKey(key("DS")) && !d.containsKey(key("RC")) ||
                 intent !in setOf(null,"FreeText","FreeTextCallout"))
