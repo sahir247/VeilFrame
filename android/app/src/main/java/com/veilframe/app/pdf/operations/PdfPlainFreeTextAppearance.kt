@@ -136,9 +136,7 @@ internal object PdfPlainFreeTextAppearance {
         val color=rgb ?: fail("Missing FreeText text color")
         val rect=annotation.rectangle
         val rotation=d.getInt(key("Rotate"),0)
-        val rotated=rotation==90 || rotation==270
-        val localWidth=if(rotated) rect.height else rect.width
-        val localHeight=if(rotated) rect.width else rect.height
+
         val bs=d.getDictionaryObject(key("BS")) as? COSDictionary
         val border=d.getDictionaryObject(key("Border")) as? COSArray
         val width=if(bs!=null) bs.getFloat(key("W"),1f) else border?.let { num(it.getObject(2)) } ?: 1f
@@ -156,8 +154,20 @@ internal object PdfPlainFreeTextAppearance {
         val differences=(d.getDictionaryObject(key("RD")) as? COSArray)?.let { a ->
             (0..3).map { num(a.getObject(it)) }
         } ?: listOf(0f,0f,0f,0f)
-        val boxX=differences[0];val boxY=differences[1]
-        val boxW=localWidth-boxX-differences[2];val boxH=localHeight-boxY-differences[3]
+        // RD is expressed in default page space, in left/top/right/bottom order.
+        // Map the inner rectangle to the inverse of the existing local rotation.
+        // The leader remains in page space, independent of the rotated text box.
+        val left=differences[0];val topInset=differences[1]
+        val right=differences[2];val bottom=differences[3]
+        val pageW=rect.width-left-right
+        val pageH=rect.height-topInset-bottom
+        val box=when(rotation) {
+            90 -> floatArrayOf(bottom,right,pageH,pageW)
+            180 -> floatArrayOf(right,topInset,pageW,pageH)
+            270 -> floatArrayOf(topInset,left,pageH,pageW)
+            else -> floatArrayOf(left,bottom,pageW,pageH)
+        }
+        val boxX=box[0];val boxY=box[1];val boxW=box[2];val boxH=box[3]
         val callout=(d.getDictionaryObject(key("CL")) as? COSArray)?.let { a ->
             (0 until a.size()).map { num(a.getObject(it)) }.chunked(2).map { p ->
                 (p[0]-rect.lowerLeftX) to (p[1]-rect.lowerLeftY)
@@ -241,13 +251,6 @@ internal object PdfPlainFreeTextAppearance {
             bBox=PDRectangle(rect.width,rect.height)
         }
         PDAppearanceContentStream(appearance,true).use { cs ->
-            // /Rotate is counterclockwise in the local annotation frame;
-            // keep the saved page rectangle and paint within its bounds.
-            when(rotation) {
-                90 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,1f,-1f,0f,rect.width,0f))
-                180 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(-1f,0f,0f,-1f,rect.width,rect.height))
-                270 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,-1f,1f,0f,0f,rect.height))
-            }
             val opacity=d.getFloat(key("CA"),1f)
             if(opacity<1f) cs.setGraphicsStateParameters(PDExtendedGraphicsState().apply {
                 setNonStrokingAlphaConstant(opacity);setStrokingAlphaConstant(opacity)
@@ -293,6 +296,13 @@ internal object PdfPlainFreeTextAppearance {
                         if(fill!=null) { ink(fill,false);cs.fillAndStroke() } else cs.stroke()
                     } else cs.stroke()
                 }
+            }
+            // /Rotate is counterclockwise in the local annotation frame;
+            // keep the saved page rectangle and paint within its bounds.
+            when(rotation) {
+                90 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,1f,-1f,0f,rect.width,0f))
+                180 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(-1f,0f,0f,-1f,rect.width,rect.height))
+                270 -> cs.transform(com.tom_roush.pdfbox.util.Matrix(0f,-1f,1f,0f,0f,rect.height))
             }
             val background=d.getDictionaryObject(key("C")) as? COSArray
             if(background!=null && background.size()>0) {
