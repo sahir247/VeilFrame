@@ -27,7 +27,9 @@ import java.util.Locale
 class MainActivityLaunchers(private val activity: MainActivity) {
 
     // Pending export buffers and files for SAF CreateDocument callbacks
-    private var pendingMarkdownSaveContent: String? = null
+    private data class PendingMarkdown(val content: String,val generation: Long)
+    private var pendingMarkdownSaveContent: PendingMarkdown? = null
+    private var markdownTransferActive=false
     private data class PendingArtifact(val file: File, val ownedReview: Boolean) {
         fun release() { if (ownedReview) file.parentFile?.deleteRecursively() }
     }
@@ -42,6 +44,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     /** The picker is activity-owned. A recreated activity cannot use an old pending payload. */
     fun releasePendingExports() {
+        pendingMarkdownSaveContent=null
         pendingCutout?.release()
         pendingCutout = null
         pendingArtifact?.release()
@@ -76,35 +79,23 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private val markdownSaveAsLauncher = activity.registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown")
     ) { destUri ->
-        val content = pendingMarkdownSaveContent
-        pendingMarkdownSaveContent = null
-        if (destUri != null && content != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val success = try {
-                    val stream = activity.contentResolver.openOutputStream(destUri, "wt")
-                    if (stream != null) {
-                        stream.use { out ->
-                            out.write(content.toByteArray(Charsets.UTF_8))
-                            out.flush()
-                        }
-                        true
-                    } else {
-                        false
+        val pending=pendingMarkdownSaveContent
+        pendingMarkdownSaveContent=null
+        if(destUri!=null && pending!=null) {
+            markdownTransferActive=true
+            activity.lifecycleScope.launch {
+                try {
+                    val success=withContext(Dispatchers.IO) {
+                        activity.safStorageManager.copyBytesToUriVerified(
+                            pending.content.toByteArray(Charsets.UTF_8),destUri,allowEmpty=true)
                     }
-                } catch (e: Exception) {
-                    Log.e("VeilFrame", "Save As write failed: ${e.message}", e)
-                    false
-                }
-                withContext(Dispatchers.Main) {
-                    if (success) {
-                        val name = DocumentFile.fromSingleUri(activity, destUri)?.name ?: "Document.md"
-                        activity.markdownViewerController.onDocumentSavedAs(destUri, name)
-                    } else {
-                        Toast.makeText(activity, "Save As write failed", Toast.LENGTH_SHORT).show()
-                    }
-                }
+                    if(success) {
+                        val name=DocumentFile.fromSingleUri(activity,destUri)?.name ?: "Document.md"
+                        activity.markdownViewerController.onDocumentSavedAs(destUri,name,pending.generation,pending.content)
+                    } else Toast.makeText(activity,"Save As could not be verified",Toast.LENGTH_LONG).show()
+                } finally { markdownTransferActive=false }
             }
-        }
+        } else if(destUri!=null) Toast.makeText(activity,"Original document unavailable; save again",Toast.LENGTH_LONG).show()
     }
 
     // Generic artifact picker owns the exact source selected before launch.
@@ -626,8 +617,16 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchMarkdownSaveAs(suggestedName: String, content: String) {
-        pendingMarkdownSaveContent = content
-        markdownSaveAsLauncher.launch(suggestedName)
+        if(pendingMarkdownSaveContent!=null || markdownTransferActive) {
+            Toast.makeText(activity,"Another Markdown save is pending",Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingMarkdownSaveContent=PendingMarkdown(content,activity.markdownViewerController.saveGeneration)
+        try { markdownSaveAsLauncher.launch(suggestedName) }
+        catch (_: Exception) {
+            pendingMarkdownSaveContent=null
+            Toast.makeText(activity,"Cannot open Markdown save picker",Toast.LENGTH_LONG).show()
+        }
     }
 
     fun launchExportDocument(

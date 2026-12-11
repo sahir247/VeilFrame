@@ -457,6 +457,14 @@ internal object PptxSmartArtLayout {
             val childIds=childrenOf(id)
             val template=if(children(sourceTemplate).any { it.namespaceURI==D && it.localName=="choose" })
                 selectRootBranches(sourceTemplate,childIds.size) else sourceTemplate
+            // A selected terminal branch may paint the data node directly,
+            // rather than retain a redundant hierRoot wrapper. Do not permit
+            // a direct shape branch to silently omit descendants.
+            if(attr(one(template,"alg"),"type") in setOf("sp","tx")) {
+                if(childIds.isNotEmpty()) fail("terminal hierarchy branch omits descendants")
+                leafItem(template,byId.getValue(id),Box(0.0,0.0,1.0,1.0),0,false)
+                return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),template),emptyList())
+            }
             container(template,"hierRoot");empty(one(template,"constrLst"))
             if(one(template,"forEach")!=null) fail("hierarchy root contains unsupported direct iterator")
             val nodes=children(template).filter { it.localName=="layoutNode" }

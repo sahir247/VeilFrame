@@ -116,7 +116,7 @@ def verify_timeline(streams, frames, plan):
     video = [s for s in streams if s["codec_type"] == "video"]
     audio = [s for s in streams if s["codec_type"] == "audio"]
     require(len(video) == 1, "expected one video stream")
-    require(len(audio) == plan["audio_streams"], "audio stream count differs")
+    require(type(plan["audio_streams"]) is int and len(audio) == plan["audio_streams"], "audio stream count differs")
     scale = Fraction(video[0]["time_base"])
     require(type(plan["tolerance_us"]) is int and plan["tolerance_us"] >= 0, "invalid tolerance")
     tolerance = Fraction(plan["tolerance_us"], 1_000_000)
@@ -136,9 +136,18 @@ def verify_timeline(streams, frames, plan):
     if audio:
         expected_audio = plan["audio_duration_seconds"]
         require(len(expected_audio) == len(audio), "missing expected audio durations")
-        for stream, target in zip(audio, expected_audio):
-            duration_a = int(stream["duration_ts"]) * Fraction(stream["time_base"])
+        expected_starts = plan.get("audio_start_seconds")
+        if expected_starts is not None:
+            require(len(expected_starts) == len(audio), "missing expected audio starts")
+        for index, (stream, target) in enumerate(zip(audio, expected_audio)):
+            audio_scale = Fraction(stream["time_base"])
+            require(audio_scale > 0, "invalid audio timestamp units")
+            duration_a = int(stream["duration_ts"]) * audio_scale
             require(abs(duration_a - rational(target)) <= tolerance, "audio duration differs")
+            if expected_starts is not None:
+                require("start_pts" in stream and
+                        abs(int(stream["start_pts"]) * audio_scale - rational(expected_starts[index])) <= tolerance,
+                        "audio start differs")
     return {"frames": len(actual), "duration_seconds": str(duration), "audio_streams": len(audio)}
 
 
@@ -168,7 +177,8 @@ def verify_bundle(path, encoding, budget, expected_tokens=None, json_format=Fals
         data = json.loads(text, object_pairs_hook=unique_object)
         files = data["files"]
         require(isinstance(files, dict) and all(isinstance(v, str) for v in files.values()), "invalid files map")
-        require(len(files) == data["included_files"] > 0, "included file count differs")
+        require(type(data["included_files"]) is int and len(files) == data["included_files"] > 0,
+                "included file count differs")
     count = len(tiktoken.get_encoding(encoding).encode_ordinary(text))
     require(count <= budget, "complete bundle exceeds token budget")
     require(expected_tokens is None or count == expected_tokens, "app and independent token counts differ")

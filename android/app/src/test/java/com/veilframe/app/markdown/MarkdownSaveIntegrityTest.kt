@@ -1,0 +1,33 @@
+package com.veilframe.app.markdown
+
+import java.io.File
+import org.junit.Assert.*
+import org.junit.Test
+
+class MarkdownSaveIntegrityTest {
+    @Test fun previousGenerationCannotBeReused() {
+        val epoch=MarkdownDocumentEpoch()
+        val first=epoch.advance()
+        assertTrue(epoch.matches(first))
+        val second=epoch.advance()
+        assertFalse(epoch.matches(first))
+        assertTrue(epoch.matches(second))
+    }
+
+    @Test fun cancelledStagingRetainsOriginalAndEmptyTextCanReplace() {
+        val dir=kotlin.io.path.createTempDirectory("markdown-save").toFile()
+        try {
+            val target=File(dir,"note.md").apply { writeText("old") }
+            var calls=0
+            assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+                MarkdownAtomicSave.write(target,"new".toByteArray()) {
+                    if(++calls==4) throw kotlinx.coroutines.CancellationException("cancel")
+                }
+            }
+            assertEquals("old",target.readText())
+            assertEquals(listOf("note.md"),dir.list()!!.toList())
+            MarkdownAtomicSave.write(target,byteArrayOf()) {}
+            assertEquals(0L,target.length())
+        } finally { dir.deleteRecursively() }
+    }
+}

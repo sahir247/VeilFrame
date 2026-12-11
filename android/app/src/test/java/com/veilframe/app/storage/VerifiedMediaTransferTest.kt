@@ -71,4 +71,20 @@ class VerifiedMediaTransferTest {
                 {ByteArrayOutputStream()},{byteArrayOf(1,2,3,0).inputStream()},{})
         }
     }
+
+    @Test fun onlyExplicitEmptyTextContractCanPublishZeroBytes() {
+        val bytes=byteArrayOf()
+        assertThrows(IllegalArgumentException::class.java) {
+            VerifiedMediaTransfer.copyBytesAndVerify(bytes,false,{ByteArrayOutputStream()},{bytes.inputStream()},{})
+        }
+        val output=ByteArrayOutputStream()
+        VerifiedMediaTransfer.copyBytesAndVerify(bytes,true,{output},{output.toByteArray().inputStream()},{})
+        assertEquals(0,output.size())
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyBytesAndVerify(bytes,true,{ByteArrayOutputStream()},{byteArrayOf(1).inputStream()},{})
+        }
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyBytesAndVerify(bytes,true,{null},{bytes.inputStream()},{})
+        }
+    }
 }

@@ -11,13 +11,35 @@ import java.security.MessageDigest
 internal object VerifiedMediaTransfer {
     fun snapshot(expected: Long, source: ()->InputStream, checkpoint: ()->Unit): ByteArray {
         require(expected>0L) { "Invalid source length" }
+        return snapshotInternal(expected,source,checkpoint)
+    }
+
+    private fun snapshotInternal(expected: Long,source: ()->InputStream,checkpoint: ()->Unit): ByteArray {
+        require(expected>=0L)
         return source().use { digest(it,null,expected,checkpoint) }.also { checkpoint() }
+    }
+
+    /** Empty text is legitimate, unlike an empty media/PDF artifact. Callers
+     * must explicitly opt in; the original file contracts remain nonempty. */
+    fun copyBytesAndVerify(bytes: ByteArray,allowEmpty: Boolean,
+        open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
+        require(allowEmpty || bytes.isNotEmpty()) { "Invalid source length" }
+        val expected=bytes.size.toLong()
+        val source={ bytes.inputStream() }
+        val admitted=snapshotInternal(expected,source,checkpoint)
+        copyInternal(expected,admitted,source,open,reopen,checkpoint)
     }
 
     fun copyAndVerify(expected: Long, admittedDigest: ByteArray,
         source: ()->InputStream, open: ()->OutputStream?, reopen: ()->InputStream?,
         checkpoint: ()->Unit) {
-        require(expected>0L && admittedDigest.size==32)
+        require(expected>0L)
+        copyInternal(expected,admittedDigest,source,open,reopen,checkpoint)
+    }
+
+    private fun copyInternal(expected: Long,admittedDigest: ByteArray,
+        source: ()->InputStream,open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
+        require(expected>=0L && admittedDigest.size==32)
         checkpoint()
         val output=open() ?: throw IOException("Destination returned no output stream")
         val copied=output.use { sink ->

@@ -101,6 +101,29 @@ class PptxSmartArtCacheTest {
         val recursiveResult=PptxSmartArtLayout.reconstruct(data,recursive,quick,colors,frame)
         val texts=recursiveResult.getElementsByTagNameNS(a,"t")
         assertEquals(listOf("Manager","First","Second"),(0 until texts.length).map { texts.item(it).textContent })
+        // Exercise actual rendering, not just branch-selection in isolation.
+        val manager=outer.getElementsByTagNameNS(dgm,"layoutNode").item(0) as org.w3c.dom.Element
+        val children=buildList<org.w3c.dom.Node> {
+            var child=manager.firstChild
+            while(child!=null) { add(child);child=child.nextSibling }
+        }
+        val choose=recursive.createElementNS(dgm,"dgm:choose")
+        val terminal=recursive.createElementNS(dgm,"dgm:if").apply {
+            setAttribute("func","cnt");setAttribute("axis","ch");setAttribute("ptType","node")
+            setAttribute("op","equ");setAttribute("val","0")
+        }
+        val direct=xml("""<dgm:layoutNode xmlns:dgm="$dgm"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="ellipse"/></dgm:layoutNode>""").documentElement
+        while(direct.firstChild!=null) terminal.appendChild(recursive.importNode(direct.firstChild,true)).also {
+            direct.removeChild(direct.firstChild)
+        }
+        val nonterminal=recursive.createElementNS(dgm,"dgm:else")
+        for(child in children) nonterminal.appendChild(child)
+        choose.appendChild(terminal);choose.appendChild(nonterminal);manager.appendChild(choose)
+        val conditional=PptxSmartArtLayout.reconstruct(data,recursive,quick,colors,frame)
+        val geometry=conditional.getElementsByTagNameNS(a,"prstGeom")
+        assertEquals(listOf("rect","ellipse","ellipse"),(0 until geometry.length).map {
+            (geometry.item(it) as org.w3c.dom.Element).getAttribute("prst")
+        })
         inner.setAttribute("ref","missing")
         assertThrows(java.io.IOException::class.java) {
             PptxSmartArtLayout.reconstruct(data,recursive,quick,colors,frame)

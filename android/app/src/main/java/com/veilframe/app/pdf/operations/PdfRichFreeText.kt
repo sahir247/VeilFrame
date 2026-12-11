@@ -15,6 +15,7 @@ import org.xml.sax.InputSource
  * rather than flattening to /Contents and losing the saved appearance. */
 internal object PdfRichFreeText {
     private const val XHTML="http://www.w3.org/1999/xhtml"
+    private const val XFA="http://www.xfa.org/schema/xfa-data/1.0/"
     data class Style(val font: PDFont,val size: Float,val color: List<Float>,val align: Int,
         val underline: Boolean=false,val strike: Boolean=false)
     data class Run(val text: String,val style: Style)
@@ -272,6 +273,18 @@ internal object PdfRichFreeText {
             for(i in 0 until e.attributes.length) {
                 val a=e.attributes.item(i)
                 if(a.namespaceURI=="http://www.w3.org/2000/xmlns/") continue
+                // XFA root producer metadata is descriptive, not an instruction
+                // to execute XFA forms or relax the admitted CSS/markup subset.
+                if(e===root && a.namespaceURI==XFA) {
+                    when(a.localName) {
+                        "spec" -> if(a.nodeValue !in setOf("2.0","2.2","2.4","2.7","2.8","3.0","3.1","3.3"))
+                            fail("Unsupported rich text spec version")
+                        "APIVersion" -> if(a.nodeValue.length !in 1..128 ||
+                            a.nodeValue.any { it.isISOControl() }) fail("Invalid rich text producer version")
+                        else -> fail("Unsupported rich FreeText producer attribute")
+                    }
+                    continue
+                }
                 if(a.namespaceURI!=null || a.nodeName!="style") fail("Unsupported rich FreeText attribute")
             }
             return style(s,e.getAttribute("style"),e.localName,resolveEmbedded)

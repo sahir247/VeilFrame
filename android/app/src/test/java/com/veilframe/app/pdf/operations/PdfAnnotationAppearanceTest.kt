@@ -702,4 +702,20 @@ class PdfAnnotationAppearanceTest {
             assertNull(bad.normalAppearanceStream)
         }
     }
+
+    @Test fun xfaProducerMetadataDoesNotChangeRichTextOrAdmitUnknownAttributes() {
+        PDDocument().use { doc ->
+            val free=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,240f,80f)
+                contents="Hello"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Adobe Acrobat: 24.0" xfa:spec="2.4"><p><b>Hello</b></p></body>""")
+            }
+            val appearance=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(appearance.resources.fontNames.any { appearance.resources.getFont(it).name.contains("Bold",true) })
+            free.cosObject.removeItem(key("AP"))
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:unknown="yes"><p>Hello</p></body>""")
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+        }
+    }
 }
