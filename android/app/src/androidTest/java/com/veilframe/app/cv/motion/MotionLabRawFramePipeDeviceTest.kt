@@ -372,6 +372,7 @@ class MotionLabRawFramePipeDeviceTest {
             val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
             val video = File.createTempFile("vfr_preserve_",".mp4",dir)
             val muxed = File.createTempFile("vfr_audio_",".mp4",dir)
+            val remuxed = File.createTempFile("vfr_audio_copy_",".mp4",dir)
             val geometry = MotionLabRawFramePipe.Geometry(64,48)
             val frame = Mat(48,64,CvType.CV_8UC3,Scalar(24.0,90.0,170.0))
             try {
@@ -407,8 +408,19 @@ class MotionLabRawFramePipeDeviceTest {
                     "-video_track_timescale","1000000","-movie_timescale","1000000","-movflags","+faststart",muxed.absolutePath))
                 assertTrue(com.arthenica.ffmpegkit.ReturnCode.isSuccess(result.returnCode))
                 verify(muxed,true)
+                // Test the actual production remux and extractor evidence,
+                // not merely an audio stream created directly in the output.
+                val before=MotionLabAudioInspection.read(muxed,0L,160_001L)
+                assertTrue(before.single().packets.orEmpty().isNotEmpty())
+                val remux=com.veilframe.app.media.executeOwnedFfmpeg(
+                    MotionLabVfrMux.audioRemuxArguments(video.absolutePath,muxed.absolutePath,
+                        remuxed.absolutePath,0L,plan))
+                assertTrue(com.arthenica.ffmpegkit.ReturnCode.isSuccess(remux.returnCode))
+                verify(remuxed,true)
+                val after=MotionLabAudioInspection.read(remuxed,0L,160_001L)
+                MotionLabAudioTimeline.verifyTracks(before,after,0L,0L,161L)
                 }
-            } finally { frame.release(); video.delete(); muxed.delete() }
+            } finally { frame.release(); video.delete(); muxed.delete(); remuxed.delete() }
         }
     }
 }

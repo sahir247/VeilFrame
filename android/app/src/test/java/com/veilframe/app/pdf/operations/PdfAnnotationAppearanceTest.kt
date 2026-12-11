@@ -771,4 +771,26 @@ class PdfAnnotationAppearanceTest {
             }
         }
     }
+
+    @Test fun embeddedFamilyAliasRetainsInheritedBoldAndExplicitNormal() {
+        val context=RuntimeEnvironment.getApplication()
+        PDDocument().use { doc ->
+            fun load(name: String)=context.assets.open("fonts/ocr/"+name+".ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val regular=load("NotoSans-Regular")
+            val bold=load("NotoSans-Bold")
+            val stem=regular.name.substringAfter('+').substringBeforeLast('-')
+            val faces=listOf(regular,bold).associateBy { it.name.substringAfter('+').lowercase(java.util.Locale.ROOT) }
+            val base=PdfRichFreeText.Style(regular,12f,listOf(0f,0f,0f),0)
+            val xml="""<body xmlns="http://www.w3.org/1999/xhtml"><p><b><span style="font-family:$stem">Bold </span><span style="font-family:$stem;font-weight:normal">Normal</span></b></p></body>"""
+            val runs=PdfRichFreeText.parse(xml,null,base,"Bold Normal") { faces[it] }.single().runs
+            assertEquals(listOf("Bold ","Normal"),runs.map { it.text })
+            assertEquals(listOf(bold.name,regular.name),runs.map { it.style.font.name })
+            assertThrows(IOException::class.java) {
+                PdfRichFreeText.parse(xml.replace("font-weight:normal","font-style:italic"),
+                    null,base,"Bold Normal") { faces[it] }
+            }
+        }
+    }
 }

@@ -52,7 +52,9 @@ object MotionLabAudioTimeline {
             val a=before.getOrNull(i);val b=after.getOrNull(j)
             when {
                 a!=null && b!=null && kotlin.math.abs(a.ptsUs-b.ptsUs)<=PACKET_PTS_TOLERANCE_US -> {
-                    if(a.sha256==b.sha256) matches++
+                    if(a.sha256==b.sha256) {
+                        if(b.ptsUs in 0L until durationUs) matches++
+                    }
                     else check(!interior(a.ptsUs) && !interior(b.ptsUs)) { "Motion Lab AAC packet payload changed" }
                     i++;j++
                 }

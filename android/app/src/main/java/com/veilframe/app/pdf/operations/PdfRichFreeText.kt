@@ -69,6 +69,7 @@ internal object PdfRichFreeText {
         var italic=embedded?.let(::face)?.italic ?: (baseVariant and 2!=0)
         var explicitWeight=tag in setOf("b","strong")
         var explicitStyle=tag in setOf("i","em")
+        var familyCandidates: List<PDType0Font>?=null
         if(explicitWeight) bold=true
         if(explicitStyle) italic=true
         var size=base.size
@@ -116,14 +117,25 @@ internal object PdfRichFreeText {
                         embedded=selected
                         if(!explicitWeight) bold=face(selected)?.bold ?: false
                         if(!explicitStyle) italic=face(selected)?.italic ?: false
-                    } else if(embedded!=null) {
-                        val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
-                        if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
-                    } else family=when(requested) {
-                        "helvetica","sans-serif" -> 0
-                        "times","times-roman","serif" -> 1
-                        "courier","monospace" -> 2
-                        else -> fail("Unsupported rich FreeText font family")
+                    } else {
+                        // A conventional family stem is not a PostScript
+                        // face name. Preserve inherited weight and style.
+                        val stem=requested.replace(" ","")
+                        val candidates=listOf("regular","roman","bold","italic","oblique","bolditalic","boldoblique")
+                            .mapNotNull { resolveEmbedded(stem+"-"+it) }
+                            .filter { face(it)?.stem==stem }.distinctBy { it.cosObject }
+                        if(candidates.isNotEmpty()) {
+                            familyCandidates=candidates
+                            embedded=candidates.first()
+                        } else if(embedded!=null) {
+                            val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
+                            if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
+                        } else family=when(requested) {
+                            "helvetica","sans-serif" -> 0
+                            "times","times-roman","serif" -> 1
+                            "courier","monospace" -> 2
+                            else -> fail("Unsupported rich FreeText font family")
+                        }
                     }
                 }
                 "font-size" -> {
@@ -176,7 +188,10 @@ internal object PdfRichFreeText {
                 else -> fail("Unsupported rich FreeText CSS property: "+key)
             }
         }
-        val selected=embedded?.let { if(explicitWeight || explicitStyle) variant(it,bold,italic,resolveEmbedded) else it }
+        val selected=familyCandidates?.let { candidates ->
+            candidates.filter { face(it)?.let { f->f.bold==bold && f.italic==italic }==true }.singleOrNull()
+                ?: fail("Missing or ambiguous embedded FreeText family face")
+        } ?: embedded?.let { if(explicitWeight || explicitStyle) variant(it,bold,italic,resolveEmbedded) else it }
             ?: families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)]
         return Style(selected,size,color,align,underline,strike,leading)
     }
