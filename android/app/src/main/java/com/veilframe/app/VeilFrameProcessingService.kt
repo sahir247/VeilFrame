@@ -528,13 +528,28 @@ class VeilFrameProcessingService : Service() {
             val sourceVideoPts = readMotionVideoPtsUs(inFile)
             // Validate every audio track before expensive synthesis begins.
             val sourceAudioTracks = readMotionAudioTracks(inFile)
+            val sourceFirstUs=sourceVideoPts.minOrNull() ?: error("No source video timestamps")
+            val exactVideoDuration=readMotionVideoDurationUs(inFile)
+            // The container may include edit-list lead-in or longer audio.
+            val videoDurationMs=exactVideoDuration?.let {
+                require(it in 1..MotionLabTimingContract.MAX_DURATION_MS*1000L) { "Video track exceeds timing budget" }
+                (it+999)/1000L
+            } ?: durationMs
+            if(!isTarget60fps && exactVideoDuration==null &&
+                (sourceFirstUs!=0L || sourceAudioTracks.isNotEmpty()))
+                error("Cadence preservation requires an exact video-track duration for this source")
             val timing = MotionLabTimingContract.plan(
                 presentationUs = sourceVideoPts,
-                durationMs = durationMs,
+                durationMs = videoDurationMs,
                 target60Fps = isTarget60fps,
                 requestedMultiplier = multiplier,
-                videoDurationUs = readMotionVideoDurationUs(inFile)
+                videoDurationUs = exactVideoDuration
             )
+            val plannedDurationMs=kotlin.math.ceil(MotionLabVfrMux.durationSeconds(timing)*1000).toLong()
+            check(sourceAudioTracks.all { it.span.lastPtsUs>=sourceFirstUs &&
+                it.span.firstPtsUs-sourceFirstUs<plannedDurationMs*1000L }) {
+                "Source audio does not overlap the selected video timeline"
+            }
 
             val sourceGeometry = readMotionSourceGeometry(inFile)
             updateNotificationProgress("Preparing streaming decoder…", 15)
@@ -763,13 +778,8 @@ class VeilFrameProcessingService : Service() {
                     MotionLabDiskBudget.requireHeadroom(workDir)
                     MotionLabDiskBudget.requireHeadroom(destinationDirectory)
                 }) {
-                    executeOwnedFfmpeg(arrayOf(
-                        "-nostdin", "-y", "-i", videoOnly.absolutePath, "-i", inFile.absolutePath,
-                        "-map", "0:v:0", "-map", "1:a", "-c", "copy",
-                        "-t", String.format(Locale.US, "%.6f", MotionLabVfrMux.durationSeconds(timing)),
-                        "-video_track_timescale", "1000000",
-                        "-movflags", "+faststart", stage.absolutePath
-                    ))
+                    executeOwnedFfmpeg(MotionLabVfrMux.audioRemuxArguments(
+                        videoOnly.absolutePath,inFile.absolutePath,stage.absolutePath,sourceFirstUs,timing))
                 }
                 check(ReturnCode.isSuccess(mux.returnCode) && stage.isFile && stage.length() > 0L) {
                     "Motion Lab audio remux failed"
@@ -787,17 +797,17 @@ class VeilFrameProcessingService : Service() {
             } finally {
                 outputRetriever.release()
             }
-            check(kotlin.math.abs(outputDurationMs - durationMs) <= 200L) {
-                "Motion output duration $outputDurationMs ms disagrees with input $durationMs ms"
+            check(kotlin.math.abs(outputDurationMs - plannedDurationMs) <= 100L) {
+                "Motion output duration $outputDurationMs ms disagrees with planned $plannedDurationMs ms"
             }
             // An apparently complete video is still a bad export if a source
             // audio stream was dropped or shifted during stream-copy remuxing.
             MotionLabAudioTimeline.verifyTracks(
                 source = sourceAudioTracks,
                 output = readMotionAudioTracks(stage),
-                sourceVideoFirstUs = sourceVideoPts.minOrNull() ?: 0L,
+                sourceVideoFirstUs = sourceFirstUs,
                 outputVideoFirstUs = publishedPts.minOrNull() ?: 0L,
-                durationMs = durationMs
+                durationMs = plannedDurationMs
             )
 
             kotlin.coroutines.coroutineContext.ensureActive()

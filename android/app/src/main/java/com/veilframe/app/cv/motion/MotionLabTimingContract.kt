@@ -80,7 +80,9 @@ object MotionLabTimingContract {
             else -> sourceFps*factor
         }
         require(outputFps in 10.0..120.0) { "Output would exceed supported FPS range" }
-        if (variable && !target60Fps) {
+        // Multipliers preserve every admitted source boundary, including
+        // fractional-rate CFR quantization and the precise terminal interval.
+        if (!target60Fps) {
             val boundaries = relative + durationUs
             val count = relative.size * factor
             require(count in 2..MAX_OUTPUT_FRAMES) { "Output frame count exceeds timing budget" }
@@ -95,7 +97,7 @@ object MotionLabTimingContract {
                     (outputPts[i*factor+sub]-relative[i]).toDouble()/(relative[i+1]-relative[i])
                 }
             }
-            return Plan(sorted.size,sourceFps,factor,outputFps,count,fractions,factor,true,outputPts,durationUs)
+            return Plan(sorted.size,sourceFps,factor,outputFps,count,fractions,factor,variable,outputPts,durationUs)
         }
         val count = (durationUs*outputFps/1_000_000.0).roundToInt()
         require(count in 2..MAX_OUTPUT_FRAMES) { "Output frame count exceeds timing budget" }

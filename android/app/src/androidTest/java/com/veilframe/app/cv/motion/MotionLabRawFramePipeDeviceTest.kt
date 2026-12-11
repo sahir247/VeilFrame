@@ -374,8 +374,10 @@ class MotionLabRawFramePipeDeviceTest {
             val muxed = File.createTempFile("vfr_audio_",".mp4",dir)
             val geometry = MotionLabRawFramePipe.Geometry(64,48)
             val frame = Mat(48,64,CvType.CV_8UC3,Scalar(24.0,90.0,170.0))
-            val plan = MotionLabTimingContract.plan(listOf(0L,30_000L,100_000L,140_000L),150,false,2,150_000L)
             try {
+                for(factor in listOf(2,4)) {
+                val sourcePts=listOf(0L,31_111L,81_234L,120_001L)
+                val plan=MotionLabTimingContract.plan(sourcePts,160,false,factor,160_001L)
                 MotionLabRawFramePipe.encode(geometry,plan.outputFps,plan.expectedOutputFrames,arrayOf(
                     "-map","0:v:0","-an","-c:v","libx264","-preset","ultrafast",
                     "-pix_fmt","yuv420p","-fps_mode","passthrough") + MotionLabVfrMux.arguments(plan) +
@@ -401,10 +403,11 @@ class MotionLabRawFramePipeDeviceTest {
                 verify(video,false)
                 val result = com.veilframe.app.media.executeOwnedFfmpeg(arrayOf(
                     "-nostdin","-y","-i",video.absolutePath,"-f","lavfi","-i","anullsrc=r=48000:cl=mono",
-                    "-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-t","0.150000",
-                    "-video_track_timescale","1000000","-movflags","+faststart",muxed.absolutePath))
+                    "-map","0:v:0","-map","1:a:0","-c:v","copy","-c:a","aac","-t","0.160001",
+                    "-video_track_timescale","1000000","-movie_timescale","1000000","-movflags","+faststart",muxed.absolutePath))
                 assertTrue(com.arthenica.ffmpegkit.ReturnCode.isSuccess(result.returnCode))
                 verify(muxed,true)
+                }
             } finally { frame.release(); video.delete(); muxed.delete() }
         }
     }

@@ -128,11 +128,11 @@ internal object MotionLabRawFramePipe {
                     require(expectedPresentationUs.size == expectedFrames)
                     val filters = inputArguments.indices.filter { inputArguments[it] == "-vf" }
                     require(filters.size <= 1) { "Ambiguous raw decoder filter" }
-                    if (filters.isEmpty()) inputArguments + arrayOf("-vf","showinfo=checksum=0")
+                    if (filters.isEmpty()) inputArguments + arrayOf("-vf","settb=1/1000000,showinfo=checksum=0")
                     else inputArguments.copyOf().also {
                         val index = filters.single()+1
                         require(index < it.size)
-                        it[index] += ",showinfo=checksum=0"
+                        it[index] += ",settb=1/1000000,showinfo=checksum=0"
                     }
                 }
                 val args = arrayOf("-nostdin", "-xerror", "-loglevel","info") + inspectedInput + arrayOf(

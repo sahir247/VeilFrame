@@ -11,7 +11,7 @@ package com.veilframe.app.cv.motion
 object MotionLabAudioTimeline {
     const val MAX_AUDIO_SAMPLES = 500_000
     const val MAX_AUDIO_TRACKS = 16
-    const val SYNC_TOLERANCE_US = 300_000L
+    const val SYNC_TOLERANCE_US = 50_000L
 
     data class AudioSpan(
         val firstPtsUs: Long,
@@ -61,13 +61,18 @@ object MotionLabAudioTimeline {
             return
         }
         check(output != null) { "Motion Lab output is missing the source audio track" }
-        val sourceRelativeStart = source.firstPtsUs - sourceVideoFirstUs
+        // Audio leading the selected video may be clipped by an edit list.
+        val sourceRelativeStart = maxOf(0L,source.firstPtsUs - sourceVideoFirstUs)
         val outputRelativeStart = output.firstPtsUs - outputVideoFirstUs
         check(withinTolerance(sourceRelativeStart,outputRelativeStart)) {
             "Motion Lab audio start shifted relative to video"
         }
 
         val requestedDurationUs = durationMs * 1_000L
+        check(source.lastPtsUs>=sourceVideoFirstUs &&
+            source.firstPtsUs-sourceVideoFirstUs<requestedDurationUs) {
+            "Source audio does not overlap the selected video timeline"
+        }
         val expectedAudioTail = minOf(
             source.lastPtsUs - sourceVideoFirstUs,
             requestedDurationUs

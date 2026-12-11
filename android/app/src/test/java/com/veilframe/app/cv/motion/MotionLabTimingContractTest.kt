@@ -157,4 +157,19 @@ class MotionLabTimingContractTest {
         org.junit.Assert.assertTrue(args.maxOf { it.length } < 128_000)
         assertEquals(60.0,MotionLabVfrMux.durationSeconds(plan),0.0)
     }
+
+    @Test fun nearCfrMultiplierRetainsEveryOriginalBoundaryAndExactDuration() {
+        val source=listOf(700_000L,733_367L,766_733L,800_100L)
+        val plan=MotionLabTimingContract.plan(source,134,false,4,133_467L)
+        org.junit.Assert.assertFalse(plan.variableCadence)
+        assertEquals(16,plan.expectedOutputFrames)
+        assertEquals(source.map { it-source.first() },plan.preservedPresentationUs.filterIndexed { i,_->i%4==0 })
+        assertEquals(133_467L,plan.preservedDurationUs)
+        assertEquals(4,plan.tailFrames)
+        val args=MotionLabVfrMux.audioRemuxArguments("video","source","output",source.first(),plan).toList()
+        assertEquals("-0.700000",args[args.indexOf("-itsoffset")+1])
+        assertEquals("0.133467",args[args.indexOf("-t")+1])
+        org.junit.Assert.assertTrue("-copyts" in args)
+        org.junit.Assert.assertFalse("-start_at_zero" in args)
+    }
 }

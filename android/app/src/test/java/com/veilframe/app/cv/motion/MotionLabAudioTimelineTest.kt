@@ -91,4 +91,14 @@ class MotionLabAudioTimelineTest {
         MotionLabAudioTimeline.verify(
             span(0, 2_100_000), span(0, 1_990_000), 0, 0, 2_000)
     }
+
+    @Test fun strictAudioSyncRejectsSmallButMaterialShiftAndClipsLeadingAudio() {
+        MotionLabAudioTimeline.verify(span(100_000,850_000),span(0,650_000),200_000,0,700)
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verify(span(300_000,850_000),span(180_000,650_000),200_000,0,700)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verify(span(0,100_000),span(0,100_000),200_000,0,700)
+        }
+    }
 }

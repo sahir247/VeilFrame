@@ -891,7 +891,7 @@ class MotionLabController(
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = out.length() / (1024.0 * 1024.0)
-                        val targetFpsStr = if (isTarget60fps) "60 fps" else "${multiplier}x fps"
+                        val targetFpsStr = if (isTarget60fps) "60 fps (CFR)" else "${multiplier}× frames · source cadence"
                         binding.tvMotionLabResultInfo.text =
                             "Interpolation complete · $targetFpsStr · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
                         updateControlStates()
@@ -915,35 +915,12 @@ class MotionLabController(
     }
 
     private fun syncRateChipsForMethod() {
-        if (isProcessing) {
-            binding.chipMotion60fps.isEnabled = false
-            binding.chipMotion2x.isEnabled = false
-            binding.chipMotion4x.isEnabled = false
-            return
-        }
-        when (method) {
-            MotionMethod.RIFE -> {
-                // RIFE only supports 60 fps
-                binding.chipMotion60fps.isEnabled = true
-                binding.chipMotion60fps.alpha = 1.0f
-                binding.chipMotion60fps.isChecked = true
-                isTarget60fps = true
-                multiplier = 2
-
-                binding.chipMotion2x.isEnabled = false
-                binding.chipMotion2x.alpha = 0.38f
-                binding.chipMotion4x.isEnabled = false
-                binding.chipMotion4x.alpha = 0.38f
-            }
-            MotionMethod.DIS, MotionMethod.FARNEBACK -> {
-                // Fallbacks support 60 fps, 2x, and 4x
-                binding.chipMotion60fps.isEnabled = true
-                binding.chipMotion60fps.alpha = 1.0f
-                binding.chipMotion2x.isEnabled = true
-                binding.chipMotion2x.alpha = 1.0f
-                binding.chipMotion4x.isEnabled = true
-                binding.chipMotion4x.alpha = 1.0f
-            }
+        // Every bundled RIFE model uses v4 arbitrary timesteps. Retain the
+        // independent rate selection across all interpolation backends.
+        val enabled=!isProcessing
+        for(chip in listOf(binding.chipMotion60fps,binding.chipMotion2x,binding.chipMotion4x)) {
+            chip.isEnabled=enabled
+            chip.alpha=if(enabled) 1f else .38f
         }
     }
 }

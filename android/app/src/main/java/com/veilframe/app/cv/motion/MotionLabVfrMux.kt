@@ -32,7 +32,7 @@ internal object MotionLabVfrMux {
         require(lastDuration > 0)
         return arrayOf("-bf","0","-enc_time_base","1:1000000",
             "-bsf:v","setts=ts='$formula':duration=$lastDuration:time_base=1/1000000",
-            "-video_track_timescale","1000000")
+            "-video_track_timescale","1000000","-movie_timescale","1000000")
     }
 
     fun verify(presentationUs: List<Long>, durationUs: Long?, plan: MotionLabTimingContract.Plan) {
@@ -47,6 +47,21 @@ internal object MotionLabVfrMux {
         check(presentationUs.zip(expected).all { (actual,wanted) -> abs(actual-wanted) <= 1L } &&
             presentationUs.zipWithNext().all { (a,b) -> b>a }) { "VFR output presentation timeline changed" }
         check(durationUs != null && abs(durationUs-duration) <= 1L) { "VFR output track duration changed" }
+    }
+
+    /** Align original audio to the zero-based video clock, rather than
+     * normalizing the separate input container start times independently. */
+    fun audioRemuxArguments(video: String,source: String,output: String,sourceVideoFirstUs: Long,
+        plan: MotionLabTimingContract.Plan): Array<String> {
+        require(sourceVideoFirstUs>=0L && sourceVideoFirstUs<=Long.MAX_VALUE/1000 &&
+            listOf(video,source,output).all { it.isNotBlank() } && output!=video && output!=source)
+        fun seconds(us: Long)=java.math.BigDecimal.valueOf(us,6).toPlainString()
+        val duration=plan.preservedDurationUs ?: kotlin.math.round(durationSeconds(plan)*1_000_000).toLong()
+        return arrayOf("-nostdin","-y","-copyts","-i",video,
+            "-itsoffset",seconds(-sourceVideoFirstUs),"-i",source,
+            "-map","0:v:0","-map","1:a","-c","copy","-t",seconds(duration),
+            "-avoid_negative_ts","disabled","-use_editlist","1","-video_track_timescale","1000000",
+            "-movie_timescale","1000000","-movflags","+faststart",output)
     }
 
     fun durationSeconds(plan: MotionLabTimingContract.Plan): Double =
