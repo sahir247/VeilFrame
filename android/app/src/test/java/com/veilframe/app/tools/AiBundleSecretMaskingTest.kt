@@ -322,4 +322,17 @@ class AiBundleSecretMaskingTest {
         assertTrue(AiBundleEngine.isSensitiveContainerPath(".terraform.d","credentials.tfrc.json"))
         org.junit.Assert.assertEquals("val endpoint = 123",AiBundleEngine.maskSecrets("val endpoint = 123"))
     }
+
+    @Test fun namedYamlBlockScalarsAreMaskedBeforeScalarAssignment() {
+        val names=listOf("VAULT_TOKEN","AZURE_STORAGE_CONNECTION_STRING","NUGET_API_KEY",
+            "ANTHROPIC_API_KEY","GITLAB_TOKEN","DOCKER_AUTH_CONFIG","AUTHORIZATION")
+        for(name in names) for(indicator in listOf("|",">-","|2+")) {
+            val raw="\"$name\": $indicator\n  synthetic-first-line\n  synthetic-second-line\npublic: retained\n"
+            val masked=AiBundleEngine.maskSecrets(raw)
+            assertFalse(name,masked.contains("synthetic-first-line"))
+            assertFalse(name,masked.contains("synthetic-second-line"))
+            assertTrue(name,masked.contains("[REDACTED_SECRET]"))
+            assertTrue(name,masked.contains("public: retained"))
+        }
+    }
 }
