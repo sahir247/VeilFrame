@@ -389,9 +389,35 @@ jobs:
       - name: Run complete Android unit test suite
         working-directory: android
         shell: bash
+        env:
+          VEILFRAME_AUDIT_OUTPUT_DIR: ${{ runner.temp }}/veilframe-audit-output
         run: |
           set -Eeuo pipefail
+          mkdir -p "$VEILFRAME_AUDIT_OUTPUT_DIR"
           ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Set up independent artifact verification Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify synthetic Android production-engine outputs independently
+        shell: bash
+        env:
+          VEILFRAME_AUDIT_OUTPUT_DIR: ${{ runner.temp }}/veilframe-audit-output
+        run: |
+          set -Eeuo pipefail
+          python -m pip install pypdf==7.3.1 tiktoken==0.14.0
+          python scripts/verify_pr47_android_outputs.py "$VEILFRAME_AUDIT_OUTPUT_DIR" | tee "$VEILFRAME_AUDIT_OUTPUT_DIR/report.json"
+
+      - name: Upload synthetic independent acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr47-synthetic-engine-output-${{ github.run_id }}
+          path: ${{ runner.temp }}/veilframe-audit-output/
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Keep actionable JUnit assertions available after a failed test gate.
       # This does not change Gradle's exit status or mark tests successful.

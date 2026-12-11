@@ -154,6 +154,25 @@ internal object PdfActiveContentSanitizer {
                     } else node.setItem(name("Kids"), survivors)
                 }
             }
+            // Even untouched surviving leaves may have stale/missing search
+            // limits. Rebuild from actual keys, and independently validate
+            // on the verification pass rather than trust preexisting values.
+            if (!root && range != null) {
+                val limits=dereference(node.getItem(name("Limits"))) as? COSArray
+                val first=if(limits?.size()==2) dereference(limits.get(0)) as? COSString else null
+                val last=if(limits?.size()==2) dereference(limits.get(1)) as? COSString else null
+                if(first==null || last==null || compareKeys(first,range.first)!=0 || compareKeys(last,range.last)!=0) {
+                    if(!mutate) throw IOException("Invalid PDF name tree search limits")
+                    changed=true
+                }
+            }
+            if(root && range==null && rawKids!=null && !changed) {
+                if(!mutate) throw IOException("Empty PDF name tree root has Kids")
+                node.removeItem(name("Kids"))
+                node.setItem(name("Names"),COSArray())
+                handledLeaves.add(node)
+                changed=true
+            }
             if (changed) setLimits(node, range, root)
             return range to changed
         }

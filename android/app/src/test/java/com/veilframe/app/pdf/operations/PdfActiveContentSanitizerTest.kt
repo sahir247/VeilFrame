@@ -184,4 +184,29 @@ class PdfActiveContentSanitizerTest {
             PdfActiveContentSanitizer.verify(document, javascript = true, attachments = false)
         }
     }
+
+    @Test fun repairsUnchangedNameTreeLimitsAndRejectsStaleSerializedWitness() {
+        PDDocument().use { doc ->
+            doc.addPage(PDPage())
+            fun text(s: String)=com.tom_roush.pdfbox.cos.COSString(s)
+            val leaf=COSDictionary().apply {
+                setItem(n("Names"),COSArray().apply { add(text("a"));add(text("public"));add(text("z"));add(text("retained")) })
+                setItem(n("Limits"),COSArray().apply { add(text("wrong"));add(text("wrong")) })
+            }
+            val tree=COSDictionary().apply { setItem(n("Kids"),COSArray().apply { add(leaf) }) }
+            doc.documentCatalog.cosObject.setItem(n("Names"),COSDictionary().apply { setItem(n("Custom"),tree) })
+            assertThrows(IOException::class.java) { PdfActiveContentSanitizer.verify(doc,true,false) }
+            PdfActiveContentSanitizer.remove(doc,true,false)
+            val limits=leaf.getDictionaryObject(n("Limits")) as COSArray
+            assertEquals("a",(limits.getObject(0) as com.tom_roush.pdfbox.cos.COSString).string)
+            assertEquals("z",(limits.getObject(1) as com.tom_roush.pdfbox.cos.COSString).string)
+            PDDocument.load(ByteArrayOutputStream().also { doc.save(it) }.toByteArray()).use {
+                PdfActiveContentSanitizer.verify(it,true,false)
+            }
+            leaf.removeItem(n("Limits"))
+            assertThrows(IOException::class.java) { PdfActiveContentSanitizer.verify(doc,true,false) }
+            PdfActiveContentSanitizer.remove(doc,true,false)
+            assertNotNull(leaf.getDictionaryObject(n("Limits")))
+        }
+    }
 }
