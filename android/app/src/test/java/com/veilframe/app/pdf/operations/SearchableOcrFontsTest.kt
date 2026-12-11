@@ -188,4 +188,19 @@ class SearchableOcrFontsTest {
             assertThrows(java.io.IOException::class.java) { digestVerifiedInvisibleOcrLayer(page) }
         }
     }
+
+    @Test fun duplicateCollectionFaceOffsetsAreRejectedBeforeFontboxParsing() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val file=File.createTempFile("ocr_duplicate_",".ttc",context.cacheDir)
+        try {
+            file.writeBytes(ByteBuffer.allocate(40).putInt(0x74746366).putInt(0x00010000)
+                .putInt(2).putInt(20).putInt(20).array())
+            PDDocument().use { doc ->
+                SearchableOcrCollectionFonts(doc,listOf(file)).use { fonts ->
+                    assertNull(fonts.select("हिन्दी"))
+                }
+            }
+        } finally { file.delete() }
+    }
 }

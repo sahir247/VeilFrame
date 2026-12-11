@@ -92,9 +92,10 @@ internal class SearchableOcrCollectionFonts(
             val count = input.readInt()
             if (count !in 1..16 || 12L + count*4L > input.length()) return@use false
             val headerEnd = 12L + count*4L
+            val offsets=hashSetOf<Long>()
             repeat(count) {
                 val offset = input.readInt().toLong() and 0xffffffffL
-                if (offset < headerEnd || offset > input.length()-12L) return@use false
+                if (offset < headerEnd || offset > input.length()-12L || !offsets.add(offset)) return@use false
             }
             true
         }

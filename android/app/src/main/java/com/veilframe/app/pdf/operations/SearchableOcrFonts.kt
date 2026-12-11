@@ -69,16 +69,24 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
         // enumeration. Only probe installed fonts if known faces cannot
         // cover the word by complete grapheme clusters.
         splitAvailable(text)?.let { return it }
-        val single=select(text)
-        return listOf(Run(text,single.first,single.second))
+        try {
+            val single=select(text)
+            return listOf(Run(text,single.first,single.second))
+        } catch (_: NoCompatibleFont) {
+            // A word can need two different installed static faces. Use
+            // the existing full-face admission for each missing grapheme,
+            // with a bounded number of discovery attempts per word.
+            return splitAvailable(text,discoverMissing=true) ?: throw NoCompatibleFont()
+        }
     }
 
-    private fun splitAvailable(text: String): List<Run>? {
+    private fun splitAvailable(text: String,discoverMissing: Boolean=false): List<Run>? {
         val iterator=android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
         iterator.setText(text)
         val runs=mutableListOf<Run>()
         var start=iterator.first()
         var clusters=0
+        var discoveries=0
         while(true) {
             val end=iterator.next()
             if(end==android.icu.text.BreakIterator.DONE) break
@@ -88,7 +96,10 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
             val part=text.substring(start,end)
             val last=runs.lastOrNull()
             val same=last?.let { width(it.font,part) }
-            val (font,w)=same ?: available(part) ?: return null
+            val match=same ?: available(part) ?: if(discoverMissing && ++discoveries<=16) {
+                try { select(part) } catch (_: NoCompatibleFont) { return null }
+            } else return null
+            val (font,w)=match
             if(last!=null && font===last.font) {
                 val combined=last.text+part
                 val total=width(font,combined)?.second ?: throw IOException("Mixed OCR font width changed")
@@ -118,7 +129,7 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
             try {
                 val tables = parsed.tableMap
                 if ("glyf" !in tables || "fvar" in tables || "CFF " in tables ||
-                    parsed.getOS2Windows()?.getFsType()?.toInt() != 0) {
+                    "CFF2" in tables || parsed.getOS2Windows()?.getFsType()?.toInt() != 0) {
                     rejected.add(file)
                     continue
                 }

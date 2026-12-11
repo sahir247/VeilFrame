@@ -317,8 +317,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 block()
             } finally {
-                _state.value = _state.value.copy(isExporting = false)
-                activeExportCount.decrementAndGet()
+                val remaining=activeExportCount.decrementAndGet()
+                check(remaining>=0) { "Unbalanced QR export ownership" }
+                _state.value = _state.value.copy(isExporting = remaining>0)
                 drainSupersededBitmaps()
             }
         }
@@ -683,8 +684,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         generateJob = null
         exportJob?.cancel()
         exportJob = null
-        activeExportCount.set(0)
-
+        // Cancel requests, not readers: their finally blocks own the
+        // count and may still be using native bitmaps during cancellation.
         val s = _state.value
         val candidates = listOfNotNull(
             s.bitmap,
@@ -2159,8 +2160,15 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun share() {
-        val content = _state.value.content
+    fun share() = shareWithRenderer { app,content,design,mode ->
+        QrGenerator.generateStrictWithResult(app,content,design,mode=mode)
+    }
+
+    /** Inject the strict renderer at the ownership boundary, so failure
+     * paths can be verified without relying on a broken headless Bitmap. */
+    internal fun shareWithRenderer(render: (Application,String,QrDesign,GenerationMode)->QrRenderResult) {
+        val requested=_state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to share QR code",
@@ -2170,10 +2178,10 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
+            val exportDesign = buildDesignFromState(requested, isPreview = false)
+            val mode = requested.generationMode
             val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
+                render(getApplication(),content,exportDesign,mode)
             }
             val (bmp, report) = when (renderResult) {
                 is QrRenderResult.Success -> renderResult.bitmap to renderResult.report

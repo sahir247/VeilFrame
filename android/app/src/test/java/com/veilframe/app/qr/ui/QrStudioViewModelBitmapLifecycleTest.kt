@@ -256,7 +256,11 @@ class QrStudioViewModelBitmapLifecycleTest {
 
         vm.terminateSession()
 
-        assertEquals("terminateSession must reset activeExportCount to 0", 0, vm.getActiveExportCount())
-        assertFalse("terminateSession must immediately drain superseded bitmaps", vm.isBitmapQueuedForRetirement(bmp))
+        assertEquals("An outstanding reader owns its count until completion", 1, vm.getActiveExportCount())
+        assertTrue(vm.isBitmapQueuedForRetirement(bmp))
+        assertFalse(bmp.isRecycled)
+        vm.decrementActiveExportCount()
+        assertEquals(0,vm.getActiveExportCount())
+        assertFalse(vm.isBitmapQueuedForRetirement(bmp))
     }
 }

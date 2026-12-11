@@ -870,8 +870,6 @@ class QrStudioViewModelExportValidationTest {
     fun testShareDoesNotFallBackToStalePreviewBitmapOnFailure() {
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
-        vm.updateContent("https://veilframe.app")
-
         val stalePreviewBmp = createTestBitmap()
         val field = QrStudioViewModel::class.java.getDeclaredField("_state")
         field.isAccessible = true
@@ -885,14 +883,23 @@ class QrStudioViewModelExportValidationTest {
         val exportJobField = QrStudioViewModel::class.java.getDeclaredField("exportJob")
         exportJobField.isAccessible = true
 
-        // On headless JVM, generateWithResult creates a matrix but bitmap is null.
-        // share() must NOT fall back to stalePreviewBmp; it must cleanly fail with a structured message.
-        vm.share()
+        // Force a real structured renderer failure rather than assuming
+        // Robolectric cannot render valid QR pixels.
+        val failure=QrError.Rendering.BitmapAllocationFailed(512,512)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        vm.shareWithRenderer { _,content,_,_ ->
+            assertEquals("https://veilframe.app",content)
+            calls.incrementAndGet()
+            com.veilframe.app.qr.QrRenderResult.Failure(failure)
+        }
         val job = exportJobField.get(vm) as? kotlinx.coroutines.Job
         kotlinx.coroutines.runBlocking {
             job?.join()
         }
-        assertTrue(vm.state.value.saveResult?.startsWith("Share failed") == true)
+        assertEquals(1,calls.get())
+        assertEquals("Share failed: ${failure.description}",vm.state.value.saveResult)
+        assertSame(stalePreviewBmp,vm.state.value.bitmap)
+        assertFalse(stalePreviewBmp.isRecycled)
     }
 
     @Test
