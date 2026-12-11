@@ -27,7 +27,45 @@ object MotionLabAudioTimeline {
         }
     }
 
-    data class Track(val mime: String, val span: AudioSpan)
+    const val MAX_PACKET_WITNESSES = 16_000
+    const val MAX_PACKET_BYTES = 1024 * 1024
+    private const val PACKET_PTS_TOLERANCE_US = 50L
+
+    data class Packet(val ptsUs: Long,val sha256: String)
+    data class Track(val mime: String, val span: AudioSpan,val packets: List<Packet>?=null)
+
+    /** Retained compressed AAC samples must match in order and content.
+     * Allow only edit-list differences within 50 ms of either boundary. */
+    internal fun verifyPackets(source: List<Packet>,output: List<Packet>,sourceOrigin: Long,
+        outputOrigin: Long,durationUs: Long) {
+        require(sourceOrigin>=0 && outputOrigin>=0 && durationUs in 1..60_100_000L)
+        for(list in listOf(source,output)) {
+            require(list.size<=MAX_PACKET_WITNESSES && list.all { it.ptsUs>=0 && it.sha256.isNotBlank() } &&
+                list.zipWithNext().all { (a,b)->b.ptsUs>=a.ptsUs })
+        }
+        fun relative(list: List<Packet>,origin: Long)=list.map { it.copy(ptsUs=it.ptsUs-origin) }
+            .filter { it.ptsUs in -SYNC_TOLERANCE_US..durationUs+SYNC_TOLERANCE_US }
+        val before=relative(source,sourceOrigin);val after=relative(output,outputOrigin)
+        fun interior(t: Long)=t>SYNC_TOLERANCE_US && t<durationUs-SYNC_TOLERANCE_US
+        var i=0;var j=0;var matches=0
+        while(i<before.size || j<after.size) {
+            val a=before.getOrNull(i);val b=after.getOrNull(j)
+            when {
+                a!=null && b!=null && kotlin.math.abs(a.ptsUs-b.ptsUs)<=PACKET_PTS_TOLERANCE_US -> {
+                    if(a.sha256==b.sha256) matches++
+                    else check(!interior(a.ptsUs) && !interior(b.ptsUs)) { "Motion Lab AAC packet payload changed" }
+                    i++;j++
+                }
+                a!=null && (b==null || a.ptsUs<b.ptsUs) -> {
+                    check(!interior(a.ptsUs)) { "Motion Lab lost an interior AAC packet" };i++
+                }
+                b!=null -> {
+                    check(!interior(b.ptsUs)) { "Motion Lab introduced an interior AAC packet" };j++
+                }
+            }
+        }
+        check(matches>0) { "Motion Lab has no matching retained AAC packets" }
+    }
 
     fun verifyTracks(
         source: List<Track>, output: List<Track>, sourceVideoFirstUs: Long,
@@ -40,6 +78,10 @@ object MotionLabAudioTimeline {
         for ((before, after) in source.zip(output)) {
             check(before.mime == after.mime) { "Motion Lab stream-copy audio codec changed" }
             verify(before.span, after.span, sourceVideoFirstUs, outputVideoFirstUs, durationMs)
+            if(before.packets!=null || after.packets!=null) {
+                check(before.packets!=null && after.packets!=null) { "Missing AAC packet evidence" }
+                verifyPackets(before.packets,after.packets,sourceVideoFirstUs,outputVideoFirstUs,durationMs*1000L)
+            }
         }
     }
 

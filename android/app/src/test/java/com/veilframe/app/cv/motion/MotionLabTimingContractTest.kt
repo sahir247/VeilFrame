@@ -172,4 +172,13 @@ class MotionLabTimingContractTest {
         org.junit.Assert.assertTrue("-copyts" in args)
         org.junit.Assert.assertFalse("-start_at_zero" in args)
     }
+
+    @Test fun cfrMuxVerificationChecksOriginAndTerminalTrackDuration() {
+        val plan=MotionLabTimingContract.plan(List(24) { it*1_000_000L/24 },1000,true,2,1_000_000L)
+        val pts=List(60) { it*1_000_000L/60 }
+        MotionLabVfrMux.verify(pts,1_000_000,plan)
+        assertThrows(IllegalStateException::class.java) { MotionLabVfrMux.verify(pts.map { it+20_000 },1_000_000,plan) }
+        assertThrows(IllegalStateException::class.java) { MotionLabVfrMux.verify(pts,980_000,plan) }
+        assertThrows(IllegalStateException::class.java) { MotionLabVfrMux.verify(pts,null,plan) }
+    }
 }

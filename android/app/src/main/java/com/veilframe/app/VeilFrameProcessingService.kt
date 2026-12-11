@@ -528,8 +528,6 @@ class VeilFrameProcessingService : Service() {
             // Resample to the requested CFR grid or preserve VFR interval subdivisions.
             val sourceTimeline=MotionLabTrackInspection.read(inFile)
             val sourceVideoPts=sourceTimeline.presentationUs
-            // Validate every audio track before expensive synthesis begins.
-            val sourceAudioTracks = readMotionAudioTracks(inFile)
             val sourceFirstUs=sourceVideoPts.minOrNull() ?: error("No source video timestamps")
             val exactVideoDuration=sourceTimeline.durationUs
             // The container may include edit-list lead-in or longer audio.
@@ -538,7 +536,7 @@ class VeilFrameProcessingService : Service() {
                 (it+999)/1000L
             } ?: durationMs
             if(!isTarget60fps && exactVideoDuration==null &&
-                (sourceFirstUs!=0L || sourceAudioTracks.isNotEmpty()))
+                (sourceFirstUs!=0L || sourceTimeline.audioTracks!=0))
                 error("Cadence preservation requires an exact video-track duration for this source")
             val timing = MotionLabTimingContract.plan(
                 presentationUs = sourceVideoPts,
@@ -548,6 +546,8 @@ class VeilFrameProcessingService : Service() {
                 videoDurationUs = exactVideoDuration
             )
             val plannedDurationMs=kotlin.math.ceil(MotionLabVfrMux.durationSeconds(timing)*1000).toLong()
+            val sourceAudioTracks=readMotionAudioTracks(inFile,sourceFirstUs,plannedDurationMs*1000L)
+            check(sourceAudioTracks.size==sourceTimeline.audioTracks) { "Audio track inspection disagrees" }
             check(sourceAudioTracks.all { it.span.lastPtsUs>=sourceFirstUs &&
                 it.span.firstPtsUs-sourceFirstUs<plannedDurationMs*1000L }) {
                 "Source audio does not overlap the selected video timeline"
@@ -809,7 +809,7 @@ class VeilFrameProcessingService : Service() {
             // audio stream was dropped or shifted during stream-copy remuxing.
             MotionLabAudioTimeline.verifyTracks(
                 source = sourceAudioTracks,
-                output = readMotionAudioTracks(stage),
+                output = readMotionAudioTracks(stage,publishedPts.minOrNull() ?: 0L,plannedDurationMs*1000L),
                 sourceVideoFirstUs = sourceFirstUs,
                 outputVideoFirstUs = publishedPts.minOrNull() ?: 0L,
                 durationMs = plannedDurationMs
@@ -867,7 +867,7 @@ class VeilFrameProcessingService : Service() {
         }
     }
 
-    private suspend fun readMotionAudioTracks(input: File): List<MotionLabAudioTimeline.Track> {
+    private suspend fun readMotionAudioTracks(input: File,videoOrigin: Long,durationUs: Long): List<MotionLabAudioTimeline.Track> {
         val tracks = MediaExtractor().let { extractor ->
             try {
                 extractor.setDataSource(input.absolutePath)
@@ -891,6 +891,9 @@ class VeilFrameProcessingService : Service() {
                 var largestGap = 0L
                 var previousPts = -1L
                 var count = 0
+                val witnesses=if(mime=="audio/mp4a-latm") mutableListOf<MotionLabAudioTimeline.Packet>() else null
+                val packetBuffer=witnesses?.let { java.nio.ByteBuffer.allocate(MotionLabAudioTimeline.MAX_PACKET_BYTES) }
+                val packetDigest=witnesses?.let { java.security.MessageDigest.getInstance("SHA-256") }
                 while (true) {
                     kotlin.coroutines.coroutineContext.ensureActive()
                     val ptsUs = extractor.sampleTime
@@ -902,6 +905,22 @@ class VeilFrameProcessingService : Service() {
                         check(ptsUs>=previousPts) { "Audio packet timestamps are not ordered" }
                         largestGap=maxOf(largestGap,ptsUs-previousPts)
                     }
+                    if(witnesses!=null && (ptsUs-videoOrigin) in
+                        -MotionLabAudioTimeline.SYNC_TOLERANCE_US..(durationUs+MotionLabAudioTimeline.SYNC_TOLERANCE_US)) {
+                        check(witnesses.size<MotionLabAudioTimeline.MAX_PACKET_WITNESSES) { "AAC witness budget exceeded" }
+                        val buffer=requireNotNull(packetBuffer)
+                        if(android.os.Build.VERSION.SDK_INT>=28)
+                            check(extractor.sampleSize in 1L..buffer.capacity().toLong()) { "AAC packet exceeds verification budget" }
+                        check((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED)==0) { "Encrypted AAC is unsupported" }
+                        buffer.clear()
+                        val size=extractor.readSampleData(buffer,0)
+                        check(size in 1..buffer.capacity()) { "Unreadable AAC packet" }
+                        buffer.position(0);buffer.limit(size)
+                        val digest=requireNotNull(packetDigest)
+                        digest.reset();digest.update(buffer)
+                        witnesses.add(MotionLabAudioTimeline.Packet(ptsUs,
+                            java.util.Base64.getEncoder().encodeToString(digest.digest())))
+                    }
                     previousPts=ptsUs
                     firstPts = minOf(firstPts, ptsUs)
                     lastPts = maxOf(lastPts, ptsUs)
@@ -909,7 +928,7 @@ class VeilFrameProcessingService : Service() {
                     if (!extractor.advance()) break
                 }
                 check(count > 0 && firstPts >= 0L) { "Audio stream has no readable samples" }
-                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count,largestGap))
+                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count,largestGap),witnesses)
             } finally {
                 extractor.release()
             }

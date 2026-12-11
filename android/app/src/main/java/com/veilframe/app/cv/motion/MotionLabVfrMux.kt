@@ -39,6 +39,11 @@ internal object MotionLabVfrMux {
         val duration = plan.preservedDurationUs
         if (duration == null) {
             MotionLabSequenceVerifier.verifyPresentation(presentationUs,plan.expectedOutputFrames,plan.outputFps)
+            check((presentationUs.minOrNull() ?: -1L) in 0L..2L) { "CFR output does not start at zero" }
+            val expectedDuration=kotlin.math.round(plan.expectedOutputFrames*1_000_000.0/plan.outputFps).toLong()
+            check(durationUs!=null && durationUs>0 && abs(durationUs-expectedDuration)<=2_000L) {
+                "CFR output track duration changed"
+            }
             return
         }
         val expected = plan.preservedPresentationUs

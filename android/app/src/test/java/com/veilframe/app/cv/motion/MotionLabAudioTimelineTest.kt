@@ -101,4 +101,24 @@ class MotionLabAudioTimelineTest {
             MotionLabAudioTimeline.verify(span(0,100_000),span(0,100_000),200_000,0,700)
         }
     }
+
+    @Test fun retainedAacPacketsDetectInteriorChangesEvenWithSameEndpoints() {
+        fun packet(t: Long,h: String)=MotionLabAudioTimeline.Packet(t,h)
+        val source=(0..10).map { packet(700_000L+it*20_000L,"packet"+it) }
+        val output=source.map { it.copy(ptsUs=it.ptsUs-700_000L) }
+        MotionLabAudioTimeline.verifyPackets(source,output,700_000,0,220_000)
+        MotionLabAudioTimeline.verifyPackets(source,output.drop(1),700_000,0,220_000)
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyPackets(source,output.mapIndexed { i,p->if(i==5) p.copy(sha256="changed") else p },700_000,0,220_000)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyPackets(source,output.filterIndexed { i,_->i!=5 },700_000,0,220_000)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyPackets(source,output.map { it.copy(sha256="changed") },700_000,0,220_000)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyPackets(listOf(packet(0,"a")),listOf(packet(0,"b")),0,0,20_000)
+        }
+    }
 }
