@@ -810,4 +810,46 @@ class PdfAnnotationAppearanceTest {
             assertEquals("Tj",ops.last { it=="Tj" || it=="TJ" })
         }
     }
+
+    @Test fun singularSavedAppearanceMatrixRefusesBeforePageMutation() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val a=annotation("Square")
+            val ap=PdfAnnotationAppearance.resolve(doc,a)
+            ap.cosObject.setItem(key("Matrix"),floats(1f,1f,2f,2f,0f,0f))
+            page.annotations.add(a)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenPageAnnotations(doc,page) }
+            assertEquals(1,page.annotations.size)
+            assertFalse(page.hasContents())
+            ap.cosObject.setItem(key("Matrix"),floats(1f,0f,0f,1f,0f))
+            assertThrows(IOException::class.java) { PdfFlattener().flattenPageAnnotations(doc,page) }
+            ap.cosObject.setItem(key("Matrix"),floats(0f,1f,-1f,0f,0f,0f))
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+        }
+    }
+    @Test fun singularSavedWidgetAppearanceRefusesBeforeFlattening() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc)
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply { partialName="field" }
+            form.fields.add(field)
+            val widget=field.widgets.single()
+            widget.rectangle=PDRectangle(10f,20f,80f,20f)
+            widget.page=page
+            page.annotations.add(widget)
+            val ap=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                bBox=PDRectangle(80f,20f)
+                cosObject.setItem(key("Matrix"),floats(1f,1f,1f,1f,0f,0f))
+            }
+            widget.appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
+                setNormalAppearance(ap)
+            }
+            form.setNeedAppearances(false)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenForms(doc) }
+            assertEquals(1,form.fields.size)
+            assertEquals(1,page.annotations.size)
+            assertFalse(page.hasContents())
+        }
+    }
 }

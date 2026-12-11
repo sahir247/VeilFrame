@@ -18,6 +18,27 @@ internal class ExportFileSnapshot private constructor(
         internal fun hasHeadroom(usable: Long,upcoming: Long): Boolean =
             usable>=RESERVE && upcoming>=0 && upcoming<=usable-RESERVE
 
+        /** The caller owns an immutable byte copy and a fresh staging file.
+         * Bind the destination to this digest before the picker is launched. */
+        fun prepareBytes(bytes: ByteArray,target: File,checkpoint: ()->Unit): ExportFileSnapshot {
+            if(bytes.isEmpty() || !target.isFile || target.length()!=0L)
+                throw IOException("Invalid byte export staging input")
+            val length=bytes.size.toLong()
+            val directory=target.absoluteFile.parentFile ?: throw IOException("Missing export staging directory")
+            if(!hasHeadroom(directory.usableSpace,length))
+                throw IOException("Insufficient space for verified export staging")
+            val source={bytes.inputStream()}
+            val digest=VerifiedMediaTransfer.snapshot(length,source,checkpoint)
+            VerifiedMediaTransfer.copyAndVerify(length,digest,source,
+                {target.outputStream()},{target.inputStream()}) {
+                    checkpoint()
+                    if(!hasHeadroom(directory.usableSpace,0))
+                        throw IOException("Export staging storage reserve exhausted")
+                }
+            checkpoint()
+            return ExportFileSnapshot(target,length,digest)
+        }
+
         /** The caller owns a newly created empty staging file and its cleanup,
          * including cancellation that discards the result of withContext. */
         fun prepare(source: File, target: File, expectedLength: Long, expectedModified: Long,

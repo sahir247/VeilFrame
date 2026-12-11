@@ -62,4 +62,30 @@ class ExportFileSnapshotTest {
         assertFalse(ExportFileSnapshot.hasHeadroom(Long.MAX_VALUE,Long.MAX_VALUE))
         assertFalse(ExportFileSnapshot.hasHeadroom(reserve,-1))
     }
+
+    @Test fun bytePayloadIsBoundToOriginalDigestBeforeExternalPicker()=fixture { source,staged ->
+        val bytes=source.readBytes()
+        val snapshot=ExportFileSnapshot.prepareBytes(bytes,staged) {}
+        bytes.fill(9)
+        val output=ByteArrayOutputStream()
+        snapshot.publish({output},{output.toByteArray().inputStream()}) {}
+        assertArrayEquals(byteArrayOf(1,2,3,4),output.toByteArray())
+        staged.writeBytes(byteArrayOf(1,2,3,5))
+        var opened=false
+        assertThrows(IOException::class.java) {
+            snapshot.publish({opened=true;ByteArrayOutputStream()},{staged.inputStream()}) {}
+        }
+        assertFalse(opened)
+        snapshot.release()
+    }
+    @Test fun emptyOrCancelledByteStagingCannotBecomeAdmittedSnapshot()=fixture { _,staged ->
+        assertThrows(IOException::class.java) {
+            ExportFileSnapshot.prepareBytes(byteArrayOf(),staged) {}
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            ExportFileSnapshot.prepareBytes(byteArrayOf(1),staged) {
+                throw kotlinx.coroutines.CancellationException("cancel")
+            }
+        }
+    }
 }

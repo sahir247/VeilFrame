@@ -236,17 +236,18 @@ class PdfFlattener {
             }
         }
         val refresh = visibleFields.filter { field ->
-            form.needAppearances || field.widgets.any { it.cosObject in attached && it.normalAppearanceStream == null }
+            form.needAppearances || field.widgets.any { widget ->
+                widget.cosObject in attached && !widget.isHidden && !widget.isInvisible &&
+                    widget.normalAppearanceStream == null
+            }
         }
         if (refresh.isNotEmpty()) form.refreshAppearances(refresh)
         for (field in visibleFields) {
             for (widget in field.widgets) {
                 if (widget.cosObject !in attached || widget.isHidden || widget.isInvisible) continue
-                val box = widget.normalAppearanceStream?.bBox
-                if (box == null || !box.width.isFinite() || !box.height.isFinite() ||
-                    box.width <= 0f || box.height <= 0f) {
-                    throw IOException("Cannot preserve visible form field appearance: ${field.fullyQualifiedName}")
-                }
+                val appearance=widget.normalAppearanceStream
+                    ?: throw IOException("Cannot preserve visible form field appearance: ${field.fullyQualifiedName}")
+                PdfAnnotationAppearance.placement(widget.rectangle,appearance)
             }
         }
         form.setNeedAppearances(false)

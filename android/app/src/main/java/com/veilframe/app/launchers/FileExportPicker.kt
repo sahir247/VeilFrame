@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
  * not a claim that staging, picker launch or destination write succeeded. */
 internal class FileExportPicker(
     private val activity: MainActivity, private val label: String,
+    private val reportCancellation: Boolean=false,
     private val report: (Boolean)->Unit = {}
 ) {
     private var disposed=false
@@ -34,15 +35,39 @@ internal class FileExportPicker(
             Toast.makeText(activity,text,Toast.LENGTH_LONG).show()
     }
 
+    private fun busy(): Boolean = disposed || activity.isFinishing || activity.isDestroyed ||
+        pending!=null || job?.isCompleted==false
+
     fun request(source: File?, name: String, mime: String,
         releaseSource: ()->Unit = {}, launchPicker: (Pair<String,String>)->Unit): Boolean {
         val length=source?.length() ?: 0L
-        if(disposed || activity.isFinishing || activity.isDestroyed ||
-            source==null || !source.isFile || length<=0L || pending!=null || job?.isCompleted==false) {
+        if(busy() || source==null || !source.isFile || length<=0L) {
             message("$label unavailable or a save is already pending")
             return false
         }
         val modified=source.lastModified()
+        return prepare(name,mime,releaseSource,launchPicker) { file,checkpoint ->
+            ExportFileSnapshot.prepare(source,file,length,modified,checkpoint)
+        }
+    }
+
+    fun requestBytes(bytes: ByteArray,name: String,mime: String,
+        launchPicker: (Pair<String,String>)->Unit): Boolean {
+        if(busy() || bytes.isEmpty()) {
+            message("$label unavailable or a save is already pending")
+            return false
+        }
+        // Freeze caller-owned bytes synchronously at admission. Staging and
+        // destination IO run off Main and use the same verified contract.
+        val admitted=bytes.copyOf()
+        return prepare(name,mime,{},launchPicker) { file,checkpoint ->
+            ExportFileSnapshot.prepareBytes(admitted,file,checkpoint)
+        }
+    }
+
+    private fun prepare(name: String,mime: String,releaseSource: ()->Unit,
+        launchPicker: (Pair<String,String>)->Unit,
+        stage: (File,()->Unit)->ExportFileSnapshot): Boolean {
         val target=AtomicReference<File?>()
         val handedOff=AtomicBoolean(false)
         val prepare=activity.lifecycleScope.launch(start=CoroutineStart.LAZY) {
@@ -52,7 +77,7 @@ internal class FileExportPicker(
                     cc.ensureActive()
                     val file=File.createTempFile("vf_picker_",".stage",activity.cacheDir)
                     target.set(file)
-                    ExportFileSnapshot.prepare(source,file,length,modified) { cc.ensureActive() }
+                    stage(file) { cc.ensureActive() }
                 }
                 if(disposed || activity.isFinishing || activity.isDestroyed) return@launch
                 pending=snapshot
@@ -87,6 +112,8 @@ internal class FileExportPicker(
         pending=null
         if(destination==null || disposed || activity.isDestroyed) {
             snapshot?.release()
+            if(snapshot!=null && reportCancellation && !disposed && !activity.isDestroyed && !activity.isFinishing)
+                report(false)
             return
         }
         if(snapshot==null) {
@@ -95,7 +122,7 @@ internal class FileExportPicker(
         }
         val transfer=activity.lifecycleScope.launch(start=CoroutineStart.LAZY) {
             val ok=activity.safStorageManager.copyExportSnapshotToUri(snapshot,destination)
-            if(!disposed) {
+            if(!disposed && !activity.isDestroyed && !activity.isFinishing) {
                 report(ok)
                 message(if(ok) "$label saved and verified" else "$label export could not be verified")
             }

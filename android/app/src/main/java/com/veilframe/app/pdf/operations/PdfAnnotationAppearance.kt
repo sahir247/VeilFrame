@@ -405,6 +405,12 @@ internal object PdfAnnotationAppearance {
                 when(token.name) {
                     "S","s","f","F","f*","B","B*","b","b*" -> paints=true
                     "Tj" -> if((tokens.getOrNull(index-1) as? com.tom_roush.pdfbox.cos.COSString)?.bytes?.isNotEmpty()==true) paints=true
+                    "TJ" -> {
+                        val positioned=tokens.getOrNull(index-1) as? COSArray ?: reject("Invalid positioned annotation text")
+                        if((0 until positioned.size()).any {
+                            (positioned.getObject(it) as? com.tom_roush.pdfbox.cos.COSString)?.bytes?.isNotEmpty()==true
+                        }) paints=true
+                    }
                     "Do" -> {
                         val name=tokens.getOrNull(index-1) as? COSName ?: reject("Invalid generated form operand")
                         val child=form.resources?.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
@@ -421,7 +427,18 @@ internal object PdfAnnotationAppearance {
 
     /** Compute placement before writing any page operators. */
     fun placement(rect: PDRectangle?,appearance: PDAppearanceStream): Matrix {
-        val r=bounds(rect); val box=bounds(appearance.bBox); val m=appearance.matrix
+        val r=bounds(rect); val box=bounds(appearance.bBox)
+        // A rank-one matrix can have a positive axis-aligned bounding box
+        // (e.g. x'=x+y, y'=x+y) while collapsing all actual ink to a line.
+        // Validate the saved six operands instead of accepting PDFBox's
+        // fallback for a malformed /Matrix.
+        val raw=array(appearance.cosObject,"Matrix")
+        if(raw!=null) {
+            val v=numbers(raw,6,6).map { it.toDouble() }
+            val det=v[0]*v[3]-v[1]*v[2]
+            if(!det.isFinite() || det==0.0) reject("Singular annotation appearance matrix")
+        }
+        val m=appearance.matrix
         val points=listOf(m.transformPoint(box.lowerLeftX,box.lowerLeftY),
             m.transformPoint(box.lowerLeftX,box.upperRightY),m.transformPoint(box.upperRightX,box.lowerLeftY),
             m.transformPoint(box.upperRightX,box.upperRightY))
