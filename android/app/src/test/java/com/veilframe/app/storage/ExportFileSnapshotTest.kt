@@ -1,0 +1,57 @@
+package com.veilframe.app.storage
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import org.junit.Assert.*
+import org.junit.Test
+
+class ExportFileSnapshotTest {
+    private fun fixture(block: (File,File)->Unit) {
+        val dir=kotlin.io.path.createTempDirectory("picker-snapshot").toFile()
+        try {
+            val source=File(dir,"source.bin").apply { writeBytes(byteArrayOf(1,2,3,4)) }
+            val staged=File.createTempFile("staged",".bin",dir)
+            block(source,staged)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun originalMutationAndRemovalAfterAdmissionDoNotChangeExport()=fixture { source,staged ->
+        val snapshot=ExportFileSnapshot.prepare(source,staged,source.length(),source.lastModified()) {}
+        source.writeBytes(byteArrayOf(9,8,7,6))
+        assertTrue(source.delete())
+        val output=ByteArrayOutputStream()
+        snapshot.publish({output},{output.toByteArray().inputStream()}) {}
+        assertArrayEquals(byteArrayOf(1,2,3,4),output.toByteArray())
+        snapshot.release()
+        assertFalse(staged.exists())
+    }
+
+    @Test fun changedStageDoesNotOpenExternalDestination()=fixture { source,staged ->
+        val snapshot=ExportFileSnapshot.prepare(source,staged,source.length(),source.lastModified()) {}
+        staged.writeBytes(byteArrayOf(1,2,3,0))
+        var opened=false
+        assertThrows(IOException::class.java) {
+            snapshot.publish({opened=true;ByteArrayOutputStream()},{staged.inputStream()}) {}
+        }
+        assertFalse(opened)
+    }
+
+    @Test fun failedAdmissionAndCorruptReadbackCannotSucceed()=fixture { source,staged ->
+        assertThrows(IOException::class.java) {
+            ExportFileSnapshot.prepare(source,staged,source.length()+1,source.lastModified()) {}
+        }
+        val snapshot=ExportFileSnapshot.prepare(source,staged,source.length(),source.lastModified()) {}
+        assertThrows(IOException::class.java) {
+            snapshot.publish({ByteArrayOutputStream()},{byteArrayOf(0,2,3,4).inputStream()}) {}
+        }
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            snapshot.publish({ByteArrayOutputStream()},{staged.inputStream()}) {
+                throw kotlinx.coroutines.CancellationException("cancel")
+            }
+        }
+        snapshot.release()
+        snapshot.release()
+        assertTrue(source.isFile)
+    }
+}

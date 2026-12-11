@@ -30,32 +30,26 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private data class PendingMarkdown(val content: String,val generation: Long)
     private var pendingMarkdownSaveContent: PendingMarkdown? = null
     private var markdownTransferActive=false
-    private data class PendingArtifact(val file: File, val ownedReview: Boolean) {
-        fun release() { if (ownedReview) file.parentFile?.deleteRecursively() }
+    private val artifactExport=FileExportPicker(activity,"Artifact") { success ->
+        activity.consoleLogController.log(if(success) "[EXPORT] Artifact written and verified" else "[ERR] Artifact export failed")
     }
-    private var pendingArtifact: PendingArtifact? = null
-    private var pendingImgStudioExportFile: File? = null
-    private var pendingVidStudioExportFile: File? = null
-    private var pendingDocScannerExportFile: File? = null
-    private data class PendingCutout(val file: File, val owned: Boolean) {
-        fun release() { if (owned) file.delete() }
-    }
-    private var pendingCutout: PendingCutout? = null
+    private val imageExport=FileExportPicker(activity,"Image")
+    private val videoExport=FileExportPicker(activity,"Video")
+    private val scannerExport=FileExportPicker(activity,"Document")
+    private val cutoutExport=FileExportPicker(activity,"Cutout")
 
-    /** The picker is activity-owned. A recreated activity cannot use an old pending payload. */
+    /** A recreated activity cannot use an old pending payload. */
     fun releasePendingExports() {
         pendingMarkdownSaveContent=null
-        pendingCutout?.release()
-        pendingCutout = null
-        pendingArtifact?.release()
-        pendingArtifact = null
-        pendingImgStudioExportFile = null
-        pendingVidStudioExportFile = null
-        pendingDocScannerExportFile = null
-        pendingPdfSignatureSaveBytes = null
-        pendingPdfUnlockSaveBytes = null
+        artifactExport.dispose()
+        imageExport.dispose()
+        videoExport.dispose()
+        scannerExport.dispose()
+        cutoutExport.dispose()
+        pendingPdfSignatureSaveBytes=null
+        pendingPdfUnlockSaveBytes=null
         pendingPdfUnlockSaveFile?.delete()
-        pendingPdfUnlockSaveFile = null
+        pendingPdfUnlockSaveFile=null
     }
     private var pendingPdfSignatureSaveBytes: ByteArray? = null
     private var pendingPdfUnlockSaveBytes: ByteArray? = null
@@ -106,66 +100,18 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         }
     }
 
-    // Generic artifact picker owns the exact source selected before launch.
+    // Each registered picker owns a verified private snapshot.
     private val exportDocumentLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destinationUri ->
-        val artifact = pendingArtifact
-        pendingArtifact = null
-        if (destinationUri == null) {
-            artifact?.release()
-        } else if (artifact == null || !artifact.file.isFile) {
-            artifact?.release()
-            Toast.makeText(activity, "Original export unavailable; generate and review it again", Toast.LENGTH_LONG).show()
-        } else {
-            val transfer=activity.lifecycleScope.launch(Dispatchers.IO) {
-                    val success = activity.safStorageManager.copyFileToUriVerified(artifact.file, destinationUri)
-                    withContext(Dispatchers.Main) {
-                        if (success) {
-                            activity.consoleLogController.log("[EXPORT] Artifact written to storage")
-                            Toast.makeText(activity, "Saved to device storage", Toast.LENGTH_LONG).show()
-                        } else {
-                            activity.consoleLogController.log("[ERR] Failed to write exported file to destination.")
-                            Toast.makeText(activity, "Export write failed", Toast.LENGTH_LONG).show()
-                        }
-                    }
-            }
-            transfer.invokeOnCompletion { artifact.release() }
-        }
-    }
+    ) { uri -> artifactExport.result(uri) }
 
-    // Media Studio SAF Export Launchers
     private val imgStudioExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingImgStudioExportFile
-        pendingImgStudioExportFile = null
-        if (destUri != null && file != null && file.exists()) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) Toast.makeText(activity, "Image saved to device storage", Toast.LENGTH_LONG).show()
-                    else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    ) { uri -> imageExport.result(uri) }
 
     private val vidStudioExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingVidStudioExportFile
-        pendingVidStudioExportFile = null
-        if (destUri != null && file != null && file.exists()) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) Toast.makeText(activity, "Video saved to device storage", Toast.LENGTH_LONG).show()
-                    else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    ) { uri -> videoExport.result(uri) }
 
     // Studio SAF Pickers
     private val imgStudioPickerLauncher = activity.registerForActivityResult(
@@ -362,24 +308,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val docScannerExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val file = pendingDocScannerExportFile
-        pendingDocScannerExportFile = null
-        if (destUri != null && file != null) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
-                withContext(Dispatchers.Main) {
-                    if (ok) {
-                        Toast.makeText(activity, "Document saved and verified", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(activity, "Document save could not be verified", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-        } else if (destUri != null) {
-            Toast.makeText(activity, "Document export expired; generate it again", Toast.LENGTH_LONG).show()
-        }
-    }
+    ) { uri -> scannerExport.result(uri) }
 
     // Background Remover Launchers
     private val bgRemoverPickerLauncher = activity.registerForActivityResult(
@@ -393,28 +322,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     private val bgRemoverExportLauncher = activity.registerForActivityResult(
         CreateDocumentWithMime()
-    ) { destUri ->
-        val artifact = pendingCutout
-        pendingCutout = null
-        if (artifact != null && destUri != null) {
-            try {
-                val transfer = activity.lifecycleScope.launch(Dispatchers.IO) {
-                    val ok = activity.safStorageManager.copyFileToUriVerified(artifact.file, destUri)
-                    withContext(Dispatchers.Main) {
-                        if (ok) Toast.makeText(activity, "Cutout saved to storage", Toast.LENGTH_LONG).show()
-                        else Toast.makeText(activity, "Failed to save cutout to storage", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                transfer.invokeOnCompletion { artifact.release() }
-            } catch (failure: Throwable) {
-                artifact.release()
-                throw failure
-            }
-        } else {
-            artifact?.release()
-            if (destUri != null) Toast.makeText(activity, "Cutout export expired; generate it again", Toast.LENGTH_LONG).show()
-        }
-    }
+    ) { uri -> cutoutExport.result(uri) }
 
     // Image Quality Launcher
     private val qualityPickerLauncher = activity.registerForActivityResult(
@@ -647,47 +555,17 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         fileName: String, mimeType: String,
         sourceFile: File? = activity.toolSessionManager.currentState.lastGeneratedFile,
         ownedReview: Boolean = false
-    ): Boolean {
-        if (sourceFile == null || !sourceFile.isFile || pendingArtifact != null) {
-            Toast.makeText(activity, "Export unavailable or another save is pending", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        val artifact = PendingArtifact(sourceFile, ownedReview)
-        pendingArtifact = artifact
-        return try {
-            exportDocumentLauncher.launch(fileName to mimeType)
-            true
-        } catch (failure: Exception) {
-            pendingArtifact = null
-            Toast.makeText(activity, "Cannot open export picker: ${failure.message}", Toast.LENGTH_LONG).show()
-            false
-        }
+    ): Boolean = artifactExport.request(sourceFile,fileName,mimeType,
+        releaseSource={ if(ownedReview) sourceFile?.parentFile?.deleteRecursively() }) {
+        exportDocumentLauncher.launch(it)
     }
 
     fun launchImgStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
-        if(!file.isFile || file.length()<=0L || pendingImgStudioExportFile!=null) {
-            Toast.makeText(activity,"Export unavailable or a save is already pending",Toast.LENGTH_SHORT).show()
-            return
-        }
-        pendingImgStudioExportFile = file
-        try { imgStudioExportLauncher.launch(file.name to mime) }
-        catch (failure: Exception) {
-            pendingImgStudioExportFile=null
-            Toast.makeText(activity,"Cannot open export picker",Toast.LENGTH_LONG).show()
-        }
+        imageExport.request(file,file.name,mime) { imgStudioExportLauncher.launch(it) }
     }
 
     fun launchVidStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
-        if(!file.isFile || file.length()<=0L || pendingVidStudioExportFile!=null) {
-            Toast.makeText(activity,"Export unavailable or a save is already pending",Toast.LENGTH_SHORT).show()
-            return
-        }
-        pendingVidStudioExportFile = file
-        try { vidStudioExportLauncher.launch(file.name to mime) }
-        catch (failure: Exception) {
-            pendingVidStudioExportFile=null
-            Toast.makeText(activity,"Cannot open export picker",Toast.LENGTH_LONG).show()
-        }
+        videoExport.request(file,file.name,mime) { vidStudioExportLauncher.launch(it) }
     }
 
     fun launchImgStudioPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
@@ -810,21 +688,10 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         docScannerFilesLauncher.launch(mimes)
     }
 
-    fun launchDocScannerExport(file: File, mime: String): Boolean {
-        if (!file.isFile || file.length() <= 0L || pendingDocScannerExportFile != null) {
-            Toast.makeText(activity, "Document unavailable or a save is already pending", Toast.LENGTH_SHORT).show()
-            return false
+    fun launchDocScannerExport(file: File, mime: String): Boolean =
+        scannerExport.request(file,file.name,mime,releaseSource={ file.delete() }) {
+            docScannerExportLauncher.launch(it)
         }
-        pendingDocScannerExportFile = file
-        return try {
-            docScannerExportLauncher.launch(file.name to mime)
-            true
-        } catch (failure: Exception) {
-            pendingDocScannerExportFile = null
-            Toast.makeText(activity, "Cannot open document save picker", Toast.LENGTH_LONG).show()
-            false
-        }
-    }
 
     fun launchBgRemoverPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
         bgRemoverPickerLauncher.launch(request)
@@ -832,21 +699,8 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     fun launchBgRemoverExport(
         file: File, mime: String = activity.safStorageManager.getExportMimeType(file), owned: Boolean = false
-    ): Boolean {
-        if (!file.isFile || file.length() <= 0L || pendingCutout != null) {
-            Toast.makeText(activity, "Cutout unavailable or a save is already pending", Toast.LENGTH_SHORT).show()
-            return false
-        }
-        pendingCutout = PendingCutout(file, owned)
-        return try {
-            bgRemoverExportLauncher.launch(file.name to mime)
-            true
-        } catch (failure: Exception) {
-            // The caller still owns the file when launch fails.
-            pendingCutout = null
-            Toast.makeText(activity, "Cannot open cutout save picker", Toast.LENGTH_LONG).show()
-            false
-        }
+    ): Boolean = cutoutExport.request(file,file.name,mime,releaseSource={ if(owned) file.delete() }) {
+        bgRemoverExportLauncher.launch(it)
     }
 
     fun launchQualityPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {

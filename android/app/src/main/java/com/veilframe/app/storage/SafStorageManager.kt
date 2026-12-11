@@ -197,6 +197,21 @@ class SafStorageManager(private val context: Context) {
         }
     }
 
+    internal suspend fun copyExportSnapshotToUri(snapshot: ExportFileSnapshot, destUri: Uri): Boolean =
+        withContext(Dispatchers.IO) {
+            try {
+                val cc = kotlinx.coroutines.currentCoroutineContext()
+                snapshot.publish(
+                    { context.contentResolver.openOutputStream(destUri, "wt") },
+                    { context.contentResolver.openInputStream(destUri) }) { cc.ensureActive() }
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                false
+            }
+        }
+
     suspend fun copyFileToUriVerified(sourceFile: File, destUri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
             if (!sourceFile.isFile) return@withContext false

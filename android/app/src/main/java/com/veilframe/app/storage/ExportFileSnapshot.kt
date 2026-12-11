@@ -1,0 +1,49 @@
+package com.veilframe.app.storage
+
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+/** Private, verified copy admitted before an external destination picker opens.
+ * The digest is kept for the entire picker lifetime; never re-admit changed
+ * bytes at result time. No promise of external provider atomicity. */
+internal class ExportFileSnapshot private constructor(
+    private val staged: File, private val length: Long, private val digest: ByteArray
+) {
+    companion object {
+        /** The caller owns a newly created empty staging file and its cleanup,
+         * including cancellation that discards the result of withContext. */
+        fun prepare(source: File, target: File, expectedLength: Long, expectedModified: Long,
+            checkpoint: ()->Unit): ExportFileSnapshot {
+            if(expectedLength<=0 || !target.isFile || target.length()!=0L ||
+                source.canonicalFile==target.canonicalFile) throw IOException("Invalid export staging input")
+            fun checkSource() {
+                checkpoint()
+                if(!source.isFile || source.length()!=expectedLength || source.lastModified()!=expectedModified)
+                    throw IOException("Export source changed or disappeared")
+            }
+            checkSource()
+            val input={source.inputStream()}
+            val admitted=VerifiedMediaTransfer.snapshot(expectedLength,input,checkpoint)
+            checkSource()
+            VerifiedMediaTransfer.copyAndVerify(expectedLength,admitted,input,
+                {target.outputStream()},{target.inputStream()},checkpoint)
+            checkSource()
+            return ExportFileSnapshot(target,expectedLength,admitted)
+        }
+    }
+
+    fun publish(open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
+        val input={staged.inputStream()}
+        // Detect mutation before opening the external destination, and
+        // continue checking the digest during transfer and reopened readback.
+        if(!staged.isFile || staged.length()!=length ||
+            !MessageDigest.isEqual(digest,VerifiedMediaTransfer.snapshot(length,input,checkpoint)))
+            throw IOException("Staged export changed")
+        VerifiedMediaTransfer.copyAndVerify(length,digest,input,open,reopen,checkpoint)
+    }
+
+    fun release() { staged.delete() }
+}

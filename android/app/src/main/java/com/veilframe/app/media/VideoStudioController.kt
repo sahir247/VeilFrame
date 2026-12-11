@@ -534,8 +534,9 @@ class VideoStudioController(
                     FloatingActionState.COMPLETED -> {
                         val f = lastResultFile
                         if (f != null && f.exists()) {
+                            // A destination picker is not a successful export.
+                            // The picker reports success only after verified readback.
                             onExportFileRequest(f)
-                            floatingDockController.onSaved()
                         }
                     }
                     FloatingActionState.PROCESSING -> { /* in progress */ }
