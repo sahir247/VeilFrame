@@ -145,4 +145,32 @@ class XlsxConditionalFormulaTest {
         assertNull(XlsxConditionalFormula.parse("LARGE(A1:A5,A1:A2)",0,0))
         assertNull(XlsxConditionalFormula.parse("RANK.EQ(A1:A5,2)",0,0))
     }
+
+    @Test fun numericCriteriaAggregatesPreserveShapeAndFailClosed() {
+        val values=mapOf(
+            (0 to 0) to n("1"),(1 to 0) to n("2"),(2 to 0) to n("3"),
+            (0 to 1) to n("10"),(1 to 1) to n("20"),(2 to 1) to n("30"),
+            (0 to 2) to n("0"),(1 to 2) to n("1"),(2 to 2) to n("1"))
+        fun check(expected: String,formula: String) {
+            assertEquals(formula,0,n(expected).compareTo(requireNotNull(eval(formula,values))))
+        }
+        check("2","COUNTIF(A1:A3,\">=2\")")
+        check("1","COUNTIF(A1:A3,A2)")
+        check("1","COUNTIF(A1:A3,\"2\")")
+        check("5","SUMIF(A1:A3,\">1\")")
+        check("50","SUMIF(A1:A3,\">1\",B1:B3)")
+        check("25","AVERAGEIF(A1:A3,\">1\",B1:B3)")
+        check("1","COUNTIFS(A1:A3,\">2\",C1:C3,1)")
+        check("50","SUMIFS(B1:B3,A1:A3,\">=2\",C1:C3,1)")
+        check("30","AVERAGEIFS(B1:B3,A1:A3,\"<>2\",C1:C3,1)")
+        check("0","SUMIF(A1:A3,99,B1:B3)")
+        assertNull(eval("AVERAGEIF(A1:A3,99)",values))
+        assertNull(eval("SUMIF(A1:A3,1,B1:B2)",values))
+        assertNull(eval("COUNTIFS(A1:A3,1,A1:C1,1)",values))
+        assertNull(eval("COUNTIF(A1:A4,1)",values))
+        assertNull(eval("COUNTIF(A1:A300,1)",values))
+        for(formula in listOf("COUNTIF(A1:A3,\"x*\")","COUNTIF(A1:A3,A1:A2)",
+            "SUMIF(A1:A3,1,2)","SUMIFS(B1:B3,A1:A3)","IF(TRUE,\">2\",1)"))
+            assertNull(formula,XlsxConditionalFormula.parse(formula,0,0))
+    }
 }

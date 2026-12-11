@@ -81,14 +81,22 @@ internal object XlsxConditionalFormula {
         // Charge worst-case visits before each conditional evaluation.
         override val cost=256
         override fun evaluate(c: Context): BigDecimal?=null
-        fun values(c: Context): List<BigDecimal>? {
+        private fun bounds(c: Context): List<Int>? {
             val (r0,k0)=first.position(c);val (r1,k1)=last.position(c)
             val lo=minOf(r0,r1);val hi=maxOf(r0,r1)
             val left=minOf(k0,k1);val right=maxOf(k0,k1)
             if(lo<0 || hi>1048575 || left<0 || right>16383 ||
                 (hi-lo+1).toLong()*(right-left+1)>256) return null
+            return listOf(lo,hi,left,right)
+        }
+        fun shape(c: Context): Pair<Int,Int>? {
+            val (lo,hi,left,right)=bounds(c) ?: return null
+            return (hi-lo+1) to (right-left+1)
+        }
+        fun values(c: Context): List<BigDecimal>? {
+            val (lo,hi,left,right)=bounds(c) ?: return null
             return buildList {
-                for(r in lo..hi) for(k in left..right) add(c.at(r,k) ?: return null)
+                for(r in lo..hi) for(k in left..right) add(c.at(r,k)?.let(::bounded) ?: return null)
             }
         }
     }
@@ -132,6 +140,69 @@ internal object XlsxConditionalFormula {
                     else -> return null
                 })
             } catch (_: ArithmeticException) { null }
+        }
+    }
+    // Quoted criteria are admitted only in criterion argument slots, never
+    // as general text values. No wildcard, concatenation or coercion.
+    private data class NumericCriterion(val op: String,val value: BigDecimal): Expression {
+        override val needsLookup=false
+        override val cost=1
+        override fun evaluate(c: Context): BigDecimal?=null
+        fun matches(n: BigDecimal): Boolean {
+            val cmp=n.compareTo(value)
+            return when(op) {
+                "=" -> cmp==0
+                "<>" -> cmp!=0
+                "<" -> cmp<0
+                ">" -> cmp>0
+                "<=" -> cmp<=0
+                ">=" -> cmp>=0
+                else -> false
+            }
+        }
+    }
+    private val conditionalAggregates=setOf("COUNTIF","SUMIF","AVERAGEIF","COUNTIFS","SUMIFS","AVERAGEIFS")
+    private fun criterionSlot(name: String,index: Int): Boolean = when(name) {
+        "COUNTIF","SUMIF","AVERAGEIF" -> index==1
+        "COUNTIFS" -> index%2==1
+        "SUMIFS","AVERAGEIFS" -> index>=2 && index%2==0
+        else -> false
+    }
+    private data class ConditionalAggregate(val name: String,val args: List<Expression>): Expression {
+        override val needsLookup=true
+        override val cost=1+args.sumOf { it.cost }
+        override fun evaluate(c: Context): BigDecimal? {
+            val count=name.startsWith("COUNT")
+            val multiple=name.endsWith("IFS")
+            val firstRange=if(multiple && !count) 1 else 0
+            val criteriaRange=args[firstRange] as Range
+            val shape=criteriaRange.shape(c) ?: return null
+            val selected=BooleanArray(shape.first*shape.second) { true }
+            val last=if(multiple) args.size else 2
+            for(i in firstRange until last step 2) {
+                val range=args[i] as Range
+                if(range.shape(c)!=shape) return null
+                val values=range.values(c) ?: return null
+                val criterion=args[i+1]
+                val predicate=if(criterion is NumericCriterion) criterion
+                    else NumericCriterion("=",criterion.evaluate(c)?.let(::bounded) ?: return null)
+                for(j in selected.indices) selected[j]=selected[j] && predicate.matches(values[j])
+            }
+            if(count) return BigDecimal(selected.count { it })
+            val data=if(multiple) args[0] as Range else (args.getOrNull(2) as? Range ?: criteriaRange)
+            // The single-criterion Excel functions can expand a mismatched
+            // result range from its top-left cell; this subset refuses it.
+            if(data.shape(c)!=shape) return null
+            val values=data.values(c) ?: return null
+            var sum=zero
+            var matches=0
+            for(i in selected.indices) if(selected[i]) {
+                sum=bounded(sum.add(values[i],math)) ?: return null
+                matches++
+            }
+            return if(name.startsWith("AVERAGE")) {
+                if(matches==0) null else bounded(sum.divide(BigDecimal(matches),math))
+            } else sum
         }
     }
     private data class Call(val name: String,val args: List<Expression>): Expression {
@@ -274,7 +345,7 @@ internal object XlsxConditionalFormula {
     private class Parser(private val text: String,private val anchorRow: Int,private val anchorCol: Int) {
         // A reference token must be complete. Do not remove whitespace,
         // which would incorrectly turn an invalid intersection into A1.
-        private val token=Regex("""\s*(?:(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})(?![A-Za-z0-9_.])|([A-Za-z_][A-Za-z_0-9.]*)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|(<=|>=|<>|[=<>+*/^%(),:-]))""")
+        private val token=Regex("""\s*(?:(\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6})(?![A-Za-z0-9_.])|([A-Za-z_][A-Za-z_0-9.]*)|((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?)|("[^"]*")|(<=|>=|<>|[=<>+*/^%(),:-]))""")
         private val tokens=buildList {
             var pos=0
             while(pos<text.length) {
@@ -361,7 +432,14 @@ internal object XlsxConditionalFormula {
                 if(!take(")")) {
                     do {
                         if(args.size>=8) throw Invalid()
-                        args.add(nested { comparison() })
+                        val index=args.size
+                        if(criterionSlot(name,index) && peek()?.startsWith('"')==true) {
+                            val raw=pop().removeSurrounding("\"").trim()
+                            val op=listOf("<=",">=","<>","=","<",">").firstOrNull { raw.startsWith(it) }
+                            val operand=if(op==null) raw else raw.substring(op.length).trim()
+                            val number=XlsxConditionalFormatting.number(operand)?.let(::bounded) ?: throw Invalid()
+                            args.add(admit(NumericCriterion(op ?: "=",number)))
+                        } else args.add(nested { comparison() })
                     } while(take(","))
                     expect(")")
                 }
@@ -371,6 +449,17 @@ internal object XlsxConditionalFormula {
                     return admit(Coordinate(name=="ROW",reference))
                 }
                 if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
+                if(name in conditionalAggregates) {
+                    val count=name.startsWith("COUNT")
+                    val multiple=name.endsWith("IFS")
+                    val validSize=if(!multiple) args.size in (if(count) 2..2 else 2..3)
+                        else if(count) args.size in 2..8 && args.size%2==0
+                        else args.size in 3..7 && args.size%2==1
+                    if(!validSize || args.withIndex().any { (index,arg) ->
+                            if(criterionSlot(name,index)) arg is Range else arg !is Range
+                        }) throw Invalid()
+                    return admit(ConditionalAggregate(name,args))
+                }
                 val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S")
                 val rank=name in setOf("RANK","RANK.EQ","RANK.AVG")
                 val percentile=name in setOf("LARGE","SMALL","PERCENTILE.INC","PERCENTILE.EXC","QUARTILE.INC","QUARTILE.EXC")

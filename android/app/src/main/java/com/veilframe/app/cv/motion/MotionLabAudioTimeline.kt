@@ -80,7 +80,7 @@ object MotionLabAudioTimeline {
         for ((before, after) in source.zip(output)) {
             check(before.mime == after.mime) { "Motion Lab stream-copy audio codec changed" }
             verify(before.span, after.span, sourceVideoFirstUs, outputVideoFirstUs, durationMs)
-            if(before.packets!=null || after.packets!=null) {
+            if(before.mime=="audio/mp4a-latm" || before.packets!=null || after.packets!=null) {
                 check(before.packets!=null && after.packets!=null) { "Missing AAC packet evidence" }
                 verifyPackets(before.packets,after.packets,sourceVideoFirstUs,outputVideoFirstUs,durationMs*1000L)
             }

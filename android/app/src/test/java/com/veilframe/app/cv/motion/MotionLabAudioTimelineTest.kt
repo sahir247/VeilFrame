@@ -8,7 +8,8 @@ class MotionLabAudioTimelineTest {
         MotionLabAudioTimeline.AudioSpan(first, last, 120)
 
     @Test fun everyStreamCopyTrackMustSurviveWithTheSameCodecAndTimeline() {
-        val aac = MotionLabAudioTimeline.Track("audio/mp4a-latm", span(0, 1_900_000))
+        val aac = MotionLabAudioTimeline.Track("audio/mp4a-latm", span(0, 1_900_000),
+            listOf(MotionLabAudioTimeline.Packet(100_000,"retained")))
         val opus = MotionLabAudioTimeline.Track("audio/opus", span(10_000, 1_850_000))
         val source = listOf(aac, opus)
         MotionLabAudioTimeline.verifyTracks(source, source, 0, 0, 2_000)
@@ -120,5 +121,17 @@ class MotionLabAudioTimelineTest {
         assertThrows(IllegalStateException::class.java) {
             MotionLabAudioTimeline.verifyPackets(listOf(packet(0,"a")),listOf(packet(0,"b")),0,0,20_000)
         }
+    }
+
+    @Test fun aacCannotBypassPacketEvidenceWhenBothListsAreAbsent() {
+        val noEvidence=MotionLabAudioTimeline.Track("audio/mp4a-latm",span(0,1_900_000))
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyTracks(listOf(noEvidence),listOf(noEvidence),0,0,2_000)
+        }
+        val witnessed=noEvidence.copy(packets=listOf(MotionLabAudioTimeline.Packet(100_000,"retained")))
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabAudioTimeline.verifyTracks(listOf(witnessed),listOf(noEvidence),0,0,2_000)
+        }
+        MotionLabAudioTimeline.verifyTracks(listOf(witnessed),listOf(witnessed),0,0,2_000)
     }
 }
