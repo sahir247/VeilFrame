@@ -635,4 +635,59 @@ class PdfAnnotationAppearanceTest {
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,invalid) }
         }
     }
+
+    @Test fun rotatedCalloutsKeepPageSpaceLeaderAndAsymmetricInnerRectangle() {
+        val boxes=mapOf(0 to listOf(60f,20f,152f,70f),
+            90 to listOf(20f,8f,70f,152f),180 to listOf(8f,10f,152f,70f),
+            270 to listOf(10f,60f,70f,152f))
+        for((angle,box) in boxes) {
+            PDDocument().use { doc ->
+                val page=PDPage();doc.addPage(page)
+                val free=annotation("FreeText").apply {
+                    rectangle=PDRectangle(30f,60f,220f,100f)
+                    contents="Note"
+                    cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                    cosObject.setName(key("IT"),"FreeTextCallout")
+                    cosObject.setItem(key("RD"),floats(60f,10f,8f,20f))
+                    cosObject.setItem(key("CL"),floats(50f,100f,90f,100f))
+                    cosObject.setInt(key("Rotate"),angle)
+                }
+                val ap=PdfAnnotationAppearance.resolve(doc,free)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+                parser.parse()
+                val tokens=parser.tokens
+                fun operator(name: String)=tokens.indexOfFirst {
+                    it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name==name
+                }
+                fun operands(index: Int,count: Int)=tokens.subList(index-count,index)
+                    .map { (it as com.tom_roush.pdfbox.cos.COSNumber).floatValue() }
+                val move=operator("m")
+                val line=operator("l")
+                assertEquals(listOf(20f,40f),operands(move,2))
+                assertEquals(listOf(60f,40f),operands(line,2))
+                val rect=operator("re")
+                assertEquals(box,operands(rect,4))
+                if(angle!=0) assertTrue(line<operator("cm") && operator("cm")<rect)
+                page.annotations.add(free)
+                assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+                val bytes=ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+                PDDocument.load(bytes).use { saved ->
+                    assertTrue(saved.getPage(0).annotations.isEmpty())
+                    assertTrue(com.tom_roush.pdfbox.text.PDFTextStripper().getText(saved)
+                        .filterNot { it.isWhitespace() }.contains("Note"))
+                }
+            }
+        }
+        PDDocument().use { doc ->
+            val bad=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,220f,100f)
+                contents="Note"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setInt(key("Rotate"),90)
+                cosObject.setItem(key("RD"),floats(0f,80f,0f,30f))
+            }
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,bad) }
+            assertNull(bad.normalAppearanceStream)
+        }
+    }
 }
