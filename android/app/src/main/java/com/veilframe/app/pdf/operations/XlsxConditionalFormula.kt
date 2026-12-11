@@ -144,6 +144,44 @@ internal object XlsxConditionalFormula {
                 val condition=args[0].evaluate(c) ?: return null
                 return args[if(condition.signum()!=0) 1 else 2].evaluate(c)
             }
+            // Keep data ranges separate from scalar rank/percentile arguments.
+            // A missing saved numeric operand remains unavailable, never zero.
+            if(name in setOf("LARGE","SMALL","PERCENTILE.INC","PERCENTILE.EXC","QUARTILE.INC","QUARTILE.EXC","RANK.EQ","RANK.AVG","RANK")) {
+                val rank=name.startsWith("RANK")
+                val data=args[if(rank) 1 else 0] as? Range ?: return null
+                val values=data.values(c)?.sorted() ?: return null
+                if(values.isEmpty() || values.any { bounded(it)==null }) return null
+                val scalar=args[if(rank) 0 else 1].evaluate(c)?.let(::bounded) ?: return null
+                return try {
+                    if(rank) {
+                        val order=if(args.size==3) args[2].evaluate(c) ?: return null else zero
+                        val before=values.count { if(order.signum()==0) it>scalar else it<scalar }
+                        val equal=values.count { it.compareTo(scalar)==0 }
+                        if(equal==0) return null
+                        val first=BigDecimal(before+1)
+                        if(name=="RANK.AVG") first.add(BigDecimal(equal-1).divide(BigDecimal(2))) else first
+                    } else if(name=="LARGE" || name=="SMALL") {
+                        val k=scalar.intValueExact()
+                        if(k !in 1..values.size) return null
+                        values[if(name=="LARGE") values.size-k else k-1]
+                    } else {
+                        val exclusive=name.endsWith(".EXC")
+                        val k=if(name.startsWith("QUARTILE")) {
+                            val q=scalar.intValueExact()
+                            if(q !in (if(exclusive) 1..3 else 0..4)) return null
+                            BigDecimal(q).divide(BigDecimal(4))
+                        } else scalar
+                        if(k<zero || k>one || exclusive && (k==zero || k==one)) return null
+                        val position=if(exclusive) k.multiply(BigDecimal(values.size+1)).subtract(one)
+                            else k.multiply(BigDecimal(values.size-1))
+                        if(position<zero || position>BigDecimal(values.lastIndex)) return null
+                        val lower=position.setScale(0,RoundingMode.FLOOR).intValueExact()
+                        val fraction=position.subtract(BigDecimal(lower))
+                        if(fraction.signum()==0) values[lower]
+                        else bounded(values[lower].add(values[lower+1].subtract(values[lower]).multiply(fraction)).round(math))
+                    }
+                } catch (_: ArithmeticException) { null }
+            }
             val values=mutableListOf<BigDecimal>()
             for(arg in args) {
                 if(arg is Range) values.addAll(arg.values(c) ?: return null)
@@ -334,6 +372,14 @@ internal object XlsxConditionalFormula {
                 }
                 if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
                 val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S")
+                val rank=name in setOf("RANK","RANK.EQ","RANK.AVG")
+                val percentile=name in setOf("LARGE","SMALL","PERCENTILE.INC","PERCENTILE.EXC","QUARTILE.INC","QUARTILE.EXC")
+                if(rank || percentile) {
+                    if(args.size !in (if(rank) 2..3 else 2..2) ||
+                        args[if(rank) 1 else 0] !is Range ||
+                        args.withIndex().any { (i,e) -> i!=(if(rank) 1 else 0) && e is Range }) throw Invalid()
+                    return admit(Call(name,args))
+                }
                 if(args.any { it is Range } && !aggregate) throw Invalid()
                 val valid=when(name) {
                     "SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S","AND","OR" -> args.isNotEmpty()

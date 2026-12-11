@@ -718,4 +718,28 @@ class PdfAnnotationAppearanceTest {
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
         }
     }
+
+    @Test fun explicitRichLeadingSurvivesWrappingAndRejectsTightLineBoxes() {
+        PDDocument().use { doc ->
+            val free=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,240f,100f)
+                contents="First\nSecond"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml" style="font-size:12pt;line-height:200%"><p>First</p><p>Second</p></body>""")
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val tokens=parser.tokens
+            val positions=tokens.indices.filter { i ->
+                val token=tokens[i]
+                token is com.tom_roush.pdfbox.contentstream.operator.Operator && token.name=="Td"
+            }.map { i -> (tokens[i-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue() }
+            assertEquals(2,positions.size)
+            assertEquals(24f,positions[0]-positions[1],.001f)
+            free.cosObject.removeItem(key("AP"))
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml" style="line-height:1pt"><p>First</p><p>Second</p></body>""")
+            assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+        }
+    }
 }

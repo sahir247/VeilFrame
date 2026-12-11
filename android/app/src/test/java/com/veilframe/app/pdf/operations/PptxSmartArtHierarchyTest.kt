@@ -53,4 +53,21 @@ class PptxSmartArtHierarchyTest {
             }
         }
     }
+
+    @Test fun explicitAssistantTierReservesSeparateLevelAndSubtreeBreadth() {
+        val tree=PptxSmartArtHierarchy.Node("A",listOf(n("B"),n("C")),
+            listOf(n("X"),n("Y"),n("Z")))
+        for(mode in PptxSmartArtHierarchy.alignments) {
+            val placed=PptxSmartArtHierarchy.place(listOf(tree,n("D")),1600.0,900.0,100.0,80.0,20.0,30.0,mode)
+            assertEquals(listOf("A","X","Y","Z","B","C","D"),placed.map { it.value })
+            assertEquals(listOf(0,1,1,1,2,2,0),placed.map { it.depth })
+            val vertical=mode.startsWith("b") || mode.startsWith("t")
+            for(level in placed.groupBy { it.depth }.values) {
+                val boxes=level.map { it.box }.sortedBy { if(vertical) it.x else it.y }
+                assertTrue(boxes.zipWithNext().all { (a,b)->if(vertical) a.x+a.w<=b.x+.001 else a.y+a.h<=b.y+.001 })
+            }
+            assertTrue(placed.all { it.box.x>=-.001 && it.box.y>=-.001 &&
+                it.box.x+it.box.w<=1600.001 && it.box.y+it.box.h<=900.001 })
+        }
+    }
 }

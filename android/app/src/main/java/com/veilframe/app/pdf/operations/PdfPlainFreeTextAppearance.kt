@@ -227,7 +227,7 @@ internal object PdfPlainFreeTextAppearance {
             val widths=line.runs.map { run ->
                 PdfRichFreeText.width(run)
             }
-            val styles=line.runs.map { it.style }.ifEmpty { listOf(default) }
+            val styles=line.runs.map { it.style }.ifEmpty { listOf(line.paragraphStyle ?: default) }
             fun ascent(style: PdfRichFreeText.Style): Float {
                 val descriptor=style.font.fontDescriptor ?: fail("Missing FreeText font metrics")
                 val value=descriptor.ascent/1000f
@@ -242,8 +242,17 @@ internal object PdfPlainFreeTextAppearance {
             }
             Measured(line,widths,styles.maxOf(::ascent),styles.maxOf(::descent))
         }
-        val heights=measured.map { maxOf(it.ascent+it.descent,
-            1.2f*(it.line.runs.maxOfOrNull { run -> run.style.size } ?: size)) }
+        val heights=measured.map { m ->
+            val natural=m.ascent+m.descent
+            val paragraph=m.line.paragraphStyle
+            val fallback=maxOf(natural,1.2f*(m.line.runs.maxOfOrNull { run -> run.style.size } ?: paragraph?.size ?: size))
+            val explicit=paragraph?.lineHeight?.points(paragraph.size)
+            if(explicit==null) fallback else {
+                // Do not paint overlapping glyphs or clip a tight explicit line box.
+                if(!explicit.isFinite() || explicit<natural || explicit>720f) fail("Unsupported tight FreeText line-height")
+                explicit
+            }
+        }
         if(measured.any { it.widths.sum()>boxW-2*padding } || heights.sum()>boxH-2*padding)
             fail("FreeText contents exceed the visible box; refusing to clip")
         val appearance=PDAppearanceStream(document).apply {
@@ -322,7 +331,8 @@ internal object PdfPlainFreeTextAppearance {
                     if(run.text.isNotEmpty()) {
                         ink(run.style.color,false)
                         cs.beginText();cs.setFont(run.style.font,run.style.size)
-                        val baseline=top-m.ascent
+                        val baseline=top-m.ascent-
+                            (if(m.line.paragraphStyle?.lineHeight!=null) (heights[i]-m.ascent-m.descent)/2 else 0f)
                         cs.newLineAtOffset(x,baseline);cs.showText(run.text);cs.endText()
                         if(run.style.underline || run.style.strike) {
                             // Base-14 text decoration remains vector ink, not raster text.

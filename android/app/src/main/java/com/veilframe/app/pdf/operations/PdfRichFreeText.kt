@@ -17,9 +17,13 @@ internal object PdfRichFreeText {
     private const val XHTML="http://www.w3.org/1999/xhtml"
     private const val XFA="http://www.xfa.org/schema/xfa-data/1.0/"
     data class Style(val font: PDFont,val size: Float,val color: List<Float>,val align: Int,
-        val underline: Boolean=false,val strike: Boolean=false)
+        val underline: Boolean=false,val strike: Boolean=false,
+        val lineHeight: Leading?=null)
+    data class Leading(val value: Float,val relative: Boolean) {
+        fun points(size: Float)=if(relative) value*size else value
+    }
     data class Run(val text: String,val style: Style)
-    data class Line(val runs: List<Run>,val align: Int)
+    data class Line(val runs: List<Run>,val align: Int,val paragraphStyle: Style?=null)
     private fun fail(message: String): Nothing=throw IOException(message)
     private val families=listOf(
         listOf(PDType1Font.HELVETICA,PDType1Font.HELVETICA_BOLD,PDType1Font.HELVETICA_OBLIQUE,PDType1Font.HELVETICA_BOLD_OBLIQUE),
@@ -70,13 +74,18 @@ internal object PdfRichFreeText {
         var size=base.size
         var color=base.color
         var align=base.align
+        var leading=base.lineHeight
         // Decorations from an enclosing inline box propagate to its text.
         var underline=base.underline || tag=="u"
         var strike=base.strike || tag in setOf("s","strike","del")
         val seen=mutableSetOf<String>()
         // Family selection precedes weight/style regardless of CSS declaration order.
         for(declaration in css.split(';').filter { it.isNotBlank() }
-            .sortedBy { if(it.substringBefore(':').trim().equals("font-family",true)) 0 else 1 }) {
+            .sortedBy { when(it.substringBefore(':').trim().lowercase(java.util.Locale.ROOT)) {
+                "font-family" -> 0
+                "font-size" -> 1
+                else -> 2
+            } }) {
             val parts=declaration.split(':',limit=2)
             if(parts.size!=2) fail("Malformed rich FreeText CSS")
             val key=parts[0].trim().lowercase(java.util.Locale.ROOT)
@@ -105,6 +114,18 @@ internal object PdfRichFreeText {
                     size=value.dropLast(2).toFloatOrNull()?.takeIf { it.isFinite() && it in 1f..144f }
                         ?: fail("Invalid rich FreeText size")
                 }
+                "line-height" -> {
+                    if(tag !in setOf("","body","p")) fail("Inline FreeText line-height unsupported")
+                    leading=when {
+                        value=="normal" -> null
+                        value.endsWith("pt") -> Leading(value.dropLast(2).toFloatOrNull()
+                            ?.takeIf { it.isFinite() && it in 1f..720f } ?: fail("Invalid FreeText leading"),false)
+                        value.endsWith("%") -> Leading((value.dropLast(1).toFloatOrNull()
+                            ?.takeIf { it.isFinite() && it in 1f..500f } ?: fail("Invalid FreeText leading"))*size/100f,false)
+                        else -> Leading(value.toFloatOrNull()?.takeIf { it.isFinite() && it in .1f..5f }
+                            ?: fail("Invalid FreeText leading"),true)
+                    }
+                }
                 "font-weight" -> {
                     explicitWeight=true
                     bold=when(value) { "bold","700" -> true;"normal","400" -> false;else -> fail("Unsupported weight") }
@@ -131,7 +152,7 @@ internal object PdfRichFreeText {
         }
         val selected=embedded?.let { if(explicitWeight || explicitStyle) variant(it,bold,italic,resolveEmbedded) else it }
             ?: families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)]
-        return Style(selected,size,color,align,underline,strike)
+        return Style(selected,size,color,align,underline,strike,leading)
     }
     internal fun width(run: Run): Float=try {
         val font=run.style.font
@@ -214,7 +235,7 @@ internal object PdfRichFreeText {
                         fit=breaks[next++]
                     }
                     if(fit<=from) fail("FreeText word exceeds visible box")
-                    result.add(Line(slice(from,fit),line.align))
+                    result.add(Line(slice(from,fit),line.align,line.paragraphStyle))
                     from=fit
                 }
                 continue
@@ -234,7 +255,7 @@ internal object PdfRichFreeText {
                     end=if(candidate<text.length && text[candidate]==' ') candidate+1 else candidate
                 }
                 if(fit==from) fail("FreeText word exceeds visible box")
-                result.add(Line(slice(from,fit),line.align))
+                result.add(Line(slice(from,fit),line.align,line.paragraphStyle))
                 from=if(fit<text.length && text[fit]==' ') fit+1 else fit
             }
         }
@@ -300,7 +321,7 @@ internal object PdfRichFreeText {
             var runs=mutableListOf<Run>()
             fun finish() {
                 if(lines.size>=512) fail("Rich FreeText line budget exceeded")
-                lines.add(Line(runs.toList(),ps.align));runs=mutableListOf()
+                lines.add(Line(runs.toList(),ps.align,ps));runs=mutableListOf()
             }
             fun visit(n: Node,s: Style,depth: Int) {
                 if(depth>24) fail("Rich FreeText nesting budget exceeded")

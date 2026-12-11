@@ -388,4 +388,38 @@ class PptxSmartArtCacheTest {
         (data.getElementsByTagNameNS(dgm,"pt").item(3) as org.w3c.dom.Element).setAttribute("cxnId","wrong")
         assertThrows(java.io.IOException::class.java) { boxes("<dgm:shape/>") }
     }
+
+    @Test fun explicitAssistantIteratorPreservesIdentityAndDistinctTier() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="doc" type="doc"/><dgm:pt modelId="manager"/>
+            <dgm:pt modelId="report"/><dgm:pt modelId="assistant" type="asst">
+            <dgm:t><a:bodyPr/><a:p><a:r><a:t>Assistant</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="doc" destId="manager" srcOrd="0"/>
+            <dgm:cxn srcId="manager" destId="report" srcOrd="0"/>
+            <dgm:cxn srcId="manager" destId="assistant" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="hierChild"><dgm:param type="hierAlign" val="bCtrCh"/></dgm:alg>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="manager"><dgm:alg type="hierRoot"/>
+            <dgm:layoutNode name="shape"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+            <dgm:layoutNode name="assistants"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="asst">
+            <dgm:layoutNode name="assistant"><dgm:alg type="tx"/><dgm:presOf axis="self" ptType="asst"/><dgm:shape type="ellipse"/></dgm:layoutNode>
+            </dgm:forEach></dgm:layoutNode>
+            <dgm:layoutNode name="reports"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="node">
+            <dgm:layoutNode name="report"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+            </dgm:forEach></dgm:layoutNode>
+            </dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,1000.0,600.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(3,shapes.length)
+        val boxes=(0..2).map { PptxShapeTransform.shape(shapes.item(it))!!.bounds }
+        assertTrue(boxes[0].y<boxes[1].y && boxes[1].y<boxes[2].y)
+        assertEquals("Assistant",(shapes.item(1) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
+        val manager=layout.getElementsByTagNameNS(dgm,"layoutNode").item(1) as org.w3c.dom.Element
+        val assistantHolder=layout.getElementsByTagNameNS(dgm,"layoutNode").item(3)
+        manager.removeChild(assistantHolder)
+        assertThrows(java.io.IOException::class.java) { PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame) }
+    }
 }

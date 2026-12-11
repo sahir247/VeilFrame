@@ -123,4 +123,26 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("SQRT(-1)"))
         assertNull(XlsxConditionalFormula.parse("SQRT(A1:A2)",0,0))
     }
+
+    @Test fun rankPercentileAndOrderStatisticsKeepRangeAndScalarSeparate() {
+        val values=listOf("10","20","20","40","50").mapIndexed { i,v -> (i to 0) to n(v) }.toMap()
+        fun check(expected: String,formula: String) =
+            assertEquals(formula,0,n(expected).compareTo(requireNotNull(eval(formula,values))))
+        check("40","LARGE(A1:A5,2)")
+        check("20","SMALL(A1:A5,3)")
+        check("3","RANK.EQ(20,A1:A5)")
+        check("2","RANK.EQ(20,A1:A5,1)")
+        check("3.5","RANK.AVG(20,A1:A5)")
+        check("30","PERCENTILE.INC(A1:A5,0.625)")
+        check("10","PERCENTILE.INC(A1:A5,0)")
+        check("50","QUARTILE.INC(A1:A5,4)")
+        check("15","QUARTILE.EXC(A1:A5,1)")
+        check("45","PERCENTILE.EXC(A1:A5,0.75)")
+        assertNull(eval("LARGE(A1:A5,6)",values))
+        assertNull(eval("RANK.EQ(30,A1:A5)",values))
+        assertNull(eval("PERCENTILE.EXC(A1:A5,0.1)",values))
+        assertNull(eval("PERCENTILE.INC(A1:A6,.5)",values))
+        assertNull(XlsxConditionalFormula.parse("LARGE(A1:A5,A1:A2)",0,0))
+        assertNull(XlsxConditionalFormula.parse("RANK.EQ(A1:A5,2)",0,0))
+    }
 }

@@ -233,7 +233,8 @@ internal object PptxSmartArtLayout {
                 attr(pres,"step") !in setOf(null,"1") || attr(pres,"hideLastTrans")!=null)
                 fail("unsupported root composite point mapping")
         } else if(axis !in (if(composite) setOf(null,"self") else setOf("self")) ||
-            attr(pres,"ptType") !in (if(transition) setOf(null,"sibTrans","all") else setOf(null,"node","all")) ||
+            attr(pres,"ptType") !in (if(transition) setOf(null,"sibTrans","all")
+                else if(attr(point,"type")=="asst") setOf(null,"asst","all") else setOf(null,"node","all")) ||
             listOf("st","cnt","step","hideLastTrans").any { attr(pres,it)!=null }) fail("unsupported presentation mapping")
         empty(pres)
         val shape=one(node,"shape") ?: fail("missing leaf shape")
@@ -354,8 +355,8 @@ internal object PptxSmartArtLayout {
         if(byId.size!=pts.size) fail("duplicate hierarchy point")
         val doc=pts.singleOrNull { attr(it,"type")=="doc" } ?: fail("missing hierarchy document")
         val docId=identity(doc,"modelId")
-        val content=pts.filter { attr(it,"type") in setOf(null,"node") }
-        if(content.size !in 1..256 || pts.any { attr(it,"type")=="asst" }) fail("unsupported hierarchy point count or assistant")
+        val content=pts.filter { attr(it,"type") in setOf(null,"node","asst") }
+        if(content.size !in 1..256) fail("unsupported hierarchy point count")
         val ids=content.map { identity(it,"modelId") }.toSet()
         val edges=children(one(dm,"cxnLst"))
         if(edges.any { it.namespaceURI!=D || it.localName!="cxn" }) fail("invalid hierarchy connection")
@@ -371,6 +372,10 @@ internal object PptxSmartArtLayout {
         if(parents.keys!=ids || graph.values.any { siblings -> siblings.map { it.first }.distinct().size!=siblings.size })
             fail("disconnected or unordered hierarchy")
         fun childrenOf(id: String)=graph[id].orEmpty().sortedBy { it.first }.map { it.second }
+        fun isAssistant(id: String)=attr(byId.getValue(id),"type")=="asst"
+        if(childrenOf(docId).any(::isAssistant) ||
+            ids.any { isAssistant(it) && childrenOf(it).isNotEmpty() })
+            fail("unsupported root assistant or assistant subtree")
         val seen=mutableSetOf<String>()
         var align: String?=null
         fun container(n: Element,type: String) {
@@ -407,7 +412,7 @@ internal object PptxSmartArtLayout {
             for(child in children(n)) collect(child,depth+1)
         }
         collect(root,0)
-        fun iterator(holder: Element): Element {
+        fun iterator(holder: Element): Pair<String,Element> {
             if(children(holder).any { it.localName=="layoutNode" }) fail("unexpected direct hierarchy child")
             var loop=one(holder,"forEach") ?: fail("missing hierarchy iterator")
             val references=mutableSetOf<String>()
@@ -420,12 +425,14 @@ internal object PptxSmartArtLayout {
                 loop=loops[ref] ?: fail("missing named hierarchy iterator")
             }
             allowed(loop,setOf("layoutNode"))
-            if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
+            val role=attr(loop,"ptType")
+            if(attr(loop,"axis")!="ch" || role !in setOf("node","asst") ||
                 listOf("st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported hierarchy iterator")
-            return one(loop,"layoutNode") ?: fail("missing hierarchy root template")
+            return requireNotNull(role) to (one(loop,"layoutNode") ?: fail("missing hierarchy root template"))
         }
         container(root,"hierChild")
-        val top=iterator(root)
+        val (rootRole,top)=iterator(root)
+        if(rootRole!="node") fail("unsupported root assistant iterator")
         var dw=frame.width;var dh=frame.height
         // Explicit geometry sizing and spacing on the root. A common
         // size is used across the finite unrolled hierarchy.
@@ -455,8 +462,10 @@ internal object PptxSmartArtLayout {
         fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
             val childIds=childrenOf(id)
+            val regularIds=childIds.filterNot(::isAssistant)
+            val assistantIds=childIds.filter(::isAssistant)
             val template=if(children(sourceTemplate).any { it.namespaceURI==D && it.localName=="choose" })
-                selectRootBranches(sourceTemplate,childIds.size) else sourceTemplate
+                selectRootBranches(sourceTemplate,regularIds.size,assistantIds.size) else sourceTemplate
             // A selected terminal branch may paint the data node directly,
             // rather than retain a redundant hierRoot wrapper. Do not permit
             // a direct shape branch to silently omit descendants.
@@ -470,17 +479,22 @@ internal object PptxSmartArtLayout {
             val nodes=children(template).filter { it.localName=="layoutNode" }
             val holders=nodes.filter { attr(one(it,"alg"),"type")=="hierChild" }
             val leaf=nodes.filter { it !in holders }.singleOrNull() ?: fail("missing or ambiguous hierarchy node shape")
-            if(holders.size>1) fail("multiple hierarchy child groups")
-            val holder=holders.singleOrNull()
-            val children=if(holder==null) {
-                if(childIds.isNotEmpty()) fail("hierarchy template omits descendants")
-                emptyList()
-            } else {
+            if(holders.size>2) fail("multiple hierarchy child groups")
+            val templates=linkedMapOf<String,Element>()
+            for(holder in holders) {
                 container(holder,"hierChild");empty(one(holder,"constrLst"))
-                val childTemplate=iterator(holder)
-                childIds.map { build(it,childTemplate,depth+1) }
+                val (role,childTemplate)=iterator(holder)
+                if(templates.put(role,childTemplate)!=null) fail("duplicate hierarchy child role")
             }
-            return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),leaf),children)
+            if(regularIds.isNotEmpty() && "node" !in templates ||
+                assistantIds.isNotEmpty() && "asst" !in templates) fail("hierarchy template omits descendants")
+            // Admit explicit assistant tiers only, not a guessed sideways or
+            // hanging org chart. Both groups use the same saved alignment.
+            if(templates.keys.toList()==listOf("node","asst"))
+                fail("unsupported assistant group order")
+            val assistants=assistantIds.map { build(it,templates.getValue("asst"),depth+1) }
+            val children=regularIds.map { build(it,templates.getValue("node"),depth+1) }
+            return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),leaf),children,assistants)
         }
         val forest=childrenOf(docId).map { build(it,top,0) }
         if(seen!=ids) fail("hierarchy contains disconnected data")
@@ -577,24 +591,25 @@ internal object PptxSmartArtLayout {
     /** Select direct condition branches in the current data-point context.
      * This bounded subset admits only child-node count, not arbitrary rules
      * or variable/default inference. A detached clone keeps the source immutable. */
-    internal fun selectRootBranches(source: Element,count: Int): Element {
-        if(count !in 0..256) fail("invalid conditional data count")
+    internal fun selectRootBranches(source: Element,count: Int,assistantCount: Int=0): Element {
+        if(count !in 0..256 || assistantCount !in 0..256 || count+assistantCount>256) fail("invalid conditional data count")
         val root=source.cloneNode(true) as Element
         var expanded=0
         fun matches(n: Element): Boolean {
-            if(attr(n,"func")!="cnt" || attr(n,"axis")!="ch" || attr(n,"ptType")!="node" ||
+            if(attr(n,"func")!="cnt" || attr(n,"axis")!="ch" || attr(n,"ptType") !in setOf("node","asst") ||
                 attr(n,"arg") !in setOf(null,"none") ||
                 listOf("st","cnt","step","hideLastTrans").any { attr(n,it)!=null })
                 fail("unsupported root conditional expression")
             val value=attr(n,"val")?.toIntOrNull()?.takeIf { it in 0..256 }
                 ?: fail("invalid root conditional comparison")
+            val actual=if(attr(n,"ptType")=="asst") assistantCount else count
             return when(attr(n,"op")) {
-                "equ" -> count==value
-                "neq" -> count!=value
-                "gt" -> count>value
-                "lt" -> count<value
-                "gte" -> count>=value
-                "lte" -> count<=value
+                "equ" -> actual==value
+                "neq" -> actual!=value
+                "gt" -> actual>value
+                "lt" -> actual<value
+                "gte" -> actual>=value
+                "lte" -> actual<=value
                 else -> fail("unsupported root conditional operator")
             }
         }
