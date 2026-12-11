@@ -85,4 +85,47 @@ class SearchableOcrFontsTest {
             assertArrayEquals(digestOcrWords(words.asSequence()),digestSerializedOcrLayer(saved.getPage(0)))
         }
     }
+
+    @Test fun mixedScriptWordUsesCompleteFontRunsAndExactSavedWordDigest() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        val word="हिन्दीবাংলা"
+        val next="English"
+        val bytes=ByteArrayOutputStream()
+        PDDocument().use { document ->
+            SearchableOcrFonts(context,document).use { fonts ->
+                val runs=fonts.selectRuns(word)
+                assertEquals(word,runs.joinToString("") { it.text })
+                assertTrue(runs.size>=2)
+                val page=PDPage()
+                document.addPage(page)
+                PDPageContentStream(document,page).use { stream ->
+                    writeOcrWord(stream,runs,OcrPageGeometry.Placement(20f,50f,1f,0f,100f,20f))
+                    writeOcrWord(stream,fonts.selectRuns(next),OcrPageGeometry.Placement(130f,50f,1f,0f,60f,20f))
+                }
+                document.save(bytes)
+            }
+        }
+        PDDocument.load(bytes.toByteArray()).use { saved ->
+            assertArrayEquals(digestOcrWords(sequenceOf(word,next)),digestSerializedOcrLayer(saved.getPage(0)))
+            assertFalse(digestOcrWords(sequenceOf("हिन्दी","বাংলা",next)).contentEquals(digestSerializedOcrLayer(saved.getPage(0))))
+        }
+    }
+    @Test fun incompleteMarkedWordCannotPassSerializedVerification() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            val page=PDPage()
+            doc.addPage(page)
+            PDPageContentStream(doc,page).use { stream ->
+                stream.beginMarkedContent(com.tom_roush.pdfbox.cos.COSName.getPDFName("VFWord"))
+                stream.beginText()
+                stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,12f)
+                stream.showText("one")
+                stream.endText()
+                stream.endMarkedContent()
+            }
+            assertThrows(java.io.IOException::class.java) { digestSerializedOcrLayer(page) }
+        }
+    }
 }

@@ -20,4 +20,15 @@ class OcrPageGeometryTest {
             assertEquals(e.width,v.width,0.001f); assertEquals(e.height,v.height,0.001f)
         }
     }
+
+    @org.junit.Test fun rejectsNonFiniteCropOriginsAndOverflowingEdges() {
+        for(x in listOf(Float.NaN,Float.POSITIVE_INFINITY,Float.NEGATIVE_INFINITY)) {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                OcrPageGeometry(x,0f,100f,100f,0,100,100)
+            }
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            OcrPageGeometry(Float.MAX_VALUE,0f,Float.MAX_VALUE,100f,0,100,100)
+        }
+    }
 }

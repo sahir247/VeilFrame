@@ -10,7 +10,8 @@ internal class OcrPageGeometry(
 ) {
     private val rotation = ((rotation % 360) + 360) % 360
     init {
-        require(width.isFinite() && height.isFinite() && width > 0 && height > 0)
+        require(x.isFinite() && y.isFinite() && width.isFinite() && height.isFinite() &&
+            width > 0 && height > 0 && (x+width).isFinite() && (y+height).isFinite())
         require(imageWidth > 0 && imageHeight > 0)
         require(this.rotation in listOf(0, 90, 180, 270))
     }

@@ -47,16 +47,59 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
     private val owned = ArrayList<TrueTypeFont>()
     private var closed = false
 
+    data class Run(val text: String,val font: PDType0Font,val width: Float)
+    private fun width(font: PDType0Font,text: String): Pair<PDType0Font,Float>? {
+        val value=attempt { font.getStringWidth(text)/1000f } ?: return null
+        return if(value.isFinite() && value>0f) font to value else null
+    }
+    private fun available(text: String): Pair<PDType0Font,Float>? {
+        for(candidate in candidates) candidate.value?.let { width(it,text)?.let { match -> return match } }
+        for(font in loaded.values) width(font,text)?.let { return it }
+        return collectionFallback?.findLoaded(text)
+    }
+
+    /** Preserve each extended grapheme cluster. If no single font admits
+     * the entire word, use bundled/already loaded faces; never split a
+     * combining cluster or repeatedly parse the entire system font set. */
+    fun selectRuns(text: String): List<Run> {
+        check(!closed)
+        require(text.isNotBlank() && text.length<=16384)
+        val single=try { select(text) } catch (_: NoCompatibleFont) { null }
+        if(single!=null) return listOf(Run(text,single.first,single.second))
+        val iterator=android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+        iterator.setText(text)
+        val runs=mutableListOf<Run>()
+        var start=iterator.first()
+        var clusters=0
+        while(true) {
+            val end=iterator.next()
+            if(end==android.icu.text.BreakIterator.DONE) break
+            if(++clusters>256 || end<=start || end>text.length ||
+                end<text.length && Character.isLowSurrogate(text[end]))
+                throw IOException("Mixed OCR word exceeds grapheme budget")
+            val part=text.substring(start,end)
+            val last=runs.lastOrNull()
+            val same=last?.let { width(it.font,part) }
+            val (font,w)=same ?: available(part)
+                ?: throw IOException("No compatible font for a complete OCR grapheme")
+            if(last!=null && font===last.font) {
+                val combined=last.text+part
+                val total=width(font,combined)?.second ?: throw IOException("Mixed OCR font width changed")
+                runs[runs.lastIndex]=Run(combined,font,total)
+            } else runs.add(Run(part,font,w))
+            start=end
+        }
+        if(start!=text.length || runs.isEmpty() || runs.joinToString("") { it.text }!=text)
+            throw IOException("Incomplete mixed OCR font selection")
+        return runs
+    }
+    private class NoCompatibleFont: IOException(
+        "Searchable PDF has no compatible embeddable font for all recognized characters; export refused")
+
     fun select(text: String): Pair<PDType0Font,Float> {
         check(!closed)
         require(text.isNotBlank() && text.length <= 16384) { "Invalid OCR word length" }
-        fun width(font: PDType0Font): Pair<PDType0Font,Float>? {
-            val value = attempt { font.getStringWidth(text)/1000f } ?: return null
-            return if (value.isFinite() && value > 0f) font to value else null
-        }
-        for (candidate in candidates) candidate.value?.let { width(it)?.let { match -> return match } }
-        for (font in loaded.values) width(font)?.let { return it }
-        collectionFallback?.findLoaded(text)?.let { return it }
+        available(text)?.let { return it }
         // Inspect cmap before embedding. Keep only fonts actually used, with
         // a bounded count. Do not register every installed font in the PDF.
         for (file in systemFiles) {
@@ -79,7 +122,7 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
                 owned.add(parsed)
                 retained = true
                 loaded[file] = font
-                width(font)?.let { return it }
+                width(font,text)?.let { return it }
             } finally {
                 if (!retained) attempt { parsed.close() }
             }
@@ -87,7 +130,7 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
         val collections = collectionFallback ?: SearchableOcrCollectionFonts(document,
             installedFontFiles.filter { it.extension.equals("ttc",true) }.take(32)).also { collectionFallback = it }
         collections.select(text)?.let { return it }
-        throw IOException("Searchable PDF has no compatible embeddable font for all recognized characters; export refused")
+        throw NoCompatibleFont()
     }
 
     override fun close() {

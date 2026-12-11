@@ -5,11 +5,41 @@ import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSString
 import com.tom_roush.pdfbox.pdfparser.PDFStreamParser
 import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
+import com.tom_roush.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.security.MessageDigest
+
+private val WORD_TAG=COSName.getPDFName("VFWord")
+
+/** One word, one invisible text matrix; successive fonts advance along
+ * the same baseline. Mark multi-font words for exact saved-layer decoding. */
+internal fun writeOcrWord(stream: PDPageContentStream,runs: List<SearchableOcrFonts.Run>,
+    placement: OcrPageGeometry.Placement) {
+    if(runs.isEmpty() || runs.size>256 || runs.any { it.text.isEmpty() || !it.width.isFinite() || it.width<=0 })
+        throw IOException("Invalid OCR font runs")
+    val width=runs.sumOf { it.width.toDouble() }
+    val fontSize=placement.height*.8f
+    val stretch=(placement.width/(width*fontSize)).toFloat()
+    if(!fontSize.isFinite() || fontSize<=0 || !stretch.isFinite() || stretch<=0 ||
+        !placement.x.isFinite() || !placement.y.isFinite())
+        throw IOException("Invalid OCR word geometry")
+    if(runs.size>1) stream.beginMarkedContent(WORD_TAG)
+    stream.beginText()
+    stream.setRenderingMode(RenderingMode.NEITHER)
+    stream.setTextMatrix(Matrix(placement.ux*stretch,placement.uy*stretch,
+        -placement.uy,placement.ux,placement.x,placement.y))
+    for(run in runs) {
+        stream.setFont(run.font,fontSize)
+        stream.showText(run.text)
+    }
+    stream.endText()
+    if(runs.size>1) stream.endMarkedContent()
+}
 
 /** Length-prefix the individual words to preserve exact Unicode, order and boundaries. */
 internal fun digestOcrWords(words: Sequence<String>): ByteArray {
@@ -55,12 +85,28 @@ internal fun digestSerializedOcrLayer(page: PDPage, checkpoint: () -> Unit = {})
     val parser = PDFStreamParser(bytes)
     val operands = mutableListOf<Any>()
     var font: PDFont? = null
+    var group: StringBuilder? = null
+    var groupRuns=0
     return digestOcrWords(sequence {
         while (true) {
             checkpoint()
             val token = parser.parseNextToken() ?: break
             if (token is Operator) {
                 when (token.name) {
+                    "BMC" -> {
+                        if(group!=null || operands.singleOrNull()!=WORD_TAG)
+                            throw IOException("Unexpected OCR marked content")
+                        group=StringBuilder()
+                        groupRuns=0
+                    }
+                    "EMC" -> {
+                        val word=group ?: throw IOException("Unmatched OCR word end")
+                        if(operands.isNotEmpty() || groupRuns<2 || word.isEmpty())
+                            throw IOException("Invalid grouped OCR word")
+                        yield(word.toString())
+                        group=null
+                    }
+                    "BDC" -> throw IOException("Unexpected OCR marked content properties")
                     "Tf" -> {
                         val name = operands.firstOrNull() as? COSName ?: throw IOException("Invalid OCR font operator")
                         font = page.resources?.getFont(name) ?: throw IOException("Missing saved OCR font")
@@ -77,7 +123,13 @@ internal fun digestSerializedOcrLayer(page: PDPage, checkpoint: () -> Unit = {})
                             if (input.available() >= before || code < 0) throw IOException("Invalid saved OCR character code")
                             decoded.append(activeFont.toUnicode(code) ?: throw IOException("Missing Unicode mapping in OCR font"))
                         }
-                        yield(decoded.toString())
+                        val current=group
+                        if(current==null) yield(decoded.toString())
+                        else {
+                            if(++groupRuns>256 || decoded.isEmpty() || decoded.length>16384-current.length)
+                                throw IOException("Grouped OCR word exceeds verification budget")
+                            current.append(decoded)
+                        }
                     }
                     "TJ", "'", "\"" -> throw IOException("Unexpected OCR text operator")
                 }
@@ -87,6 +139,6 @@ internal fun digestSerializedOcrLayer(page: PDPage, checkpoint: () -> Unit = {})
                 operands.add(token)
             }
         }
-        if (operands.isNotEmpty()) throw IOException("Truncated OCR content stream")
+        if (operands.isNotEmpty() || group!=null) throw IOException("Truncated OCR content stream")
     })
 }

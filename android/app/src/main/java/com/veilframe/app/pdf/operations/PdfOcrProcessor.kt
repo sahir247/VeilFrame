@@ -668,20 +668,8 @@ class PdfOcrProcessor(private val context: Context, language: OcrLanguage = OcrL
                 val placement = geometry.place(box.left, box.top, box.right, box.bottom)
                 // Never silently remove characters. An unsupported font glyph fails the
                 // operation before the destination is opened.
-                val (font, width) = fonts.select(word.text)
-                if (!width.isFinite() || width <= 0f) throw IOException("Invalid OCR word width")
-                val fontSize = placement.height * 0.8f
-                val stretch = placement.width / (width * fontSize)
-                stream.beginText()
-                stream.setFont(font, fontSize)
-                stream.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER)
-                stream.setTextMatrix(Matrix(
-                    placement.ux * stretch, placement.uy * stretch,
-                    -placement.uy, placement.ux,
-                    placement.x, placement.y
-                ))
-                stream.showText(word.text)
-                stream.endText()
+                val runs=fonts.selectRuns(word.text)
+                writeOcrWord(stream,runs,placement)
             }
         }
     }
