@@ -103,4 +103,24 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("2^100"))
         assertNull(eval("OR(1=1,A1>0)"))
     }
+
+    @Test fun centeredVarianceAndDecimalSquareRootPreserveTinyDifferences() {
+        val base=n("100000000000000000000000000000000000000")
+        val values=mapOf((0 to 0) to base,(1 to 0) to base.add(n("2")),(2 to 0) to base.add(n("4")))
+        fun same(expected: String,formula: String) {
+            assertEquals(formula,0,n(expected).compareTo(requireNotNull(eval(formula,values))))
+        }
+        same("4","VAR.S(A1:A3)")
+        same("2","STDEV.S(A1:A3)")
+        same("1","STDEV.P(A1:A2)")
+        same("0","STDEV.P(7)")
+        same("1E150","SQRT(1E300)")
+        same("1E-150","SQRT(1E-300)")
+        same("0","SQRT(0)")
+        same("1.414213562373095048801688724209698","SQRT(2)")
+        assertNull(eval("STDEV.S(1)"))
+        assertNull(eval("STDEV.P(A1:A4)",values))
+        assertNull(eval("SQRT(-1)"))
+        assertNull(XlsxConditionalFormula.parse("SQRT(A1:A2)",0,0))
+    }
 }
