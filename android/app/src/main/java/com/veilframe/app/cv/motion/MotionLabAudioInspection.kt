@@ -44,14 +44,20 @@ internal object MotionLabAudioInspection {
                 var largestGap = 0L
                 var previousPts = -1L
                 var count = 0
+                var scanned=0
+                var previousPriming: Long?=null
                 val witnesses=if(mime=="audio/mp4a-latm") mutableListOf<MotionLabAudioTimeline.Packet>() else null
                 val packetBuffer=witnesses?.let { java.nio.ByteBuffer.allocate(MotionLabAudioTimeline.MAX_PACKET_BYTES) }
                 val packetDigest=witnesses?.let { java.security.MessageDigest.getInstance("SHA-256") }
                 while (true) {
                     kotlin.coroutines.coroutineContext.ensureActive()
+                    // sampleTime may be negative for an actual AAC priming
+                    // packet. Only sampleTrackIndex identifies end of input.
+                    val sampleTrack=extractor.sampleTrackIndex
+                    if(sampleTrack<0) break
+                    check(sampleTrack==index) { "Unexpected selected audio track" }
                     val ptsUs = extractor.sampleTime
-                    if (ptsUs < 0L) break
-                    check(count < MotionLabAudioTimeline.MAX_AUDIO_SAMPLES) {
+                    check(scanned++ < MotionLabAudioTimeline.MAX_AUDIO_SAMPLES) {
                         "Audio track exceeds bounded verification budget"
                     }
                     if(previousPts>=0L) {
@@ -62,6 +68,16 @@ internal object MotionLabAudioInspection {
                     check(flags>=0 && (flags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED)==0 &&
                         (flags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME)==0) {
                         "Encrypted or partial audio packets are unsupported"
+                    }
+                    if(ptsUs<0L) {
+                        check(mime=="audio/mp4a-latm" && count==0 &&
+                            ptsUs>=-MotionLabAudioTimeline.SYNC_TOLERANCE_US &&
+                            (previousPriming?.let { ptsUs>=it } ?: true)) {
+                            "Unsupported negative audio packet timestamp"
+                        }
+                        previousPriming=ptsUs
+                        if(!extractor.advance()) break
+                        continue
                     }
                     if(witnesses!=null && (ptsUs-videoOrigin) in
                         -MotionLabAudioTimeline.SYNC_TOLERANCE_US..(durationUs+MotionLabAudioTimeline.SYNC_TOLERANCE_US)) {

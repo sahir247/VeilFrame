@@ -162,4 +162,13 @@ class MotionLabAudioTimelineTest {
             MotionLabAudioTimeline.verifyTracks(emptyList(),emptyList(),-1,0,200)
         }
     }
+
+    @Test fun relativePacketEvidenceCanPrecedePositiveVideoOrigin() {
+        val packets=listOf(MotionLabAudioTimeline.Packet(80_000,hash("priming")),
+            MotionLabAudioTimeline.Packet(120_000,hash("first")),
+            MotionLabAudioTimeline.Packet(180_000,hash("interior")))
+        val output=listOf(MotionLabAudioTimeline.Packet(20_000,hash("first")),
+            MotionLabAudioTimeline.Packet(80_000,hash("interior")))
+        MotionLabAudioTimeline.verifyPackets(packets,output,100_000,0,200_000)
+    }
 }

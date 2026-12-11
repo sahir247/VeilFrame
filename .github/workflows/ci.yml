@@ -463,6 +463,7 @@ jobs:
           path: |
             android/app/build/test-results/testDebugUnitTest/**/*.xml
             android/app/build/reports/tests/testDebugUnitTest/**
+            android/app/hs_err_pid*.log
           if-no-files-found: ignore
           retention-days: 7
 

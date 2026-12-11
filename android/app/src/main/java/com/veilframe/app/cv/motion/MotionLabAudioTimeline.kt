@@ -59,7 +59,8 @@ object MotionLabAudioTimeline {
             require(list.size<=MAX_PACKET_WITNESSES && list.all { it.ptsUs>=0 && it.sha256.isNotBlank() } &&
                 list.zipWithNext().all { (a,b)->b.ptsUs>=a.ptsUs })
         }
-        fun relative(list: List<Packet>,origin: Long)=list.map { it.copy(ptsUs=it.ptsUs-origin) }
+        data class RelativePacket(val ptsUs: Long,val sha256: String)
+        fun relative(list: List<Packet>,origin: Long)=list.map { RelativePacket(it.ptsUs-origin,it.sha256) }
             .filter { it.ptsUs in -SYNC_TOLERANCE_US..durationUs+SYNC_TOLERANCE_US }
         val before=relative(source,sourceOrigin);val after=relative(output,outputOrigin)
         fun interior(t: Long)=t>SYNC_TOLERANCE_US && t<durationUs-SYNC_TOLERANCE_US

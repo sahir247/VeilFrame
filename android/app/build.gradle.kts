@@ -260,6 +260,11 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         dependsOn(prepareRobolectricSdkJars)
         systemProperty("robolectric.dependency.dir", robolectricOfflineDir.get().asFile.absolutePath)
         systemProperty("robolectric.offline", "true")
+        // Bound native-runtime/sandbox accumulation across the full suite;
+        // every class is still executed and a crashed worker fails the gate.
+        forkEvery=25
+        maxParallelForks=1
+        testLogging.events("started","failed","skipped")
     } else {
         // Local developer JVM tests continue to work without a prefetch task.
         systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2/")
