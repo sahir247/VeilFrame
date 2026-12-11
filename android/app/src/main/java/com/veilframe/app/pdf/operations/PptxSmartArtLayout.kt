@@ -415,15 +415,17 @@ internal object PptxSmartArtLayout {
                 else -> fail("unsupported hierarchy constraint")
             }
         }
-        fun build(id: String,template: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
+        fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
+            val childIds=childrenOf(id)
+            val template=if(children(sourceTemplate).any { it.namespaceURI==D && it.localName=="choose" })
+                selectRootBranches(sourceTemplate,childIds.size) else sourceTemplate
             container(template,"hierRoot");empty(one(template,"constrLst"))
             if(one(template,"forEach")!=null) fail("hierarchy root contains unsupported direct iterator")
             val nodes=children(template).filter { it.localName=="layoutNode" }
             val holders=nodes.filter { attr(one(it,"alg"),"type")=="hierChild" }
             val leaf=nodes.filter { it !in holders }.singleOrNull() ?: fail("missing or ambiguous hierarchy node shape")
             if(holders.size>1) fail("multiple hierarchy child groups")
-            val childIds=childrenOf(id)
             val holder=holders.singleOrNull()
             val children=if(holder==null) {
                 if(childIds.isNotEmpty()) fail("hierarchy template omits descendants")
@@ -480,11 +482,34 @@ internal object PptxSmartArtLayout {
         return ordered.map { it.second }
     }
 
-    /** Select direct root condition branches in the document-point context.
+    /** Count direct content children without imposing a flat-data layout on a hierarchy. */
+    internal fun rootChildCount(dm: Element): Int {
+        val pts=children(one(dm,"ptLst"))
+        if(pts.size !in 1..2048 || pts.any { it.namespaceURI!=D || it.localName!="pt" })
+            fail("invalid conditional data points")
+        val byId=pts.associateBy { identity(it,"modelId") }
+        if(byId.size!=pts.size) fail("duplicate conditional point identity")
+        val doc=pts.singleOrNull { attr(it,"type")=="doc" } ?: fail("missing document point")
+        val docId=identity(doc,"modelId")
+        val edges=children(one(dm,"cxnLst"))
+        if(edges.size>4096 || edges.any { it.namespaceURI!=D || it.localName!="cxn" })
+            fail("invalid conditional data connections")
+        val direct=edges.filter { attr(it,"type") in setOf(null,"parOf") && attr(it,"srcId")==docId }
+        val targets=direct.map { edge ->
+            val id=identity(edge,"destId")
+            val point=byId[id] ?: fail("missing conditional child")
+            if(attr(point,"type") !in setOf(null,"node")) fail("unsupported conditional child type")
+            id
+        }
+        if(targets.size!=targets.distinct().size || targets.size>256) fail("ambiguous conditional child count")
+        return targets.size
+    }
+
+    /** Select direct condition branches in the current data-point context.
      * This bounded subset admits only child-node count, not arbitrary rules
      * or variable/default inference. A detached clone keeps the source immutable. */
     internal fun selectRootBranches(source: Element,count: Int): Element {
-        if(count !in 1..256) fail("invalid conditional data count")
+        if(count !in 0..256) fail("invalid conditional data count")
         val root=source.cloneNode(true) as Element
         var expanded=0
         fun matches(n: Element): Boolean {
@@ -533,7 +558,7 @@ internal object PptxSmartArtLayout {
         val cs=root(colors,"colorsDef")
         val original=one(lo,"layoutNode") ?: fail("missing layout node")
         val node=if(children(original).any { it.namespaceURI==D && it.localName=="choose" })
-            selectRootBranches(original,flatPoints(dm).size) else original
+            selectRootBranches(original,rootChildCount(dm)) else original
         if(attr(one(node,"alg"),"type")=="hierChild")
             return render(hierarchyItems(dm,node,frame),qs,cs)
         if(attr(one(node,"alg"),"type")=="composite")

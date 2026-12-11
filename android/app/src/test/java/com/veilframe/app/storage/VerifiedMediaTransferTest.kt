@@ -58,4 +58,17 @@ class VerifiedMediaTransferTest {
                 })
         }
     }
+
+    @Test fun frozenBytePayloadCannotReportSuccessWithNullOutputOrCorruptReadback() {
+        val bytes=byteArrayOf(1,2,3,4)
+        val admitted=VerifiedMediaTransfer.snapshot(bytes.size.toLong(),{bytes.inputStream()},{})
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(bytes.size.toLong(),admitted,{bytes.inputStream()},
+                {null},{bytes.inputStream()},{})
+        }
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(bytes.size.toLong(),admitted,{bytes.inputStream()},
+                {ByteArrayOutputStream()},{byteArrayOf(1,2,3,0).inputStream()},{})
+        }
+    }
 }

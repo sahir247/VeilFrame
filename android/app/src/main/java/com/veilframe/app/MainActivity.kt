@@ -363,7 +363,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        launchers.releasePendingCutout()
+        launchers.releasePendingExports()
         if (::toolExecutionController.isInitialized) toolExecutionController.release()
         activeBundleReview?.dismiss()
         activeBundleReview = null

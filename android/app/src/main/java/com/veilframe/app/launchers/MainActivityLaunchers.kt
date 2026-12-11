@@ -14,6 +14,7 @@ import com.veilframe.app.MainActivity
 import com.veilframe.app.storage.CreateDocumentWithMime
 import com.veilframe.app.tools.ToolMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,9 +41,18 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private var pendingCutout: PendingCutout? = null
 
     /** The picker is activity-owned. A recreated activity cannot use an old pending payload. */
-    fun releasePendingCutout() {
+    fun releasePendingExports() {
         pendingCutout?.release()
         pendingCutout = null
+        pendingArtifact?.release()
+        pendingArtifact = null
+        pendingImgStudioExportFile = null
+        pendingVidStudioExportFile = null
+        pendingDocScannerExportFile = null
+        pendingPdfSignatureSaveBytes = null
+        pendingPdfUnlockSaveBytes = null
+        pendingPdfUnlockSaveFile?.delete()
+        pendingPdfUnlockSaveFile = null
     }
     private var pendingPdfSignatureSaveBytes: ByteArray? = null
     private var pendingPdfUnlockSaveBytes: ByteArray? = null
@@ -109,9 +119,8 @@ class MainActivityLaunchers(private val activity: MainActivity) {
             artifact?.release()
             Toast.makeText(activity, "Original export unavailable; generate and review it again", Toast.LENGTH_LONG).show()
         } else {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val success = activity.safStorageManager.copyFileToUri(artifact.file, destinationUri)
+            val transfer=activity.lifecycleScope.launch(Dispatchers.IO) {
+                    val success = activity.safStorageManager.copyFileToUriVerified(artifact.file, destinationUri)
                     withContext(Dispatchers.Main) {
                         if (success) {
                             activity.consoleLogController.log("[EXPORT] Artifact written to storage")
@@ -121,8 +130,8 @@ class MainActivityLaunchers(private val activity: MainActivity) {
                             Toast.makeText(activity, "Export write failed", Toast.LENGTH_LONG).show()
                         }
                     }
-                } finally { artifact.release() }
             }
+            transfer.invokeOnCompletion { artifact.release() }
         }
     }
 
@@ -134,7 +143,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         pendingImgStudioExportFile = null
         if (destUri != null && file != null && file.exists()) {
             activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
+                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
                 withContext(Dispatchers.Main) {
                     if (ok) Toast.makeText(activity, "Image saved to device storage", Toast.LENGTH_LONG).show()
                     else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
@@ -150,7 +159,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         pendingVidStudioExportFile = null
         if (destUri != null && file != null && file.exists()) {
             activity.lifecycleScope.launch(Dispatchers.IO) {
-                val ok = activity.safStorageManager.copyFileToUri(file, destUri)
+                val ok = activity.safStorageManager.copyFileToUriVerified(file, destUri)
                 withContext(Dispatchers.Main) {
                     if (ok) Toast.makeText(activity, "Video saved to device storage", Toast.LENGTH_LONG).show()
                     else Toast.makeText(activity, "Export failed", Toast.LENGTH_SHORT).show()
@@ -447,10 +456,13 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         if (destUri != null && bytes != null) {
             activity.lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    activity.contentResolver.openOutputStream(destUri)?.use { it.write(bytes) }
+                    if(!activity.safStorageManager.copyBytesToUriVerified(bytes,destUri))
+                        throw java.io.IOException("Destination could not be verified")
                     withContext(Dispatchers.Main) {
-                        Toast.makeText(activity, "Validated PDF saved to storage", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Validated PDF saved and verified", Toast.LENGTH_LONG).show()
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         Toast.makeText(activity, "Failed to save PDF: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -490,34 +502,33 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         pendingPdfUnlockSaveBytes = null
         pendingPdfUnlockSaveFile = null
         if (destUri != null && (bytes != null || sourceFile != null)) {
-            activity.lifecycleScope.launch(Dispatchers.IO) {
+            val transfer=activity.lifecycleScope.launch(Dispatchers.IO) {
                 try {
                     if (sourceFile != null) {
                         if (!sourceFile.isFile || sourceFile.length() <= 0L ||
-                            !activity.safStorageManager.copyFileToUri(sourceFile, destUri)
+                            !activity.safStorageManager.copyFileToUriVerified(sourceFile, destUri)
                         ) {
                             throw java.io.IOException("Failed to copy the unlocked PDF to storage")
                         }
                     } else {
-                        activity.contentResolver.openOutputStream(destUri)?.use { out ->
-                            out.write(requireNotNull(bytes))
-                        } ?: throw java.io.IOException("Unable to open selected destination")
+                        if(!activity.safStorageManager.copyBytesToUriVerified(requireNotNull(bytes),destUri))
+                            throw java.io.IOException("Unlocked destination could not be verified")
                     }
                     withContext(Dispatchers.Main) {
                         if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(true)
                         Toast.makeText(activity, "Unlocked PDF saved to storage", Toast.LENGTH_LONG).show()
                     }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (e: Exception) {
                     withContext(Dispatchers.Main) {
                         if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
                         Toast.makeText(activity, "Failed to save PDF: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
-                } finally {
-                    // The picker owns only this hardlink/staged file, not the
-                    // unlocked source retained by the workspace for printing.
-                    sourceFile?.delete()
                 }
             }
+            // Completion also runs when cancellation prevents the body from starting.
+            transfer.invokeOnCompletion { sourceFile?.delete() }
         } else {
             // User dismissed the system picker without selecting a destination.
             sourceFile?.delete()
@@ -641,13 +652,29 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchImgStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
+        if(!file.isFile || file.length()<=0L || pendingImgStudioExportFile!=null) {
+            Toast.makeText(activity,"Export unavailable or a save is already pending",Toast.LENGTH_SHORT).show()
+            return
+        }
         pendingImgStudioExportFile = file
-        imgStudioExportLauncher.launch(file.name to mime)
+        try { imgStudioExportLauncher.launch(file.name to mime) }
+        catch (failure: Exception) {
+            pendingImgStudioExportFile=null
+            Toast.makeText(activity,"Cannot open export picker",Toast.LENGTH_LONG).show()
+        }
     }
 
     fun launchVidStudioExport(file: File, mime: String = activity.safStorageManager.getExportMimeType(file)) {
+        if(!file.isFile || file.length()<=0L || pendingVidStudioExportFile!=null) {
+            Toast.makeText(activity,"Export unavailable or a save is already pending",Toast.LENGTH_SHORT).show()
+            return
+        }
         pendingVidStudioExportFile = file
-        vidStudioExportLauncher.launch(file.name to mime)
+        try { vidStudioExportLauncher.launch(file.name to mime) }
+        catch (failure: Exception) {
+            pendingVidStudioExportFile=null
+            Toast.makeText(activity,"Cannot open export picker",Toast.LENGTH_LONG).show()
+        }
     }
 
     fun launchImgStudioPicker(request: PickVisualMediaRequest = PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()) {
@@ -822,8 +849,16 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchPdfSignatureSave(fileName: String, bytes: ByteArray) {
-        pendingPdfSignatureSaveBytes = bytes
-        pdfSignatureSaveLauncher.launch(fileName to "application/pdf")
+        if(bytes.isEmpty() || pendingPdfSignatureSaveBytes!=null) {
+            Toast.makeText(activity,"PDF unavailable or save already pending",Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingPdfSignatureSaveBytes = bytes.copyOf()
+        try { pdfSignatureSaveLauncher.launch(fileName to "application/pdf") }
+        catch (failure: Exception) {
+            pendingPdfSignatureSaveBytes=null
+            Toast.makeText(activity,"Cannot open PDF save picker",Toast.LENGTH_LONG).show()
+        }
     }
 
     fun launchPdfCaCertPicker(mimes: Array<String> = arrayOf("application/x-x509-ca-cert", "application/pkix-cert", "*/*")) {
@@ -834,50 +869,68 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         pdfUnlockPickerLauncher.launch(mimes)
     }
 
+    private var unlockPreparing=false
+    private fun unlockSaveUnavailable(): Boolean =
+        unlockPreparing || pendingPdfUnlockSaveBytes!=null || pendingPdfUnlockSaveFile!=null
+
+    private fun unlockSaveFailure(message: String) {
+        if(activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
+        Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
+    }
+
     fun launchPdfUnlockSave(fileName: String, bytes: ByteArray) {
-        pendingPdfUnlockSaveFile = null
-        pendingPdfUnlockSaveBytes = bytes
-        pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
+        if(bytes.isEmpty() || unlockSaveUnavailable()) {
+            unlockSaveFailure("PDF unavailable or save already pending")
+            return
+        }
+        pendingPdfUnlockSaveBytes = bytes.copyOf()
+        try { pdfUnlockSaveLauncher.launch(fileName to "application/pdf") }
+        catch (failure: Exception) {
+            pendingPdfUnlockSaveBytes=null
+            unlockSaveFailure("Cannot open PDF save picker")
+        }
     }
 
     fun launchPdfUnlockSave(fileName: String, sourceFile: File) {
-        require(sourceFile.isFile && sourceFile.length() > 0L) { "Missing decrypted PDF" }
-        val staged = File(
-            activity.cacheDir, "veilframe_unlock_save_${java.util.UUID.randomUUID()}.pdf"
-        )
-        // Internal cache is on one filesystem; hardlinking is normally O(1)
-        // and keeps the SAF handoff valid even if the workspace is discarded.
-        val linked = try {
-            java.nio.file.Files.createLink(staged.toPath(), sourceFile.toPath())
-            true
-        } catch (_: Exception) {
-            false
+        if(!sourceFile.isFile || sourceFile.length()<=0L || unlockSaveUnavailable()) {
+            unlockSaveFailure("PDF unavailable or save already pending")
+            return
         }
-        if (linked) {
-            pendingPdfUnlockSaveBytes = null
-            pendingPdfUnlockSaveFile = staged
-            pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
-        } else {
-            // FAT/emulated providers can reject hardlinks. Copy on IO, never Main.
-            activity.lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    sourceFile.inputStream().buffered().use { input ->
-                        staged.outputStream().buffered().use { output ->
-                            input.copyTo(output, 64 * 1024)
-                        }
+        val staged=File(activity.cacheDir,"veilframe_unlock_save_${java.util.UUID.randomUUID()}.pdf")
+        unlockPreparing=true
+        activity.lifecycleScope.launch {
+            var handedOff=false
+            try {
+                withContext(Dispatchers.IO) {
+                    val cc=kotlinx.coroutines.currentCoroutineContext()
+                    cc.ensureActive()
+                    // A hardlink retains immutable private output if the workspace is discarded.
+                    val linked=try { java.nio.file.Files.createLink(staged.toPath(),sourceFile.toPath());true }
+                        catch (_: Exception) { false }
+                    if(!linked) {
+                        val expected=sourceFile.length()
+                        val input={sourceFile.inputStream()}
+                        val digest=com.veilframe.app.storage.VerifiedMediaTransfer.snapshot(expected,input) { cc.ensureActive() }
+                        com.veilframe.app.storage.VerifiedMediaTransfer.copyAndVerify(expected,digest,input,
+                            { staged.outputStream() },{ staged.inputStream() }) { cc.ensureActive() }
                     }
-                    withContext(Dispatchers.Main) {
-                        pendingPdfUnlockSaveBytes = null
-                        pendingPdfUnlockSaveFile = staged
-                        pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
-                    }
-                } catch (e: Exception) {
-                    staged.delete()
-                    withContext(Dispatchers.Main) {
-                        if (activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(false)
-                        Toast.makeText(activity, "Could not prepare unlocked PDF: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
+                    cc.ensureActive()
                 }
+                pendingPdfUnlockSaveFile=staged
+                try {
+                    pdfUnlockSaveLauncher.launch(fileName to "application/pdf")
+                    handedOff=true
+                } catch (failure: Exception) {
+                    pendingPdfUnlockSaveFile=null
+                    throw failure
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                unlockSaveFailure("Could not prepare unlocked PDF")
+            } finally {
+                unlockPreparing=false
+                if(!handedOff) staged.delete()
             }
         }
     }

@@ -183,6 +183,23 @@ class SafStorageManager(private val context: Context) {
 
     /** New-document SAF export: success requires exact source and destination readback.
      * SAF providers need not support rollback; the caller retains its Library copy. */
+    suspend fun copyBytesToUriVerified(bytes: ByteArray, destUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val cc = kotlinx.coroutines.currentCoroutineContext()
+            val expected = bytes.size.toLong()
+            val source = { bytes.inputStream() }
+            val digest = VerifiedMediaTransfer.snapshot(expected, source) { cc.ensureActive() }
+            VerifiedMediaTransfer.copyAndVerify(expected, digest, source,
+                { context.contentResolver.openOutputStream(destUri, "wt") },
+                { context.contentResolver.openInputStream(destUri) }) { cc.ensureActive() }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun copyFileToUriVerified(sourceFile: File, destUri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
             if (!sourceFile.isFile) return@withContext false

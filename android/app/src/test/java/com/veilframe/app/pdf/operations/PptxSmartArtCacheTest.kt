@@ -306,4 +306,21 @@ class PptxSmartArtCacheTest {
         assertEquals(3,parsed.sld.cSld.spTree.sizeOfSpArray())
         assertEquals(1,parsed.sld.cSld.spTree.sizeOfGrpSpArray())
     }
+
+    @Test fun directHierarchyCountDoesNotRejectGrandchildrenAndLeafConditionCanBeZero() {
+        val model=xml("""<dgm:dataModel xmlns:dgm="$dgm"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="a"/><dgm:pt modelId="b"/>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="a" srcOrd="0"/>
+            <dgm:cxn srcId="a" destId="b" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>""")
+        assertEquals(1,PptxSmartArtLayout.rootChildCount(model.documentElement))
+        val conditional=xml("""<dgm:layoutNode xmlns:dgm="$dgm"><dgm:choose>
+            <dgm:if func="cnt" axis="ch" ptType="node" op="equ" val="0"><dgm:alg type="sp"/></dgm:if>
+            <dgm:else><dgm:alg type="hierRoot"/></dgm:else>
+            </dgm:choose></dgm:layoutNode>""").documentElement
+        val leaf=PptxSmartArtLayout.selectRootBranches(conditional,0)
+        assertEquals("sp",(leaf.getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type"))
+        val nonLeaf=PptxSmartArtLayout.selectRootBranches(conditional,1)
+        assertEquals("hierRoot",(nonLeaf.getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type"))
+        assertEquals(1,conditional.getElementsByTagNameNS(dgm,"choose").length)
+    }
 }

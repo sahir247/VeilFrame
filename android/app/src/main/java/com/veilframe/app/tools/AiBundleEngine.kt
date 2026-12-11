@@ -67,6 +67,8 @@ object AiBundleEngine {
         // percent-encoded credentials. Consume the complete parameter value,
         // before generic assignment patterns can leave encoded suffixes.
         Pattern.compile("""(?i)(?:[?&#]|&amp;)(?:x-amz-signature|x-amz-security-token|x-goog-signature|sig|access_token|refresh_token|id_token|client_secret|api_key|apikey|oauth_token|code)=[^&\s"'<>#]++"""),
+        // Named credentials commonly stored as short values, including connection strings.
+        Pattern.compile("""(?i)\b(?:azure[_-]?storage[_-]?(?:connection[_-]?string|key)|sas[_-]?token|vault[_-]?token|proxy[_-]?password|npm[_-]?token|nuget[_-]?api[_-]?key|docker[_-]?auth[_-]?config|kube[_-]?token|anthropic[_-]?api[_-]?key)\b["']?\s*[:=]\s*(?:"(?:\\.|[^"\\\r\n]++)*+"|'(?:\\.|[^'\\\r\n]++)*+'|[^\s,}\r\n"']++)"""),
         // PGP private key blocks have a different armor suffix from PEM.
         Pattern.compile("""(?s)-----BEGIN PGP PRIVATE KEY BLOCK-----.*?(?:-----END PGP PRIVATE KEY BLOCK-----|\z)"""),
         // Recognized modern provider credentials that are not necessarily
@@ -109,7 +111,9 @@ object AiBundleEngine {
                 "google-services.json", "secrets.properties", "secrets.json", "local.settings.json",
                 "application-default-credentials.json", "application_default_credentials.json",
                 "credentials.xml", "credentials.ini", "secrets.yaml", "secrets.yml",
-                "docker-config.json", "htpasswd", ".htpasswd", "private_key.json") ||
+                "docker-config.json", "htpasswd", ".htpasswd", "private_key.json",
+                ".vault-token", ".terraformrc", "terraform.rc", ".boto", ".s3cfg",
+                ".pgpass", ".my.cnf", "NuGet.Config".lowercase(Locale.ROOT)) ||
             lower.startsWith("secrets.") || lower.endsWith(".tfstate") || lower.endsWith(".tfstate.backup") ||
             lower.endsWith(".tfvars") || lower.endsWith(".tfvars.json") ||
             lower.startsWith("service-account-") && lower.endsWith(".json") ||
@@ -124,7 +128,7 @@ object AiBundleEngine {
         if(parts.isEmpty()) return false
         if(isSensitiveFileName(parts.last())) return true
         val directories=parts.dropLast(1)
-        if(directories.any { it in setOf(".ssh",".aws",".azure",".kube",".docker",".gnupg") }) return true
+        if(directories.any { it in setOf(".ssh",".aws",".azure",".kube",".docker",".gnupg",".terraform.d") }) return true
         return directories.zipWithNext().any { (parent,child) ->
             parent==".config" && child in setOf("gcloud","gh","helm")
         }

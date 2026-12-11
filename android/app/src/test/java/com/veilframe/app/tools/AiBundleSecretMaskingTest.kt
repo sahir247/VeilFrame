@@ -306,4 +306,20 @@ class AiBundleSecretMaskingTest {
         assertFalse(AiBundleEngine.maskSecrets(samples.first()).contains("synthetic-private-body"))
         assertTrue(AiBundleEngine.isSensitiveFileName("work.ppk"))
     }
+
+    @Test fun namedCredentialsAndAdditionalContainersAreMasked() {
+        for((input,value) in listOf(
+            "AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountKey=syntheticKey;EndpointSuffix=example.invalid" to "syntheticKey",
+            "VAULT_TOKEN=shortSynthetic" to "shortSynthetic",
+            "NUGET_API_KEY=\"synthetic-value\"" to "synthetic-value",
+            "ANTHROPIC_API_KEY=synthetic" to "synthetic")) {
+            val masked=AiBundleEngine.maskSecrets(input)
+            assertFalse(masked.contains(value))
+            assertTrue(masked.contains("[REDACTED_SECRET]"))
+        }
+        for(name in listOf(".vault-token",".pgpass",".my.cnf",".boto","NuGet.Config"))
+            assertTrue(name,AiBundleEngine.isSensitiveFileName(name))
+        assertTrue(AiBundleEngine.isSensitiveContainerPath(".terraform.d","credentials.tfrc.json"))
+        org.junit.Assert.assertEquals("val endpoint = 123",AiBundleEngine.maskSecrets("val endpoint = 123"))
+    }
 }

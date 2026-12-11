@@ -24,19 +24,48 @@ internal object PdfRichFreeText {
         listOf(PDType1Font.HELVETICA,PDType1Font.HELVETICA_BOLD,PDType1Font.HELVETICA_OBLIQUE,PDType1Font.HELVETICA_BOLD_OBLIQUE),
         listOf(PDType1Font.TIMES_ROMAN,PDType1Font.TIMES_BOLD,PDType1Font.TIMES_ITALIC,PDType1Font.TIMES_BOLD_ITALIC),
         listOf(PDType1Font.COURIER,PDType1Font.COURIER_BOLD,PDType1Font.COURIER_OBLIQUE,PDType1Font.COURIER_BOLD_OBLIQUE))
+    // Only explicit, conventional PostScript variants of the same embedded family
+    // are admitted. Never substitute a system font or manufacture bold/italic ink.
+    private data class Face(val stem: String,val bold: Boolean,val italic: Boolean)
+    private fun face(font: PDType0Font): Face? {
+        val name=font.name.substringAfter('+').lowercase(java.util.Locale.ROOT)
+        val stem=name.substringBeforeLast('-', "")
+        if(stem.isBlank()) return null
+        return when(name.substringAfterLast('-')) {
+            "regular","roman" -> Face(stem,false,false)
+            "bold" -> Face(stem,true,false)
+            "italic","oblique" -> Face(stem,false,true)
+            "bolditalic","boldoblique" -> Face(stem,true,true)
+            else -> null
+        }
+    }
+    private fun variant(font: PDType0Font,bold: Boolean,italic: Boolean,
+        resolve: (String)->PDType0Font?): PDType0Font {
+        val current=face(font) ?: fail("Unknown embedded FreeText face variant")
+        if(current.bold==bold && current.italic==italic) return font
+        val suffixes=when {
+            bold && italic -> listOf("bolditalic","boldoblique")
+            bold -> listOf("bold")
+            italic -> listOf("italic","oblique")
+            else -> listOf("regular","roman")
+        }
+        val matches=suffixes.mapNotNull { resolve(current.stem+"-"+it) }
+            .filter { face(it)==Face(current.stem,bold,italic) }.distinctBy { it.cosObject }
+        return matches.singleOrNull() ?: fail("Missing or ambiguous embedded FreeText face variant")
+    }
     private fun style(base: Style,css: String,tag: String,resolveEmbedded: (String)->PDType0Font?): Style {
         if(css.length>4096) fail("Rich FreeText style exceeds budget")
         var embedded=base.font as? PDType0Font
         val baseFont=base.font as? PDType1Font
         var family=if(baseFont==null) -1 else families.indexOfFirst { baseFont in it }
         if(embedded==null && family<0) fail("Unsupported rich FreeText font")
-        if(embedded!=null && tag in setOf("b","strong","i","em"))
-            fail("Embedded rich FreeText font variant is not supplied")
-        val variant=if(family>=0) families[family].indexOf(baseFont) else 0
-        var bold=variant and 1!=0
-        var italic=variant and 2!=0
-        if(tag in setOf("b","strong")) bold=true
-        if(tag in setOf("i","em")) italic=true
+        val baseVariant=if(family>=0) families[family].indexOf(baseFont) else 0
+        var bold=embedded?.let(::face)?.bold ?: (baseVariant and 1!=0)
+        var italic=embedded?.let(::face)?.italic ?: (baseVariant and 2!=0)
+        var explicitWeight=tag in setOf("b","strong")
+        var explicitStyle=tag in setOf("i","em")
+        if(explicitWeight) bold=true
+        if(explicitStyle) italic=true
         var size=base.size
         var color=base.color
         var align=base.align
@@ -44,7 +73,9 @@ internal object PdfRichFreeText {
         var underline=base.underline || tag=="u"
         var strike=base.strike || tag in setOf("s","strike","del")
         val seen=mutableSetOf<String>()
-        for(declaration in css.split(';').filter { it.isNotBlank() }) {
+        // Family selection precedes weight/style regardless of CSS declaration order.
+        for(declaration in css.split(';').filter { it.isNotBlank() }
+            .sortedBy { if(it.substringBefore(':').trim().equals("font-family",true)) 0 else 1 }) {
             val parts=declaration.split(':',limit=2)
             if(parts.size!=2) fail("Malformed rich FreeText CSS")
             val key=parts[0].trim().lowercase(java.util.Locale.ROOT)
@@ -55,10 +86,9 @@ internal object PdfRichFreeText {
                     val requested=value.trim('\'', '"')
                     val selected=resolveEmbedded(requested)
                     if(selected!=null) {
-                        if(bold || italic || tag in setOf("b","strong","i","em") ||
-                            "font-weight" in seen || "font-style" in seen)
-                            fail("Explicit embedded face cannot imply a further variant")
                         embedded=selected
+                        if(!explicitWeight) bold=face(selected)?.bold ?: false
+                        if(!explicitStyle) italic=face(selected)?.italic ?: false
                     } else if(embedded!=null) {
                         val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
                         if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
@@ -75,11 +105,11 @@ internal object PdfRichFreeText {
                         ?: fail("Invalid rich FreeText size")
                 }
                 "font-weight" -> {
-                    if(embedded!=null) fail("Embedded rich FreeText font weight override unsupported")
+                    explicitWeight=true
                     bold=when(value) { "bold","700" -> true;"normal","400" -> false;else -> fail("Unsupported weight") }
                 }
                 "font-style" -> {
-                    if(embedded!=null) fail("Embedded rich FreeText font style override unsupported")
+                    explicitStyle=true
                     italic=when(value) { "italic","oblique" -> true;"normal" -> false;else -> fail("Unsupported style") }
                 }
                 "color" -> {
@@ -98,7 +128,9 @@ internal object PdfRichFreeText {
                 else -> fail("Unsupported rich FreeText CSS property: "+key)
             }
         }
-        return Style(embedded ?: families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)],size,color,align,underline,strike)
+        val selected=embedded?.let { if(explicitWeight || explicitStyle) variant(it,bold,italic,resolveEmbedded) else it }
+            ?: families[family][(if(bold) 1 else 0)+(if(italic) 2 else 0)]
+        return Style(selected,size,color,align,underline,strike)
     }
     internal fun width(run: Run): Float=try {
         val font=run.style.font

@@ -314,6 +314,18 @@ class PdfAnnotationAppearanceTest {
         }
         PDDocument.load(source).use { doc ->
             val free=doc.getPage(0).annotations.single()
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Plain Ω <span style="font-family:NotoSans-Regular;font-weight:bold">Bold</span></p></body>""")
+            val appearance=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(appearance.resources.fontNames.any { appearance.resources.getFont(it).name.contains("Bold",true) })
+        }
+        PDDocument.load(source).use { doc ->
+            val free=doc.getPage(0).annotations.single()
+            free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Plain Ω <b>Bold</b></p></body>""")
+            val appearance=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(appearance.resources.fontNames.any { appearance.resources.getFont(it).name.contains("Bold",true) })
+        }
+        PDDocument.load(source).use { doc ->
+            val free=doc.getPage(0).annotations.single()
             free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p>Plain Ω <span style="font-family:MissingFace">Bold</span></p></body>""")
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
         }

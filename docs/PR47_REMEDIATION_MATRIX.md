@@ -1,0 +1,72 @@
+# PR #47 full remediation matrix
+
+Baseline: 3515b0a6e977ba457df7a0f6fbe5bcdef072d903. Scope is all 43 findings, not just issue #57's supported-contract acceptance. Historical source status is not proof of independent acceptance. 28 source-patched, 15 partial; no whole-finding verification promotion. Exact-head CI is mandatory after any source change.
+
+## Inventory and planned evidence
+
+| ID | Source status | Next implementation or acceptance |
+|---|---|---|
+| A01 | patched | Fault-injected null/throwing/truncated SAF output; exact readback. |
+| A02 | partial | Existing OCR only: broader embeddable Unicode/script coverage, contextual visual/extraction fixtures; unsupported glyph refusal. |
+| A03 | patched | Rotated/cropped OCR box geometry independent extraction. |
+| A04 | patched | Known/unknown confidence device/UI fixtures. |
+| A05 | partial | Independent PDF object/raw-byte audit of declared metadata scope; provider fault tests; opaque payloads explicitly out of scope. |
+| A06 | partial | Saved/generated appearance parity, embedded font variants, contextual shaping and complex widget support. |
+| A07 | partial | Independent action/name-tree/attachment corpus, XFA and unsupported graph refusal. |
+| A08 | partial | Physical 48/108 MP codec, EXIF/ICC, region decode and alpha/memory parity. |
+| A09 | patched | Rapid import/recreate/stale job fault stress. |
+| A10 | patched | Concurrent bitmap lease export/discard/pressure acceptance. |
+| A11 | patched | Structural/raster opt-in, signed/encrypted document and visual parity. |
+| A12 | patched | Concurrent isolated scratch cleanup and unrelated-file survival. |
+| A13 | patched | Native Office render parity and malformed input refusal. |
+| A14 | patched | Device crop/preview/export and native cancellation injection. |
+| A15 | patched | Process-death, multiwriter, exhausted-storage and legacy recovery. |
+| A16 | partial | Synthetic/held-out credential corpus, review and provider identity; no guarantee all secrets detected. |
+| A17 | partial | Independent named-tokenizer/parser interoperability and large-provider packing/TOCTOU tests. |
+| A18 | patched | Real MediaStore and SAF null/partial/write-denial/cancel/rollback. |
+| A19 | partial | Annotated consented full-frame PII recall, VFR/rotated output, long-clip budget; report limitations. |
+| A20 | patched | Embedded-key vs trusted-signer wording, tamper and unsupported API tests. |
+| A21 | partial | Repeated save/share/discard/recreate/process-death, ownership and memory slope. |
+| A22 | partial | Independent consented multi-camera validation; no unlinkability/attribution guarantee. |
+| A23 | patched | Difficult stabilization footage, audio/crop/jitter/cancellation. |
+| A24 | patched | CPU/Vulkan model output parity and repeated switches across devices. |
+| A25 | partial | Simultaneous real native workloads, cancellation latency, GPU and memory contention. |
+| A26 | partial | Region-backed 20-photo benchmark, seam/quality/PSS, intentional 100 MP refusal. |
+| A27 | patched | Real print/display/camera/animated QR payload round trip. |
+| A28 | partial | SmartArt conditions, transitions, assistants, rule solver; Office typography/geometry/gradient strokes/table/chart/print fidelity; reference corpus. |
+| A29 | partial | Controller seams, export ownership and lifecycle regression; avoid big-bang rewrite. |
+| A30 | patched | Visual overlay vs cryptographic signature UI and validation. |
+| A31 | patched | Recognizer failure/no-text/cancel and simultaneous OCR. |
+| A32 | patched | Raster compression corrupt page/codec failure and page-count parity. |
+| B01 | patched | Corrupt frame/native failure, no unqualified success, cleanup. |
+| B02 | patched | CFR/VFR duration, PTS, AAC/absent audio, >60 s policy. |
+| B03 | partial | Raw-pipe vs alternative pipeline representative-device throughput/storage/PSS/visual quality. |
+| B04 | patched | High-res region PII synthetic targets at boundaries/rotation; exported pixels. |
+| B05 | patched | Per-image edit and exported pixel isolation; picker/source identity. |
+| B06 | patched | Slider frame timing, stale preview and memory on physical device. |
+| B07 | patched | Provenance wording and unsupported-API validation; no blanket guarantees. |
+| C01 | patched | Dynamic Color on/off light/dark/AMOLED, contrast and touch targets. |
+| C02 | patched | Toolbar, rail/bar, navigation insets and selected-state contrast. |
+| C03 | patched | Settings theme switches and recreation, font scale and flashes. |
+| C04 | patched | Mode switching, protection-state semantics and disabled badge contrast. |
+
+## Dependency-ordered execution
+
+1. Integrity contracts first: A01/A05/A06/A07/A11/A12/A15/A18/A20/A30/A32/B01/B02/B05/B07. Byte identity, cancellation and fail-closed unsupported inputs before output acceptance.
+2. Shared ownership seams: A09/A10/A14/A21/A24/A25/A29/B06. Small, tested extraction from controllers without changing behavior.
+3. Rendering and geometry: A02/A03/A04/A08/A13/A19/A23/A26/A27/A28/A31/B03/B04. Data-driven standards, bounded algorithms, independent fixture oracles; OCR engine unchanged.
+4. Bundle identity and interoperability: A16/A17. Synthetic credential corpus, exact token counts, same-size mutation and provider errors.
+5. Device and independent acceptance: A22/C01–C04 and all other rows. Collect source/app/test APK hashes, fixture hashes, hardware/API/ABI, commands, XML/logcat, quantitative output checks, screenshots; no user private content. Emulators are functional evidence, not physical GPU/performance evidence.
+6. Final review: exact HEAD workflows, required reviews and branch protection, independent issue #57 supported-contract evidence; merge/release separate authorization.
+
+## Research references
+
+- DiagramML iterator and conditional semantics: https://c-rex.net/samples/ooxml/e1/Part4/OOXML_P4_DOCX_forEach_topic_ID0EM5KSB.html ; https://c-rex.net/samples/ooxml/e1/Part3/OOXML_P3_Primer_Function_topic_ID0E6SXO.html ; https://learn.microsoft.com/en-us/archive/msdn-magazine/2007/february/create-custom-smartart-graphics-for-use-in-the-2007-office-system .
+- Android shaping returns glyph IDs and positions, not a PDF glyph-to-Unicode mapping: https://developer.android.com/reference/android/text/TextShaper .
+- Android SAF URI/provider contract: https://developer.android.com/reference/android/content/Intent .
+- Physical benchmark evidence: https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview .
+- FreeText RD default-space order: https://api.itextpdf.com/iText/java/9.1.0/com/itextpdf/kernel/pdf/annot/PdfFreeTextAnnotation.html .
+
+## Current batch boundary
+
+Implemented code and tests: nested hierarchy count conditions, explicit embedded FreeText variants, verified legacy export pickers/ownership, extra credential heuristics. General SmartArt and complex PDF shaping not completed; all physical/independent acceptance remains open. No locally available Android SDK/device or network checkout in this environment. CI must validate this source. Do not infer a status upgrade from the plan.
