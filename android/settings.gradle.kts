@@ -63,6 +63,8 @@ dependencyResolutionManagement {
                     // AutoValue inherits this parent POM outside its own group.
                     // Canonical Maven Central returned HTTP 429 on all four CI attempts.
                     includeModule("com.google.auto", "auto-parent")
+                    // OpenCV application validation hit Central HTTP 429 on the pinned annotation JAR.
+                    includeModule("javax.annotation", "javax.annotation-api")
                     includeGroup("org.hamcrest")
                     includeModule("junit", "junit")
                     includeModule("org.json", "json")
