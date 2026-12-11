@@ -15,6 +15,41 @@ internal object XlsxConditionalFormula {
     private fun bool(value: Boolean)=if(value) one else zero
     private fun bounded(n: BigDecimal): BigDecimal? =
         n.takeIf { it.precision()<=128 && it.scale() in -400..400 }
+    /** Newton iteration on a base-10 normalized positive decimal.
+     * Avoid Math.sqrt on the original magnitude (overflow/underflow on Android). */
+    private fun squareRoot(n: BigDecimal): BigDecimal? {
+        if(n.signum()<0) return null
+        if(n.signum()==0) return zero
+        val exponent=n.precision()-n.scale()-1
+        val half=Math.floorDiv(exponent,2)
+        val normalized=n.scaleByPowerOfTen(-2*half)
+        val work=MathContext(42,RoundingMode.HALF_EVEN)
+        val two=BigDecimal(2)
+        var estimate=BigDecimal.valueOf(kotlin.math.sqrt(normalized.toDouble()))
+        repeat(8) { estimate=estimate.add(normalized.divide(estimate,work),work).divide(two,work) }
+        return bounded(estimate.scaleByPowerOfTen(half).round(math).stripTrailingZeros())
+    }
+
+    /** Exact centered numerator n*sum(d²)-sum(d)² avoids loss of small differences
+     * at large offsets. Keep the existing square magnitude and input budgets. */
+    private fun variance(values: List<BigDecimal>,sample: Boolean): BigDecimal? {
+        if(values.isEmpty() || sample && values.size<2 || values.any { bounded(it)==null }) return null
+        val origin=values.first()
+        var sum=zero
+        var squares=zero
+        for(v in values) {
+            val delta=bounded(v.subtract(origin)) ?: return null
+            val square=bounded(delta.multiply(delta)) ?: return null
+            sum=bounded(sum.add(delta)) ?: return null
+            squares=bounded(squares.add(square)) ?: return null
+        }
+        val count=BigDecimal(values.size)
+        val numerator=squares.multiply(count).subtract(sum.multiply(sum))
+        if(numerator.signum()<0) return null
+        val divisor=count.multiply(BigDecimal(values.size-if(sample) 1 else 0))
+        return bounded(numerator.divide(divisor,math).stripTrailingZeros())
+    }
+
     data class Context(val row: Int,val col: Int,val raw: BigDecimal?,
         val lookup: (Int,Int)->BigDecimal?) {
         fun at(r: Int,c: Int): BigDecimal? =
@@ -177,16 +212,10 @@ internal object XlsxConditionalFormula {
                         }
                         sum
                     }
-                    "VAR.P","VAR.S" -> {
-                        if(name=="VAR.S" && values.size<2) return null
-                        val mean=values.fold(zero) { a,b->a.add(b,math) }.divide(BigDecimal(values.size),math)
-                        var squares=zero
-                        for(v in values) {
-                            val delta=v.subtract(mean,math)
-                            val square=bounded(delta.multiply(delta,math)) ?: return null
-                            squares=bounded(squares.add(square,math)) ?: return null
-                        }
-                        squares.divide(BigDecimal(values.size-if(name=="VAR.S") 1 else 0),math)
+                    "SQRT" -> squareRoot(values.single()) ?: return null
+                    "VAR.P","VAR.S","STDEV.P","STDEV.S" -> {
+                        val result=variance(values,name.endsWith(".S")) ?: return null
+                        if(name.startsWith("STDEV")) squareRoot(result) ?: return null else result
                     }
                     "MEDIAN" -> {
                         val sorted=values.sorted()
@@ -304,11 +333,11 @@ internal object XlsxConditionalFormula {
                     return admit(Coordinate(name=="ROW",reference))
                 }
                 if(name in setOf("TRUE","FALSE") && args.isEmpty()) return admit(Literal(bool(name=="TRUE")))
-                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S")
+                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S")
                 if(args.any { it is Range } && !aggregate) throw Invalid()
                 val valid=when(name) {
-                    "SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","AND","OR" -> args.isNotEmpty()
-                    "ABS","NOT","SIGN","INT","EVEN","ODD" -> args.size==1
+                    "SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S","AND","OR" -> args.isNotEmpty()
+                    "ABS","NOT","SIGN","INT","EVEN","ODD","SQRT" -> args.size==1
                     "CEILING.MATH","FLOOR.MATH" -> args.size in 1..3
                     "ROUND","ROUNDUP","ROUNDDOWN","MOD","POWER","QUOTIENT" -> args.size==2
                     "TRUNC" -> args.size in 1..2
