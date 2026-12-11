@@ -95,6 +95,43 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    /** Contain-fit differently sized linear slots without changing data order.
+     * Group alignment positions the row/column; node alignment positions
+     * individual slots along the cross axis. */
+    internal fun linearSlots(width: Double,height: Double,sizes: List<Pair<Double,Double>>,
+        direction: String,spacing: Double,horizontalAlignment: String,verticalAlignment: String,
+        nodeHorizontalAlignment: String,nodeVerticalAlignment: String): List<Box> {
+        require(sizes.size in 1..511 && width.isFinite() && height.isFinite() &&
+            width>0 && height>0 && spacing.isFinite() && spacing>=0 &&
+            sizes.all { (w,h) -> w.isFinite() && h.isFinite() && w>0 && h>0 })
+        require(direction in setOf("fromL","fromR","fromT","fromB"))
+        val horizontal=direction in setOf("fromL","fromR")
+        val reversed=direction in setOf("fromR","fromB")
+        val needW=if(horizontal) sizes.sumOf { it.first }+(sizes.size-1)*spacing else sizes.maxOf { it.first }
+        val needH=if(horizontal) sizes.maxOf { it.second } else sizes.sumOf { it.second }+(sizes.size-1)*spacing
+        require(needW.isFinite() && needH.isFinite())
+        val scale=minOf(1.0,width/needW,height/needH)
+        fun offset(free: Double,alignment: String): Double=when(alignment) {
+            "l","t" -> 0.0
+            "ctr","mid" -> free/2
+            "r","b" -> free
+            else -> fail("unsupported linear slot alignment")
+        }
+        val usedW=needW*scale;val usedH=needH*scale
+        val baseX=offset(maxOf(0.0,width-usedW),horizontalAlignment)
+        val baseY=offset(maxOf(0.0,height-usedH),verticalAlignment)
+        var cursor=0.0
+        return sizes.map { (naturalW,naturalH) ->
+            val w=naturalW*scale;val h=naturalH*scale
+            val x=if(horizontal) baseX+(if(reversed) usedW-cursor-w else cursor)
+                else baseX+offset(maxOf(0.0,usedW-w),nodeHorizontalAlignment)
+            val y=if(!horizontal) baseY+(if(reversed) usedH-cursor-h else cursor)
+                else baseY+offset(maxOf(0.0,usedH-h),nodeVerticalAlignment)
+            cursor+=(if(horizontal) w else h)+spacing*scale
+            Box(x,y,w,h)
+        }
+    }
+
     /** Equal-angle ring positions; choose a radius that avoids overlap of
      * the enclosing node circles, then contain-fit the whole layout. */
     internal fun cycle(width: Double,height: Double,count: Int,desiredW: Double,desiredH: Double,
@@ -182,7 +219,7 @@ internal object PptxSmartArtLayout {
         val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0)
 
     private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean,
-        rootMapped: Boolean=false): Item {
+        rootMapped: Boolean=false,transition: Boolean=false): Item {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst"))
         empty(one(node,"ruleLst"));empty(one(node,"constrLst"))
         val alg=one(node,"alg")
@@ -196,7 +233,7 @@ internal object PptxSmartArtLayout {
                 attr(pres,"step") !in setOf(null,"1") || attr(pres,"hideLastTrans")!=null)
                 fail("unsupported root composite point mapping")
         } else if(axis !in (if(composite) setOf(null,"self") else setOf("self")) ||
-            attr(pres,"ptType") !in setOf(null,"node","all") ||
+            attr(pres,"ptType") !in (if(transition) setOf(null,"sibTrans","all") else setOf(null,"node","all")) ||
             listOf("st","cnt","step","hideLastTrans").any { attr(pres,it)!=null }) fail("unsupported presentation mapping")
         empty(pres)
         val shape=one(node,"shape") ?: fail("missing leaf shape")
@@ -482,6 +519,30 @@ internal object PptxSmartArtLayout {
         return ordered.map { it.second }
     }
 
+    /** Resolve the actual sibling-transition point of each nonterminal
+     * parent/child edge. Never synthesize a missing connection or infer a
+     * point by XML order. The default hideLastTrans excludes the final edge. */
+    private fun siblingTransitions(dm: Element,ordered: List<Element>): List<Element> {
+        val points=children(one(dm,"ptLst"))
+        val byId=points.associateBy { identity(it,"modelId") }
+        val docId=identity(points.single { attr(it,"type")=="doc" },"modelId")
+        val edges=children(one(dm,"cxnLst")).filter {
+            attr(it,"type") in setOf(null,"parOf") && attr(it,"srcId")==docId
+        }.associateBy { identity(it,"destId") }
+        val seen=mutableSetOf<String>()
+        val connectionIds=mutableSetOf<String>()
+        return ordered.dropLast(1).map { point ->
+            val edge=edges[identity(point,"modelId")] ?: fail("missing transition connection")
+            val connection=identity(edge,"modelId")
+            val transition=identity(edge,"sibTransId")
+            if(!seen.add(transition) || !connectionIds.add(connection)) fail("duplicate sibling transition")
+            val target=byId[transition] ?: fail("missing sibling transition point")
+            if(attr(target,"type")!="sibTrans" || attr(target,"cxnId")!=connection)
+                fail("mismatched sibling transition connection")
+            target
+        }
+    }
+
     /** Count direct content children without imposing a flat-data layout on a hierarchy. */
     internal fun rootChildCount(dm: Element): Int {
         val pts=children(one(dm,"ptLst"))
@@ -596,37 +657,114 @@ internal object PptxSmartArtLayout {
         val direction=params.singleOrNull { attr(it,"type")=="linDir" }?.let { attr(it,"val") }
             ?: "fromL"
         val loop=one(node,"forEach") ?: fail("missing data iterator")
-        allowed(loop,setOf("layoutNode"))
+        allowed(loop,setOf("layoutNode","forEach"))
         if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
-            listOf("ref","st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported iterator")
+            listOf("ref","st","cnt","step").any { attr(loop,it)!=null } ||
+            attr(loop,"hideLastTrans") !in setOf(null,"1","true")) fail("unsupported iterator")
         val leaf=one(loop,"layoutNode") ?: fail("missing leaf")
+        val transitionLoop=one(loop,"forEach")
+        val transitionLeaf=transitionLoop?.let {
+            if(algorithm!="lin" || children(loop)!=listOf(leaf,it) ||
+                attr(it,"axis")!="followSib" || attr(it,"ptType")!="sibTrans" || attr(it,"cnt")!="1" ||
+                attr(it,"st") !in setOf(null,"1") || attr(it,"step") !in setOf(null,"1") ||
+                attr(it,"ref")!=null || attr(it,"hideLastTrans") !in setOf(null,"1","true"))
+                fail("unsupported sibling transition iterator")
+            allowed(it,setOf("layoutNode"))
+            one(it,"layoutNode") ?: fail("missing transition leaf")
+        }
+        val transitionName=transitionLeaf?.let { identity(it,"name") }
+        val spacer=transitionLeaf!=null && attr(one(transitionLeaf,"shape"),"type")==null
+        if(transitionLeaf!=null) {
+            allowed(transitionLeaf,setOf("alg","presOf","shape","constrLst","ruleLst"))
+            if(spacer) {
+                val a=one(transitionLeaf,"alg")
+                val p=one(transitionLeaf,"presOf")
+                val shape=one(transitionLeaf,"shape")
+                if(attr(a,"type")!="sp" || attr(p,"axis")!="self" ||
+                    attr(p,"ptType") !in setOf(null,"sibTrans","all") ||
+                    listOf("st","cnt","step","hideLastTrans").any { attr(p,it)!=null } ||
+                    shape==null || shape.attributes.length!=0) fail("unsupported invisible transition")
+                empty(a);empty(p);empty(shape)
+                empty(one(transitionLeaf,"constrLst"));empty(one(transitionLeaf,"ruleLst"))
+            } else leafItem(transitionLeaf,null,Box(0.0,0.0,1.0,1.0),0,false,transition=true)
+        }
         val composite=attr(one(leaf,"alg"),"type")=="composite"
         val name=identity(leaf,"name")
+        if(transitionName==name) fail("ambiguous transition layout name")
         // Validate a plain leaf before allocating the diagram.
         if(!composite) leafItem(leaf,null,Box(0.0,0.0,1.0,1.0),0,false)
         // Solve explicit child dimensions against the root. Missing sizes
         // use the linear algorithm's full-area natural child dimensions.
         var dw=frame.width;var dh=frame.height;var gap=0.0
         val seen=mutableSetOf<String>()
+        val transitionDimensions=mutableMapOf<String,Element>()
         for(c in children(one(node,"constrLst"))) {
             if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"equ"))
                 fail("unsupported constraint")
             val type=identity(c,"type")
-            if(!seen.add(type)) fail("duplicate constraint")
+            if(!seen.add(type+":"+(attr(c,"forName") ?: ""))) fail("duplicate constraint")
             if(type in setOf("w","h")) {
+                if(transitionName!=null && attr(c,"forName")==transitionName) {
+                    if(attr(c,"for")!="ch") fail("unsupported transition size target")
+                    transitionDimensions[type]=c
+                    continue
+                }
                 if(attr(c,"for")!="ch" || attr(c,"forName")!=name || attr(c,"refFor") !in setOf(null,"self") ||
                     attr(c,"refForName")!=null) fail("unsupported child dimension constraint")
                 val size=dimension(c,frame,100.0)
                 require(size.isFinite() && size>0)
                 if(type=="w") dw=size else dh=size
             } else if(type=="sibSp") {
-                if(attr(c,"for") !in setOf(null,"self") || attr(c,"refFor") !in setOf(null,"self") ||
+                if(attr(c,"for") !in setOf(null,"self") || attr(c,"forName")!=null || attr(c,"refFor") !in setOf(null,"self") ||
                     attr(c,"refForName")!=null) fail("unsupported sibling spacing")
                 gap=dimension(c,frame,1.0)
                 require(gap.isFinite() && gap>=0)
             } else fail("unsupported constraint "+type)
         }
         val ordered=flatPoints(dm)
+        if(transitionLeaf!=null) {
+            val transitions=siblingTransitions(dm,ordered)
+            fun transitionSize(type: String): Double {
+                val c=transitionDimensions[type] ?: fail("missing explicit transition "+type)
+                val reference=attr(c,"refForName")
+                val value=if(reference==null) {
+                    if(attr(c,"refFor") !in setOf(null,"self")) fail("unsupported transition reference")
+                    dimension(c,frame,100.0)
+                } else {
+                    if(reference!=name || attr(c,"refFor")!="ch" ||
+                        attr(c,"val")?.toDoubleOrNull()?.let { it!=0.0 }==true ||
+                        attr(c,"val")!=null && attr(c,"val")?.toDoubleOrNull()==null)
+                        fail("unsupported named transition reference")
+                    val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid transition factor") } ?: 1.0
+                    if(!factor.isFinite() || factor !in 0.0..100.0) fail("invalid transition factor")
+                    (when(attr(c,"refType")) { "w" -> dw; "h" -> dh; else -> fail("unsupported transition reference") })*factor
+                }
+                if(!value.isFinite() || value<=0) fail("invalid transition size")
+                return value
+            }
+            val tw=transitionSize("w");val th=transitionSize("h")
+            val sizes=ordered.flatMapIndexed { i,_ ->
+                if(i<transitions.size) listOf(dw to dh,tw to th) else listOf(dw to dh)
+            }
+            val boxes=linearSlots(frame.width,frame.height,sizes,direction,gap,
+                param("horzAlign") ?: "ctr",param("vertAlign") ?: "mid",
+                param("nodeHorzAlign") ?: "ctr",param("nodeVertAlign") ?: "mid")
+            val items=mutableListOf<Item>()
+            for((i,entry) in ordered.withIndex()) {
+                if(composite) expandComposite(leaf,entry,boxes[2*i],i,1,items)
+                else items.add(leafItem(leaf,entry,boxes[2*i],i,false))
+                if(one(entry,"t")!=null && items.count { it.point===entry && it.paintText }!=1)
+                    fail("composite text mapping is missing or ambiguous")
+                if(i<transitions.size) {
+                    val point=transitions[i]
+                    if(spacer) {
+                        if(one(point,"t")!=null || one(point,"spPr")!=null || one(point,"prSet")!=null)
+                            fail("invisible transition contains explicit data or styling")
+                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true))
+                }
+            }
+            return render(items,qs,cs)
+        }
         val boxes=when(algorithm) {
             "cycle" -> cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
                 angleParam("stAng",0.0),angleParam("spanAng",360.0))

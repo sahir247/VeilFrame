@@ -323,4 +323,46 @@ class PptxSmartArtCacheTest {
         assertEquals("hierRoot",(nonLeaf.getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type"))
         assertEquals(1,conditional.getElementsByTagNameNS(dgm,"choose").length)
     }
+
+    @Test fun linkedSiblingTransitionsUseModelIdentityAndExplicitSlots() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="b"/><dgm:pt modelId="a"/>
+            <dgm:pt modelId="transition" type="sibTrans" cxnId="edge-a"/>
+            </dgm:ptLst><dgm:cxnLst>
+            <dgm:cxn modelId="edge-b" srcId="root" destId="b" srcOrd="1"/>
+            <dgm:cxn modelId="edge-a" srcId="root" destId="a" srcOrd="0" sibTransId="transition"/>
+            </dgm:cxnLst></dgm:dataModel>""")
+        fun layout(shape: String,direction: String="fromL")=xml("""<dgm:layoutDef xmlns:dgm="$dgm">
+            <dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="$direction"/></dgm:alg>
+            <dgm:constrLst><dgm:constr type="w" for="ch" forName="card" refType="w" fact=".4"/>
+            <dgm:constr type="h" for="ch" forName="card" refType="h" fact=".8"/>
+            <dgm:constr type="w" for="ch" forName="link" refFor="ch" refForName="card" refType="w" fact=".25"/>
+            <dgm:constr type="h" for="ch" forName="link" refFor="ch" refForName="card" refType="h" fact=".25"/></dgm:constrLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="card"><dgm:alg type="sp"/>
+            <dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+            <dgm:forEach axis="followSib" ptType="sibTrans" cnt="1"><dgm:layoutNode name="link">
+            <dgm:alg type="sp"/><dgm:presOf axis="self"/>$shape</dgm:layoutNode></dgm:forEach>
+            </dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,1000.0,500.0)
+        fun boxes(shape: String,direction: String="fromL"): List<PptxShapeTransform.Rect> {
+            val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout(shape,direction),quick,colors,frame),frame)
+            val shapes=result.document.getElementsByTagNameNS(p,"sp")
+            return (0 until shapes.length).map { PptxShapeTransform.shape(shapes.item(it))!!.bounds }
+        }
+        val visible=boxes("""<dgm:shape type="chevron"/>""")
+        assertEquals(3,visible.size)
+        assertEquals(100.0,visible[1].width,0.001)
+        assertEquals(100.0,visible[1].height,0.001)
+        assertEquals(450.0,visible[1].x,0.001)
+        assertEquals(200.0,visible[1].y,0.001)
+        val spaces=boxes("<dgm:shape/>")
+        assertEquals(2,spaces.size)
+        assertEquals(100.0,spaces[1].x-spaces[0].x-spaces[0].width,0.001)
+        val reverse=boxes("""<dgm:shape type="rect"/>""","fromR")
+        assertTrue(reverse[0].x>reverse[1].x && reverse[1].x>reverse[2].x)
+        (data.getElementsByTagNameNS(dgm,"pt").item(3) as org.w3c.dom.Element).setAttribute("cxnId","wrong")
+        assertThrows(java.io.IOException::class.java) { boxes("<dgm:shape/>") }
+    }
 }

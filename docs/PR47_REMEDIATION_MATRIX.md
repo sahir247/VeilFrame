@@ -74,3 +74,6 @@ Implemented code and tests: nested hierarchy count conditions, explicit embedded
 ## CI infrastructure remediation
 
 Observed on 3515b0a: dependency compatibility failed with HTTP 429 on net.java:jvnet-parent:3, a parent POM of the mirrored annotation dependency; Ubuntu 3.12 failed during apt update with HTTP 403 from an unrelated Microsoft repository. Android ARM64 hardening, eight other Python jobs and the artifact contract passed. The subsequent CI configuration uses the official Central mirror for the full CI dependency graph (Google Android repository first, canonical Central fallback; local repositories unchanged), and scopes Ubuntu package installation to the runner's signed Ubuntu sources. Neither change skips tests or relaxes signature verification. Fresh exact-head CI required.
+
+### Linear sibling transitions (A28)
+Implemented bounded explicit followSib/sibTrans iteration for linear layouts. Transition point identity is checked against its parent/child connection; separately sized visible shapes or invisible slots are contain-fitted in data order, with group and cross-axis alignment. Explicit dimensions can reference the primary node. Tests cover visible/invisible/reverse order and mismatched connections. This does not admit general assistant, cycle-transition, or rule semantics; PowerPoint reference acceptance remains open.
