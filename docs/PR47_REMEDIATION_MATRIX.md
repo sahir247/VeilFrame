@@ -77,3 +77,13 @@ Observed on 3515b0a: dependency compatibility failed with HTTP 429 on net.java:j
 
 ### Linear sibling transitions (A28)
 Implemented bounded explicit followSib/sibTrans iteration for linear layouts. Transition point identity is checked against its parent/child connection; separately sized visible shapes or invisible slots are contain-fitted in data order, with group and cross-axis alignment. Explicit dimensions can reference the primary node. Tests cover visible/invisible/reverse order and mismatched connections. This does not admit general assistant, cycle-transition, or rule semantics; PowerPoint reference acceptance remains open.
+
+## Independent artifact checks (A05/A06/A07/A17/A19/B02)
+
+Python 3.11+; install pypdf for PDF checks and tiktoken for bundle checks; FFmpeg/ffprobe on PATH for video. Run only on consented, controlled fixtures; do not interpret structural success as content privacy or rendering parity.
+
+- `python scripts/verify_pr47_artifacts.py pdf output.pdf source.pdf --metadata --scripts --attachments --flattened` (select only the contracts requested). Independent pypdf traversal, fresh trailer ID, page boxes/rotation, zero fields/annotations, reachable structural markers. No opaque-stream or visual guarantee.
+- `python scripts/verify_pr47_artifacts.py video output.mp4 plan.json` uses actual decoded frame PTS and integer/rational time bases. Plan supplied independently from fixture specification, e.g. `{"audio_streams":0,"duration_seconds":"1","pts_seconds":["0","1/4","1/2","3/4"],"tolerance_us":0}`. With audio, provide `audio_duration_seconds` in stream order. This checks timeline/durations, not audio content or video pixels.
+- `python scripts/verify_pr47_artifacts.py bundle output.json o200k_base 8192 --json-format --expected-tokens 1234` (replace 1234 with actual app whole-artifact token count). Independent ordinary BPE counting, duplicate JSON keys and included-file count; requires installed tiktoken and encoding data. Not a secret-detection guarantee.
+
+Local oracle self-tests: four tests passed using pypdf 5.9.0, including genuine FFmpeg CFR fixture, synthetic VFR/audio cases and adverse PDF structures. No VeilFrame-produced artifacts or tiktoken available locally; exact bundle-token acceptance is pending. The Ubuntu Python 3.12 CI gate now also runs the oracle self-tests with pypdf 7.3.1; fresh CI required. Record output JSON and fixture hashes alongside exact APK/HEAD/device evidence.
