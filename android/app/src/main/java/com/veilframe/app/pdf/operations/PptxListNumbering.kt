@@ -25,7 +25,13 @@ internal class PptxListNumbering {
     }
 
     companion object {
+        private val admittedSchemes=buildSet {
+            addAll(listOf("arabicPlain","arabicDbPlain","arabicDbPeriod"))
+            for(prefix in listOf("arabic","alphaLc","alphaUc","romanLc","romanUc"))
+                for(suffix in listOf("Period","ParenBoth","ParenRight")) add(prefix+suffix)
+        }
         internal fun format(scheme: String,value: Int): String {
+            if(scheme !in admittedSchemes) throw OfficeTextEncodingException("Unsupported slide numbering scheme: "+scheme)
             if(value !in 1..32767) throw OfficeTextEncodingException("Slide list numbering exceeds budget")
             val prefix=when {
                 scheme.startsWith("arabicDb") -> value.toString().map { (it.code-'0'.code+0xff10).toChar() }.joinToString("")

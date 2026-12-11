@@ -185,4 +185,16 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("MAXIFS(B1:B4,A1:A4,1)",values))
         assertNull(XlsxConditionalFormula.parse("MINIFS(B1:B3,A1:A3)",0,0))
     }
+
+    @Test fun countAndSumproductOnlyUseAdmittedNumericCellsAndMatchingShapes() {
+        val values=mapOf((0 to 0) to n("2"),(1 to 0) to n("3"),
+            (0 to 1) to n("5"),(1 to 1) to n("-2"))
+        assertEquals(n("3"),eval("COUNT(A1:A2,9)",values))
+        assertNull(eval("COUNT(A1:A3)",values))
+        assertEquals(n("4"),eval("SUMPRODUCT(A1:A2,B1:B2)",values))
+        assertEquals(n("5"),eval("SUMPRODUCT(A1:A2)",values))
+        assertNull(eval("SUMPRODUCT(A1:A2,A1:B1)",values))
+        assertNull(eval("SUMPRODUCT(A1:A3,B1:B3)",values))
+        assertNull(XlsxConditionalFormula.parse("SUMPRODUCT(A1:A2,2)",0,0))
+    }
 }

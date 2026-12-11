@@ -97,6 +97,7 @@ private fun digestOcrLayer(page: PDPage,strict: Boolean,checkpoint: ()->Unit): B
     var font: PDFont? = null
     var group: StringBuilder? = null
     var groupRuns=0
+    var groupObjects=0
     var inText=false
     var invisible=false
     var matrix=false
@@ -115,7 +116,8 @@ private fun digestOcrLayer(page: PDPage,strict: Boolean,checkpoint: ()->Unit): B
             if (token is Operator) {
                 when (token.name) {
                     "BT" -> if(strict) {
-                        if(inText || operands.isNotEmpty()) throw IOException("Nested OCR text object")
+                        if(inText || operands.isNotEmpty() || group!=null && ++groupObjects!=1)
+                            throw IOException("Nested or repeated OCR text object")
                         inText=true;invisible=false;matrix=false;shown=false;font=null
                     }
                     "ET" -> if(strict) {
@@ -137,10 +139,11 @@ private fun digestOcrLayer(page: PDPage,strict: Boolean,checkpoint: ()->Unit): B
                             throw IOException("Unexpected OCR marked content")
                         group=StringBuilder()
                         groupRuns=0
+                        groupObjects=0
                     }
                     "EMC" -> {
                         val word=group ?: throw IOException("Unmatched OCR word end")
-                        if(operands.isNotEmpty() || strict && inText || groupRuns<2 || word.isEmpty())
+                        if(operands.isNotEmpty() || strict && (inText || groupObjects!=1) || groupRuns<2 || word.isEmpty())
                             throw IOException("Invalid grouped OCR word")
                         yield(word.toString())
                         group=null
@@ -167,7 +170,9 @@ private fun digestOcrLayer(page: PDPage,strict: Boolean,checkpoint: ()->Unit): B
                             val code = activeFont.readCode(input)
                             if (input.available() >= before || code < 0) throw IOException("Invalid saved OCR character code")
                             decoded.append(activeFont.toUnicode(code) ?: throw IOException("Missing Unicode mapping in OCR font"))
+                            if(decoded.length>16384) throw IOException("OCR word exceeds verification budget")
                         }
+                        if(strict && decoded.isEmpty()) throw IOException("Empty OCR text word")
                         val current=group
                         if(current==null) yield(decoded.toString())
                         else {
@@ -177,6 +182,11 @@ private fun digestOcrLayer(page: PDPage,strict: Boolean,checkpoint: ()->Unit): B
                         }
                     }
                     "TJ", "'", "\"" -> throw IOException("Unexpected OCR text operator")
+                    "q","Q" -> if(strict && (inText || group!=null || operands.isNotEmpty()))
+                        throw IOException("Unexpected OCR graphics-state operation")
+                    "gs" -> if(strict && (inText || group!=null || operands.singleOrNull() !is COSName))
+                        throw IOException("Invalid OCR graphics-state operation")
+                    else -> if(strict) throw IOException("Unexpected OCR layer operator: "+token.name)
                 }
                 operands.clear()
             } else {

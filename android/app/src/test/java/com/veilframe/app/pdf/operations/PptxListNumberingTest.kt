@@ -26,4 +26,11 @@ class PptxListNumberingTest {
         assertThrows(OfficeTextEncodingException::class.java) { n.next(9,"arabicPeriod") }
         assertThrows(OfficeTextEncodingException::class.java) { n.next(0,"circleNumWdBlackPlain") }
     }
+
+    @Test fun unknownSchemeCannotBeMistakenForAdmittedPrefixOrPunctuation() {
+        for(scheme in listOf("alphaLcFakePeriod","romanUcFakeParenBoth","arabicDbParenRight")) {
+            assertThrows(OfficeTextEncodingException::class.java) { PptxListNumbering.format(scheme,2) }
+        }
+        assertEquals("(II)",PptxListNumbering.format("romanUcParenBoth",2))
+    }
 }

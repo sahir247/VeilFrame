@@ -257,6 +257,19 @@ internal object XlsxConditionalFormula {
                     }
                 } catch (_: ArithmeticException) { null }
             }
+            if(name=="SUMPRODUCT") {
+                val ranges=args.map { it as? Range ?: return null }
+                val shape=ranges.first().shape(c) ?: return null
+                if(ranges.any { it.shape(c)!=shape }) return null
+                val arrays=ranges.map { it.values(c) ?: return null }
+                var sum=zero
+                for(i in arrays.first().indices) {
+                    var product=one
+                    for(array in arrays) product=bounded(product.multiply(array[i],math)) ?: return null
+                    sum=bounded(sum.add(product,math)) ?: return null
+                }
+                return sum
+            }
             val values=mutableListOf<BigDecimal>()
             for(arg in args) {
                 if(arg is Range) values.addAll(arg.values(c) ?: return null)
@@ -336,6 +349,7 @@ internal object XlsxConditionalFormula {
                         if(sorted.size%2==1) sorted[middle]
                         else sorted[middle-1].add(sorted[middle],math).divide(BigDecimal(2),math)
                     }
+                    "COUNT" -> BigDecimal(values.size)
                     "MIN" -> values.minOrNull() ?: return null
                     "MAX" -> values.maxOrNull() ?: return null
                     "SUM" -> values.fold(zero) { a,b->a.add(b,math) }
@@ -464,7 +478,11 @@ internal object XlsxConditionalFormula {
                         }) throw Invalid()
                     return admit(ConditionalAggregate(name,args))
                 }
-                val aggregate=name in setOf("SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S")
+                if(name=="SUMPRODUCT") {
+                    if(args.isEmpty() || args.any { it !is Range }) throw Invalid()
+                    return admit(Call(name,args))
+                }
+                val aggregate=name in setOf("COUNT","SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S")
                 val rank=name in setOf("RANK","RANK.EQ","RANK.AVG")
                 val percentile=name in setOf("LARGE","SMALL","PERCENTILE.INC","PERCENTILE.EXC","QUARTILE.INC","QUARTILE.EXC")
                 if(rank || percentile) {
@@ -475,7 +493,7 @@ internal object XlsxConditionalFormula {
                 }
                 if(args.any { it is Range } && !aggregate) throw Invalid()
                 val valid=when(name) {
-                    "SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S","AND","OR" -> args.isNotEmpty()
+                    "COUNT","SUM","AVERAGE","MIN","MAX","PRODUCT","SUMSQ","MEDIAN","VAR.P","VAR.S","STDEV.P","STDEV.S","AND","OR" -> args.isNotEmpty()
                     "ABS","NOT","SIGN","INT","EVEN","ODD","SQRT" -> args.size==1
                     "CEILING.MATH","FLOOR.MATH" -> args.size in 1..3
                     "ROUND","ROUNDUP","ROUNDDOWN","MOD","POWER","QUOTIENT" -> args.size==2

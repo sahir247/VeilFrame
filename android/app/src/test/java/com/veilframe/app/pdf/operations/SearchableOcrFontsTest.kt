@@ -149,4 +149,43 @@ class SearchableOcrFontsTest {
             assertThrows(java.io.IOException::class.java) { digestVerifiedInvisibleOcrLayer(page) }
         }
     }
+
+    @Test fun groupedWordCannotCombineSeparateTextMatricesIntoOneWitness() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            PDPageContentStream(doc,page).use { stream ->
+                stream.beginMarkedContent(com.tom_roush.pdfbox.cos.COSName.getPDFName("VFWord"))
+                repeat(2) { i ->
+                    stream.beginText()
+                    stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,12f)
+                    stream.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER)
+                    stream.setTextMatrix(com.tom_roush.pdfbox.util.Matrix(1f,0f,0f,1f,10f,20f+i*30f))
+                    stream.showText("word")
+                    stream.endText()
+                }
+                stream.endMarkedContent()
+            }
+            assertArrayEquals(digestOcrWords(sequenceOf("wordword")),digestSerializedOcrLayer(page))
+            assertThrows(java.io.IOException::class.java) { digestVerifiedInvisibleOcrLayer(page) }
+        }
+    }
+    @Test fun paintingOperatorsAndOversizeWordsCannotPassInvisibleLayerVerification() {
+        val context: Context=RuntimeEnvironment.getApplication()
+        PDFBoxResourceLoader.init(context)
+        for(oversize in listOf(false,true)) PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            PDPageContentStream(doc,page).use { stream ->
+                if(!oversize) { stream.addRect(1f,1f,5f,5f);stream.fill() }
+                stream.beginText()
+                stream.setFont(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,12f)
+                stream.setRenderingMode(com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode.NEITHER)
+                stream.setTextMatrix(com.tom_roush.pdfbox.util.Matrix(1f,0f,0f,1f,10f,20f))
+                stream.showText(if(oversize) "x".repeat(16385) else "word")
+                stream.endText()
+            }
+            assertThrows(java.io.IOException::class.java) { digestVerifiedInvisibleOcrLayer(page) }
+        }
+    }
 }

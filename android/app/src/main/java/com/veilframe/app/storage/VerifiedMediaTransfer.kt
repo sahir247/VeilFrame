@@ -24,8 +24,9 @@ internal object VerifiedMediaTransfer {
     fun copyBytesAndVerify(bytes: ByteArray,allowEmpty: Boolean,
         open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
         require(allowEmpty || bytes.isNotEmpty()) { "Invalid source length" }
-        val expected=bytes.size.toLong()
-        val source={ bytes.inputStream() }
+        val frozen=bytes.copyOf()
+        val expected=frozen.size.toLong()
+        val source={ frozen.inputStream() }
         val admitted=snapshotInternal(expected,source,checkpoint)
         copyInternal(expected,admitted,source,open,reopen,checkpoint)
     }
@@ -40,6 +41,12 @@ internal object VerifiedMediaTransfer {
     private fun copyInternal(expected: Long,admittedDigest: ByteArray,
         source: ()->InputStream,open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
         require(expected>=0L && admittedDigest.size==32)
+        val expectedDigest=admittedDigest.copyOf()
+        checkpoint()
+        // Refuse an already changed source before opening/truncating the
+        // external destination. The subsequent copy still checks its digest.
+        if(!MessageDigest.isEqual(expectedDigest,snapshotInternal(expected,source,checkpoint)))
+            throw IOException("Source content changed before transfer")
         checkpoint()
         val output=open() ?: throw IOException("Destination returned no output stream")
         val copied=output.use { sink ->
@@ -48,12 +55,12 @@ internal object VerifiedMediaTransfer {
             result
         }
         checkpoint()
-        if(!MessageDigest.isEqual(admittedDigest,copied))
+        if(!MessageDigest.isEqual(expectedDigest,copied))
             throw IOException("Source content changed during transfer")
         val input=reopen() ?: throw IOException("Destination cannot be reopened for verification")
         val saved=input.use { digest(it,null,expected,checkpoint) }
         checkpoint()
-        if(!MessageDigest.isEqual(admittedDigest,saved))
+        if(!MessageDigest.isEqual(expectedDigest,saved))
             throw IOException("Destination content verification failed")
     }
 

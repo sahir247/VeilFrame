@@ -87,4 +87,27 @@ class VerifiedMediaTransferTest {
             VerifiedMediaTransfer.copyBytesAndVerify(bytes,true,{null},{bytes.inputStream()},{})
         }
     }
+
+    @Test fun changedSourceCannotOpenOrTruncateDestination() {
+        val changed=source.copyOf().apply { this[0]=99 }
+        var opened=false
+        assertThrows(IOException::class.java) {
+            VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),snapshot(),{changed.inputStream()},
+                {opened=true;ByteArrayOutputStream()},{source.inputStream()},{})
+        }
+        assertFalse(opened)
+    }
+    @Test fun byteAndDigestAdmissionAreIsolatedFromCallerMutation() {
+        val bytes=byteArrayOf(1,2,3)
+        val out=ByteArrayOutputStream()
+        VerifiedMediaTransfer.copyBytesAndVerify(bytes,false,{out},{out.toByteArray().inputStream()}) {
+            bytes.fill(9)
+        }
+        assertArrayEquals(byteArrayOf(1,2,3),out.toByteArray())
+        val digest=snapshot()
+        val sink=ByteArrayOutputStream()
+        VerifiedMediaTransfer.copyAndVerify(source.size.toLong(),digest,{source.inputStream()},
+            {sink},{sink.toByteArray().inputStream()}) { digest.fill(0) }
+        assertArrayEquals(source,sink.toByteArray())
+    }
 }

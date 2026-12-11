@@ -181,4 +181,21 @@ class MotionLabTimingContractTest {
         assertThrows(IllegalStateException::class.java) { MotionLabVfrMux.verify(pts,980_000,plan) }
         assertThrows(IllegalStateException::class.java) { MotionLabVfrMux.verify(pts,null,plan) }
     }
+
+    @Test fun muxRejectsTamperedSubdivisionAndExtremeOutputClocks() {
+        val plan=MotionLabTimingContract.plan(listOf(0L,40_000L,80_000L),120,false,2,120_000)
+        val points=plan.preservedPresentationUs
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionLabVfrMux.arguments(plan.copy(preservedPresentationUs=points.mapIndexed { i,p ->
+                if(i==1) p+5 else p
+            }))
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabVfrMux.verify(points.mapIndexed { i,p -> if(i==0) Long.MIN_VALUE else p },120_000,plan)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabVfrMux.verify(points,Long.MIN_VALUE,plan)
+        }
+        MotionLabVfrMux.verify(points,120_000,plan)
+    }
 }
