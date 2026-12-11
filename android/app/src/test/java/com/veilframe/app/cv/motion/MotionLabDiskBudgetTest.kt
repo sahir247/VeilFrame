@@ -56,6 +56,7 @@ class MotionLabDiskBudgetTest {
             assertTrue(cancellationObserved)
             assertFalse(returned)
             assertTrue(job.isCancelled)
+            assertFalse(java.io.File(dir,"owned.mp4").exists())
         } finally { dir.deleteRecursively() }
     }
 
@@ -69,5 +70,41 @@ class MotionLabDiskBudgetTest {
         assertFalse(MotionLabDiskBudget.hasHeadroom(reserve, 1))
         assertTrue(MotionLabDiskBudget.hasHeadroom(reserve + 1, 1))
         assertFalse(MotionLabDiskBudget.hasHeadroom(Long.MAX_VALUE, Long.MAX_VALUE))
+    }
+
+    @Test fun stageNeverOverwritesExistingOrOutsideWorkspacePayload() = runTest {
+        val root=kotlin.io.path.createTempDirectory("stage-admission").toFile()
+        try {
+            val dir=java.io.File(root,"cache").apply { mkdir() }
+            val outside=java.io.File(root,"outside").apply { writeText("keep") }
+            val existing=java.io.File(dir,"existing").apply { writeText("keep") }
+            for(file in listOf(outside,existing)) {
+                try {
+                    MotionLabDiskBudget.stageInput(byteArrayOf(1).inputStream(),file,dir)
+                    throw AssertionError("Unsafe stage accepted")
+                } catch (_: IllegalArgumentException) {}
+                org.junit.Assert.assertEquals("keep",file.readText())
+            }
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun failedProviderReadRetiresPartialStage() = runTest {
+        val dir=kotlin.io.path.createTempDirectory("stage-fail").toFile()
+        try {
+            val file=java.io.File(dir,"owned.mp4")
+            var reads=0
+            val input=object: java.io.InputStream() {
+                override fun read()=-1
+                override fun read(b: ByteArray,off: Int,len: Int): Int {
+                    if(reads++==0) { b[off]=1;return 1 }
+                    throw java.io.IOException("provider failed")
+                }
+            }
+            try {
+                MotionLabDiskBudget.stageInput(input,file,dir)
+                throw AssertionError("Failed stream accepted")
+            } catch (_: java.io.IOException) {}
+            assertFalse(file.exists())
+        } finally { dir.deleteRecursively() }
     }
 }

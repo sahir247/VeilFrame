@@ -5,8 +5,13 @@ internal object XlsxScatterGeometry {
     class Axis(val minimum: Double, val maximum: Double, private val divisor: Double,
         private val explicit: SharedChartValueAxes.Scale?=null) {
         private val span = maximum-minimum
-        fun fraction(value: Double): Float =
-            explicit?.fraction(value) ?: ((value/divisor-minimum)/span).toFloat().coerceIn(0f,1f)
+        fun fraction(value: Double): Float {
+            require(value.isFinite()) { "Invalid XY chart coordinate" }
+            explicit?.let { return it.fraction(value) }
+            val raw=(value/divisor-minimum)/span
+            require(raw.isFinite()) { "XY chart coordinate exceeds budget" }
+            return raw.toFloat().coerceIn(0f,1f)
+        }
         fun label(position: Float): String {
             explicit?.let { return it.tick(position) }
             val normalized = minimum + span*position
@@ -62,7 +67,10 @@ internal object XlsxScatterGeometry {
             if(spec.maximum==null) b+=0.5
         }
         require(a.isFinite() && b.isFinite() && b>a) { "Invalid explicit XY axis bounds" }
-        if(log!=null) require(Math.pow(log,a)>0 && Math.pow(log,b).isFinite())
+        if(log!=null) {
+            val first=Math.pow(log,a);val last=Math.pow(log,b)
+            require(first.isFinite() && first>0 && last.isFinite() && last>first)
+        }
         val scale=SharedChartValueAxes.Scale(spec,divisor,a,b)
         values.forEach { scale.fraction(it) }
         return Axis(a,b,divisor,scale)

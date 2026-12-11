@@ -197,4 +197,17 @@ class XlsxConditionalFormulaTest {
         assertNull(eval("SUMPRODUCT(A1:A3,B1:B3)",values))
         assertNull(XlsxConditionalFormula.parse("SUMPRODUCT(A1:A2,2)",0,0))
     }
+
+    @Test fun numericRoundingAndIntegerAggregatesRespectExcelSignsAndBounds() {
+        assertEquals(n("6"),eval("MROUND(5,2)"))
+        assertEquals(n("-6"),eval("MROUND(-5,-2)"))
+        assertEquals(n("0"),eval("MROUND(5,0)"))
+        assertNull(eval("MROUND(-5,2)"))
+        assertEquals(n("3"),eval("GCD(12.9,9,15)"))
+        assertEquals(n("36"),eval("LCM(12,9)"))
+        assertEquals(n("0"),eval("LCM(12,0)"))
+        assertNull(eval("GCD(-1,2)"))
+        assertNull(eval("LCM(9007199254740991,2)"))
+        assertNull(eval("GCD(A1:A2)",mapOf((0 to 0) to n("4"))))
+    }
 }

@@ -13,6 +13,11 @@ internal object SharedChartValueAxes {
     fun supportedFormat(code: String?): Boolean =
         code==null || code=="General" || fixedFormat.matches(code) || scientificFormat.matches(code)
     data class Scale(val axis: XlsxCachedChart.ValueAxis,val unit: Double,val low: Double,val high: Double) {
+        init {
+            require(unit.isFinite() && unit>0 && low.isFinite() && high.isFinite() &&
+                high>low && (high-low).isFinite() && supportedFormat(axis.numberFormat))
+            axis.logBase?.let { require(it.isFinite() && it in 2.0..1000.0) }
+        }
         fun fraction(value: Double): Float {
             val coordinate=if(axis.logBase!=null) {
                 require(value>0.0 && value.isFinite()) { "Nonpositive logarithmic chart value" }
@@ -27,6 +32,7 @@ internal object SharedChartValueAxes {
             return (if(axis.reversed) 1-raw else raw).toFloat()
         }
         fun tick(ratio: Float): String {
+            require(ratio.isFinite() && ratio in 0f..1f)
             val normalized=low+(high-low)*(if(axis.reversed) 1-ratio else ratio)
             val v=axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
             if(!v.isFinite()) return String.format(Locale.US,"%.4g x %.4g",normalized,unit)
@@ -39,7 +45,13 @@ internal object SharedChartValueAxes {
             val percent=code.endsWith("%")
             val decimals=code.substringBefore('%').substringAfter('.', "").length
             val scaled=if(percent) v*100 else v
-            if(!scaled.isFinite()) return String.format(Locale.US,"%.4g",v)
+            if(!scaled.isFinite()) {
+                // Preserve the requested percent unit without overflowing
+                // the intermediate binary double multiplication.
+                val decimal=java.math.BigDecimal.valueOf(v).movePointRight(2)
+                val grouping=if(code.contains(',')) "," else ""
+                return String.format(Locale.US,"%"+grouping+"."+decimals+"f",decimal)+"%"
+            }
             val grouping=if(code.contains(',')) "," else ""
             return String.format(Locale.US,"%"+grouping+"."+decimals+"f",scaled)+(if(percent) "%" else "")
         }

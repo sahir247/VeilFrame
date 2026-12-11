@@ -77,4 +77,24 @@ class MotionLabSequenceVerifierTest {
             )
         }
     }
+
+    @Test fun rejectsUnsupportedCfrRatesEvenWhenTimestampToleranceCouldMaskThem() {
+        for(rate in listOf(Double.MIN_VALUE,Double.MAX_VALUE,121.0,9.0)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                MotionLabSequenceVerifier.verifyPresentation(listOf(0L,1L),2,rate)
+            }
+        }
+    }
+    @Test fun sequenceCannotSubstituteSymlinkForOwnedFrame() {
+        val directory=Files.createTempDirectory("motion-link").toFile()
+        try {
+            repeat(4) { java.io.File(directory,"o_%05d.jpg".format(it)).writeBytes(byteArrayOf(1)) }
+            val frame=java.io.File(directory,"o_00001.jpg")
+            frame.delete()
+            Files.createSymbolicLink(frame.toPath(),java.io.File(directory,"o_00000.jpg").toPath())
+            assertThrows(IllegalStateException::class.java) {
+                MotionLabSequenceVerifier.verify(directory,2,2,4)
+            }
+        } finally { directory.deleteRecursively() }
+    }
 }

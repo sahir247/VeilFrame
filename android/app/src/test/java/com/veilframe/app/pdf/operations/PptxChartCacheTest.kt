@@ -372,4 +372,26 @@ class PptxChartCacheTest {
             SharedChartValueAxes.build(chart.copy(valueAxes=listOf(axis.copy(minimum=100.0))))
         }
     }
+
+    @Test fun dateAxisExpandsOnlyAutomaticSideAndFormatsDayFirstLabels() {
+        val chart=XlsxCachedChart("Single","line",listOf("Jan"),listOf(
+            XlsxCachedChart.Series("S",listOf(1.0))),
+            dateAxis=XlsxCachedChart.DateAxis(listOf(44197L),false,44197L,null,false,1,"dd/mm/yyyy"))
+        val a=SharedChartDates.build(chart)!!
+        assertEquals(listOf(44197L,44198L),a.ticks)
+        assertEquals("01/01/2021",a.label(44197))
+        val b=SharedChartDates.build(chart.copy(dateAxis=chart.dateAxis!!.copy(minimum=null,maximum=44197)))!!
+        assertEquals(listOf(44196L,44197L),b.ticks)
+        assertEquals("January 2021",SharedChartDates.label(44197,false,"mmmm yyyy"))
+    }
+    @Test fun scatterAndValueAxisRejectInvalidGeometryAndPreserveOverflowingPercentUnits() {
+        val axis=XlsxScatterGeometry.axis(listOf(1.0,2.0))
+        assertThrows(IllegalArgumentException::class.java) { axis.fraction(Double.NaN) }
+        val spec=XlsxCachedChart.ValueAxis("1","l",numberFormat="0%")
+        assertThrows(IllegalArgumentException::class.java) { SharedChartValueAxes.Scale(spec,0.0,0.0,1.0) }
+        val scale=SharedChartValueAxes.Scale(spec,1e308,0.0,1.0)
+        assertThrows(IllegalArgumentException::class.java) { scale.tick(Float.NaN) }
+        assertTrue(scale.tick(1f).endsWith("%"))
+        assertEquals(312,scale.tick(1f).length)
+    }
 }

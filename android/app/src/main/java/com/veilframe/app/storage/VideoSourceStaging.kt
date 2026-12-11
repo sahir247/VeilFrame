@@ -25,24 +25,41 @@ object VideoSourceStaging {
 
     /** Copy directly into an owned file, maintaining reserve before each write. */
     suspend fun stageInput(input: InputStream, output: File, directory: File): Long {
+        coroutineContext.ensureActive()
+        val canonicalDirectory=directory.canonicalFile
+        val target=File(canonicalDirectory,output.name)
+        require(output.absoluteFile.parentFile?.canonicalFile==canonicalDirectory &&
+            output.canonicalFile==target && !java.nio.file.Files.isSymbolicLink(output.toPath())) {
+            "Video stage must be an owned file inside its workspace"
+        }
+        require(!output.exists() || output.isFile && output.length()==0L) {
+            "Video stage must not overwrite an existing payload"
+        }
+        requireHeadroom(canonicalDirectory)
         val buffer = ByteArray(1024 * 1024)
         var copied = 0L
-        output.outputStream().use { sink ->
-            while (true) {
-                coroutineContext.ensureActive()
-                val n = input.read(buffer)
-                if (n < 0) break
-                if (n == 0) throw IOException("Video source made no read progress")
-                requireHeadroom(directory, n.toLong())
-                sink.write(buffer, 0, n)
-                copied = Math.addExact(copied, n.toLong())
+        var complete=false
+        try {
+            output.outputStream().use { sink ->
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val n = input.read(buffer)
+                    coroutineContext.ensureActive()
+                    if (n < 0) break
+                    if (n == 0 || n>buffer.size) throw IOException("Invalid video source read")
+                    requireHeadroom(canonicalDirectory, n.toLong())
+                    sink.write(buffer, 0, n)
+                    copied = Math.addExact(copied, n.toLong())
+                }
             }
+            coroutineContext.ensureActive()
+            requireHeadroom(canonicalDirectory)
+            check(copied > 0 && output.length() == copied) { "Empty or incomplete video source" }
+            complete=true
+            return copied
+        } finally {
+            if(!complete) output.delete()
         }
-        // A provider may cancel the job during its last blocking read or
-        // during stream close. Never publish a successful staged result then.
-        coroutineContext.ensureActive()
-        check(copied > 0 && output.length() == copied) { "Empty or incomplete video source" }
-        return copied
     }
 
 }

@@ -88,4 +88,19 @@ class ExportFileSnapshotTest {
             }
         }
     }
+
+    @Test fun byteAdmissionFreezesBeforeCheckpointAndReleaseIsTerminal()=fixture { source,staged ->
+        val bytes=source.readBytes()
+        val snapshot=ExportFileSnapshot.prepareBytes(bytes,staged) { bytes.fill(9) }
+        val out=ByteArrayOutputStream()
+        snapshot.publish({out},{out.toByteArray().inputStream()}) {}
+        assertArrayEquals(source.readBytes(),out.toByteArray())
+        snapshot.release()
+        staged.writeBytes(source.readBytes())
+        var opened=false
+        assertThrows(IOException::class.java) {
+            snapshot.publish({opened=true;ByteArrayOutputStream()},{staged.inputStream()}) {}
+        }
+        assertFalse(opened)
+    }
 }

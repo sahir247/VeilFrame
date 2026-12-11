@@ -70,4 +70,15 @@ class PptxSmartArtHierarchyTest {
                 it.box.x+it.box.w<=1600.001 && it.box.y+it.box.h<=900.001 })
         }
     }
+
+    @Test fun rejectsRepeatedNodeIdentityAndUnboundedHierarchyBeforePlacement() {
+        val child=n("child")
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxSmartArtHierarchy.place(listOf(n("root",child,child)),1000.0,800.0,100.0,80.0,20.0,30.0,"bCtrCh")
+        }
+        val large=PptxSmartArtHierarchy.Node("root",List(256) { n("child"+it) })
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxSmartArtHierarchy.place(listOf(large),1000.0,800.0,100.0,80.0,20.0,30.0,"bCtrCh")
+        }
+    }
 }

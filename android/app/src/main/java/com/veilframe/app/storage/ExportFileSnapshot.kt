@@ -4,7 +4,6 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.security.MessageDigest
 
 /** Private, verified copy admitted before an external destination picker opens.
  * The digest is kept for the entire picker lifetime; never re-admit changed
@@ -12,6 +11,7 @@ import java.security.MessageDigest
 internal class ExportFileSnapshot private constructor(
     private val staged: File, private val length: Long, private val digest: ByteArray
 ) {
+    private val released=java.util.concurrent.atomic.AtomicBoolean(false)
     companion object {
         // Retain a small working reserve for the rest of the application.
         private const val RESERVE=32L*1024*1024
@@ -23,11 +23,12 @@ internal class ExportFileSnapshot private constructor(
         fun prepareBytes(bytes: ByteArray,target: File,checkpoint: ()->Unit): ExportFileSnapshot {
             if(bytes.isEmpty() || !target.isFile || target.length()!=0L)
                 throw IOException("Invalid byte export staging input")
-            val length=bytes.size.toLong()
+            val frozen=bytes.copyOf()
+            val length=frozen.size.toLong()
             val directory=target.absoluteFile.parentFile ?: throw IOException("Missing export staging directory")
             if(!hasHeadroom(directory.usableSpace,length))
                 throw IOException("Insufficient space for verified export staging")
-            val source={bytes.inputStream()}
+            val source={frozen.inputStream()}
             val digest=VerifiedMediaTransfer.snapshot(length,source,checkpoint)
             VerifiedMediaTransfer.copyAndVerify(length,digest,source,
                 {target.outputStream()},{target.inputStream()}) {
@@ -69,14 +70,16 @@ internal class ExportFileSnapshot private constructor(
     }
 
     fun publish(open: ()->OutputStream?,reopen: ()->InputStream?,checkpoint: ()->Unit) {
+        if(released.get() || !staged.isFile || staged.length()!=length)
+            throw IOException("Staged export changed or released")
         val input={staged.inputStream()}
-        // Detect mutation before opening the external destination, and
-        // continue checking the digest during transfer and reopened readback.
-        if(!staged.isFile || staged.length()!=length ||
-            !MessageDigest.isEqual(digest,VerifiedMediaTransfer.snapshot(length,input,checkpoint)))
-            throw IOException("Staged export changed")
-        VerifiedMediaTransfer.copyAndVerify(length,digest,input,open,reopen,checkpoint)
+        // Shared transfer already checks the admitted digest before open,
+        // during copy and after reopening; avoid an additional full read.
+        VerifiedMediaTransfer.copyAndVerify(length,digest,input,open,reopen) {
+            checkpoint()
+            if(released.get()) throw IOException("Staged export released")
+        }
     }
 
-    fun release() { staged.delete() }
+    fun release() { if(released.compareAndSet(false,true)) staged.delete() }
 }

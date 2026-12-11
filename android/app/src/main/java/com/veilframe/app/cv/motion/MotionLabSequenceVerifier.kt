@@ -23,7 +23,8 @@ object MotionLabSequenceVerifier {
         check(frames.size == expected) { "Motion sequence has extra or missing files" }
         for (i in 0 until expected) {
             val frame = File(directory, String.format(Locale.ROOT, "o_%05d.jpg", i))
-            check(frame.isFile && frame.length() > 0L) {
+            check(frame.isFile && frame.length() > 0L &&
+                !java.nio.file.Files.isSymbolicLink(frame.toPath())) {
                 "Motion sequence has a missing/empty frame at index $i"
             }
         }
@@ -31,7 +32,7 @@ object MotionLabSequenceVerifier {
 
     fun verifyPresentation(presentationUs: List<Long>, expectedFrames: Int, expectedFps: Double) {
         require(expectedFrames in 2..(MotionLabTimingContract.MAX_SOURCE_FRAMES * 4))
-        require(expectedFps > 0.0 && expectedFps.isFinite())
+        require(expectedFps.isFinite() && expectedFps in 10.0..120.0)
         check(presentationUs.size == expectedFrames) {
             "Encoded video has ${presentationUs.size} frames; expected $expectedFrames"
         }

@@ -20,8 +20,11 @@ internal object PptxSmartArtHierarchy {
         val cross=if(vertical) nodeWidth else nodeHeight
         val advance=if(vertical) nodeHeight else nodeWidth
         var levels=0;var count=0
+        val visited=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Node<T>,Boolean>())
         fun measure(n: Node<T>,depth: Int): Measured<T> {
-            require(depth<16 && ++count<=256) { "SmartArt hierarchy budget exceeded" }
+            require(depth<16 && ++count<=256 &&
+                n.children.size.toLong()+n.assistants.size<=256-count) { "SmartArt hierarchy budget exceeded" }
+            require(visited.add(n)) { "SmartArt hierarchy reuses a node or contains a cycle" }
             levels=maxOf(levels,depth+1)
             require(n.assistants.all { it.children.isEmpty() && it.assistants.isEmpty() }) {
                 "Assistant subtree requires a different hierarchy algorithm"
@@ -59,6 +62,7 @@ internal object PptxSmartArtHierarchy {
         val length=levels*advance+(levels-1)*levelGap
         val wantW=if(vertical) breadth else length
         val wantH=if(vertical) length else breadth
+        require(wantW.isFinite() && wantH.isFinite() && wantW>0 && wantH>0)
         val scale=minOf(1.0,width/wantW,height/wantH)
         require(scale.isFinite() && scale>0 && nodeWidth*scale>=1 && nodeHeight*scale>=1)
         val x0=(width-wantW*scale)/2;val y0=(height-wantH*scale)/2

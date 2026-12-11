@@ -31,4 +31,14 @@ class OcrPageGeometryTest {
             OcrPageGeometry(Float.MAX_VALUE,0f,Float.MAX_VALUE,100f,0,100,100)
         }
     }
+
+    @Test fun collapsedCropAndUnderflowingWordExtentAreRejected() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            OcrPageGeometry(1e20f,0f,1f,100f,0,100,100)
+        }
+        val tiny=OcrPageGeometry(0f,0f,Float.MIN_VALUE,100f,0,100,100)
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            tiny.place(0,0,1,1)
+        }
+    }
 }

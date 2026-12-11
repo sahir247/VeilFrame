@@ -10,7 +10,9 @@ import kotlin.math.ceil
 internal object SharedChartDates {
     private val patterns=mapOf("yyyy-mm-dd" to "uuuu-MM-dd","m/d/yy" to "M/d/uu",
         "mm/dd/yyyy" to "MM/dd/uuuu","m/d/yyyy" to "M/d/uuuu","dd-mmm-yy" to "dd-MMM-uu",
-        "d-mmm" to "d-MMM","mmm-yy" to "MMM-uu","yyyy" to "uuuu")
+        "d-mmm" to "d-MMM","mmm-yy" to "MMM-uu","yyyy" to "uuuu",
+        "dd/mm/yyyy" to "dd/MM/uuuu","dd-mm-yyyy" to "dd-MM-uuuu",
+        "d/m/yy" to "d/M/uu","mmmm yyyy" to "MMMM uuuu","mmm yyyy" to "MMM uuuu")
     fun supportedFormat(format: String)=format.lowercase(Locale.ROOT) in patterns
     fun serial(raw: String?): Long? {
         if(raw==null || raw.length !in 1..128) return null
@@ -98,7 +100,7 @@ internal object SharedChartDates {
         // A single observed date on an automatic line axis still needs
         // nonzero extent. Expand exactly one base period, never alter
         // an explicitly saved bound or invent additional observations.
-        if(chart.kind=="line" && low==high && a.minimum==null && a.maximum==null) {
+        if(chart.kind=="line" && low==high && (a.minimum==null || a.maximum==null)) {
             val d=date(low,a.date1904)
             fun adjacent(direction: Long)=when(a.baseUnit) {
                 "days" -> d.plusDays(direction)
@@ -107,8 +109,13 @@ internal object SharedChartDates {
                 else -> throw IllegalArgumentException("Unsupported date base unit")
             }
             val next=adjacent(1)
-            if(next.year<=9999) high=serial(next,a.date1904)
-            else low=serial(adjacent(-1),a.date1904)
+            val previous=adjacent(-1)
+            val nextSerial=serial(next,a.date1904)
+            val previousSerial=serial(previous,a.date1904)
+            fun admissible(value: Long)=value in 0..2958465L && (a.date1904 || value!=60L)
+            if(a.maximum==null && next.year<=9999 && admissible(nextSerial)) high=nextSerial
+            else if(a.minimum==null && admissible(previousSerial)) low=previousSerial
+            else throw IllegalArgumentException("Cannot extend automatic date-axis bound")
         }
         require((high>low || high==low && a.columns?.between==true) && (a.date1904 || !(low<=60 && high>=60)))
         (a.serials+listOf(low,high)).forEach { label(it,a.date1904,a.format) }
