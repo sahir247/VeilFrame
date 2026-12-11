@@ -4,12 +4,13 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MotionLabAudioTimelineTest {
+    private val config=MotionLabAudioTimeline.AacFormat(48_000,2,"a".repeat(64))
     private fun span(first: Long, last: Long) =
         MotionLabAudioTimeline.AudioSpan(first, last, 120)
 
     @Test fun everyStreamCopyTrackMustSurviveWithTheSameCodecAndTimeline() {
         val aac = MotionLabAudioTimeline.Track("audio/mp4a-latm", span(0, 1_900_000),
-            listOf(MotionLabAudioTimeline.Packet(100_000,"retained")))
+            listOf(MotionLabAudioTimeline.Packet(100_000,"retained")),config)
         val opus = MotionLabAudioTimeline.Track("audio/opus", span(10_000, 1_850_000))
         val source = listOf(aac, opus)
         MotionLabAudioTimeline.verifyTracks(source, source, 0, 0, 2_000)
@@ -124,7 +125,7 @@ class MotionLabAudioTimelineTest {
     }
 
     @Test fun aacCannotBypassPacketEvidenceWhenBothListsAreAbsent() {
-        val noEvidence=MotionLabAudioTimeline.Track("audio/mp4a-latm",span(0,1_900_000))
+        val noEvidence=MotionLabAudioTimeline.Track("audio/mp4a-latm",span(0,1_900_000),aacFormat=config)
         assertThrows(IllegalStateException::class.java) {
             MotionLabAudioTimeline.verifyTracks(listOf(noEvidence),listOf(noEvidence),0,0,2_000)
         }
@@ -133,5 +134,17 @@ class MotionLabAudioTimelineTest {
             MotionLabAudioTimeline.verifyTracks(listOf(witnessed),listOf(noEvidence),0,0,2_000)
         }
         MotionLabAudioTimeline.verifyTracks(listOf(witnessed),listOf(witnessed),0,0,2_000)
+    }
+
+    @Test fun unchangedPayloadDoesNotExcuseChangedOrMissingDecoderConfig() {
+        val track=MotionLabAudioTimeline.Track("audio/mp4a-latm",span(0,1_900_000),
+            listOf(MotionLabAudioTimeline.Packet(100_000,"retained")),config)
+        MotionLabAudioTimeline.verifyTracks(listOf(track),listOf(track),0,0,2_000)
+        for(changed in listOf(null,config.copy(sampleRate=44_100),config.copy(channels=1),
+            config.copy(configSha256="b".repeat(64)))) {
+            assertThrows(IllegalStateException::class.java) {
+                MotionLabAudioTimeline.verifyTracks(listOf(track),listOf(track.copy(aacFormat=changed)),0,0,2_000)
+            }
+        }
     }
 }

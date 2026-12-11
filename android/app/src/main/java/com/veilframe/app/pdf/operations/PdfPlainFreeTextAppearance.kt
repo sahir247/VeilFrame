@@ -326,6 +326,7 @@ internal object PdfPlainFreeTextAppearance {
             var top=boxY+boxH-padding
             for((i,m) in measured.withIndex()) {
                 val total=m.widths.sum()
+                val extra=PdfRichFreeText.justificationExtra(m.line,total,boxW-2*padding)
                 var x=boxX+when(m.line.align) { 1 -> (boxW-total)/2;2 -> boxW-padding-total;else -> padding }
                 for((j,run) in m.line.runs.withIndex()) {
                     if(run.text.isNotEmpty()) {
@@ -333,7 +334,19 @@ internal object PdfPlainFreeTextAppearance {
                         cs.beginText();cs.setFont(run.style.font,run.style.size)
                         val baseline=top-m.ascent-
                             (if(m.line.paragraphStyle?.lineHeight!=null) (heights[i]-m.ascent-m.descent)/2 else 0f)
-                        cs.newLineAtOffset(x,baseline);cs.showText(run.text);cs.endText()
+                        cs.newLineAtOffset(x,baseline)
+                        if(extra>0f && ' ' in run.text) {
+                            val positioned=mutableListOf<Any>()
+                            var from=0
+                            for(k in run.text.indices) if(run.text[k]==' ') {
+                                positioned.add(run.text.substring(from,k+1))
+                                positioned.add(-extra*1000f/run.style.size)
+                                from=k+1
+                            }
+                            if(from<run.text.length) positioned.add(run.text.substring(from))
+                            cs.showTextWithPositioning(positioned.toTypedArray())
+                        } else cs.showText(run.text)
+                        cs.endText()
                         if(run.style.underline || run.style.strike) {
                             // Base-14 text decoration remains vector ink, not raster text.
                             // Use bounded font-size-relative metrics and solid paint.
@@ -342,15 +355,15 @@ internal object PdfPlainFreeTextAppearance {
                             cs.setLineWidth(run.style.size*0.05f)
                             if(run.style.underline) {
                                 val y=baseline-run.style.size*0.10f
-                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j],y);cs.stroke()
+                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j]+extra*run.text.count { it==' ' },y);cs.stroke()
                             }
                             if(run.style.strike) {
                                 val y=baseline+run.style.size*0.30f
-                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j],y);cs.stroke()
+                                cs.moveTo(x,y);cs.lineTo(x+m.widths[j]+extra*run.text.count { it==' ' },y);cs.stroke()
                             }
                         }
                     }
-                    x+=m.widths[j]
+                    x+=m.widths[j]+extra*run.text.count { it==' ' }
                 }
                 top-=heights[i]
             }

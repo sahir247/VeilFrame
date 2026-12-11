@@ -8,6 +8,7 @@ import kotlinx.coroutines.ensureActive
 /** Shared production/test reader for bounded encoded audio sample witnesses. */
 internal object MotionLabAudioInspection {
     suspend fun read(input: File,videoOrigin: Long,durationUs: Long): List<MotionLabAudioTimeline.Track> {
+        require(videoOrigin>=0 && durationUs in 1..60_100_000L)
         val tracks = MediaExtractor().let { extractor ->
             try {
                 extractor.setDataSource(input.absolutePath)
@@ -25,6 +26,18 @@ internal object MotionLabAudioInspection {
             val extractor = MediaExtractor()
             try {
                 extractor.setDataSource(input.absolutePath)
+                val format=extractor.getTrackFormat(index)
+                check(format.getString(MediaFormat.KEY_MIME)==mime) { "Audio track identity changed" }
+                val aacFormat=if(mime=="audio/mp4a-latm") {
+                    val config=format.getByteBuffer("csd-0")?.duplicate()
+                        ?: error("AAC decoder configuration is missing")
+                    check(config.remaining() in 1..4096) { "AAC decoder configuration exceeds budget" }
+                    val digest=java.security.MessageDigest.getInstance("SHA-256")
+                    digest.update(config)
+                    val hex=digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT,it.toInt() and 255) }
+                    MotionLabAudioTimeline.AacFormat(format.getInteger(MediaFormat.KEY_SAMPLE_RATE),
+                        format.getInteger(MediaFormat.KEY_CHANNEL_COUNT),hex)
+                } else null
                 extractor.selectTrack(index)
                 var firstPts = Long.MAX_VALUE
                 var lastPts = -1L
@@ -45,16 +58,22 @@ internal object MotionLabAudioInspection {
                         check(ptsUs>=previousPts) { "Audio packet timestamps are not ordered" }
                         largestGap=maxOf(largestGap,ptsUs-previousPts)
                     }
+                    val flags=extractor.sampleFlags
+                    check(flags>=0 && (flags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED)==0 &&
+                        (flags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME)==0) {
+                        "Encrypted or partial audio packets are unsupported"
+                    }
                     if(witnesses!=null && (ptsUs-videoOrigin) in
                         -MotionLabAudioTimeline.SYNC_TOLERANCE_US..(durationUs+MotionLabAudioTimeline.SYNC_TOLERANCE_US)) {
                         check(witnesses.size<MotionLabAudioTimeline.MAX_PACKET_WITNESSES) { "AAC witness budget exceeded" }
                         val buffer=requireNotNull(packetBuffer)
-                        if(android.os.Build.VERSION.SDK_INT>=28)
-                            check(extractor.sampleSize in 1L..buffer.capacity().toLong()) { "AAC packet exceeds verification budget" }
-                        check((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED)==0) { "Encrypted AAC is unsupported" }
+                        val expected=if(android.os.Build.VERSION.SDK_INT>=28) extractor.sampleSize else null
+                        check(expected==null || expected in 1L..buffer.capacity().toLong()) { "AAC packet exceeds verification budget" }
                         buffer.clear()
                         val size=extractor.readSampleData(buffer,0)
-                        check(size in 1..buffer.capacity()) { "Unreadable AAC packet" }
+                        check(size in 1..buffer.capacity() && (expected==null || size.toLong()==expected)) {
+                            "Unreadable or truncated AAC packet"
+                        }
                         buffer.position(0);buffer.limit(size)
                         val digest=requireNotNull(packetDigest)
                         digest.reset();digest.update(buffer)
@@ -68,7 +87,7 @@ internal object MotionLabAudioInspection {
                     if (!extractor.advance()) break
                 }
                 check(count > 0 && firstPts >= 0L) { "Audio stream has no readable samples" }
-                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count,largestGap),witnesses)
+                MotionLabAudioTimeline.Track(mime, MotionLabAudioTimeline.AudioSpan(firstPts, lastPts, count,largestGap),witnesses,aacFormat)
             } finally {
                 extractor.release()
             }

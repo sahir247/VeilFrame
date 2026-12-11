@@ -588,6 +588,19 @@ internal object PptxSmartArtLayout {
         return targets.size
     }
 
+    /** Positive one-dimensional iterator attributes; zero count means all. */
+    internal fun iteratorCount(size: Int,start: String?,count: String?,step: String?): Int {
+        if(size !in 0..256) fail("invalid iterator data size")
+        fun parse(raw: String?,default: Int,min: Int): Int =
+            if(raw==null) default else raw.toIntOrNull()?.takeIf { it in min..256 }
+                ?: fail("unsupported iterator index")
+        val first=parse(start,1,1)
+        val limit=parse(count,0,0)
+        val stride=parse(step,1,1)
+        val available=if(first>size) 0 else (size-first)/stride+1
+        return if(limit==0) available else minOf(available,limit)
+    }
+
     /** Select direct condition branches in the current data-point context.
      * This bounded subset admits only child-node count, not arbitrary rules
      * or variable/default inference. A detached clone keeps the source immutable. */
@@ -598,11 +611,12 @@ internal object PptxSmartArtLayout {
         fun matches(n: Element): Boolean {
             if(attr(n,"func")!="cnt" || attr(n,"axis")!="ch" || attr(n,"ptType") !in setOf("node","asst") ||
                 attr(n,"arg") !in setOf(null,"none") ||
-                listOf("st","cnt","step","hideLastTrans").any { attr(n,it)!=null })
+                attr(n,"hideLastTrans") !in setOf(null,"1","true","0","false"))
                 fail("unsupported root conditional expression")
             val value=attr(n,"val")?.toIntOrNull()?.takeIf { it in 0..256 }
                 ?: fail("invalid root conditional comparison")
-            val actual=if(attr(n,"ptType")=="asst") assistantCount else count
+            val candidates=if(attr(n,"ptType")=="asst") assistantCount else count
+            val actual=iteratorCount(candidates,attr(n,"st"),attr(n,"cnt"),attr(n,"step"))
             return when(attr(n,"op")) {
                 "equ" -> actual==value
                 "neq" -> actual!=value
@@ -682,7 +696,7 @@ internal object PptxSmartArtLayout {
         val loop=one(node,"forEach") ?: fail("missing data iterator")
         allowed(loop,setOf("layoutNode","forEach"))
         if(attr(loop,"axis")!="ch" || attr(loop,"ptType")!="node" ||
-            listOf("ref","st","cnt","step").any { attr(loop,it)!=null } ||
+            attr(loop,"ref")!=null ||
             attr(loop,"hideLastTrans") !in setOf(null,"1","true")) fail("unsupported iterator")
         val leaf=one(loop,"layoutNode") ?: fail("missing leaf")
         val transitionLoop=one(loop,"forEach")
@@ -745,6 +759,8 @@ internal object PptxSmartArtLayout {
             } else fail("unsupported constraint "+type)
         }
         val ordered=flatPoints(dm)
+        if(iteratorCount(ordered.size,attr(loop,"st"),attr(loop,"cnt"),attr(loop,"step"))!=ordered.size)
+            fail("flat iterator omits content; multi-iterator layout unsupported")
         if(transitionLeaf!=null) {
             val transitions=siblingTransitions(dm,ordered)
             fun transitionSize(type: String): Double {

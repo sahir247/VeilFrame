@@ -422,4 +422,21 @@ class PptxSmartArtCacheTest {
         manager.removeChild(assistantHolder)
         assertThrows(java.io.IOException::class.java) { PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame) }
     }
+
+    @Test fun conditionalIteratorUsesOneBasedStartStrideAndLimit() {
+        assertEquals(5,PptxSmartArtLayout.iteratorCount(5,null,null,null))
+        assertEquals(2,PptxSmartArtLayout.iteratorCount(5,"2",null,"2"))
+        assertEquals(1,PptxSmartArtLayout.iteratorCount(5,"2","1","2"))
+        assertEquals(0,PptxSmartArtLayout.iteratorCount(5,"6",null,null))
+        assertEquals(3,PptxSmartArtLayout.iteratorCount(5,"1","0","2"))
+        assertThrows(java.io.IOException::class.java) { PptxSmartArtLayout.iteratorCount(5,null,null,"0") }
+        val node=xml("""<dgm:layoutNode xmlns:dgm="$dgm"><dgm:choose>
+            <dgm:if func="cnt" axis="ch" ptType="node" st="2" step="2" cnt="1" op="equ" val="1">
+                <dgm:alg type="lin"/>
+            </dgm:if><dgm:else><dgm:alg type="cycle"/></dgm:else></dgm:choose></dgm:layoutNode>""").documentElement
+        fun selected(count: Int)=(PptxSmartArtLayout.selectRootBranches(node,count)
+            .getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type")
+        assertEquals("lin",selected(5))
+        assertEquals("cycle",selected(1))
+    }
 }

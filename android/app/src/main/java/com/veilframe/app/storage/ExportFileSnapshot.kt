@@ -13,6 +13,11 @@ internal class ExportFileSnapshot private constructor(
     private val staged: File, private val length: Long, private val digest: ByteArray
 ) {
     companion object {
+        // Retain a small working reserve for the rest of the application.
+        private const val RESERVE=32L*1024*1024
+        internal fun hasHeadroom(usable: Long,upcoming: Long): Boolean =
+            usable>=RESERVE && upcoming>=0 && upcoming<=usable-RESERVE
+
         /** The caller owns a newly created empty staging file and its cleanup,
          * including cancellation that discards the result of withContext. */
         fun prepare(source: File, target: File, expectedLength: Long, expectedModified: Long,
@@ -24,12 +29,19 @@ internal class ExportFileSnapshot private constructor(
                 if(!source.isFile || source.length()!=expectedLength || source.lastModified()!=expectedModified)
                     throw IOException("Export source changed or disappeared")
             }
+            val directory=target.absoluteFile.parentFile ?: throw IOException("Missing export staging directory")
+            if(!hasHeadroom(directory.usableSpace,expectedLength))
+                throw IOException("Insufficient space for verified export staging")
             checkSource()
             val input={source.inputStream()}
             val admitted=VerifiedMediaTransfer.snapshot(expectedLength,input,checkpoint)
             checkSource()
             VerifiedMediaTransfer.copyAndVerify(expectedLength,admitted,input,
-                {target.outputStream()},{target.inputStream()},checkpoint)
+                {target.outputStream()},{target.inputStream()}) {
+                    checkpoint()
+                    if(!hasHeadroom(directory.usableSpace,0L))
+                        throw IOException("Export staging storage reserve exhausted")
+                }
             checkSource()
             return ExportFileSnapshot(target,expectedLength,admitted)
         }

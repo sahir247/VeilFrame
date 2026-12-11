@@ -793,4 +793,21 @@ class PdfAnnotationAppearanceTest {
             }
         }
     }
+
+    @Test fun richJustificationExpandsSoftWrappedLinesButNotTheLastLine() {
+        PDDocument().use { doc ->
+            val free=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,100f,160f)
+                contents="one two three four five six seven eight nine ten"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml" style="text-align:justify"><p>one two three four five six seven eight nine ten</p></body>""")
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertTrue(ops.contains("TJ"))
+            assertEquals("Tj",ops.last { it=="Tj" || it=="TJ" })
+        }
+    }
 }

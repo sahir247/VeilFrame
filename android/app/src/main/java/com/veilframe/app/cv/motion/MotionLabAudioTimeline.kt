@@ -32,7 +32,14 @@ object MotionLabAudioTimeline {
     private const val PACKET_PTS_TOLERANCE_US = 50L
 
     data class Packet(val ptsUs: Long,val sha256: String)
-    data class Track(val mime: String, val span: AudioSpan,val packets: List<Packet>?=null)
+    data class AacFormat(val sampleRate: Int,val channels: Int,val configSha256: String) {
+        init {
+            require(sampleRate in 1..384_000 && channels in 1..32 &&
+                configSha256.matches(Regex("[0-9a-f]{64}"))) { "Invalid AAC configuration witness" }
+        }
+    }
+    data class Track(val mime: String, val span: AudioSpan,val packets: List<Packet>?=null,
+        val aacFormat: AacFormat?=null)
 
     /** Retained compressed AAC samples must match in order and content.
      * Allow only edit-list differences within 50 ms of either boundary. */
@@ -80,6 +87,11 @@ object MotionLabAudioTimeline {
         for ((before, after) in source.zip(output)) {
             check(before.mime == after.mime) { "Motion Lab stream-copy audio codec changed" }
             verify(before.span, after.span, sourceVideoFirstUs, outputVideoFirstUs, durationMs)
+            if(before.mime=="audio/mp4a-latm") {
+                check(before.aacFormat!=null && before.aacFormat==after.aacFormat) {
+                    "Missing or changed AAC decoder configuration"
+                }
+            }
             if(before.mime=="audio/mp4a-latm" || before.packets!=null || after.packets!=null) {
                 check(before.packets!=null && after.packets!=null) { "Missing AAC packet evidence" }
                 verifyPackets(before.packets,after.packets,sourceVideoFirstUs,outputVideoFirstUs,durationMs*1000L)

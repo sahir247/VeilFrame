@@ -23,7 +23,8 @@ internal object PdfRichFreeText {
         fun points(size: Float)=if(relative) value*size else value
     }
     data class Run(val text: String,val style: Style)
-    data class Line(val runs: List<Run>,val align: Int,val paragraphStyle: Style?=null)
+    data class Line(val runs: List<Run>,val align: Int,val paragraphStyle: Style?=null,
+        val softWrapped: Boolean=false)
     private fun fail(message: String): Nothing=throw IOException(message)
     private val families=listOf(
         listOf(PDType1Font.HELVETICA,PDType1Font.HELVETICA_BOLD,PDType1Font.HELVETICA_OBLIQUE,PDType1Font.HELVETICA_BOLD_OBLIQUE),
@@ -184,7 +185,7 @@ internal object PdfRichFreeText {
                     underline=underline || "underline" in decorations
                     strike=strike || "line-through" in decorations
                 }
-                "text-align" -> align=when(value) { "left" -> 0;"center" -> 1;"right" -> 2;else -> fail("Unsupported alignment") }
+                "text-align" -> align=when(value) { "left" -> 0;"center" -> 1;"right" -> 2;"justify" -> 3;else -> fail("Unsupported alignment") }
                 else -> fail("Unsupported rich FreeText CSS property: "+key)
             }
         }
@@ -229,6 +230,20 @@ internal object PdfRichFreeText {
         }
     }
 
+    /** Expand single ordinary inter-word spaces on soft-wrapped lines only. */
+    internal fun justificationExtra(line: Line,naturalWidth: Float,available: Float): Float {
+        if(line.align!=3 || !line.softWrapped) return 0f
+        val text=line.runs.joinToString("") { it.text }
+        if(text.startsWith(' ') || text.endsWith(' ') || "  " in text ||
+            text.any { it.isWhitespace() && it!=' ' })
+            fail("Unsupported justified FreeText whitespace")
+        val spaces=text.count { it==' ' }
+        if(spaces==0) return 0f
+        val extra=(available-naturalWidth).coerceAtLeast(0f)/spaces
+        if(!extra.isFinite() || extra>144f) fail("FreeText justification exceeds spacing budget")
+        return extra
+    }
+
     /** Greedy wrapping across styled run boundaries. Keep indivisible
      * words intact, retain all non-break characters and never shrink glyphs. */
     fun wrap(lines: List<Line>,maxWidth: Float): List<Line> {
@@ -266,6 +281,7 @@ internal object PdfRichFreeText {
                     Character.UnicodeScript.of(cp) in setOf(Character.UnicodeScript.HAN,
                         Character.UnicodeScript.HIRAGANA,Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL)
                 }) {
+                if(line.align==3) fail("East Asian justification requires script-aware spacing")
                 val breaks=eastAsianBreaks(text)
                 var from=0
                 var next=0
@@ -296,7 +312,7 @@ internal object PdfRichFreeText {
                     end=if(candidate<text.length && text[candidate]==' ') candidate+1 else candidate
                 }
                 if(fit==from) fail("FreeText word exceeds visible box")
-                result.add(Line(slice(from,fit),line.align,line.paragraphStyle))
+                result.add(Line(slice(from,fit),line.align,line.paragraphStyle,softWrapped=fit<text.length))
                 from=if(fit<text.length && text[fit]==' ') fit+1 else fit
             }
         }

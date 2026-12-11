@@ -54,4 +54,12 @@ class ExportFileSnapshotTest {
         snapshot.release()
         assertTrue(source.isFile)
     }
+
+    @Test fun storageAdmissionRetainsReserveWithoutOverflow() {
+        val reserve=32L*1024*1024
+        assertTrue(ExportFileSnapshot.hasHeadroom(reserve+10,10))
+        assertFalse(ExportFileSnapshot.hasHeadroom(reserve+9,10))
+        assertFalse(ExportFileSnapshot.hasHeadroom(Long.MAX_VALUE,Long.MAX_VALUE))
+        assertFalse(ExportFileSnapshot.hasHeadroom(reserve,-1))
+    }
 }
