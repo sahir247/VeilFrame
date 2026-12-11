@@ -205,23 +205,20 @@ internal object PdfPlainFreeTextAppearance {
                 matches.singleOrNull()
             }
         } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
-        if(logicalLines.any { line -> line.runs.any { it.style.font is PDType0Font } }) {
-            // This appearance writer emits logical glyph order without a
-            // shaping engine. Admit only scripts and characters that do not
-            // require contextual shaping, bidi reordering or combining marks.
-            val scripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
-                Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
-                Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
-            if(!normalized.codePoints().allMatch { cp ->
-                cp==10 || Character.UnicodeScript.of(cp) in scripts &&
-                    Character.getType(cp) !in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
-                        Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
-                        Character.SURROGATE.toInt(),Character.CONTROL.toInt()) &&
-                    Character.getDirectionality(cp) !in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
-                        Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER)
-            }) fail("Embedded FreeText requires unsupported text shaping")
-        }
-        val lines=PdfRichFreeText.wrap(logicalLines,boxW-2*padding)
+        val contextual=logicalLines.any { line -> line.runs.any { it.style.font is PDType0Font } } &&
+            needsOfficeShaping(normalized) && normalized.codePoints().anyMatch { cp ->
+                val type=Character.getType(cp)
+                Character.UnicodeScript.of(cp) !in setOf(Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
+                    Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.LATIN,
+                    Character.UnicodeScript.GREEK,Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.COMMON) ||
+                    type in setOf(Character.NON_SPACING_MARK.toInt(),Character.COMBINING_SPACING_MARK.toInt(),
+                        Character.ENCLOSING_MARK.toInt())
+            }
+        val shaped=if(contextual) {
+            if(android.os.Build.VERSION.SDK_INT<31) fail("Contextual embedded FreeText requires Android 12 or newer")
+            PdfContextualFreeText.prepare(logicalLines,default,boxW-2*padding,boxH-2*padding)
+        } else null
+        val lines=if(shaped==null) PdfRichFreeText.wrap(logicalLines,boxW-2*padding) else emptyList()
         data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
         val measured=lines.map { line ->
             val widths=line.runs.map { run ->
@@ -324,6 +321,15 @@ internal object PdfPlainFreeTextAppearance {
                 cs.addRect(boxX+width/2,boxY+width/2,boxW-width,boxH-width);cs.stroke()
             }
             var top=boxY+boxH-padding
+            if(shaped!=null) for(line in shaped) {
+                val x=boxX+when(line.style.align) {
+                    1 -> (boxW-line.width)/2
+                    2 -> boxW-padding-line.width
+                    else -> padding
+                }
+                line.draw(document,cs,x,top-(line.advanceHeight-line.pixelsHigh/4f)/2)
+                top-=line.advanceHeight
+            }
             for((i,m) in measured.withIndex()) {
                 val total=m.widths.sum()
                 val extra=PdfRichFreeText.justificationExtra(m.line,total,boxW-2*padding)

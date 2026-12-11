@@ -413,9 +413,17 @@ internal object PdfAnnotationAppearance {
                     }
                     "Do" -> {
                         val name=tokens.getOrNull(index-1) as? COSName ?: reject("Invalid generated form operand")
-                        val child=form.resources?.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
-                            ?: reject("Missing generated annotation subform")
-                        if(!verify(child,depth+1)) reject("Empty generated annotation subform")
+                        when(val child=form.resources?.getXObject(name)) {
+                            is com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject ->
+                                if(!verify(child,depth+1)) reject("Empty generated annotation subform")
+                            is com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject -> {
+                                if(!child.cosObject.getBoolean(key("VFShapedAnnotation"),false) ||
+                                    child.width !in 1..8192 || child.height !in 1..8192 ||
+                                    child.width.toLong()*child.height>2_000_000L)
+                                    reject("Invalid generated shaped annotation image")
+                            }
+                            else -> reject("Missing generated annotation subform")
+                        }
                         paints=true
                     }
                 }

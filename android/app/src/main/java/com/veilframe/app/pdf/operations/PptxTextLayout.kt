@@ -28,7 +28,7 @@ internal object PptxTextLayout {
     data class Paragraph(val runs: List<Run>,val alignment: String = "LEFT",
         val marginLeft: Float = 0f,val marginRight: Float = 0f,
         val before: Float = 0f,val after: Float = 0f,val lineMultiplier: Float = 1f,
-        val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null)
+        val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null,val rightToLeft: Boolean?=null)
 
     internal data class FixedLine(val top: Float,val bottom: Float,val shift: Float)
     private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float,
@@ -73,7 +73,12 @@ internal object PptxTextLayout {
             throw OfficeTextEncodingException("Unsupported slide paragraph geometry")
         val (content,paint) = attributed(paragraph.runs)
         val value = content.toString()
-        val rtl = TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(value,0,value.length)
+        val direction=when(paragraph.rightToLeft) {
+            true -> TextDirectionHeuristics.RTL
+            false -> TextDirectionHeuristics.LTR
+            null -> TextDirectionHeuristics.FIRSTSTRONG_LTR
+        }
+        val rtl = direction.isRtl(value,0,value.length)
         val align = when(paragraph.alignment) {
             "CENTER" -> Layout.Alignment.ALIGN_CENTER
             "RIGHT" -> if(rtl) Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE
@@ -82,7 +87,7 @@ internal object PptxTextLayout {
             else -> throw OfficeTextEncodingException("Unsupported slide paragraph alignment: ${paragraph.alignment}")
         }
         val builder = StaticLayout.Builder.obtain(content,0,content.length,paint,available.toInt())
-            .setAlignment(align).setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
+            .setAlignment(align).setTextDirection(direction)
             .setIncludePad(true).setLineSpacing(0f,if(paragraph.verticalAdvancePx==null) paragraph.lineMultiplier else 1f)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
         if (paragraph.firstIndent != 0f) builder.setIndents(

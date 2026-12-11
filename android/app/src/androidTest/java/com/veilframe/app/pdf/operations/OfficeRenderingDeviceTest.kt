@@ -1120,4 +1120,75 @@ class OfficeRenderingDeviceTest {
         }
         assertHardwarePdf(directory,"styled-shaped",docOut,1,emptyList())
     }
+
+    @Test fun explicitSlideParagraphDirectionOverridesFirstStrongCharacter() {
+        val run=PptxTextLayout.Run("123 ABC العربية",24f,Color.BLACK)
+        val rtl=PptxTextLayout.prepare(PptxTextLayout.Paragraph(listOf(run),"RIGHT",rightToLeft=true),400f)
+        val ltr=PptxTextLayout.prepare(PptxTextLayout.Paragraph(listOf(run),"LEFT",rightToLeft=false),400f)
+        assertEquals(-1,rtl.getParagraphDirection(0))
+        assertEquals(1,ltr.getParagraphDirection(0))
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualEmbeddedFreeTextShapesAndFlattensWithoutSubstitution() {
+        PDFBoxResourceLoader.init(context)
+        for((fontName,text) in listOf("NotoSansDevanagari-Regular" to "हिन्दी",
+            "NotoSansBengali-Regular" to "বাংলা","NotoSansArabic-Regular" to "العربية")) {
+            val bytes=PDDocument().use { doc ->
+                val page=com.tom_roush.pdfbox.pdmodel.PDPage()
+                doc.addPage(page)
+                val font=context.assets.open("fonts/ocr/"+fontName+".ttf").use {
+                    com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+                }
+                val key=com.tom_roush.pdfbox.cos.COSName.getPDFName("Custom")
+                doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                    defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key,font) }
+                }
+                val dictionary=com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setName(com.tom_roush.pdfbox.cos.COSName.TYPE,"Annot")
+                    setName(com.tom_roush.pdfbox.cos.COSName.SUBTYPE,"FreeText")
+                }
+                val annotation=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation.createAnnotation(dictionary)
+                annotation.rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(30f,60f,240f,80f)
+                annotation.contents=text
+                dictionary.setString(com.tom_roush.pdfbox.cos.COSName.getPDFName("DA"),"/Custom 18 Tf 0 g")
+                page.annotations.add(annotation)
+                java.io.ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            }
+            val output=PDDocument.load(bytes).use { doc ->
+                val page=doc.getPage(0)
+                val appearance=PdfAnnotationAppearance.resolve(doc,page.annotations.single())
+                val imageNames=appearance.resources.xObjectNames.filter {
+                    appearance.resources.getXObject(it) is com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+                }
+                assertTrue(imageNames.isNotEmpty())
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+                parser.parse()
+                val tokens=parser.tokens
+                val logical=tokens.mapIndexedNotNull { i,token ->
+                    if(token is com.tom_roush.pdfbox.contentstream.operator.Operator && token.name=="Tj")
+                        tokens[i-1] as? com.tom_roush.pdfbox.cos.COSString else null
+                }.single()
+                val savedFont=appearance.resources.getFont(appearance.resources.fontNames.single())
+                val input=java.io.ByteArrayInputStream(logical.bytes)
+                val recovered=buildString { while(input.available()>0) append(savedFont.toUnicode(savedFont.readCode(input))) }
+                assertEquals(text,recovered)
+                assertEquals(1,PdfFlattener.flattenPageAnnotations(doc,page))
+                java.io.ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+            }
+            PDDocument.load(output).use { doc ->
+                assertTrue(doc.getPage(0).annotations.isEmpty())
+                val bitmap=com.tom_roush.pdfbox.rendering.PDFRenderer(doc).renderImageWithDPI(0,144f)
+                try {
+                    var dark=0
+                    // Interior, excluding the default rectangle border.
+                    for(y in (bitmap.height-270)..(bitmap.height-130))
+                        for(x in 70..520) if(Color.red(bitmap.getPixel(x,y))<80) dark++
+                    assertTrue("Missing shaped annotation pixels: "+fontName,dark>10)
+                } finally { bitmap.recycle() }
+            }
+        }
+    }
+
 }
