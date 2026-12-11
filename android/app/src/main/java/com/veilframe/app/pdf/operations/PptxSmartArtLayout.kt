@@ -216,7 +216,53 @@ internal object PptxSmartArtLayout {
     }
 
     private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
-        val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0)
+        val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0,
+        val adjustments: Map<String,Long> = emptyMap())
+
+    /** The DiagramML roundRect first adjustment is a fractional linear
+     * corner handle. Translate to the DrawingML preset guide (100000 = 1).
+     * Other preset index/unit mappings require separate evidence. */
+    internal fun roundedAdjustment(index: String?,raw: String?): Long {
+        val v=raw?.toBigDecimalOrNull() ?: fail("invalid roundRect adjustment")
+        if(index!="1" || v.signum()<0 || v>java.math.BigDecimal("0.5") ||
+            v.precision()>32 || v.scale() !in -16..32)
+            fail("unsupported roundRect adjustment")
+        return v.movePointRight(5).setScale(0,java.math.RoundingMode.HALF_UP).longValueExact()
+    }
+
+    private fun shapeAdjustments(shape: Element,kind: String): Map<String,Long> {
+        allowed(shape,setOf("adjLst"))
+        // Do not ignore geometry-affecting producer attributes. Zero/default
+        // attributes are harmless; actual rotations, ordering and images are
+        // not implemented by this reconstruction subset.
+        for(i in 0 until shape.attributes.length) {
+            val a=shape.attributes.item(i)
+            if(a.namespaceURI=="http://www.w3.org/2000/xmlns/") continue
+            if(a.namespaceURI=="http://schemas.openxmlformats.org/officeDocument/2006/relationships" &&
+                a.localName=="blip" && a.nodeValue.isEmpty()) continue
+            if(a.namespaceURI!=null) fail("unsupported shape attribute namespace")
+            val admitted=when(a.nodeName) {
+                "type","hideGeom" -> true
+                "rot","zOrderOff" -> a.nodeValue.toDoubleOrNull()==0.0
+                "lkTxEntry","blipPhldr" -> a.nodeValue in setOf("0","false")
+                else -> false
+            }
+            if(!admitted) fail("unsupported SmartArt shape attribute: "+a.nodeName)
+        }
+        val list=one(shape,"adjLst")
+        allowed(list,setOf("adj"))
+        val entries=children(list)
+        if(entries.isEmpty()) return emptyMap()
+        if(kind!="roundRect" || entries.size!=1) fail("unsupported SmartArt preset adjustments")
+        val adj=entries.single()
+        empty(adj)
+        if((0 until adj.attributes.length).any { i ->
+                val a=adj.attributes.item(i)
+                a.namespaceURI!="http://www.w3.org/2000/xmlns/" &&
+                    (a.namespaceURI!=null || a.nodeName !in setOf("idx","val"))
+            }) fail("unsupported adjustment attribute")
+        return mapOf("adj" to roundedAdjustment(attr(adj,"idx"),attr(adj,"val")))
+    }
 
     private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean,
         rootMapped: Boolean=false,transition: Boolean=false): Item {
@@ -238,7 +284,6 @@ internal object PptxSmartArtLayout {
             listOf("st","cnt","step","hideLastTrans").any { attr(pres,it)!=null }) fail("unsupported presentation mapping")
         empty(pres)
         val shape=one(node,"shape") ?: fail("missing leaf shape")
-        empty(shape)
         val kind=identity(shape,"type")
         if(kind !in setOf("rect","roundRect","ellipse","diamond","hexagon","triangle","chevron","rightArrow"))
             fail("unsupported shape preset")
@@ -247,7 +292,7 @@ internal object PptxSmartArtLayout {
             hidden && (!composite || type!="tx" || kind!="rect")) fail("unsupported hidden geometry")
         if(composite && type=="tx" && axis!="self" && !rootMapped) fail("text leaf has no self mapping")
         return Item(if(axis=="self" || rootMapped) point else null,box,kind,attr(node,"styleLbl") ?: "node1",
-            hidden,!composite || type=="tx",index)
+            hidden,!composite || type=="tx",index,shapeAdjustments(shape,kind))
     }
 
     /** Composite layout nodes are local coordinate systems; child
@@ -869,7 +914,13 @@ internal object PptxSmartArtLayout {
             val xf=add(p,A,"xfrm")
             add(xf,A,"off").apply { setAttribute("x",box.x.roundToLong().toString());setAttribute("y",box.y.roundToLong().toString()) }
             add(xf,A,"ext").apply { setAttribute("cx",box.w.roundToLong().coerceAtLeast(1).toString());setAttribute("cy",box.h.roundToLong().coerceAtLeast(1).toString()) }
-            add(p,A,"prstGeom").apply { setAttribute("prst",kind);add(this,A,"avLst") }
+            add(p,A,"prstGeom").apply {
+                setAttribute("prst",kind)
+                val list=add(this,A,"avLst")
+                for((name,value) in item.adjustments) add(list,A,"gd").apply {
+                    setAttribute("name",name);setAttribute("fmla","val "+value)
+                }
+            }
             if(item.textOnly) {
                 // Geometry-hidden text uses its own explicit no-paint
                 // properties, not the background card's fill/line.

@@ -29,7 +29,7 @@ class PptxSmartArtCacheTest {
             <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Second</a:t></a:r></a:p></dgm:t></dgm:pt>
             <dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>First</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst>
             <dgm:cxnLst><dgm:cxn srcId="root" destId="b" srcOrd="1"/><dgm:cxn srcId="root" destId="a" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>""")
-        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/><dgm:param type="horzAlign" val="r"/><dgm:param type="vertAlign" val="b"/></dgm:alg><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="node" refType="h" fact=".8"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"><dgm:param type="linDir" val="fromR"/><dgm:param type="horzAlign" val="r"/><dgm:param type="vertAlign" val="b"/></dgm:alg><dgm:shape/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" refType="w" fact=".4"/><dgm:constr type="h" for="ch" forName="node" refType="h" fact=".8"/></dgm:constrLst><dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect" rot="0" zOrderOff="0"><dgm:adjLst><dgm:adj idx="1" val="0.1"/></dgm:adjLst></dgm:shape></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
         val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
         val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
         val frame=PptxShapeTransform.Rect(100.0,200.0,1000.0,500.0)
@@ -40,6 +40,11 @@ class PptxSmartArtCacheTest {
         val second=PptxShapeTransform.shape(shapes.item(1))!!
         assertTrue(first.bounds.x>second.bounds.x)
         assertEquals(400.0,first.bounds.width,0.001)
+        val guides=(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"gd")
+        assertEquals(1,guides.length)
+        assertEquals("adj",guides.item(0).attributes.getNamedItem("name").nodeValue)
+        assertEquals("val 10000",guides.item(0).attributes.getNamedItem("fmla").nodeValue)
+        assertNotNull(PptxCustomGeometry.parse(shapes.item(0),includePresets=true))
         assertEquals(600.0,first.bounds.x,0.001)
         assertEquals(100.0,first.bounds.y,0.001)
         assertEquals("First",(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"t").item(0).textContent)
@@ -438,5 +443,17 @@ class PptxSmartArtCacheTest {
             .getElementsByTagNameNS(dgm,"alg").item(0) as org.w3c.dom.Element).getAttribute("type")
         assertEquals("lin",selected(5))
         assertEquals("cycle",selected(1))
+    }
+
+    @Test fun smartArtRoundedAdjustmentUsesBoundedFractionalGuide() {
+        assertEquals(0L,PptxSmartArtLayout.roundedAdjustment("1","0"))
+        assertEquals(10000L,PptxSmartArtLayout.roundedAdjustment("1","0.1"))
+        assertEquals(50000L,PptxSmartArtLayout.roundedAdjustment("1","0.5"))
+        for(pair in listOf("0" to "0.1","2" to "0.1","1" to "-0.01",
+            "1" to "0.50001","1" to "NaN","1" to "1e-100000")) {
+            assertThrows(java.io.IOException::class.java) {
+                PptxSmartArtLayout.roundedAdjustment(pair.first,pair.second)
+            }
+        }
     }
 }

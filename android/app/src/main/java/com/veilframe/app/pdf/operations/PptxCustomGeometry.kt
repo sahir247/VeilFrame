@@ -77,7 +77,11 @@ internal object PptxCustomGeometry {
     private data class Geometry(val node: Node,val guides: List<Pair<String,String>>)
     private fun presetGeometry(preset: Node): Geometry? {
         val name=attr(preset,"prst") ?: throw IOException("Missing slide preset name")
-        if(name=="rect") return null // ordinary rectangular shapes and picture fills
+        if(name=="rect") {
+            if(definitions(preset,"avLst").isNotEmpty())
+                throw IOException("Rectangle has unsupported adjustment values")
+            return null // ordinary rectangular shapes and picture fills
+        }
         if(!name.matches(Regex("[A-Za-z][A-Za-z0-9]{0,63}"))) throw IOException("Invalid preset name")
         val geometry=children(presets).filter { it.localName==name }.singleOrNull()
             ?: throw IOException("Unknown DrawingML preset: "+name)
