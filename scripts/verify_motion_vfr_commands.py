@@ -85,6 +85,21 @@ def verify(directory):
             retained = [(pts-offset, payload) for pts, payload in before if 0 <= pts-offset < Fraction(duration, 1_000_000)]
             assert after == retained, (before, after, retained)
             report[name]["audio_packets_identical_and_aligned"] = len(after)
+            # Exercise the actual Kotlin trim command too. Selection is
+            # deliberately between source frames, and retains delayed audio.
+            trim_args = (folder / "trim.args").read_text().splitlines()
+            ffmpeg(folder, trim_args)
+            trimmed = probe(folder, "trimmed.mp4", "-show_streams")["streams"]
+            trim_video, = [s for s in trimmed if s["codec_type"] == "video"]
+            assert len([s for s in trimmed if s["codec_type"] == "audio"]) == 1
+            trim_scale = Fraction(trim_video["time_base"])
+            trim_frames = probe(folder, "trimmed.mp4", "-select_streams", "v:0", "-show_frames",
+                                "-show_entries", "frame=pts")["frames"]
+            trim_pts = [int(f["pts"])*trim_scale*1_000_000 for f in trim_frames]
+            wanted = [v-20_000 for v in expected if 20_000 <= v < 120_000]
+            assert trim_pts == wanted, (trim_pts, wanted)
+            assert 0 < int(trim_video["duration_ts"])*trim_scale*1_000_000 <= 110_000
+            report[name]["trimmed_exact_pts_frames"] = len(trim_pts)
     return report
 
 

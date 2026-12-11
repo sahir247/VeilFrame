@@ -11,11 +11,22 @@ internal object MotionLabTrimContract {
             durationSec in 0.001f..MotionLabTimingContract.MAX_DURATION_MS/1000f)
         val start=String.format(Locale.US,"%.3f",startSec)
         val duration=String.format(Locale.US,"%.3f",durationSec)
-        // Accurate decode seek, with no intentional CFR duplication/drop.
-        // The encoder/muxer may still quantize timestamps; validate on device.
-        return arrayOf("-y","-nostdin","-ss",start,"-i",input,"-t",duration,
-            "-map","0:v:0","-map","0:a:0?","-c:v","libx264","-preset","ultrafast",
-            "-crf","18","-fps_mode","passthrough","-c:a","aac","-movflags","+faststart",output)
+        // Accurate seek and explicit filter boundary. Emit integer PTS
+        // evidence before encoding, then verify against the serialized clip.
+        return arrayOf("-y","-nostdin","-xerror","-loglevel","info","-ss",start,"-i",input,"-t",duration,
+            "-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-crf","18","-bf","0",
+            "-vf","trim=end=$duration,settb=1/1000000,showinfo=checksum=0",
+            "-fps_mode","passthrough","-enc_time_base","1:1000000","-video_track_timescale","1000000",
+            "-movie_timescale","1000000","-c:a","aac","-avoid_negative_ts","disabled","-use_editlist","1",
+            "-movflags","+faststart",output)
+    }
+
+    fun verifyCadence(log: String,outputPts: List<Long>,sourceAudioTracks: Int,outputAudioTracks: Int) {
+        require(sourceAudioTracks in 0..MotionLabAudioTimeline.MAX_AUDIO_TRACKS)
+        check(sourceAudioTracks==outputAudioTracks) { "Trim changed audio track count" }
+        check(outputPts.size in 2..MotionLabTimingContract.MAX_SOURCE_FRAMES &&
+            outputPts.zipWithNext().all { (a,b)->b>a }) { "Trim output has invalid frame cadence" }
+        MotionLabDecodedTimeline.verify(log,outputPts)
     }
 
     fun verifyDuration(actualMs: Long,requestedSec: Float) {

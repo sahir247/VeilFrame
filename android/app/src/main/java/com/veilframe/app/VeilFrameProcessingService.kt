@@ -21,6 +21,7 @@ import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.motion.FlowEstimator
 import com.veilframe.app.cv.motion.FrameSynthesizer
 import com.veilframe.app.cv.motion.MotionLabTimingContract
+import com.veilframe.app.cv.motion.MotionLabTrackInspection
 import com.veilframe.app.cv.motion.MotionLabVfrMux
 import com.veilframe.app.cv.motion.MotionLabRawFramePipe
 import com.veilframe.app.cv.motion.MotionLabDiskBudget
@@ -525,11 +526,12 @@ class VeilFrameProcessingService : Service() {
             }
             // Audit source packet presentation timestamps before extracting any frames.
             // Resample to the requested CFR grid or preserve VFR interval subdivisions.
-            val sourceVideoPts = readMotionVideoPtsUs(inFile)
+            val sourceTimeline=MotionLabTrackInspection.read(inFile)
+            val sourceVideoPts=sourceTimeline.presentationUs
             // Validate every audio track before expensive synthesis begins.
             val sourceAudioTracks = readMotionAudioTracks(inFile)
             val sourceFirstUs=sourceVideoPts.minOrNull() ?: error("No source video timestamps")
-            val exactVideoDuration=readMotionVideoDurationUs(inFile)
+            val exactVideoDuration=sourceTimeline.durationUs
             // The container may include edit-list lead-in or longer audio.
             val videoDurationMs=exactVideoDuration?.let {
                 require(it in 1..MotionLabTimingContract.MAX_DURATION_MS*1000L) { "Video track exceeds timing budget" }
@@ -769,8 +771,9 @@ class VeilFrameProcessingService : Service() {
             }
             // Verify the encoded video before remux. The remux must also pass
             // the same frame count/PTS contract, so it cannot truncate video.
-            val encodedPts = readMotionVideoPtsUs(videoOnly, timing.expectedOutputFrames)
-            MotionLabVfrMux.verify(encodedPts,readMotionVideoDurationUs(videoOnly),timing)
+            val encoded=MotionLabTrackInspection.read(videoOnly,timing.expectedOutputFrames)
+            MotionLabVfrMux.verify(encoded.presentationUs,encoded.durationUs,timing)
+            check(encoded.audioTracks==0) { "Video-only encoder unexpectedly introduced audio" }
             if (sourceAudioTracks.isNotEmpty()) {
                 updateNotificationProgress("Remuxing source audio…", 88)
                 jobCallback?.onProgress(jobId, 88, "Remuxing source audio…")
@@ -787,8 +790,10 @@ class VeilFrameProcessingService : Service() {
             }
             // Inspect the actual serialized MP4, not just a successful FFmpeg exit.
             // This also detects output-timeline truncation or extra CFR frames.
-            val publishedPts = readMotionVideoPtsUs(stage, timing.expectedOutputFrames)
-            MotionLabVfrMux.verify(publishedPts,readMotionVideoDurationUs(stage),timing)
+            val published=MotionLabTrackInspection.read(stage,timing.expectedOutputFrames)
+            val publishedPts=published.presentationUs
+            MotionLabVfrMux.verify(publishedPts,published.durationUs,timing)
+            check(published.audioTracks==sourceTimeline.audioTracks) { "Motion output audio track count changed" }
             val outputRetriever = MediaMetadataRetriever()
             val outputDurationMs = try {
                 outputRetriever.setDataSource(stage.absolutePath)
@@ -911,17 +916,6 @@ class VeilFrameProcessingService : Service() {
         }
     }
 
-    private fun readMotionVideoDurationUs(input: File): Long? {
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(input.absolutePath)
-            val video = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
-                .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
-                ?: error("Input has no video track")
-            return if (video.containsKey(MediaFormat.KEY_DURATION)) video.getLong(MediaFormat.KEY_DURATION) else null
-        } finally { extractor.release() }
-    }
-
     private fun readMotionSourceGeometry(input: File): com.veilframe.app.cv.motion.MotionLabSourceGeometry {
         val extractor = MediaExtractor()
         try {
@@ -935,34 +929,6 @@ class VeilFrameProcessingService : Service() {
                 optionalInt("rotation-degrees", 0), optionalInt("sar-width",1), optionalInt("sar-height",1)
             )
         } finally { extractor.release() }
-    }
-
-    private suspend fun readMotionVideoPtsUs(
-        input: File,
-        maxFrames: Int = MotionLabTimingContract.MAX_SOURCE_FRAMES
-    ): List<Long> {
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(input.absolutePath)
-            val videoTrack = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
-            } ?: throw IllegalStateException("Input has no video track")
-            extractor.selectTrack(videoTrack)
-            val timestamps = ArrayList<Long>()
-            while (true) {
-                kotlin.coroutines.coroutineContext.ensureActive()
-                val pts = extractor.sampleTime
-                if (pts < 0) break
-                if (timestamps.size >= maxFrames) {
-                    throw IllegalStateException("Video has more than $maxFrames frames; timing verification refused")
-                }
-                timestamps.add(pts)
-                if (!extractor.advance()) break
-            }
-            return timestamps
-        } finally {
-            extractor.release()
-        }
     }
 
     private suspend fun executeVideoStabilization(

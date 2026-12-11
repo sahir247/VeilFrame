@@ -15,6 +15,8 @@ internal object MotionLabCommandWitness {
                 MotionLabVfrMux.arguments(plan)).joinToString("\n",postfix="\n"))
             if(origin!=0L) File(folder,"remux.args").writeText(MotionLabVfrMux.audioRemuxArguments(
                 "video.mp4","source.mp4","muxed.mp4",origin,plan).joinToString("\n",postfix="\n"))
+            if(origin!=0L) File(folder,"trim.args").writeText(MotionLabTrimContract.arguments(
+                "muxed.mp4","trimmed.mp4",.020f,.100f).joinToString("\n",postfix="\n"))
         }
         case("cfr24-2",List(24) { it*1_000_000L/24 },1_000_000L,2)
         case("ntsc-4",List(30) { it*1_001_000L/30 },1_001_000L,4)

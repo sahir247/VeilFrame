@@ -38,6 +38,7 @@ import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.motion.MotionLabTimingContract
 import com.veilframe.app.cv.motion.MotionLabDiskBudget
 import com.veilframe.app.cv.motion.MotionLabTrimContract
+import com.veilframe.app.cv.motion.MotionLabTrackInspection
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -653,6 +654,7 @@ class MotionLabController(
                     temp
                 }
                 check(localInputFile.isFile && localInputFile.length() > 0) { "Failed to read source video" }
+                val sourceAudioTracks=MotionLabTrackInspection.audioTrackCount(localInputFile)
                 val args=MotionLabTrimContract.arguments(localInputFile.absolutePath,
                     trimmedFile.absolutePath,startSec,durationSec)
                 val session = MotionLabDiskBudget.monitor(check={
@@ -661,6 +663,9 @@ class MotionLabController(
                 check(ReturnCode.isSuccess(session.returnCode) && trimmedFile.isFile && trimmedFile.length() > 0) {
                     "Trim failed. Please try another segment."
                 }
+                val trimmedTimeline=MotionLabTrackInspection.read(trimmedFile)
+                MotionLabTrimContract.verifyCadence(session.getAllLogsAsString(5000),
+                    trimmedTimeline.presentationUs,sourceAudioTracks,trimmedTimeline.audioTracks)
                 val retriever = android.media.MediaMetadataRetriever()
                 val clipDuration = try {
                     retriever.setDataSource(trimmedFile.absolutePath)
