@@ -70,3 +70,7 @@ Baseline: 3515b0a6e977ba457df7a0f6fbe5bcdef072d903. Scope is all 43 findings, no
 ## Current batch boundary
 
 Implemented code and tests: nested hierarchy count conditions, explicit embedded FreeText variants, verified legacy export pickers/ownership, extra credential heuristics. General SmartArt and complex PDF shaping not completed; all physical/independent acceptance remains open. No locally available Android SDK/device or network checkout in this environment. CI must validate this source. Do not infer a status upgrade from the plan.
+
+## CI infrastructure remediation
+
+Observed on 3515b0a: dependency compatibility failed with HTTP 429 on net.java:jvnet-parent:3, a parent POM of the mirrored annotation dependency; Ubuntu 3.12 failed during apt update with HTTP 403 from an unrelated Microsoft repository. Android ARM64 hardening, eight other Python jobs and the artifact contract passed. The subsequent CI configuration uses the official Central mirror for the full CI dependency graph (Google Android repository first, canonical Central fallback; local repositories unchanged), and scopes Ubuntu package installation to the runner's signed Ubuntu sources. Neither change skips tests or relaxes signature verification. Fresh exact-head CI required.

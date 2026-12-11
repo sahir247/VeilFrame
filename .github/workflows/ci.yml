@@ -58,10 +58,13 @@ jobs:
       - name: Install System Dependencies & Graphics Libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com|http://archive.ubuntu.com|g' /etc/apt/sources.list* /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          # Only Ubuntu packages are required here. Do not contact unrelated
+          # runner-installed third-party repositories or disable signature checks.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout="15" -o Acquire::https::Timeout="15"
-          sudo apt-get install -y \
+          sudo apt-get "${apt_sources[@]}" update -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15
+          sudo apt-get "${apt_sources[@]}" install -y \
             ffmpeg \
             libegl1 \
             libgl1 \
@@ -647,10 +650,13 @@ jobs:
 
       - name: Install System Dependencies & Graphics Libraries
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com|http://archive.ubuntu.com|g' /etc/apt/sources.list* /etc/apt/apt-mirrors.txt 2>/dev/null || true
+          # Only Ubuntu packages are required here. Do not contact unrelated
+          # runner-installed third-party repositories or disable signature checks.
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          apt_sources=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
           export DEBIAN_FRONTEND=noninteractive
-          sudo apt-get update -o Acquire::Retries=3 -o Acquire::http::Timeout="15" -o Acquire::https::Timeout="15"
-          sudo apt-get install -y ffmpeg libegl1 libgl1 libglx-mesa0 libxkbcommon-x11-0
+          sudo apt-get "${apt_sources[@]}" update -o Acquire::Retries=3 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15
+          sudo apt-get "${apt_sources[@]}" install -y ffmpeg libegl1 libgl1 libglx-mesa0 libxkbcommon-x11-0
 
       - name: Install Python Dependencies & PyInstaller
         run: |
