@@ -79,8 +79,25 @@ internal object PdfRichFreeText {
         var underline=base.underline || tag=="u"
         var strike=base.strike || tag in setOf("s","strike","del")
         val seen=mutableSetOf<String>()
+        // PDF rich text defines a four-component CSS2 font shorthand. Expand
+        // only that bounded grammar; never silently discard a family fallback
+        // or unsupported size/style. Mixed shorthand/longhand is ambiguous
+        // under the deliberately duplicate-free admitted CSS subset.
+        val declarations=css.split(';').filter { it.isNotBlank() }
+        val expanded=declarations.flatMap { declaration ->
+            val key=declaration.substringBefore(':').trim().lowercase(java.util.Locale.ROOT)
+            if(key!="font") listOf(declaration) else {
+                val raw=declaration.substringAfter(':',"").trim()
+                val match=Regex("""(?i)(normal|italic|oblique)\s+(normal|bold|400|700)\s+([0-9]+(?:\.[0-9]+)?pt)\s+(.+)""").matchEntire(raw)
+                    ?: fail("Unsupported rich FreeText font shorthand")
+                val (style,weight,size,family)=match.destructured
+                if(family.any { it in setOf(',', '/', ':') } || family.isBlank())
+                    fail("Unsupported rich FreeText font family list")
+                listOf("font-style:"+style,"font-weight:"+weight,"font-size:"+size,"font-family:"+family)
+            }
+        }
         // Family selection precedes weight/style regardless of CSS declaration order.
-        for(declaration in css.split(';').filter { it.isNotBlank() }
+        for(declaration in expanded
             .sortedBy { when(it.substringBefore(':').trim().lowercase(java.util.Locale.ROOT)) {
                 "font-family" -> 0
                 "font-size" -> 1
@@ -135,8 +152,17 @@ internal object PdfRichFreeText {
                     italic=when(value) { "italic","oblique" -> true;"normal" -> false;else -> fail("Unsupported style") }
                 }
                 "color" -> {
-                    if(!value.matches(Regex("#[0-9a-f]{6}"))) fail("Unsupported rich FreeText color")
-                    color=(0..2).map { value.substring(1+2*it,3+2*it).toInt(16)/255f }
+                    color=if(value.matches(Regex("#[0-9a-f]{6}")))
+                        (0..2).map { value.substring(1+2*it,3+2*it).toInt(16)/255f }
+                    else {
+                        val rgb=Regex("""rgb\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*\)""")
+                            .matchEntire(value) ?: fail("Unsupported rich FreeText color")
+                        rgb.groupValues.drop(1).map {
+                            val component=it.toInt()
+                            if(component !in 0..255) fail("Invalid FreeText color component")
+                            component/255f
+                        }
+                    }
                 }
                 "text-decoration" -> {
                     val decorations=value.split(Regex("\\s+"))

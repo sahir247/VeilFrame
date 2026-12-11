@@ -181,7 +181,6 @@ internal object XlsxAnchoredChartRenderer {
                 val bars=if(chart.kind=="combo") chart.series.count { it.chartKind=="column" }
                     else chart.series.size
                 require(bars>0)
-                val thickness=slot*0.77f/(if(stacked) 1 else bars)
                 for ((i,s) in chart.series.withIndex()){
                     checkpoint()
                     val rgb=s.rgb ?: palette[i]
@@ -201,7 +200,9 @@ internal object XlsxAnchoredChartRenderer {
                             points.add(position to sy)
                         }else{
                             val ordinal=if(chart.kind=="combo") chart.series.take(i).count { it.chartKind=="column" } else i
-                            val offset=position-slot*0.385f+(if(stacked) 0 else ordinal)*thickness
+                            val band=SharedChartCategoryBars.band(chart.categoryBars,ordinal,bars,stacked)
+                            val offset=if(horizontal) y0+h-slot*(point+band.second) else x0+slot*(point+band.first)
+                            val bandWidth=slot*(band.second-band.first)
                             val segment=if(stacked) stacks[i][point] ?: continue
                                 else XlsxStackedChart.Segment(0.0,raw/maxAbs)
                             val a=axis?.zero() ?: fraction(segment.start)
@@ -211,12 +212,12 @@ internal object XlsxAnchoredChartRenderer {
                             if(abs(a-b)<1e-7f) continue
                             if(horizontal){
                                 val ax=x0+a*w;val bx=x0+b*w
-                                painter.rect(minOf(ax,bx),offset,abs(bx-ax),thickness*0.9f,ink,outline,rgb)
+                                painter.rect(minOf(ax,bx),offset,abs(bx-ax),bandWidth,ink,outline,rgb)
                             }else{
                                 val ay=y0+a*h;val by=y0+b*h
                                 val dateBand=dates?.columnBand(point,ordinal,bars,stacked)
                                 val x=dateBand?.let { x0+it.first*w } ?: offset
-                                val barWidth=dateBand?.let { (it.second-it.first)*w } ?: (thickness*0.9f)
+                                val barWidth=dateBand?.let { (it.second-it.first)*w } ?: bandWidth
                                 painter.rect(x,minOf(ay,by),barWidth,abs(by-ay),ink,outline,rgb)
                             }
                         }

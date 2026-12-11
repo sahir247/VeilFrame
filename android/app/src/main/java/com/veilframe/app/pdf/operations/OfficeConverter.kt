@@ -1370,7 +1370,7 @@ class OfficeConverter {
                     checkpoint()
                     val axis=dual[series.valueAxisId]
                     val points=mutableListOf<Pair<Float,Float>?>()
-                    val bar = slot * 0.8f / (if (stacked) 1 else if (combo) comboBarCount else chart.series.size)
+                    val barCount=if(combo) comboBarCount else chart.series.size
                     for ((local, index) in indices.withIndex()) {
                         val isLine = chart.kind == "line" || (combo && series.chartKind == "line")
                         val raw = series.values[index]
@@ -1388,19 +1388,21 @@ class OfficeConverter {
                             val ink=SharedChartInk.pointInk(series,index,fallback)
                             val outline=SharedChartInk.pointStroke(series,index)
                             val ordinal = if (combo) chart.series.take(seriesIndex).count { it.chartKind == "column" } else seriesIndex
-                            val offset = position - slot*0.4f + (if (stacked) 0 else ordinal)*bar
+                            val band=SharedChartCategoryBars.band(chart.categoryBars,ordinal,barCount,stacked)
+                            val offset=if(horizontal) bottom+height-slot*(local+band.second) else left+slot*(local+band.first)
+                            val bandWidth=slot*(band.second-band.first)
                             val segment = if (stacked) stacks[seriesIndex][index] ?: continue else
                                 XlsxStackedChart.Segment(0.0, v / maxAbs)
                             val start = axis?.zero() ?: normalizedFraction(segment.start)
                             val end = axis?.fraction(v) ?: normalizedFraction(segment.end)
                             if (horizontal) {
                                 val x1 = left + start*width; val x2 = left + end*width
-                                painter.rect(minOf(x1,x2),offset,kotlin.math.abs(x2-x1),bar*0.9f,ink,outline,fallback)
+                                painter.rect(minOf(x1,x2),offset,kotlin.math.abs(x2-x1),bandWidth,ink,outline,fallback)
                             } else {
                                 val y1 = bottom + start*height; val y2 = bottom + end*height
                                 val dateBand=dates?.columnBand(index,ordinal,chart.series.size,stacked)
                                 val x=dateBand?.let { left+it.first*width } ?: offset
-                                val barWidth=dateBand?.let { (it.second-it.first)*width } ?: (bar*0.9f)
+                                val barWidth=dateBand?.let { (it.second-it.first)*width } ?: bandWidth
                                 painter.rect(x,minOf(y1,y2),barWidth,kotlin.math.abs(y2-y1),ink,outline,fallback)
                             }
                         }

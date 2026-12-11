@@ -327,4 +327,26 @@ class PptxChartCacheTest {
         val years=SharedChartDates.build(annual)!!
         assertEquals(listOf("2020-02-29","2021-02-28","2022-02-28"),years.ticks.map(years::label))
     }
+
+    @Test fun categoricalBarGapAndOverlapAreParsedAndSharedByAllRenderers() {
+        val series="""<c:ser><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val></c:ser>"""
+        fun parse(settings: String,group: String="clustered")=OpenXmlDocumentParser.readPresentationChart(
+            xml("""<c:barChart><c:barDir val="bar"/><c:grouping val="$group"/>$series$series$settings</c:barChart>""").byteInputStream(),emptyMap())
+        val chart=parse("""<c:gapWidth val="100"/><c:overlap val="50"/>""")
+        assertEquals(XlsxCachedChart.CategoryBars(100,50),chart.categoryBars)
+        val a=SharedChartCategoryBars.band(chart.categoryBars,0,2,false)
+        val b=SharedChartCategoryBars.band(chart.categoryBars,1,2,false)
+        assertEquals(.2f,a.first,.0001f);assertEquals(.6f,a.second,.0001f)
+        assertEquals(.4f,b.first,.0001f);assertEquals(.8f,b.second,.0001f)
+        val disjoint=XlsxCachedChart.CategoryBars(0,-100)
+        val c=SharedChartCategoryBars.band(disjoint,0,2,false)
+        val d=SharedChartCategoryBars.band(disjoint,1,2,false)
+        assertEquals(0f,c.first,.0001f);assertEquals(1f/3,c.second,.0001f)
+        assertEquals(2f/3,d.first,.0001f);assertEquals(1f,d.second,.0001f)
+        val stack=parse("""<c:gapWidth val="150"/><c:overlap val="100"/>""","stacked")
+        assertEquals(SharedChartCategoryBars.band(stack.categoryBars,0,2,true),SharedChartCategoryBars.band(stack.categoryBars,1,2,true))
+        for(settings in listOf("""<c:gapWidth val="501"/>""","""<c:overlap val="-101"/>""","""<c:gapWidth val="0"/><c:gapWidth val="1"/>"""))
+            assertThrows(java.io.IOException::class.java) { parse(settings) }
+        assertThrows(java.io.IOException::class.java) { parse("""<c:overlap val="0"/>""","stacked") }
+    }
 }

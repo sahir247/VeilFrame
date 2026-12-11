@@ -1116,11 +1116,28 @@ object OpenXmlDocumentParser {
             } else null
             XlsxCachedChart.DateAxis(dateSerials ?: return null,epoch,min,max,orientation=="maxMin",major,fmt,majorUnit,columns,baseUnit)
         }
+        val categoryBars=if(dateAxis==null && kind in setOf("bar","column","combo")) {
+            val barType=seriesTypes.singleOrNull { it.localName()=="barChart" } ?: return null
+            if(barType.childElements("serLines").isNotEmpty()) return null
+            fun percent(name: String,default: Int,range: IntRange): Int? {
+                val nodes=barType.childElements(name)
+                if(nodes.size>1) return null
+                if(nodes.isEmpty()) return default
+                val raw=nodes.single().getAttribute("val")
+                if(raw.isEmpty()) return default
+                return raw.removeSuffix("%").toIntOrNull()?.takeIf { it in range }
+            }
+            val stacked=kind!="combo" && grouping in setOf("stacked","percentStacked")
+            val gap=percent("gapWidth",150,0..500) ?: return null
+            val overlap=percent("overlap",if(stacked) 100 else 0,-100..100) ?: return null
+            if(stacked && overlap!=100) return null
+            XlsxCachedChart.CategoryBars(gap,overlap)
+        } else null
         val dateLabels=if(dateAxis==null) labels.orEmpty() else try {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }
         } catch (_: IllegalArgumentException) { return null }
         val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart", kind, dateLabels, parsed,
-            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole)
+            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole,categoryBars=categoryBars)
         try { SharedChartDates.build(result) } catch (_: IllegalArgumentException) { return null }
         if(valueAxes.isNotEmpty()) {
             try { SharedChartValueAxes.build(result) }

@@ -11,7 +11,10 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     val valueAxes: List<ValueAxis> = emptyList(),
     val firstSliceAngle: Int = 0,
     val scatterAxes: ScatterAxes? = null,
-    val dateAxis: DateAxis? = null,val pieHolePercent: Int=0) {
+    val dateAxis: DateAxis? = null,val pieHolePercent: Int=0,
+    val categoryBars: CategoryBars? = null) {
+    /** Saved gap and overlap for ordinary categorical bars, in percent of bar width. */
+    data class CategoryBars(val gapWidth: Int,val overlap: Int)
     /** Applies to drawing categorical lines only; cached worksheet values remain unchanged. */
     enum class BlankDisplay {
         GAP, ZERO, SPAN;

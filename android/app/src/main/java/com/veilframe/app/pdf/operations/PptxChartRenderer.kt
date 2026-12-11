@@ -267,7 +267,6 @@ internal object PptxChartRenderer {
                 }
             }
             val barCount=if(chart.kind=="combo") chart.series.count { it.chartKind=="column" } else chart.series.size
-            val thickness=slot*0.78f/(if(stacked) 1 else barCount.coerceAtLeast(1))
             var barIndex=0
             val plotSave=canvas.save()
             try {
@@ -308,14 +307,16 @@ internal object PptxChartRenderer {
                         val ink=SharedChartInk.pointInk(s,j,rgb)
                         val outline=SharedChartInk.pointStroke(s,j)
                         val segment=if(stacked) stacks[i][j] ?: continue else XlsxStackedChart.Segment(0.0,v/maxAbs)
-                        val offset=slot*j+slot*0.11f+if(stacked) 0f else barIndex*thickness
-                        if(horizontal) closedRect(left+f(segment.start)*pw,top+offset,left+f(segment.end)*pw,top+offset+thickness,ink,outline,rgb)
+                        val band=SharedChartCategoryBars.band(chart.categoryBars,barIndex,barCount,stacked)
+                        val startOffset=slot*(j+band.first)
+                        val endOffset=slot*(j+band.second)
+                        if(horizontal) closedRect(left+f(segment.start)*pw,top+startOffset,left+f(segment.end)*pw,top+endOffset,ink,outline,rgb)
                         else {
                             val start=axis?.zero() ?: f(segment.start)
                             val end=axis?.fraction(v) ?: f(segment.end)
                             val dateBand=dates?.columnBand(j,barIndex,barCount,stacked)
-                            val x1=dateBand?.let { left+it.first*pw } ?: (left+offset)
-                            val x2=dateBand?.let { left+it.second*pw } ?: (left+offset+thickness)
+                            val x1=dateBand?.let { left+it.first*pw } ?: (left+startOffset)
+                            val x2=dateBand?.let { left+it.second*pw } ?: (left+endOffset)
                             closedRect(x1,bottom-start*ph,x2,bottom-end*ph,ink,outline,rgb)
                         }
                     }

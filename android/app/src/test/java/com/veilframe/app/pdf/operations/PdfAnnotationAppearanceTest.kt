@@ -742,4 +742,33 @@ class PdfAnnotationAppearanceTest {
             assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
         }
     }
+
+    @Test fun richTextStandardShorthandAndDecimalRgbPreserveSavedStyle() {
+        PDDocument().use { doc ->
+            val free=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,60f,240f,100f)
+                contents="Styled"
+                cosObject.setString(key("DA"),"/Helv 12 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p style="font:italic bold 14pt Helvetica;color:rgb(10, 128, 255)">Styled</p></body>""")
+            }
+            val ap=PdfAnnotationAppearance.resolve(doc,free)
+            assertTrue(ap.resources.fontNames.any { ap.resources.getFont(it).name=="Helvetica-BoldOblique" })
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(ap)
+            parser.parse()
+            val tokens=parser.tokens
+            assertTrue(tokens.indices.any { i ->
+                val op=tokens[i] as? com.tom_roush.pdfbox.contentstream.operator.Operator
+                op?.name=="rg" && i>=3 &&
+                    kotlin.math.abs((tokens[i-3] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()-10f/255)<.001f &&
+                    kotlin.math.abs((tokens[i-2] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()-128f/255)<.001f &&
+                    kotlin.math.abs((tokens[i-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()-1f)<.001f
+            })
+            for(style in listOf("color:rgb(256,0,0)","font:italic bold 14pt Helvetica;font-weight:normal",
+                "font:italic bold 14pt Helvetica, serif")) {
+                free.cosObject.removeItem(key("AP"))
+                free.cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p style="$style">Styled</p></body>""")
+                assertThrows(IOException::class.java) { PdfAnnotationAppearance.resolve(doc,free) }
+            }
+        }
+    }
 }
