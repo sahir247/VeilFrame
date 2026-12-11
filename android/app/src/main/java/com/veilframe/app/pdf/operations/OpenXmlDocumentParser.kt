@@ -913,7 +913,12 @@ object OpenXmlDocumentParser {
             if(orientation !in setOf("minMax","maxMin")) return null
             val format=v.childElements("numFmt").singleOrNull()?.getAttribute("formatCode")?.takeIf { it.isNotBlank() }
             if(!SharedChartValueAxes.supportedFormat(format)) return null
-            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log)
+            val majorNodes=v.childElements("majorUnit")
+            if(majorNodes.size>1) return null
+            val major=majorNodes.singleOrNull()?.getAttribute("val")?.toDoubleOrNull()
+            if(majorNodes.isNotEmpty() && (major==null || !major.isFinite() || major<=0.0 ||
+                min==null || max==null || log!=null)) return null
+            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major)
         }
         if(combo) {
             val different=ids(seriesTypes[0]).toSet()!=ids(seriesTypes[1]).toSet()
@@ -948,7 +953,8 @@ object OpenXmlDocumentParser {
             val explicit=plot.childElements("valAx").filter { v ->
                 val scaling=v.childElements("scaling").singleOrNull()
                 listOf("logBase","min","max").any { scaling?.childElements(it)?.isNotEmpty()==true } ||
-                    scaling?.childElements("orientation")?.singleOrNull()?.getAttribute("val")=="maxMin"
+                    scaling?.childElements("orientation")?.singleOrNull()?.getAttribute("val")=="maxMin" ||
+                    v.childElements("majorUnit").isNotEmpty()
             }
             if(explicit.isNotEmpty()) {
                 if(kind !in setOf("line","column","combo") || grouping in setOf("stacked","percentStacked") ||

@@ -12,6 +12,7 @@ internal object XlsxScatterGeometry {
             require(raw.isFinite()) { "XY chart coordinate exceeds budget" }
             return raw.toFloat().coerceIn(0f,1f)
         }
+        fun ticks(): List<Float> = explicit?.ticks() ?: (0..4).map { it/4f }
         fun label(position: Float): String {
             explicit?.let { return it.tick(position) }
             val normalized = minimum + span*position

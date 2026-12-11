@@ -1345,8 +1345,7 @@ class OfficeConverter {
                 val zero = if (horizontal) left + normalizedFraction(0.0)*width else bottom + (primary?.zero() ?: normalizedFraction(0.0))*height
                 stroke(0xB0B0B0); stream.setLineWidth(0.5f)
                 if (horizontal) line(zero,bottom,zero,bottom+height) else line(left,zero,left+width,zero)
-                for (tick in 0..4) {
-                    val f = tick / 4f
+                for (f in primary?.ticks() ?: (0..4).map { it/4f }) {
                     val normalized = min + (high - min)*f
                     val v = normalized * maxAbs
                     val value = primary?.tick(f) ?: if (percentStacked) String.format(java.util.Locale.US, "%.0f%%", normalized*100)
@@ -1357,9 +1356,10 @@ class OfficeConverter {
                     else {
                         val y = bottom + f*height
                         line(left,y,left+width,y); label(value,30f,y-3f,8f)
-                        secondary?.let { label(it.tick(f),left+width+5f,y-3f,8f) }
                     }
                 }
+                secondary?.let { axis -> for(f in axis.ticks())
+                    label(axis.tick(f),left+width+5f,bottom+f*height-3f,8f) }
                 stream.saveGraphicsState()
                 try {
                 if(dual.isNotEmpty() || dates!=null) {
@@ -1465,12 +1465,14 @@ class OfficeConverter {
                     (chart.sourceAnchor?.let { " / cells $it" } ?: ""),30f,529f)
                 val left = 98f; val bottom = 272f; val width = 672f; val height = 234f
                 stream.setStrokingColor(210,210,210); stream.setLineWidth(0.6f)
-                for (tick in 0..4) {
-                    val f = tick/4f
-                    val x = left+f*width; val y = bottom+f*height
-                    stream.moveTo(x,bottom); stream.lineTo(x,bottom+height); stream.stroke()
-                    stream.moveTo(left,y); stream.lineTo(left+width,y); stream.stroke()
+                for (f in xAxis.ticks()) {
+                    val x=left+f*width
+                    stream.moveTo(x,bottom);stream.lineTo(x,bottom+height);stream.stroke()
                     textAt(xAxis.label(f),x-12f,bottom-20f,8f)
+                }
+                for (f in yAxis.ticks()) {
+                    val y=bottom+f*height
+                    stream.moveTo(left,y);stream.lineTo(left+width,y);stream.stroke()
                     textAt(yAxis.label(f),30f,y-3f,8f)
                 }
                 for ((seriesIndex,series) in chart.series.withIndex()) {

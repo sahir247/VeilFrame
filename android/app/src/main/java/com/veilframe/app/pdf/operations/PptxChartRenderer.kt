@@ -223,8 +223,8 @@ internal object PptxChartRenderer {
             val xAxis=xy?.first
             val yAxis=xy?.second
             if(!scatter) {
-                for(i in 0..4) {
-                    val ratio=i/4f
+                val primaryTicks=primary?.ticks() ?: (0..4).map { it/4f }
+                for(ratio in primaryTicks) {
                     val value=low+span*ratio
                     val v=primary?.tick(ratio) ?: if(percent) "${(value*100).toInt()}%" else {
                         val absolute=value*maxAbs
@@ -238,17 +238,32 @@ internal object PptxChartRenderer {
                         val y=bottom-ratio*ph
                         line(left,y,right,y,0xffd8dde2.toInt())
                         label(v,box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
-                        secondary?.let { label(it.tick(ratio),right+pad,y-lineH/2,box.right-right-2*pad,lineH,"LEFT") }
+                    }
+                }
+                secondary?.let { axis ->
+                    for(ratio in axis.ticks()) {
+                        val y=bottom-ratio*ph
+                        label(axis.tick(ratio),right+pad,y-lineH/2,box.right-right-2*pad,lineH,"LEFT")
                     }
                 }
             } else {
                 line(left,bottom,right,bottom,Color.DKGRAY)
                 line(left,top,left,bottom,Color.DKGRAY)
-                // Numeric tick endpoints are rendered from the actual saved data.
-                label(requireNotNull(xAxis).label(0f),left,bottom+pad,font*5)
-                label(xAxis.label(1f),right-font*5,bottom+pad,font*5,lineH,"RIGHT")
-                label(requireNotNull(yAxis).label(1f),box.left+pad,top,left-box.left-2*pad,lineH,"RIGHT")
-                label(yAxis.label(0f),box.left+pad,bottom-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
+                val xt=requireNotNull(xAxis)
+                val yt=requireNotNull(yAxis)
+                val explicitX=chart.scatterAxes?.x?.majorUnit!=null
+                val explicitY=chart.scatterAxes?.y?.majorUnit!=null
+                val xTicks=if(explicitX) xt.ticks() else listOf(0f,1f)
+                val yTicks=if(explicitY) yt.ticks() else listOf(0f,1f)
+                val labelW=minOf(pw/xTicks.size,font*5)
+                for(ratio in xTicks) {
+                    val x=left+ratio*pw
+                    label(xt.label(ratio),(x-labelW/2).coerceIn(box.left,box.right-labelW),bottom+pad,labelW,lineH,"CENTER")
+                }
+                for(ratio in yTicks) {
+                    val y=bottom-ratio*ph
+                    label(yt.label(ratio),box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
+                }
             }
             val dates=SharedChartDates.build(chart)
             val slot=(if(horizontal) ph else pw)/chart.categories.size

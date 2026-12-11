@@ -78,26 +78,26 @@ internal object PdfContextualFreeText {
             fail("Unsupported variable, color or non-TrueType shaping font")
     }
 
-    private data class Glyph(val id: Int,val x: Float,val y: Float)
-    internal class Line internal constructor(val text: String,val style: PdfRichFreeText.Style,
-        private val face: Font?,private val paint: TextPaint?,private val ids: IntArray,
-        private val positions: FloatArray,private val originX: Int,private val originY: Int,
+    internal data class Segment(val face: Font,val paint: TextPaint,val ids: IntArray,
+        val positions: FloatArray,val startX: Float,val endX: Float,val style: PdfRichFreeText.Style)
+    internal class Line internal constructor(val runs: List<PdfRichFreeText.Run>,val style: PdfRichFreeText.Style,
+        private val segments: List<Segment>,private val originX: Int,private val originY: Int,
         val pixelsWide: Int,val pixelsHigh: Int,val advanceHeight: Float) {
         val width: Float get()=pixelsWide/SCALE
         fun draw(document: PDDocument,cs: PDAppearanceContentStream,x: Float,top: Float) {
-            if(text.isBlank()) return
+            if(segments.isEmpty()) return
             val bitmap=Bitmap.createBitmap(pixelsWide,pixelsHigh,Bitmap.Config.ARGB_8888)
             try {
                 val canvas=Canvas(bitmap)
                 canvas.translate(-originX.toFloat(),-originY.toFloat())
-                canvas.drawGlyphs(ids,0,positions,0,ids.size,requireNotNull(face),requireNotNull(paint))
-                val baseline=-originY.toFloat()
-                val size=style.size*SCALE
-                val stroke=Paint(requireNotNull(paint)).apply { strokeWidth=size*.05f }
-                // Decoration ink is drawn within the same baseline-relative
-                // image envelope, with a separate bound established in prepare.
-                if(style.underline) canvas.drawLine(originX+2f,size*.10f,originX+pixelsWide-2f,size*.10f,stroke)
-                if(style.strike) canvas.drawLine(originX+2f,-size*.30f,originX+pixelsWide-2f,-size*.30f,stroke)
+                for(segment in segments) {
+                    if(segment.ids.isNotEmpty()) canvas.drawGlyphs(segment.ids,0,segment.positions,0,
+                        segment.ids.size,segment.face,segment.paint)
+                    val size=segment.style.size*SCALE
+                    val stroke=Paint(segment.paint).apply { strokeWidth=size*.05f }
+                    if(segment.style.underline) canvas.drawLine(segment.startX,size*.10f,segment.endX,size*.10f,stroke)
+                    if(segment.style.strike) canvas.drawLine(segment.startX,-size*.30f,segment.endX,-size*.30f,stroke)
+                }
                 val row=IntArray(pixelsWide)
                 var seen=false
                 for(y in 0 until pixelsHigh) {
@@ -112,114 +112,172 @@ internal object PdfContextualFreeText {
                 val image=LosslessFactory.createFromImage(document,bitmap)
                 image.cosObject.setBoolean(COSName.getPDFName("VFShapedAnnotation"),true)
                 cs.drawImage(image,x,top-pixelsHigh/SCALE,width,pixelsHigh/SCALE)
-                // Preserve source logical text using the exact saved PDF
-                // font mapping, not the visual glyph order.
+                // Logical source order, independent of visual bidi order.
+                // Fit invisible glyph advances to the admitted line width.
+                val logicalWidth=runs.sumOf { PdfRichFreeText.width(it).toDouble() }.toFloat()
+                if(!logicalWidth.isFinite() || logicalWidth<=0f) fail("Invalid contextual logical width")
                 cs.saveGraphicsState()
                 cs.beginText()
                 cs.setRenderingMode(RenderingMode.NEITHER)
-                cs.setFont(style.font,style.size)
-                cs.newLineAtOffset(x,top-baseline/SCALE)
-                cs.showText(text)
+                cs.setTextMatrix(com.tom_roush.pdfbox.util.Matrix(width/logicalWidth,0f,0f,1f,
+                    x,top+originY/SCALE))
+                for(run in runs) {
+                    cs.setFont(run.style.font,run.style.size)
+                    cs.showText(run.text)
+                }
                 cs.endText()
                 cs.restoreGraphicsState()
             } finally { bitmap.recycle() }
         }
     }
 
+    private data class Face(val font: Font,val typeface: Typeface)
+    private class ExactSpan(private val face: Face,private val style: PdfRichFreeText.Style):
+        android.text.style.MetricAffectingSpan() {
+        private fun apply(p: TextPaint) {
+            p.typeface=face.typeface;p.textSize=style.size*SCALE
+            p.isFakeBoldText=false;p.textSkewX=0f
+            val c=style.color
+            fun channel(i: Int)=(c[if(c.size==1) 0 else i]*255f+0.5f).toInt().coerceIn(0,255)
+            p.color=Color.rgb(channel(0),channel(1),channel(2))
+        }
+        override fun updateDrawState(tp: TextPaint)=apply(tp)
+        override fun updateMeasureState(tp: TextPaint)=apply(tp)
+    }
+
     fun prepare(lines: List<PdfRichFreeText.Line>,fallback: PdfRichFreeText.Style,
         width: Float,height: Float): List<Line> {
         if(!width.isFinite() || !height.isFinite() || width !in 4f..2048f || height !in 4f..2048f)
             fail("Contextual FreeText box exceeds shaping budget")
-        val fonts=java.util.IdentityHashMap<PDType0Font,Font>()
+        val faces=java.util.IdentityHashMap<PDType0Font,Face>()
+        fun face(style: PdfRichFreeText.Style): Face {
+            if(style.color.size !in setOf(1,3) || style.color.any { !it.isFinite() || it !in 0f..1f })
+                fail("Contextual FreeText requires gray/RGB text")
+            val pdfFont=style.font as? PDType0Font ?: fail("Contextual FreeText needs author-embedded fonts")
+            return faces[pdfFont] ?: run {
+                if(faces.size>=8) fail("Contextual FreeText font count exceeds budget")
+                val font=readFont(pdfFont)
+                Face(font,Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build())
+                    .also { faces[pdfFont]=it }
+            }
+        }
         val result=mutableListOf<Line>()
         var pixels=0L
         var usedHeight=0f
         for(line in lines) {
-            val value=line.runs.joinToString("") { it.text }
-            val styles=line.runs.filter { it.text.isNotEmpty() }.map { it.style }.distinct()
-            val style=styles.singleOrNull() ?: if(styles.isEmpty()) line.paragraphStyle ?: fallback
-                else fail("Contextual FreeText with mixed inline styles is not yet supported")
-            if(line.align !in 0..2 || style.color.size !in setOf(1,3))
-                fail("Contextual FreeText requires left, center or right alignment and gray/RGB text")
-            val actualStyle=style.copy(align=line.align)
+            val source=line.runs.filter { it.text.isNotEmpty() }
+            val value=source.joinToString("") { it.text }
+            val paragraph=(line.paragraphStyle ?: source.firstOrNull()?.style ?: fallback).copy(align=line.align)
+            if(line.align !in 0..2) fail("Contextual justified FreeText is not yet supported")
             if(value.isBlank()) {
-                val h=style.lineHeight?.points(style.size) ?: style.size*1.2f
-                if(!h.isFinite() || h<style.size || h>720f) fail("Invalid contextual blank line height")
+                val h=paragraph.lineHeight?.points(paragraph.size) ?: paragraph.size*1.2f
+                if(!h.isFinite() || h<paragraph.size || h>720f) fail("Invalid contextual blank line height")
                 usedHeight+=h
-                result.add(Line(value,actualStyle,null,null,intArrayOf(),floatArrayOf(),0,0,0,0,h))
+                result.add(Line(emptyList(),paragraph,emptyList(),0,0,0,0,h))
                 continue
             }
-            val pdfFont=style.font as? PDType0Font ?: fail("Contextual FreeText needs an author-embedded font")
-            // Whole-run encoding/ToUnicode mapping must be exact; no fallback
-            // glyph may stand in for text retained in the logical layer.
-            PdfRichFreeText.width(PdfRichFreeText.Run(value,style))
-            val font=fonts[pdfFont] ?: run {
-                if(fonts.size>=8) fail("Contextual FreeText font count exceeds budget")
-                readFont(pdfFont).also { fonts[pdfFont]=it }
+            // A formatting boundary inside a grapheme cannot be mapped to
+            // one exact face without changing the author's character cluster.
+            val graphemes=android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+            graphemes.setText(value)
+            val attributed=android.text.SpannableStringBuilder()
+            data class Span(val start: Int,val end: Int,val run: PdfRichFreeText.Run,val face: Face)
+            val spans=source.map { run ->
+                val start=attributed.length
+                if(!graphemes.isBoundary(start)) fail("FreeText style divides a grapheme cluster")
+                PdfRichFreeText.width(run)
+                val f=face(run.style)
+                attributed.append(run.text)
+                val end=attributed.length
+                attributed.setSpan(ExactSpan(f,run.style),start,end,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                Span(start,end,run,f)
             }
-            val color=style.color.let { c ->
-                fun channel(i: Int)=(c[if(c.size==1) 0 else i]*255f+0.5f).toInt().coerceIn(0,255)
-                Color.rgb(channel(0),channel(1),channel(2))
-            }
-            val paint=TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-                textSize=style.size*SCALE
-                this.color=color
-                typeface=Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build()
+            val base=TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
+                textSize=paragraph.size*SCALE
+                typeface=spans.first().face.typeface
             }
             val rtl=TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(value,0,value.length)
             val dir=if(rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
-            val layout=StaticLayout.Builder.obtain(value,0,value.length,paint,(width*SCALE).toInt())
+            val layout=StaticLayout.Builder.obtain(attributed,0,attributed.length,base,(width*SCALE).toInt())
                 .setTextDirection(dir).setIncludePad(false)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
             if(layout.lineCount !in 1..512 || result.size+layout.lineCount>512)
                 fail("Contextual FreeText line budget exceeded")
             for(i in 0 until layout.lineCount) {
-                val text=value.substring(layout.getLineStart(i),layout.getLineEnd(i))
+                val from=layout.getLineStart(i);val to=layout.getLineEnd(i)
+                if(!graphemes.isBoundary(from) || !graphemes.isBoundary(to)) fail("FreeText wrap divides a grapheme")
+                val text=attributed.subSequence(from,to)
                 if(text.isBlank()) fail("Unsupported blank wrapped shaping line")
-                PdfRichFreeText.width(PdfRichFreeText.Run(text,style))
-                val glyphs=mutableListOf<Glyph>()
-                var left=0f;var right=0f
-                var top=minOf(0f,paint.fontMetrics.ascent)
-                var bottom=maxOf(0f,paint.fontMetrics.descent)
+                val pieces=spans.mapNotNull { sp ->
+                    val lo=maxOf(from,sp.start);val hi=minOf(to,sp.end)
+                    if(hi<=lo) null else sp.run.copy(text=value.substring(lo,hi))
+                }
+                pieces.forEach { PdfRichFreeText.width(it) }
+                val segments=mutableListOf<Segment>()
+                val covered=BooleanArray(to-from)
+                var glyphCount=0
+                var left=if(rtl) -layout.getLineWidth(i) else 0f
+                var right=if(rtl) 0f else layout.getLineWidth(i)
+                var top=0f;var bottom=0f
                 val bounds=RectF()
-                TextShaper.shapeText(text,0,text.length,dir,paint) { _,_,shaped,_ ->
+                TextShaper.shapeText(text,0,text.length,dir,base) { start,count,shaped,paint ->
+                    if(start<0 || count<=0 || count>text.length-start) fail("Invalid shaped source range")
+                    val absolute=from+start
+                    val sp=spans.firstOrNull { absolute>=it.start && absolute+count<=it.end }
+                        ?: fail("Shaped run crosses saved style boundary")
+                    for(k in start until start+count) {
+                        if(covered[k]) fail("Duplicate shaped source range")
+                        covered[k]=true
+                    }
+                    val font=sp.face.font
+                    val stable=TextPaint(paint)
                     val advance=shaped.advance
-                    if(!advance.isFinite() || advance<0f) fail("Invalid shaped advance")
-                    left=minOf(left,if(rtl) -layout.getLineWidth(i) else 0f)
-                    right=maxOf(right,if(rtl) 0f else layout.getLineWidth(i))
-                    for(j in 0 until shaped.glyphCount()) {
+                    val x0=shaped.offsetX
+                    val x1=x0+advance
+                    if(!advance.isFinite() || advance<0f || !x0.isFinite() || !x1.isFinite() ||
+                        stable.isFakeBoldText || stable.textSkewX!=0f ||
+                        kotlin.math.abs(stable.textSize-sp.run.style.size*SCALE)>.01f)
+                        fail("Invalid or synthetic shaped font metrics")
+                    left=minOf(left,x0);right=maxOf(right,x1)
+                    top=minOf(top,stable.fontMetrics.ascent);bottom=maxOf(bottom,stable.fontMetrics.descent)
+                    if(sp.run.style.underline) bottom=maxOf(bottom,stable.textSize*.15f)
+                    if(sp.run.style.strike) top=minOf(top,-stable.textSize*.35f)
+                    val n=shaped.glyphCount()
+                    if(n<0 || n>16384-glyphCount) fail("Contextual glyph budget exceeded")
+                    glyphCount+=n
+                    val ids=IntArray(n);val positions=FloatArray(n*2)
+                    for(j in 0 until n) {
                         val actual=shaped.getFont(j)
                         val id=shaped.getGlyphId(j)
                         val x=shaped.getGlyphX(j);val y=shaped.getGlyphY(j)
                         if(actual.sourceIdentifier!=font.sourceIdentifier || actual.ttcIndex!=font.ttcIndex ||
-                            id==0 || !x.isFinite() || !y.isFinite() || glyphs.size>=16384)
+                            actual.style!=font.style || id==0 || !x.isFinite() || !y.isFinite())
                             fail("Missing embedded contextual glyph or substituted font")
-                        font.getGlyphBounds(id,paint,bounds)
+                        font.getGlyphBounds(id,stable,bounds)
                         if(!listOf(bounds.left,bounds.right,bounds.top,bounds.bottom).all { it.isFinite() })
                             fail("Invalid shaped glyph bounds")
                         if(!bounds.isEmpty) {
                             left=minOf(left,x+bounds.left);right=maxOf(right,x+bounds.right)
                             top=minOf(top,y+bounds.top);bottom=maxOf(bottom,y+bounds.bottom)
                         }
-                        glyphs.add(Glyph(id,x,y))
+                        ids[j]=id;positions[2*j]=x;positions[2*j+1]=y
                     }
+                    segments.add(Segment(font,stable,ids,positions,x0,x1,sp.run.style))
                 }
-                if(glyphs.isEmpty()) fail("Empty contextual glyph result")
-                if(style.underline) bottom=maxOf(bottom,style.size*SCALE*.15f)
-                if(style.strike) top=minOf(top,-style.size*SCALE*.35f)
+                if(glyphCount==0 || covered.any { !it } ||
+                    !listOf(left,right,top,bottom).all { it.isFinite() && kotlin.math.abs(it)<32768f })
+                    fail("Incomplete or unbounded contextual glyph result")
                 val x0=floor(left-3f).toInt();val y0=floor(top-3f).toInt()
                 val w=ceil(right+3f).toInt()-x0;val h=ceil(bottom+3f).toInt()-y0
                 val count=w.toLong()*h
                 val natural=h/SCALE
-                val lineHeight=style.lineHeight?.points(style.size) ?: natural
+                val lineHeight=paragraph.lineHeight?.points(paragraph.size) ?: natural
                 if(w !in 1..8192 || h !in 1..8192 || count>2_000_000 || count>MAX_PIXELS-pixels ||
                     w/SCALE>width || !lineHeight.isFinite() || lineHeight<natural || lineHeight>720f)
                     fail("Contextual FreeText ink or line spacing exceeds the visible box")
                 pixels+=count;usedHeight+=lineHeight
-                val positions=FloatArray(glyphs.size*2)
-                glyphs.forEachIndexed { index,glyph -> positions[index*2]=glyph.x;positions[index*2+1]=glyph.y }
-                result.add(Line(text,actualStyle,font,paint,glyphs.map { it.id }.toIntArray(),positions,x0,y0,w,h,lineHeight))
+                result.add(Line(pieces,paragraph,segments,x0,y0,w,h,lineHeight))
             }
             if(usedHeight>height || result.size>512) fail("Contextual FreeText exceeds visible height")
         }

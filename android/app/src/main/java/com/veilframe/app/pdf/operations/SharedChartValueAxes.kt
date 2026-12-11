@@ -17,6 +17,27 @@ internal object SharedChartValueAxes {
             require(unit.isFinite() && unit>0 && low.isFinite() && high.isFinite() &&
                 high>low && (high-low).isFinite() && supportedFormat(axis.numberFormat))
             axis.logBase?.let { require(it.isFinite() && it in 2.0..1000.0) }
+            // Validate the exact saved tick grid even if a caller only uses
+            // this scale to position marks.
+            if(axis.majorUnit!=null) ticks()
+        }
+        fun ticks(): List<Float> {
+            val step=axis.majorUnit ?: return (0..4).map { it/4f }
+            require(axis.logBase==null && step.isFinite() && step>0 &&
+                axis.minimum!=null && axis.maximum!=null) { "Major unit requires explicit linear bounds" }
+            val min=java.math.BigDecimal.valueOf(axis.minimum)
+            val max=java.math.BigDecimal.valueOf(axis.maximum)
+            val increment=java.math.BigDecimal.valueOf(step)
+            val range=max.subtract(min)
+            require(range.signum()>0)
+            val count=range.divideToIntegralValue(increment)
+            require(count>=java.math.BigDecimal.ONE && count<=java.math.BigDecimal(9)) {
+                "Major-unit chart tick count exceeds visible budget"
+            }
+            return (0..count.intValueExact()).map { i ->
+                val ratio=increment.multiply(java.math.BigDecimal(i)).divide(range,java.math.MathContext.DECIMAL128).toFloat()
+                if(axis.reversed) 1f-ratio else ratio
+            }.sorted()
         }
         fun fraction(value: Double): Float {
             val coordinate=if(axis.logBase!=null) {

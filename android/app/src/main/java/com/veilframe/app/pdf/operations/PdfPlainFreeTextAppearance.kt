@@ -205,14 +205,17 @@ internal object PdfPlainFreeTextAppearance {
                 matches.singleOrNull()
             }
         } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
+        val simpleScripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
+            Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
+            Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
         val contextual=logicalLines.any { line -> line.runs.any { it.style.font is PDType0Font } } &&
-            needsOfficeShaping(normalized) && normalized.codePoints().anyMatch { cp ->
-                val type=Character.getType(cp)
-                Character.UnicodeScript.of(cp) !in setOf(Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
-                    Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.LATIN,
-                    Character.UnicodeScript.GREEK,Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.COMMON) ||
-                    type in setOf(Character.NON_SPACING_MARK.toInt(),Character.COMBINING_SPACING_MARK.toInt(),
-                        Character.ENCLOSING_MARK.toInt())
+            normalized.codePoints().anyMatch { cp ->
+                cp!=10 && (Character.UnicodeScript.of(cp) !in simpleScripts ||
+                    Character.getType(cp) in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
+                        Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
+                        Character.SURROGATE.toInt(),Character.CONTROL.toInt()) ||
+                    Character.getDirectionality(cp) in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                        Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER))
             }
         val shaped=if(contextual) {
             if(android.os.Build.VERSION.SDK_INT<31) fail("Contextual embedded FreeText requires Android 12 or newer")

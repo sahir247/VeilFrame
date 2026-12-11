@@ -394,4 +394,19 @@ class PptxChartCacheTest {
         assertTrue(scale.tick(1f).endsWith("%"))
         assertEquals(312,scale.tick(1f).length)
     }
+
+    @Test fun explicitMajorUnitsPreserveNonDivisibleAndReversedTickGrids() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,numberFormat="0",majorUnit=3.0)
+        val chart=XlsxCachedChart("Ticks","line",listOf("A","B"),listOf(
+            XlsxCachedChart.Series("S",listOf(1.0,8.0),valueAxisId="2")),valueAxes=listOf(axis))
+        val scale=SharedChartValueAxes.build(chart).getValue("2")
+        assertEquals(listOf(0f,.3f,.6f,.9f),scale.ticks())
+        assertEquals(listOf("0","3","6","9"),scale.ticks().map(scale::tick))
+        val reversed=SharedChartValueAxes.build(chart.copy(valueAxes=listOf(axis.copy(reversed=true)))).getValue("2")
+        assertEquals(listOf("9","6","3","0"),reversed.ticks().map(reversed::tick))
+        for(bad in listOf(axis.copy(majorUnit=0.0),axis.copy(majorUnit=.1),axis.copy(minimum=null),
+            axis.copy(minimum=1.0,logBase=10.0))) assertThrows(IllegalArgumentException::class.java) {
+            SharedChartValueAxes.build(chart.copy(valueAxes=listOf(bad)))
+        }
+    }
 }

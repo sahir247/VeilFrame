@@ -110,24 +110,29 @@ internal object XlsxAnchoredChartRenderer {
             val h=p.height-42f
             require(w > 0f && h > 0f)
             stroke(0xD8DDE2); stream.setLineWidth(0.35f)
-            for (tick in 0..4) {
-                val ratio=tick/4f; val y=y0+ratio*h
+            fun axisLabel(value: String,x: Float,width: Float,baseline: Float) {
+                if(label!=null) label(value,x,baseline,6f,width)
+                else {
+                    require(font.getStringWidth(value)*6f/1000f<=width) { "Saved axis label exceeds chart frame" }
+                    color(0x222222);stream.beginText();stream.setFont(font,6f)
+                    stream.newLineAtOffset(x,baseline);stream.showText(value);stream.endText()
+                }
+            }
+            val primaryTicks=primary?.ticks() ?: xy?.second?.ticks() ?: (0..4).map { it/4f }
+            for(ratio in primaryTicks) {
+                val y=y0+ratio*h
                 line(x0,y,x0+w,y)
-                if(primary!=null || xy!=null) {
-                    fun axisLabel(value: String,x: Float,width: Float,baseline: Float=y-2f) {
-                        if(label!=null) label(value,x,baseline,6f,width)
-                        else {
-                            require(font.getStringWidth(value)*6f/1000f<=width) { "Saved axis label exceeds chart frame" }
-                            color(0x222222);stream.beginText();stream.setFont(font,6f)
-                            stream.newLineAtOffset(x,baseline);stream.showText(value);stream.endText()
-                        }
-                    }
-                    axisLabel(primary?.tick(ratio) ?: requireNotNull(xy).second.label(ratio),p.left+2f,36f)
-                    secondary?.let { axisLabel(it.tick(ratio),x0+w+3f,35f) }
-                    if(xy!=null && tick in setOf(0,4)) {
-                        val x=if(tick==0) x0 else maxOf(x0,x0+w-36f)
-                        axisLabel(xy.first.label(ratio),x,36f,y0-9f)
-                    }
+                if(primary!=null || xy!=null)
+                    axisLabel(primary?.tick(ratio) ?: requireNotNull(xy).second.label(ratio),p.left+2f,36f,y-2f)
+            }
+            secondary?.let { axis -> for(ratio in axis.ticks())
+                axisLabel(axis.tick(ratio),x0+w+3f,35f,y0+ratio*h-2f) }
+            if(xy!=null) {
+                val ticks=if(chart.scatterAxes?.x?.majorUnit!=null) xy.first.ticks() else listOf(0f,1f)
+                val labelW=minOf(36f,w/ticks.size)
+                for(ratio in ticks) {
+                    val x=(x0+ratio*w-labelW/2).coerceIn(p.left,p.left+p.width-labelW)
+                    axisLabel(xy.first.label(ratio),x,labelW,y0-9f)
                 }
             }
             if(dates!=null) {

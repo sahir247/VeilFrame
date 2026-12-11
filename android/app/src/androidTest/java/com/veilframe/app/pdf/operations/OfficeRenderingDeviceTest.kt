@@ -1191,4 +1191,41 @@ class OfficeRenderingDeviceTest {
         }
     }
 
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualRichRunsUseExactFontsAndIndependentColors() {
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            fun load(name: String)=context.assets.open("fonts/ocr/"+name+".ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val hindi=load("NotoSansDevanagari-Regular")
+            val bengali=load("NotoSansBengali-Regular")
+            val red=PdfRichFreeText.Style(hindi,20f,listOf(1f,0f,0f),0)
+            val blue=PdfRichFreeText.Style(bengali,16f,listOf(0f,0f,1f),0,underline=true)
+            val runs=listOf(PdfRichFreeText.Run("हिन्दी ",red),PdfRichFreeText.Run("বাংলা",blue))
+            val prepared=PdfContextualFreeText.prepare(listOf(PdfRichFreeText.Line(runs,0)),red,240f,80f)
+            assertEquals(1,prepared.size)
+            assertEquals(runs,prepared.single().runs)
+            val appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(250f,90f)
+            }
+            com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(appearance,true).use {
+                prepared.single().draw(doc,it,4f,85f)
+            }
+            val name=appearance.resources.xObjectNames.single()
+            val image=(appearance.resources.getXObject(name) as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject).image
+            try {
+                var r=0;var b=0
+                for(y in 0 until image.height) for(x in 0 until image.width) {
+                    val pixel=image.getPixel(x,y)
+                    if(Color.alpha(pixel)>100 && Color.red(pixel)>180 && Color.blue(pixel)<60) r++
+                    if(Color.alpha(pixel)>100 && Color.blue(pixel)>180 && Color.red(pixel)<60) b++
+                }
+                assertTrue(r>10 && b>10)
+            } finally { image.recycle() }
+        }
+    }
 }
