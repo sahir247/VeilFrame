@@ -30,4 +30,21 @@ class MarkdownSaveIntegrityTest {
             assertEquals(0L,target.length())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun strictReadRejectsMalformedOversizedAndStalledSources() {
+        assertEquals("",MarkdownTextInput.read(byteArrayOf().inputStream()) {})
+        assertEquals("বাংলা 😀",MarkdownTextInput.read("বাংলা 😀".toByteArray().inputStream()) {})
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            MarkdownTextInput.read(byteArrayOf(0xc0.toByte(),0x80.toByte()).inputStream()) {}
+        }
+        assertThrows(java.io.IOException::class.java) {
+            MarkdownTextInput.read(ByteArray(MarkdownTextInput.MAX_BYTES+1).inputStream()) {}
+        }
+        assertThrows(java.io.IOException::class.java) {
+            MarkdownTextInput.read(object: java.io.InputStream() {
+                override fun read()=0
+                override fun read(b: ByteArray,off: Int,len: Int)=0
+            }) {}
+        }
+    }
 }

@@ -29,3 +29,26 @@ internal object MarkdownAtomicSave {
         } finally { staged.delete() }
     }
 }
+
+/** Strict bounded read: replacement characters must never silently become
+ * the editable source of an invalid UTF-8 document. */
+internal object MarkdownTextInput {
+    const val MAX_BYTES=8*1024*1024
+    fun read(input: java.io.InputStream,checkpoint: ()->Unit): String {
+        val output=java.io.ByteArrayOutputStream()
+        val buffer=ByteArray(64*1024)
+        while(true) {
+            checkpoint()
+            val n=input.read(buffer)
+            if(n<0) break
+            if(n==0) throw java.io.IOException("Markdown input made no progress")
+            if(n>MAX_BYTES-output.size()) throw java.io.IOException("Markdown exceeds 8 MiB input limit")
+            output.write(buffer,0,n)
+        }
+        checkpoint()
+        return Charsets.UTF_8.newDecoder()
+            .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+            .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            .decode(java.nio.ByteBuffer.wrap(output.toByteArray())).toString()
+    }
+}

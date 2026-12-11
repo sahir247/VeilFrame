@@ -85,17 +85,25 @@ class MainActivityLaunchers(private val activity: MainActivity) {
             markdownTransferActive=true
             activity.lifecycleScope.launch {
                 try {
-                    val success=withContext(Dispatchers.IO) {
-                        activity.safStorageManager.copyBytesToUriVerified(
-                            pending.content.toByteArray(Charsets.UTF_8),destUri,allowEmpty=true)
+                    val name=withContext(Dispatchers.IO) {
+                        if(activity.safStorageManager.copyBytesToUriVerified(
+                            pending.content.toByteArray(Charsets.UTF_8),destUri,allowEmpty=true)) {
+                            activity.safStorageManager.persistReadWritePermission(destUri)
+                            activity.safStorageManager.getDisplayName(destUri)
+                        } else null
                     }
-                    if(success) {
-                        val name=DocumentFile.fromSingleUri(activity,destUri)?.name ?: "Document.md"
+                    if(name!=null) {
                         activity.markdownViewerController.onDocumentSavedAs(destUri,name,pending.generation,pending.content)
                     } else Toast.makeText(activity,"Save As could not be verified",Toast.LENGTH_LONG).show()
-                } finally { markdownTransferActive=false }
+                } finally {
+                    markdownTransferActive=false
+                    activity.markdownViewerController.finishSaveAs(pending.generation)
+                }
             }
-        } else if(destUri!=null) Toast.makeText(activity,"Original document unavailable; save again",Toast.LENGTH_LONG).show()
+        } else {
+            if(pending!=null) activity.markdownViewerController.finishSaveAs(pending.generation)
+            if(destUri!=null) Toast.makeText(activity,"Original document unavailable; save again",Toast.LENGTH_LONG).show()
+        }
     }
 
     // Generic artifact picker owns the exact source selected before launch.
@@ -621,10 +629,16 @@ class MainActivityLaunchers(private val activity: MainActivity) {
             Toast.makeText(activity,"Another Markdown save is pending",Toast.LENGTH_SHORT).show()
             return
         }
-        pendingMarkdownSaveContent=PendingMarkdown(content,activity.markdownViewerController.saveGeneration)
+        val generation=activity.markdownViewerController.saveGeneration
+        if(!activity.markdownViewerController.beginSaveAs(generation,content)) {
+            Toast.makeText(activity,"Document changed or a save is already active",Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingMarkdownSaveContent=PendingMarkdown(content,generation)
         try { markdownSaveAsLauncher.launch(suggestedName) }
         catch (_: Exception) {
             pendingMarkdownSaveContent=null
+            activity.markdownViewerController.finishSaveAs(generation)
             Toast.makeText(activity,"Cannot open Markdown save picker",Toast.LENGTH_LONG).show()
         }
     }

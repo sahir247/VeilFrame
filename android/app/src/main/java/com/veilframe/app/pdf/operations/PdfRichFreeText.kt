@@ -277,7 +277,7 @@ internal object PdfRichFreeText {
                 // to execute XFA forms or relax the admitted CSS/markup subset.
                 if(e===root && a.namespaceURI==XFA) {
                     when(a.localName) {
-                        "spec" -> if(a.nodeValue !in setOf("2.0","2.2","2.4","2.7","2.8","3.0","3.1","3.3"))
+                        "spec" -> if(!a.nodeValue.matches(Regex("[23](\\.[0-9]{1,4}){1,3}")))
                             fail("Unsupported rich text spec version")
                         "APIVersion" -> if(a.nodeValue.length !in 1..128 ||
                             a.nodeValue.any { it.isISOControl() }) fail("Invalid rich text producer version")

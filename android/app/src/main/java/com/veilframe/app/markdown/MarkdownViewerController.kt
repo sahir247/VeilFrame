@@ -69,9 +69,28 @@ class MarkdownViewerController(
     val saveGeneration: Long get() = documentEpoch.current
     private var documentReady = false
     private var directSaveActive = false
+    private var pendingSaveAsGeneration: Long?=null
+
+    private fun saving(): Boolean=directSaveActive || pendingSaveAsGeneration!=null
+
+    fun beginSaveAs(generation: Long,content: String): Boolean {
+        if(saving() || !isCurrentSave(generation,content)) return false
+        pendingSaveAsGeneration=generation
+        return true
+    }
+
+    fun finishSaveAs(generation: Long) {
+        if(pendingSaveAsGeneration==generation) pendingSaveAsGeneration=null
+    }
 
     private fun beginDocument(ready: Boolean): Long {
         documentReady=ready
+        // Programmatic editor updates cannot dirty the new document.
+        state.isEditMode=false
+        if(!ready) {
+            state.rawMarkdown=""
+            binding.etMarkdownSource.setText("")
+        }
         return documentEpoch.advance()
     }
 
@@ -334,6 +353,10 @@ class MarkdownViewerController(
     }
 
     fun switchToWriteMode() {
+        if(!documentReady) {
+            Toast.makeText(activity,"Open a readable document first",Toast.LENGTH_SHORT).show()
+            return
+        }
         state.isEditMode = true
         binding.wvMarkdown.visibility = View.GONE
         binding.layoutMarkdownEditor.visibility = View.VISIBLE
@@ -360,7 +383,7 @@ class MarkdownViewerController(
     }
 
     fun saveCurrentDocument(onSaved: ()->Unit = {}) {
-        if(!documentReady || directSaveActive) {
+        if(!documentReady || saving()) {
             Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
             return
         }
@@ -405,7 +428,7 @@ class MarkdownViewerController(
     }
 
     fun saveAsDocument() {
-        if(!documentReady || directSaveActive) {
+        if(!documentReady || saving()) {
             Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
             return
         }
@@ -502,7 +525,8 @@ class MarkdownViewerController(
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
                 activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
+                    val cc=kotlinx.coroutines.currentCoroutineContext()
+                    MarkdownTextInput.read(stream) { cc.ensureActive() }
                 } ?: throw java.io.IOException("Provider returned no input stream")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -542,7 +566,8 @@ class MarkdownViewerController(
 
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
-                file.readText(Charsets.UTF_8)
+                val cc=kotlinx.coroutines.currentCoroutineContext()
+                file.inputStream().use { MarkdownTextInput.read(it) { cc.ensureActive() } }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -663,13 +688,26 @@ class MarkdownViewerController(
     }
 
     override fun reload() {
-        loadMarkdown(state.rawMarkdown, state.documentUri, getDocumentKey())
+        if(documentReady) {
+            loadMarkdown(state.rawMarkdown,state.documentUri,getDocumentKey())
+        } else {
+            val file=state.documentFile
+            val uri=state.documentUri
+            when {
+                file!=null -> openDocument(file)
+                uri!=null -> openDocument(uri,state.documentTitle)
+                else -> Toast.makeText(activity,"No document to reopen",Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun clear() {
         beginDocument(false)
         stopWatchdog()
         state.lifecycleState = ViewerLifecycleState.IDLE
+        state.documentUri=null
+        state.documentFile=null
+        state.isModified=false
         state.rawMarkdown = ""
         state.tableOfContents = emptyList()
         binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.render('', '') : null;", null)
