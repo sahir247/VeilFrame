@@ -1174,7 +1174,7 @@ class OfficeRenderingDeviceTest {
                 val input=java.io.ByteArrayInputStream(logical.bytes)
                 val recovered=buildString { while(input.available()>0) append(savedFont.toUnicode(savedFont.readCode(input))) }
                 assertEquals(text,recovered)
-                assertEquals(1,PdfFlattener.flattenPageAnnotations(doc,page))
+                assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
                 java.io.ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
             }
             PDDocument.load(output).use { doc ->
