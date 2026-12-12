@@ -1166,6 +1166,48 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun missingContextualMultilineWidgetAppearanceFlattensWithEmbeddedShaping() {
+        PDFBoxResourceLoader.init(context)
+        val bytes=PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage();doc.addPage(page)
+            val font=context.assets.open("fonts/ocr/NotoSansBengali-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key("Custom"),font) }
+                defaultAppearance="/Custom 16 Tf 0 g"
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="contextual";isMultiline=true
+                cosObject.setString(key("V"),"বাংলা")
+            }
+            form.fields.add(field)
+            val widget=field.widgets.single()
+            widget.rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(30f,60f,220f,90f)
+            page.annotations.add(widget)
+            // Deliberately omit /P; the verified attachment determines ownership.
+            assertEquals(1,PdfFlattener().flattenForms(doc))
+            assertTrue(page.annotations.isEmpty())
+            assertTrue(form.fields.isEmpty())
+            java.io.ByteArrayOutputStream().also { doc.save(it) }.toByteArray()
+        }
+        PDDocument.load(bytes).use { doc ->
+            assertTrue(doc.getPage(0).annotations.isEmpty())
+            val bitmap=com.tom_roush.pdfbox.rendering.PDFRenderer(doc).renderImageWithDPI(0,144f)
+            try {
+                var dark=0
+                for(y in bitmap.height-300 until bitmap.height-120)
+                    for(x in 60 until 500) if(Color.red(bitmap.getPixel(x,y))<80) dark++
+                assertTrue("No flattened contextual widget ink",dark>10)
+            } finally { bitmap.recycle() }
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualCmykAppearanceRetainsFourComponentsAndSoftMask() {
         PDFBoxResourceLoader.init(context)
         PDDocument().use { doc ->

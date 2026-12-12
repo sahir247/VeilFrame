@@ -263,7 +263,30 @@ class PdfFlattener {
                     widget.normalAppearanceStream == null
             }
         }
-        if (refresh.isNotEmpty()) form.refreshAppearances(refresh)
+        // PDFBox's ordinary refresh does not guarantee contextual-script
+        // glyph placement. Build bounded multiline widget appearances via
+        // the same author-font pipeline as FreeText instead of substituting.
+        val ordinary=mutableListOf<com.tom_roush.pdfbox.pdmodel.interactive.form.PDField>()
+        val generated=mutableListOf<Pair<com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget,
+            com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream>>()
+        for(field in refresh) {
+            if(field !is com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField ||
+                !PdfPlainFreeTextAppearance.requiresContextual(field.valueAsString)) {
+                ordinary.add(field)
+                continue
+            }
+            for(widget in field.widgets) {
+                if(widget.cosObject !in attached || widget.isHidden || widget.isInvisible ||
+                    !form.needAppearances && widget.normalAppearanceStream!=null) continue
+                generated.add(widget to contextualWidget(document,field,widget))
+            }
+        }
+        if (ordinary.isNotEmpty()) form.refreshAppearances(ordinary)
+        for((widget,appearance) in generated) {
+            widget.appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
+                setNormalAppearance(appearance)
+            }
+        }
         for (field in visibleFields) {
             for (widget in field.widgets) {
                 if (widget.cosObject !in attached || widget.isHidden || widget.isInvisible) continue
@@ -272,10 +295,73 @@ class PdfFlattener {
                 PdfAnnotationAppearance.placement(widget.rectangle,appearance)
             }
         }
+        // Populate omitted /P from the verified annotation inventory so the
+        // pinned flatten implementation does not have to infer page ownership.
+        for(field in visibleFields) for(widget in field.widgets) {
+            if(widget.page==null) attachedPages[widget.cosObject]?.let { widget.page=it }
+        }
         form.setNeedAppearances(false)
         form.flatten()
+        if(document.pages.any { page -> page.annotations.any { it.subtype=="Widget" } })
+            throw IOException("Form flattening left page widgets")
         if (form.fields.isNotEmpty()) throw IOException("Some form fields could not be flattened")
         return fields.size
+    }
+
+    /** Bounded contextual multiline widgets with no border or alternate
+     * appearance state. Preserve saved appearances outside refresh scope. */
+    private fun contextualWidget(document: PDDocument,
+        field: com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField,
+        widget: com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget):
+        com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream {
+        fun key(s: String)=COSName.getPDFName(s)
+        fun refuse(): Nothing=throw IOException("Unsupported contextual widget: ${field.fullyQualifiedName}")
+        // Multiline, ordinary text; field interaction flags alone do not
+        // affect visible ink. Never regenerate passwords, comb or rich text.
+        val admittedFlags=7 or (1 shl 12) or (1 shl 22) or (1 shl 23)
+        if(!field.isMultiline || field.fieldFlags and admittedFlags.inv()!=0 ||
+            field.cosObject.containsKey(key("RV")) || field.cosObject.containsKey(key("DS"))) refuse()
+        if(widget.cosObject.containsKey(key("AS")) || widget.cosObject.containsKey(key("BE"))) refuse()
+        val mkRaw=widget.cosObject.getDictionaryObject(key("MK"))
+        val mk=mkRaw as? com.tom_roush.pdfbox.cos.COSDictionary
+        if(mkRaw!=null && mk==null) refuse()
+        if(mk!=null && (mk.keySet().any { it.name !in setOf("BG","BC","R") } || mk.getInt(key("R"),0)!=0)) refuse()
+        val bc=mk?.getDictionaryObject(key("BC"))
+        if(bc!=null && (bc !is com.tom_roush.pdfbox.cos.COSArray || bc.size()!=0)) refuse()
+        val bg=mk?.getDictionaryObject(key("BG"))
+        if(bg!=null && bg !is com.tom_roush.pdfbox.cos.COSArray) refuse()
+        val bsRaw=widget.cosObject.getDictionaryObject(key("BS"))
+        if(bsRaw!=null) {
+            val bs=bsRaw as? com.tom_roush.pdfbox.cos.COSDictionary ?: refuse()
+            val w=bs.getDictionaryObject(key("W")) as? com.tom_roush.pdfbox.cos.COSNumber ?: refuse()
+            if(w.floatValue()!=0f || bs.getNameAsString(key("S"),"S")!="S" ||
+                bs.keySet().any { it.name !in setOf("W","S","Type") }) refuse()
+        }
+        val border=widget.cosObject.getDictionaryObject(key("Border"))
+        if(border!=null) {
+            val a=border as? com.tom_roush.pdfbox.cos.COSArray ?: refuse()
+            if(a.size()!=3 || (0..2).any {
+                (a.getObject(it) as? com.tom_roush.pdfbox.cos.COSNumber)?.floatValue()!=0f
+            }) refuse()
+        }
+        val da=field.defaultAppearance ?: refuse()
+        val d=com.tom_roush.pdfbox.cos.COSDictionary().apply {
+            setName(key("Type"),"Annot");setName(key("Subtype"),"FreeText")
+            setString(key("DA"),da);setInt(key("Q"),field.q)
+            setItem(key("BS"),com.tom_roush.pdfbox.cos.COSDictionary().apply { setInt(key("W"),0) })
+            if(bg!=null) setItem(key("C"),bg)
+        }
+        val synthetic=PDAnnotation.createAnnotation(d).apply {
+            rectangle=widget.rectangle;contents=field.valueAsString
+        }
+        val result=PdfAnnotationAppearance.resolve(document,synthetic)
+        // An embedded font is mandatory for this generated path; verify
+        // that the contextual glyph image was actually created.
+        if(result.resources?.xObjectNames?.none { name ->
+            (result.resources.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject)
+                ?.cosObject?.getBoolean(key("VFShapedAnnotation"),false)==true
+        }!=false) refuse()
+        return result
     }
 
     /**

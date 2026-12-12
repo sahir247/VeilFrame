@@ -84,6 +84,18 @@ internal object PdfPlainFreeTextAppearance {
         }
     }
 
+    private val simpleScripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
+        Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
+    internal fun requiresContextual(value: String): Boolean = value.codePoints().anyMatch { cp ->
+        cp!=10 && cp!=13 && (Character.UnicodeScript.of(cp) !in simpleScripts ||
+            Character.getType(cp) in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
+                Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
+                Character.SURROGATE.toInt(),Character.CONTROL.toInt()) ||
+            Character.getDirectionality(cp) in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+                Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER))
+    }
+
     fun generate(document: PDDocument,annotation: PDAnnotation) {
         val d=annotation.cosObject
         val text=annotation.contents ?: fail("Missing FreeText contents")
@@ -205,21 +217,11 @@ internal object PdfPlainFreeTextAppearance {
                 matches.singleOrNull()
             }
         } else normalized.split('\n').map { PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(it,default)),align) }
-        val simpleScripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
-            Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
-            Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
         if(logicalLines.size>512) fail("FreeText paragraph budget exceeded")
         val contextualIndices=logicalLines.indices.filter { index ->
             val line=logicalLines[index]
             line.runs.any { it.style.font is PDType0Font } &&
-            line.runs.joinToString("") { it.text }.codePoints().anyMatch { cp ->
-                cp!=10 && (Character.UnicodeScript.of(cp) !in simpleScripts ||
-                    Character.getType(cp) in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
-                        Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
-                        Character.SURROGATE.toInt(),Character.CONTROL.toInt()) ||
-                    Character.getDirectionality(cp) in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
-                        Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER))
-            }
+                requiresContextual(line.runs.joinToString("") { it.text })
         }
         val shaped=if(contextualIndices.isNotEmpty()) {
             if(android.os.Build.VERSION.SDK_INT<31) fail("Contextual embedded FreeText requires Android 12 or newer")
