@@ -1131,6 +1131,25 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualFreeTextRejectsUnboundedSourceBeforeOpeningFonts() {
+        PDFBoxResourceLoader.init(context)
+        val style=PdfRichFreeText.Style(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,
+            12f,listOf(0f),0)
+        val blank=PdfRichFreeText.Line(emptyList(),0,style)
+        val oversized=PdfRichFreeText.Line(listOf(PdfRichFreeText.Run("x".repeat(8193),style)),0)
+        val manyRuns=PdfRichFreeText.Line(List(8193) { PdfRichFreeText.Run("",style) },0)
+        for((lines,reason) in listOf(
+            List(513) { blank } to "paragraph budget",
+            listOf(oversized) to "source character budget",
+            listOf(manyRuns) to "source run budget",
+            List(2) { blank } to "blank line exceeds")) {
+            val failure=runCatching { PdfContextualFreeText.prepare(lines,style,100f,20f) }.exceptionOrNull()
+            assertTrue(failure is java.io.IOException && failure.message.orEmpty().contains(reason))
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualEmbeddedFreeTextShapesAndFlattensWithoutSubstitution() {
         PDFBoxResourceLoader.init(context)
         for((fontName,text) in listOf("NotoSansDevanagari-Regular" to "हिन्दी",

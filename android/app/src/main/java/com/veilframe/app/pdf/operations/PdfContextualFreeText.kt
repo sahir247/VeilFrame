@@ -33,9 +33,14 @@ import kotlin.math.floor
 internal object PdfContextualFreeText {
     private const val SCALE=4f
     private const val MAX_FONT_BYTES=16*1024*1024
+    private const val MAX_TOTAL_FONT_BYTES=32*1024*1024
+    private const val MAX_LINES=512
+    private const val MAX_SOURCE_CHARS=8192
     private const val MAX_PIXELS=16_000_000L
     private fun fail(message: String): Nothing=throw IOException(message)
-    private fun readFont(font: PDType0Font): Font {
+    private fun readFont(font: PDType0Font, remainingBytes: Int): Pair<Font,Int> {
+        val limit=minOf(MAX_FONT_BYTES,remainingBytes)
+        if(limit<12) fail("Contextual FreeText aggregate font budget exhausted")
         if(!font.isEmbedded || font.isDamaged || font.isVertical)
             fail("Contextual FreeText requires an embedded horizontal font")
         val file=font.fontDescriptor?.fontFile2 ?: fail("Contextual FreeText requires embedded TrueType outlines")
@@ -45,14 +50,14 @@ internal object PdfContextualFreeText {
             while(true) {
                 val n=input.read(buffer)
                 if(n<0) break
-                if(n==0 || n>MAX_FONT_BYTES-out.size()) fail("Embedded shaping font exceeds byte budget")
+                if(n==0 || n>limit-out.size()) fail("Embedded shaping font exceeds byte budget")
                 out.write(buffer,0,n)
             }
             out.toByteArray()
         }
         validateSfnt(bytes)
         val buffer=ByteBuffer.allocateDirect(bytes.size).apply { put(bytes);flip() }
-        return try { Font.Builder(buffer).build() }
+        return try { Font.Builder(buffer).build() to bytes.size }
         catch(e: Exception) { throw IOException("Cannot open embedded shaping font",e) }
     }
 
@@ -149,6 +154,18 @@ internal object PdfContextualFreeText {
         width: Float,height: Float): List<Line> {
         if(!width.isFinite() || !height.isFinite() || width !in 4f..2048f || height !in 4f..2048f)
             fail("Contextual FreeText box exceeds shaping budget")
+        if(lines.size !in 1..MAX_LINES) fail("Contextual FreeText paragraph budget exceeded")
+        var sourceChars=0
+        var sourceRuns=0
+        for(line in lines) {
+            if(line.runs.size>MAX_SOURCE_CHARS-sourceRuns) fail("Contextual FreeText source run budget exceeded")
+            sourceRuns+=line.runs.size
+            for(run in line.runs) {
+                if(run.text.length>MAX_SOURCE_CHARS-sourceChars) fail("Contextual FreeText source character budget exceeded")
+                sourceChars+=run.text.length
+            }
+        }
+        var fontBytes=0
         val faces=java.util.IdentityHashMap<PDType0Font,Face>()
         fun face(style: PdfRichFreeText.Style): Face {
             if(style.color.size !in setOf(1,3) || style.color.any { !it.isFinite() || it !in 0f..1f })
@@ -156,7 +173,8 @@ internal object PdfContextualFreeText {
             val pdfFont=style.font as? PDType0Font ?: fail("Contextual FreeText needs author-embedded fonts")
             return faces[pdfFont] ?: run {
                 if(faces.size>=8) fail("Contextual FreeText font count exceeds budget")
-                val font=readFont(pdfFont)
+                val (font,bytes)=readFont(pdfFont,MAX_TOTAL_FONT_BYTES-fontBytes)
+                fontBytes+=bytes
                 Face(font,Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build())
                     .also { faces[pdfFont]=it }
             }
@@ -172,6 +190,8 @@ internal object PdfContextualFreeText {
             if(value.isBlank()) {
                 val h=paragraph.lineHeight?.points(paragraph.size) ?: paragraph.size*1.2f
                 if(!h.isFinite() || h<paragraph.size || h>720f) fail("Invalid contextual blank line height")
+                if(result.size>=MAX_LINES || h>height-usedHeight)
+                    fail("Contextual FreeText blank line exceeds visible box or line budget")
                 usedHeight+=h
                 result.add(Line(emptyList(),paragraph,emptyList(),0,0,0,0,h))
                 continue
@@ -202,7 +222,7 @@ internal object PdfContextualFreeText {
                 .setTextDirection(dir).setIncludePad(false)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
-            if(layout.lineCount !in 1..512 || result.size+layout.lineCount>512)
+            if(layout.lineCount !in 1..MAX_LINES || layout.lineCount>MAX_LINES-result.size)
                 fail("Contextual FreeText line budget exceeded")
             for(i in 0 until layout.lineCount) {
                 val from=layout.getLineStart(i);val to=layout.getLineEnd(i)
@@ -276,12 +296,13 @@ internal object PdfContextualFreeText {
                 if(w !in 1..8192 || h !in 1..8192 || count>2_000_000 || count>MAX_PIXELS-pixels ||
                     w/SCALE>width || !lineHeight.isFinite() || lineHeight<natural || lineHeight>720f)
                     fail("Contextual FreeText ink or line spacing exceeds the visible box")
+                if(lineHeight>height-usedHeight) fail("Contextual FreeText exceeds visible height")
                 pixels+=count;usedHeight+=lineHeight
                 result.add(Line(pieces,paragraph,segments,x0,y0,w,h,lineHeight))
             }
-            if(usedHeight>height || result.size>512) fail("Contextual FreeText exceeds visible height")
+            if(usedHeight>height || result.size>MAX_LINES) fail("Contextual FreeText exceeds visible height")
         }
-        if(usedHeight>height || result.size>512 || result.none { it.pixelsWide>0 })
+        if(usedHeight>height || result.size>MAX_LINES || result.none { it.pixelsWide>0 })
             fail("Contextual FreeText has no admitted visible text")
         return result
     }
