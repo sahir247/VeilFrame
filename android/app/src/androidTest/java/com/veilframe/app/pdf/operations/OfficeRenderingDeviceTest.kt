@@ -1166,6 +1166,41 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualFreeTextPreservesSeparateBase14ParagraphsInSourceOrder() {
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage()
+            doc.addPage(page)
+            val font=context.assets.open("fonts/ocr/NotoSansBengali-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val key=com.tom_roush.pdfbox.cos.COSName.getPDFName("Custom")
+            doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key,font) }
+            }
+            val d=com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                setName(com.tom_roush.pdfbox.cos.COSName.TYPE,"Annot")
+                setName(com.tom_roush.pdfbox.cos.COSName.SUBTYPE,"FreeText")
+                setString(com.tom_roush.pdfbox.cos.COSName.getPDFName("DA"),"/Custom 16 Tf 0 g")
+                setString(com.tom_roush.pdfbox.cos.COSName.getPDFName("RC"),
+                    """<body xmlns="http://www.w3.org/1999/xhtml"><p style="font-family:Helvetica">Before</p><p>বাংলা</p><p style="font-family:Helvetica">After</p></body>""")
+            }
+            val annotation=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation.createAnnotation(d)
+            annotation.rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(30f,60f,220f,120f)
+            annotation.contents="Before\nবাংলা\nAfter"
+            page.annotations.add(annotation)
+            val ap=PdfAnnotationAppearance.resolve(doc,annotation)
+            assertTrue(ap.resources.fontNames.any { ap.resources.getFont(it).name=="Helvetica" })
+            assertTrue(ap.resources.xObjectNames.iterator().hasNext())
+            assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
+            val extracted=com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc)
+            assertTrue(extracted.contains("Before") && extracted.contains("After"))
+            assertTrue(extracted.indexOf("Before")<extracted.indexOf("After"))
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualFreeTextRejectsUnboundedSourceBeforeOpeningFonts() {
         PDFBoxResourceLoader.init(context)
         val style=PdfRichFreeText.Style(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,

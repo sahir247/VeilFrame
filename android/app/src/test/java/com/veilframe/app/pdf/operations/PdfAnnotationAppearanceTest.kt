@@ -827,6 +827,33 @@ class PdfAnnotationAppearanceTest {
             assertEquals(1,PdfFlattener().flattenPageAnnotations(doc,page))
         }
     }
+    @Test fun orphanDuplicateAndMisdirectedWidgetsRefuseBeforeFlattening() {
+        PDDocument().use { doc ->
+            val a=PDPage();val b=PDPage();doc.addPage(a);doc.addPage(b)
+            val orphan=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget().apply {
+                rectangle=PDRectangle(10f,20f,80f,20f)
+            }
+            a.annotations.add(orphan)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenForms(doc) }
+            assertEquals(1,a.annotations.size)
+            a.annotations.clear()
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc)
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply { partialName="field" }
+            form.fields.add(field)
+            val widget=field.widgets.single()
+            widget.rectangle=PDRectangle(10f,20f,80f,20f)
+            widget.page=b
+            a.annotations.add(widget)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenForms(doc) }
+            widget.page=a
+            b.annotations.add(widget)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenForms(doc) }
+            assertEquals(1,form.fields.size)
+            assertFalse(a.hasContents());assertFalse(b.hasContents())
+        }
+    }
+
     @Test fun singularSavedWidgetAppearanceRefusesBeforeFlattening() {
         PDDocument().use { doc ->
             val page=PDPage();doc.addPage(page)

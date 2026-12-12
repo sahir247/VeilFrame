@@ -227,3 +227,10 @@ Extend native FreeText shaping to mixed embedded faces, colors, sizes and decora
 - Added XML/geometry regressions; source edits not yet CI- or device-verified. No gate weakening, OCR replacement, whole-finding promotion or independent reference parity claim.
 
 - A06: bounded contextual justification of soft-wrapped, single-direction Latin/Greek/Cyrillic/Arabic/Hebrew/Devanagari/Bengali paragraphs. Native shaping is per whole word, preserving intra-word glyph formation and exact author font checks; expand validated ordinary spaces, reverse visual word placement for RTL, retain original logical source (including wrap spaces), use start alignment for final lines, and verify the shifted ink envelope. Refuse mixed bidi, emergency intra-word breaks, decorated soft-wrap gaps, other script/whitespace combinations rather than approximate. New API31+ font and appearance regressions; still requires real device/reference validation. Mixed Base14 fonts, CMYK and complex widget synthesis remain open. SmartArt keeps original axis-local conflict tolerance for noncoincident evaluated bounds.
+
+
+## 2026-12-12 — phase 19 PDF paragraph and widget integrity
+
+- A06: render simple/Base14 and contextual author-embedded paragraphs in original order, sharing one contextual native font/pixel budget and combined line/height preflight; simple paragraphs retain vector ink. Same-line mixed Base14/contextual shaping remains unsupported. Added API31+ mixed-paragraph appearance regression.
+- A06: form widget preflight verifies unique page attachment and field ownership, rejects orphan widgets (including absent AcroForm), contradictory page reference and duplicate ownership, and bounds field/widget inventory. Preserve existing appearances; complex regeneration remains open. Added malformed-widget regressions before page mutation.
+- No whole-finding promotion; source/test changes require exact-head CI and device verification.

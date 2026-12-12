@@ -205,11 +205,33 @@ class PdfFlattener {
      * This renders the field values as regular text and removes the form interactivity.
      */
     internal fun flattenForms(document: PDDocument): Int {
-        val form = document.documentCatalog.acroForm ?: return 0
-        if (form.hasXFA()) throw IOException("XFA form flattening is not supported")
-        if (form.fields.isEmpty()) return 0
-        val fields = form.fieldTree.toList()
-        val attached = document.pages.flatMap { page -> page.annotations.map { it.cosObject } }.toSet()
+        val form = document.documentCatalog.acroForm
+        if (form?.hasXFA()==true) throw IOException("XFA form flattening is not supported")
+        val attachedPages=java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSDictionary,PDPage>()
+        for(page in document.pages) for(annotation in page.annotations) {
+            if(annotation.subtype!="Widget") continue
+            if(attachedPages.put(annotation.cosObject,page)!=null)
+                throw IOException("Form widget attached more than once")
+            if(attachedPages.size>10_000) throw IOException("Form widget count exceeds budget")
+        }
+        if(form==null || form.fields.isEmpty()) {
+            if(attachedPages.isNotEmpty()) throw IOException("Page contains widgets without an AcroForm owner")
+            return 0
+        }
+        val fields = form.fieldTree.take(10_001)
+        if(fields.size>10_000) throw IOException("Form field count exceeds budget")
+        val attached=attachedPages.keys
+        val owned=java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<com.tom_roush.pdfbox.cos.COSDictionary,Boolean>())
+        for(field in fields) for(widget in field.widgets) {
+            if(!owned.add(widget.cosObject)) throw IOException("Form widget has multiple field owners")
+            if(owned.size>10_000) throw IOException("Form widget ownership exceeds budget")
+            val actual=attachedPages[widget.cosObject] ?: continue
+            val declared=widget.page
+            if(declared!=null && declared.cosObject!==actual.cosObject)
+                throw IOException("Form widget page reference disagrees with page annotations")
+        }
+        if(attached.any { it !in owned }) throw IOException("Page contains an unowned form widget")
         // PDFBox flatten checks hidden/invisible, but a NoView widget may still
         // be painted. A print-only/NoView or conditional-visibility widget cannot
         // be represented faithfully as unconditional page content.

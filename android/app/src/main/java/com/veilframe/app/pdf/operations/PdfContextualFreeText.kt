@@ -87,7 +87,7 @@ internal object PdfContextualFreeText {
         val positions: FloatArray,val startX: Float,val endX: Float,val style: PdfRichFreeText.Style)
     internal class Line internal constructor(val runs: List<PdfRichFreeText.Run>,val style: PdfRichFreeText.Style,
         private val segments: List<Segment>,private val originX: Int,private val originY: Int,
-        val pixelsWide: Int,val pixelsHigh: Int,val advanceHeight: Float) {
+        val pixelsWide: Int,val pixelsHigh: Int,val advanceHeight: Float,val paragraphIndex: Int) {
         val width: Float get()=pixelsWide/SCALE
         fun draw(document: PDDocument,cs: PDAppearanceContentStream,x: Float,top: Float) {
             if(segments.isEmpty()) return
@@ -151,10 +151,12 @@ internal object PdfContextualFreeText {
     }
 
     fun prepare(lines: List<PdfRichFreeText.Line>,fallback: PdfRichFreeText.Style,
-        width: Float,height: Float): List<Line> {
+        width: Float,height: Float,paragraphIndices: List<Int> = lines.indices.toList()): List<Line> {
         if(!width.isFinite() || !height.isFinite() || width !in 4f..2048f || height !in 4f..2048f)
             fail("Contextual FreeText box exceeds shaping budget")
         if(lines.size !in 1..MAX_LINES) fail("Contextual FreeText paragraph budget exceeded")
+        if(paragraphIndices.size!=lines.size || paragraphIndices.any { it<0 } ||
+            paragraphIndices.distinct().size!=lines.size) fail("Invalid contextual paragraph mapping")
         var sourceChars=0
         var sourceRuns=0
         for(line in lines) {
@@ -182,7 +184,7 @@ internal object PdfContextualFreeText {
         val result=mutableListOf<Line>()
         var pixels=0L
         var usedHeight=0f
-        for(line in lines) {
+        for((index,line) in lines.withIndex()) {
             val source=line.runs.filter { it.text.isNotEmpty() }
             val value=source.joinToString("") { it.text }
             val paragraph=(line.paragraphStyle ?: source.firstOrNull()?.style ?: fallback).copy(align=line.align)
@@ -193,7 +195,7 @@ internal object PdfContextualFreeText {
                 if(result.size>=MAX_LINES || h>height-usedHeight)
                     fail("Contextual FreeText blank line exceeds visible box or line budget")
                 usedHeight+=h
-                result.add(Line(emptyList(),paragraph,emptyList(),0,0,0,0,h))
+                result.add(Line(emptyList(),paragraph,emptyList(),0,0,0,0,h,paragraphIndices[index]))
                 continue
             }
             // A formatting boundary inside a grapheme cannot be mapped to
@@ -376,7 +378,7 @@ internal object PdfContextualFreeText {
                 pixels+=count;usedHeight+=lineHeight
                 val lineStyle=if(line.align==3) paragraph.copy(align=
                     if(rtl && (!justified || chunks.size==1)) 2 else 0) else paragraph
-                result.add(Line(pieces,lineStyle,segments,x0,y0,w,h,lineHeight))
+                result.add(Line(pieces,lineStyle,segments,x0,y0,w,h,lineHeight,paragraphIndices[index]))
             }
             if(usedHeight>height || result.size>MAX_LINES) fail("Contextual FreeText exceeds visible height")
         }

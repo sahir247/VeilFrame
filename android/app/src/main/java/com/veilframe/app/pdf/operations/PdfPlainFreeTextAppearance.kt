@@ -208,8 +208,11 @@ internal object PdfPlainFreeTextAppearance {
         val simpleScripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
             Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,
             Character.UnicodeScript.KATAKANA,Character.UnicodeScript.HANGUL,Character.UnicodeScript.COMMON)
-        val contextual=logicalLines.any { line -> line.runs.any { it.style.font is PDType0Font } } &&
-            normalized.codePoints().anyMatch { cp ->
+        if(logicalLines.size>512) fail("FreeText paragraph budget exceeded")
+        val contextualIndices=logicalLines.indices.filter { index ->
+            val line=logicalLines[index]
+            line.runs.any { it.style.font is PDType0Font } &&
+            line.runs.joinToString("") { it.text }.codePoints().anyMatch { cp ->
                 cp!=10 && (Character.UnicodeScript.of(cp) !in simpleScripts ||
                     Character.getType(cp) in setOf(Character.FORMAT.toInt(),Character.NON_SPACING_MARK.toInt(),
                         Character.COMBINING_SPACING_MARK.toInt(),Character.ENCLOSING_MARK.toInt(),
@@ -217,13 +220,18 @@ internal object PdfPlainFreeTextAppearance {
                     Character.getDirectionality(cp) in setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT,
                         Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,Character.DIRECTIONALITY_ARABIC_NUMBER))
             }
-        val shaped=if(contextual) {
+        }
+        val shaped=if(contextualIndices.isNotEmpty()) {
             if(android.os.Build.VERSION.SDK_INT<31) fail("Contextual embedded FreeText requires Android 12 or newer")
-            PdfContextualFreeText.prepare(logicalLines,default,boxW-2*padding,boxH-2*padding)
-        } else null
-        val lines=if(shaped==null) PdfRichFreeText.wrap(logicalLines,boxW-2*padding) else emptyList()
-        data class Measured(val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
-        val measured=lines.map { line ->
+            PdfContextualFreeText.prepare(contextualIndices.map { logicalLines[it] },default,
+                boxW-2*padding,boxH-2*padding,contextualIndices)
+        } else emptyList()
+        val shapedByParagraph=shaped.groupBy { it.paragraphIndex }
+        val lines=logicalLines.indices.filter { it !in shapedByParagraph }.flatMap { index ->
+            PdfRichFreeText.wrap(listOf(logicalLines[index]),boxW-2*padding).map { index to it }
+        }
+        data class Measured(val paragraphIndex: Int,val line: PdfRichFreeText.Line,val widths: List<Float>,val ascent: Float,val descent: Float)
+        val measured=lines.map { (index,line) ->
             val widths=line.runs.map { run ->
                 PdfRichFreeText.width(run)
             }
@@ -240,7 +248,7 @@ internal object PdfPlainFreeTextAppearance {
                 if(!value.isFinite() || kotlin.math.abs(value)>10f) fail("Invalid FreeText font descent")
                 return maxOf(0.25f,value)*style.size
             }
-            Measured(line,widths,styles.maxOf(::ascent),styles.maxOf(::descent))
+            Measured(index,line,widths,styles.maxOf(::ascent),styles.maxOf(::descent))
         }
         val heights=measured.map { m ->
             val natural=m.ascent+m.descent
@@ -253,7 +261,8 @@ internal object PdfPlainFreeTextAppearance {
                 explicit
             }
         }
-        if(measured.any { it.widths.sum()>boxW-2*padding } || heights.sum()>boxH-2*padding)
+        if(measured.size+shaped.size>512 || measured.any { it.widths.sum()>boxW-2*padding } ||
+            heights.sum()+shaped.sumOf { it.advanceHeight.toDouble() }>boxH-2*padding)
             fail("FreeText contents exceed the visible box; refusing to clip")
         val appearance=PDAppearanceStream(document).apply {
             resources=PDResources()
@@ -324,7 +333,9 @@ internal object PdfPlainFreeTextAppearance {
                 cs.addRect(boxX+width/2,boxY+width/2,boxW-width,boxH-width);cs.stroke()
             }
             var top=boxY+boxH-padding
-            if(shaped!=null) for(line in shaped) {
+            val measuredByParagraph=measured.indices.groupBy { measured[it].paragraphIndex }
+            for(paragraphIndex in logicalLines.indices) {
+            for(line in shapedByParagraph[paragraphIndex].orEmpty()) {
                 val x=boxX+when(line.style.align) {
                     1 -> (boxW-line.width)/2
                     2 -> boxW-padding-line.width
@@ -333,7 +344,8 @@ internal object PdfPlainFreeTextAppearance {
                 line.draw(document,cs,x,top-(line.advanceHeight-line.pixelsHigh/4f)/2)
                 top-=line.advanceHeight
             }
-            for((i,m) in measured.withIndex()) {
+            for(i in measuredByParagraph[paragraphIndex].orEmpty()) {
+                val m=measured[i]
                 val total=m.widths.sum()
                 val extra=PdfRichFreeText.justificationExtra(m.line,total,boxW-2*padding)
                 var x=boxX+when(m.line.align) { 1 -> (boxW-total)/2;2 -> boxW-padding-total;else -> padding }
@@ -375,6 +387,7 @@ internal object PdfPlainFreeTextAppearance {
                     x+=m.widths[j]+extra*run.text.count { it==' ' }
                 }
                 top-=heights[i]
+            }
             }
         }
         annotation.appearance=PDAppearanceDictionary().apply { setNormalAppearance(appearance) }
