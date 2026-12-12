@@ -318,10 +318,14 @@ class OfficeRenderingDeviceTest {
             assertEquals("Filled arrowhead",Color.RED,bitmap.getPixel(580,350))
             assertEquals("SmartArt saved shape",Color.YELLOW,bitmap.getPixel(560,110))
             assertEquals("SmartArt nested group",Color.CYAN,bitmap.getPixel(560,210))
-            var labelPixels=0
-            for(y in 110 until 140) for(x in 560 until 690)
-                if(bitmap.getPixel(x,y)==Color.BLACK) labelPixels++
-            assertTrue("SmartArt saved text overlay must render",labelPixels>5)
+            var darkLabel=0
+            var minLum=255
+            for(y in 110 until 140) for(x in 560 until 690) {
+                val pxl=bitmap.getPixel(x,y)
+                if(Color.red(pxl)<35 && Color.green(pxl)<35 && Color.blue(pxl)<35) darkLabel++
+                minLum=minOf(minLum,maxOf(Color.red(pxl),Color.green(pxl),Color.blue(pxl)))
+            }
+            assertTrue("SmartArt saved text overlay must render (dark=$darkLabel minMaxCh=$minLum)",darkLabel>10 && minLum==0)
         } finally { images.forEach { it.recycle() } }
         Unit
     }
@@ -1451,5 +1455,288 @@ class OfficeRenderingDeviceTest {
                 assertTrue(r>10 && b>10)
             } finally { image.recycle() }
         }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun sameLineBase14ContextualMixedAndOverlappingCmykGroupFlattenOnDevice() {
+        PDFBoxResourceLoader.init(context)
+        fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
+        val dir=runDirectory("cmyk_mixed_freetext")
+        val out=File(dir,"flattened.pdf")
+        PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(612f,792f))
+            doc.addPage(page)
+            val deva=context.assets.open("fonts/ocr/NotoSansDevanagari-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key("Deva"),deva) }
+            }
+            doc.documentCatalog.acroForm=form
+            val mixed=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation.createAnnotation(
+                com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setName(com.tom_roush.pdfbox.cos.COSName.TYPE,"Annot")
+                    setName(com.tom_roush.pdfbox.cos.COSName.SUBTYPE,"FreeText")
+                }
+            ).apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(40f,300f,260f,48f)
+                contents="Hello हिन्दी World"
+                cosObject.setString(key("DA"),"/Deva 16 Tf 0 g")
+                cosObject.setString(key("RC"),
+                    """<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="font-family:Helvetica;color:cmyk(1,0,0,0)">Hello </span><span style="color:cmyk(1,0,0,0)">हिन्दी</span><span style="font-family:Helvetica;color:cmyk(1,0,0,0)"> World</span></p></body>""")
+            }
+            val overlapping=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation.createAnnotation(
+                com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setName(com.tom_roush.pdfbox.cos.COSName.TYPE,"Annot")
+                    setName(com.tom_roush.pdfbox.cos.COSName.SUBTYPE,"FreeText")
+                }
+            ).apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(60f,304f,220f,40f)
+                contents="नमस्ते हिन्दी"
+                cosObject.setString(key("DA"),"/Deva 16 Tf 0 g")
+                cosObject.setString(key("RC"),
+                    """<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="color:cmyk(0,1,0,0)">नमस्ते </span><span style="color:cmyk(1,0,0,0)">हिन्दी</span></p></body>""")
+            }
+            page.annotations.add(mixed)
+            page.annotations.add(overlapping)
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            doc.save(out)
+        }
+        PDDocument.load(out).use { reloaded ->
+            val extracted=PDFTextStripper().getText(reloaded)
+            assertTrue(extracted.contains("Hello"))
+            assertTrue(extracted.contains("World"))
+            assertTrue(extracted.contains("हिन्दी"))
+            assertTrue(extracted.contains("नमस्ते"))
+        }
+        assertHardwarePdf(dir,"cmyk_mixed",out,1,listOf("Hello","World","हिन्दी","नमस्ते"))
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun complexWidgetsPasswordCombRichChoiceAndButtonsFlattenOnDevice() {
+        PDFBoxResourceLoader.init(context)
+        fun key(s: String)=com.tom_roush.pdfbox.cos.COSName.getPDFName(s)
+        fun floats(vararg v: Float)=com.tom_roush.pdfbox.cos.COSArray().apply {
+            for(x in v) add(com.tom_roush.pdfbox.cos.COSFloat(x))
+        }
+        val dir=runDirectory("complex_widgets")
+        val out=File(dir,"widgets.pdf")
+        PDDocument().use { doc ->
+            val page=com.tom_roush.pdfbox.pdmodel.PDPage(com.tom_roush.pdfbox.pdmodel.common.PDRectangle(612f,792f))
+            doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                defaultAppearance="/Helv 12 Tf 0 g"
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val pw=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="pw"; isPassword=true; defaultAppearance="/Helv 12 Tf 0 g"; value="s3cr3t!"
+            }
+            pw.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(40f,700f,140f,24f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f)); setItem(key("BG"),floats(0.95f,0.95f,0.95f))
+                })
+                cosObject.setItem(key("BS"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setName(key("S"),"B"); setInt(key("W"),1)
+                })
+                page.annotations.add(this)
+            }
+            form.fields.add(pw)
+
+            val comb=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="pin"; maxLen=5; isComb=true; defaultAppearance="/Helv 0 Tf 0 g"; value="AB12"
+            }
+            comb.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(40f,660f,150f,24f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f))
+                })
+                page.annotations.add(this)
+            }
+            form.fields.add(comb)
+
+            val richRot=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="rot"; isMultiline=true; defaultAppearance="/Helv 11 Tf 0 g"; value="Line A\nLine B"
+                cosObject.setString(key("RV"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Line A</b></p><p><i>Line B</i></p></body>""")
+            }
+            richRot.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(40f,500f,40f,120f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setInt(key("R"),90); setItem(key("BC"),floats(0.2f,0.2f,0.2f))
+                })
+                cosObject.setItem(key("BS"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setName(key("S"),"I"); setInt(key("W"),1)
+                })
+                page.annotations.add(this)
+            }
+            form.fields.add(richRot)
+
+            val check=com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox(form).apply {
+                partialName="agree"; exportValues=listOf("Yes")
+            }
+            check.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(220f,700f,18f,18f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f)); setString(key("CA"),"4")
+                })
+                cosObject.setName(key("AS"),"Yes")
+                page.annotations.add(this)
+            }
+            check.cosObject.setName(key("V"),"Yes")
+            form.fields.add(check)
+
+            val combo=com.tom_roush.pdfbox.pdmodel.interactive.form.PDComboBox(form).apply {
+                partialName="country"; defaultAppearance="/Helv 11 Tf 0 g"
+                setOptions(listOf("US","CA"),listOf("United States","Canada"))
+                setValue("US")
+            }
+            combo.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(220f,660f,150f,24f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f))
+                })
+                page.annotations.add(this)
+            }
+            form.fields.add(combo)
+
+            val btn=com.tom_roush.pdfbox.pdmodel.interactive.form.PDPushButton(form).apply {
+                partialName="go"; cosObject.setString(key("DA"),"/Helv 11 Tf 0 g")
+            }
+            btn.widgets.single().apply {
+                rectangle=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(220f,620f,90f,24f); this.page=page
+                cosObject.setItem(key("MK"),com.tom_roush.pdfbox.cos.COSDictionary().apply {
+                    setString(key("CA"),"Submit"); setItem(key("BG"),floats(0.85f,0.85f,0.85f)); setItem(key("BC"),floats(0f,0f,0f))
+                })
+                page.annotations.add(this)
+            }
+            form.fields.add(btn)
+
+            assertEquals(6,PdfFlattener().flattenForms(doc))
+            doc.save(out)
+        }
+        PDDocument.load(out).use { reloaded ->
+            val extracted=PDFTextStripper().apply { sortByPosition=true }.getText(reloaded)
+            assertFalse(extracted.contains("s3cr3t!"))
+            assertTrue(extracted.contains("*******"))
+            assertTrue(extracted.contains("Line A"))
+            assertTrue(extracted.contains("Line B"))
+            assertTrue(extracted.contains("United States"))
+            assertTrue(extracted.contains("Submit"))
+        }
+        assertHardwarePdf(dir,"widgets",out,1,listOf("United States","Submit"),listOf("s3cr3t!"))
+    }
+
+    @Test fun nonlinearGradientsSmartArtRulesVerticalTypographyInheritedStylesAndChartGridsOnDevice(): Unit = runBlocking {
+        // 1. Nonlinear circle & shape gradients on hardware Canvas
+        val gradBmp=Bitmap.createBitmap(240,160,Bitmap.Config.ARGB_8888)
+        try {
+            gradBmp.eraseColor(Color.WHITE)
+            val canvas=android.graphics.Canvas(gradBmp)
+            val stops=listOf(PptxTablePaint.Stop(0f,0xFF00FF00.toInt()),PptxTablePaint.Stop(1f,0xFF0000FF.toInt()))
+            val offCenter=PptxTablePaint.Fill.PathGradient(stops,"circle",PptxTablePaint.Focus(0.2f,0.2f,0.2f,0.2f))
+            val bounds=android.graphics.RectF(10f,10f,110f,110f)
+            PptxTablePaint.withShader(bounds,offCenter) { shader ->
+                val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.shader=shader }
+                canvas.drawRect(bounds,p)
+            }
+            val diamond=android.graphics.Path().apply {
+                moveTo(180f,10f); lineTo(230f,60f); lineTo(180f,110f); lineTo(130f,60f); close()
+            }
+            val shapeGrad=PptxTablePaint.Fill.PathGradient(stops,"shape",PptxTablePaint.Focus(0.5f,0.5f,0.5f,0.5f))
+            PptxTablePaint.withShader(android.graphics.RectF(130f,10f,230f,110f),shapeGrad,contour=diamond) { shader ->
+                val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    style=android.graphics.Paint.Style.STROKE; strokeWidth=10f; this.shader=shader
+                }
+                canvas.drawPath(diamond,p)
+            }
+            val focusPx=gradBmp.getPixel(30,30)
+            val cornerPx=gradBmp.getPixel(105,105)
+            assertTrue("Expected nonlinear circle focus greener than corner",Color.green(focusPx)>Color.green(cornerPx)+40)
+            assertTrue("Expected nonlinear circle corner bluer than focus",Color.blue(cornerPx)>Color.blue(focusPx)+40)
+            val edgePx=gradBmp.getPixel(180,12)
+            assertTrue("Expected non-white shape gradient stroke pixel",edgePx!=Color.WHITE)
+        } finally { gradBmp.recycle() }
+
+        // 2. Native vertical typography on API 37 physical device
+        val vertBmp=Bitmap.createBitmap(260,160,Bitmap.Config.ARGB_8888)
+        try {
+            vertBmp.eraseColor(Color.WHITE)
+            val runs=listOf(
+                PptxTextLayout.Run("縦書 Alpha ",18f,Color.BLACK,italic=true,underline=true),
+                PptxTextLayout.Run("25",18f,Color.RED,verticalOrientation="combineUpright"),
+                PptxTextLayout.Run(" Beta Gamma",18f,Color.BLACK)
+            )
+            PptxVerticalText.draw(
+                android.graphics.Canvas(vertBmp),
+                listOf(PptxTextLayout.Paragraph(runs,alignment="JUSTIFY")),
+                10f,10f,240f,140f,"DISTRIBUTED",rtlColumns=true
+            )
+            var ink=0
+            for(y in 0 until vertBmp.height) for(x in 0 until vertBmp.width) {
+                if(vertBmp.getPixel(x,y)!=Color.WHITE) ink++
+            }
+            assertTrue("Expected vertical typography ink on device, got $ink",ink>80)
+        } finally { vertBmp.recycle() }
+
+        // 3. Adaptive SmartArt rule solver on device
+        val dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram"
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        val factory=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+        fun parseXml(s: String)=factory.newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(s)))
+        val data=parseXml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/><dgm:pt modelId="n1"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Adaptive Rule Long Text Block</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="n2"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Two</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="n1" srcOrd="0"/><dgm:cxn srcId="root" destId="n2" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
+        val layout=parseXml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root"><dgm:alg type="lin"/><dgm:shape/>
+            <dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="12"/><dgm:constr type="h" for="ch" forName="node" val="8"/>
+            <dgm:constr type="sibSp" val="4"/><dgm:constr type="primFontSz" for="ch" forName="node" val="20"/></dgm:constrLst>
+            <dgm:ruleLst><dgm:rule type="sibSp" val="1"/><dgm:rule type="w" for="ch" forName="node" val="5"/><dgm:rule type="primFontSz" for="ch" forName="node" val="6"/></dgm:ruleLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=parseXml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=parseXml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val smartFrame=PptxShapeTransform.Rect(0.0,0.0,19.0*36_000.0,10.0*36_000.0)
+        val smartResult=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,smartFrame),smartFrame)
+        val smartShapes=smartResult.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(2,smartShapes.length)
+        assertEquals(9.0*36_000.0,PptxShapeTransform.shape(smartShapes.item(0))!!.bounds.width,10.0)
+
+        // 4. Inherited styles + chart display-unit label + styled grids on device
+        val dir=runDirectory("device_chart_units")
+        val xlsx=zip(dir,"chart_units.xlsx",mapOf(
+            "xl/workbook.xml" to """<workbook><sheets><sheet name="Units" sheetId="1"/></sheets></workbook>""",
+            "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="d"/></worksheet>""",
+            "xl/worksheets/_rels/sheet1.xml.rels" to """<Relationships><Relationship Id="d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/d.xml"/></Relationships>""",
+            "xl/drawings/d.xml" to """<xdr:wsDr><xdr:graphicFrame><c:chart r:id="c"/></xdr:graphicFrame></xdr:wsDr>""",
+            "xl/drawings/_rels/d.xml.rels" to """<Relationships><Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/units.xml"/></Relationships>""",
+            "xl/charts/units.xml" to """<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:v>Revenue</c:v></c:tx></c:title><c:plotArea>
+                <c:lineChart><c:grouping val="standard"/>
+                    <c:ser><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strLit></c:cat>
+                    <c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>2000</c:v></c:pt><c:pt idx="1"><c:v>4000</c:v></c:pt></c:numLit></c:val></c:ser>
+                    <c:axId val="1"/><c:axId val="2"/>
+                </c:lineChart>
+                <c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+                <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="5000"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/>
+                    <c:majorGridlines><c:spPr><a:ln w="25400"><a:solidFill><a:srgbClr val="D02020"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>
+                    <c:minorGridlines><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="8888AA"/></a:solidFill><a:prstDash val="dot"/></a:ln></c:spPr></c:minorGridlines>
+                    <c:numFmt formatCode="0"/><c:majorUnit val="1000"/><c:minorUnit val="500"/>
+                    <c:majorTickMark val="out"/><c:minorTickMark val="in"/>
+                    <c:dispUnits><c:builtInUnit val="thousands"/><c:dispUnitsLbl/></c:dispUnits>
+                </c:valAx>
+            </c:plotArea></c:chart></c:chartSpace>"""
+        ))
+        val chartPdf=File(dir,"chart_units.pdf")
+        OfficeConverter().convertXlsxToPdf(xlsx,chartPdf,context)
+        PDDocument.load(chartPdf).use { pdf ->
+            val extracted=PDFTextStripper().getText(pdf)
+            assertTrue("Expected Thousands in device PDF: $extracted",extracted.contains("Thousands"))
+        }
+        assertHardwarePdf(dir,"chart_units",chartPdf,2,emptyList())
     }
 }
