@@ -41,12 +41,15 @@ internal object PptxClosedOutline {
             }
         }
     }
-    fun draw(canvas: Canvas,path: Path,spec: PptxStrokeStyle.Spec,color: Int) {
+    fun draw(canvas: Canvas,path: Path,spec: PptxStrokeStyle.Spec,color: Int,
+        shader: android.graphics.Shader?=null) {
         if(spec.width<=0f) return
         if(spec.compound=="sng" && spec.alignment=="ctr") {
-            canvas.drawPath(path,spec.paint(color));return
+            canvas.drawPath(path,spec.paint(color).apply { this.shader=shader });return
         }
-        canvas.drawPath(ink(path,spec,color),Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color=color;style=Paint.Style.FILL })
+        canvas.drawPath(ink(path,spec,color),Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color=color;style=Paint.Style.FILL;this.shader=shader
+        })
     }
     internal fun ink(path: Path,spec: PptxStrokeStyle.Spec,color: Int): Path {
         if(spec.width<=0f) return Path()

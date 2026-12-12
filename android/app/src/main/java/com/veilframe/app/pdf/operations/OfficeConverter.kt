@@ -2532,13 +2532,14 @@ class OfficeConverter {
                                 if(styles!=null && index<=styles.sizeOfLnArray()) styles.getLnArray(index-1).domNode else null
                             },{ key -> resolveSchemeColorName(key,themeColors)?.let { android.graphics.Color.parseColor(it) } })
                         if(line!=null) {
-                            if(straightConnector) PptxConnectorRenderer.draw(canvas,px,py,px+pw,py+ph,line.spec,line.color)
+                            if(straightConnector) PptxConnectorRenderer.draw(canvas,px,py,px+pw,py+ph,line.spec,line.color,line.gradient)
                             else {
                                 val paths=PptxCustomGeometry.parse(shape.xmlObject.domNode,pw/sx,ph/sy,includePresets=true)
                                 val curve=paths?.filter { it.stroke }?.singleOrNull()
                                     ?: throw java.io.IOException("Unsupported curved connector path")
                                 PptxConnectorRenderer.drawCurved(canvas,
-                                    PptxCustomGeometry.materialize(curve,RectF(px,py,px+pw,py+ph)),line.spec,line.color)
+                                    PptxCustomGeometry.materialize(curve,RectF(px,py,px+pw,py+ph)),line.spec,line.color,
+                                    line.gradient,RectF(px,py,px+pw,py+ph))
                             }
                         }
                         continue
@@ -2558,19 +2559,30 @@ class OfficeConverter {
 
                     // Draw geometry fill & stroke
                     if (shape is XSLFSimpleShape) {
+                        val bounds=RectF(px,py,px+pw,py+ph)
+                        val gradientFill=if(diagramStyle==null && picture==null)
+                            PptxConnectorRenderer.directGradient(shape.xmlObject.domNode,false,tableColors::get) else null
                         val fillColor = if(diagramStyle!=null) diagramStyle.fill
-                            else if (picture == null) getShapeFillColor(shape, themeColors) else null
-                        if (fillColor != null) {
-                            val fillPaint = Paint().apply { color = fillColor; style = Paint.Style.FILL; isAntiAlias = true }
-                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,RectF(px,py,px+pw,py+ph),fillPaint)
+                            else if (picture == null && gradientFill==null) getShapeFillColor(shape, themeColors) else null
+                        if (fillColor != null || gradientFill!=null) {
+                            val fillPaint = Paint().apply {
+                                color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
+                                if(gradientFill!=null) shader=PptxTablePaint.linearShader(bounds,gradientFill)
+                            }
+                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,fillPaint,gradient=gradientFill)
                             else drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint)
                         }
-                        val lineColor = if(diagramStyle!=null) diagramStyle.line else getShapeLineColor(shape, themeColors)
-                        if (lineColor != null) {
+                        val gradientLine=if(diagramStyle==null)
+                            PptxConnectorRenderer.directGradient(shape.xmlObject.domNode,true,tableColors::get) else null
+                        val lineColor = if(diagramStyle!=null) diagramStyle.line
+                            else if(gradientLine==null) getShapeLineColor(shape, themeColors) else null
+                        if (lineColor != null || gradientLine!=null) {
                             val line=diagramStyle?.stroke ?: PptxStrokeStyle.fromShape(shape.xmlObject.domNode,fontScale,
                                 2f*(targetWidth/960f),customPath=custom!=null)
-                            val strokePaint=line.paint(lineColor)
-                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,RectF(px,py,px+pw,py+ph),strokePaint,line)
+                            val strokePaint=line.paint(lineColor ?: android.graphics.Color.BLACK).apply {
+                                if(gradientLine!=null) shader=PptxTablePaint.linearShader(bounds,gradientLine)
+                            }
+                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,strokePaint,line)
                             else drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint,line)
                         }
                     }
@@ -2956,7 +2968,7 @@ class OfficeConverter {
                 ShapeGeom.FREEFORM -> throw java.io.IOException("Custom shape geometry could not be resolved")
             }
         }
-        if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color)
+        if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color,paint.shader)
         else canvas.drawPath(path,paint)
     }
 

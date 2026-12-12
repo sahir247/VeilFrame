@@ -129,9 +129,16 @@ internal object PdfContextualFreeText {
             if(segments.isEmpty()) return
             val bitmap=Bitmap.createBitmap(pixelsWide,pixelsHigh,Bitmap.Config.ARGB_8888)
             try {
+                val inks=segments.map { it.style.color }.distinct()
+                val layers=if(inks.any { it.size==4 } && inks.size>1)
+                    segments.groupBy { it.style.color }.values.toList() else listOf(segments)
+                val occupied=if(layers.size>1) java.util.BitSet(pixelsWide*pixelsHigh) else null
+                var seen=false
+                for(layer in layers) {
+                bitmap.eraseColor(Color.TRANSPARENT)
                 val canvas=Canvas(bitmap)
                 canvas.translate(-originX.toFloat(),-originY.toFloat())
-                for(segment in segments) {
+                for(segment in layer) {
                     if(segment.ids.isNotEmpty()) canvas.drawGlyphs(segment.ids,0,segment.positions,0,
                         segment.ids.size,segment.face,segment.paint)
                     val size=segment.style.size*SCALE
@@ -140,21 +147,27 @@ internal object PdfContextualFreeText {
                     if(segment.style.strike) canvas.drawLine(segment.startX,-size*.30f,segment.endX,-size*.30f,stroke)
                 }
                 val row=IntArray(pixelsWide)
-                var seen=false
+                var layerSeen=false
                 for(y in 0 until pixelsHigh) {
                     bitmap.getPixels(row,0,pixelsWide,0,y,pixelsWide,1)
                     for(i in row.indices) if(row[i] ushr 24>0) {
                         if(i==0 || i==pixelsWide-1 || y==0 || y==pixelsHigh-1)
                             fail("Shaped FreeText ink exceeds its admitted envelope")
-                        seen=true
+                        val index=y*pixelsWide+i
+                        if(occupied?.get(index)==true)
+                            fail("Overlapping contextual inks require a color-managed transparency group")
+                        occupied?.set(index)
+                        layerSeen=true;seen=true
                     }
                 }
-                if(!seen) fail("Shaped FreeText produced no visible ink")
-                val cmyk=segments.first().style.color.takeIf { it.size==4 }
+                if(!layerSeen) continue // space-only runs have no ink
+                val cmyk=layer.first().style.color.takeIf { it.size==4 }
                 val image=if(cmyk!=null) cmykImage(document,bitmap,cmyk)
                     else LosslessFactory.createFromImage(document,bitmap)
                 image.cosObject.setBoolean(COSName.getPDFName("VFShapedAnnotation"),true)
                 cs.drawImage(image,x,top-pixelsHigh/SCALE,width,pixelsHigh/SCALE)
+                }
+                if(!seen) fail("Shaped FreeText produced no visible ink")
                 // Logical source order, independent of visual bidi order.
                 // Fit invisible glyph advances to the admitted line width.
                 val logicalWidth=runs.sumOf { PdfRichFreeText.width(it).toDouble() }.toFloat()
@@ -259,6 +272,8 @@ internal object PdfContextualFreeText {
             val rtl=TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(value,0,value.length)
             val dir=if(rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
             // Leave a small raster envelope for actual glyph ink overhang.
+            val paragraphBidi=if(line.align==3) java.text.Bidi(value,if(rtl)
+                java.text.Bidi.DIRECTION_RIGHT_TO_LEFT else java.text.Bidi.DIRECTION_LEFT_TO_RIGHT) else null
             val layoutWidth=(width*SCALE).toInt()-if(line.align==3) 12 else 0
             if(layoutWidth<4) fail("Contextual FreeText justification box too narrow")
             val layout=StaticLayout.Builder.obtain(attributed,0,attributed.length,base,layoutWidth)
@@ -278,17 +293,16 @@ internal object PdfContextualFreeText {
                 }
                 pieces.forEach { PdfRichFreeText.width(it) }
                 val inks=pieces.map { it.style.color }.distinct()
-                if(inks.any { it.size==4 } && inks.size!=1)
-                    fail("Mixed CMYK/other ink on a contextual line is not supported")
+                val layerCount=if(inks.any { it.size==4 }) inks.size else 1
+                if(layerCount>8) fail("Contextual ink layer count exceeds budget")
                 val justified=line.align==3 && i<layout.lineCount-1
                 val covered=BooleanArray(to-from)
-                // Justify only ordinary inter-word spaces in a single bidi
-                // direction. Shape complete words, not individual characters,
-                // so contextual forms and conjuncts within words are retained.
+                // Justify ordinary inter-word spaces using the resolved
+                // paragraph bidi levels. Shape whole words with a uniform
+                // resolved level; reject words containing internal level changes.
+                val lineBidi=if(justified) requireNotNull(paragraphBidi).createLineBidi(from,to) else null
                 val chunks=if(justified) {
                     val visible=text.toString().trimEnd(' ')
-                    val bidi=java.text.Bidi(visible,if(rtl) java.text.Bidi.DIRECTION_RIGHT_TO_LEFT
-                        else java.text.Bidi.DIRECTION_LEFT_TO_RIGHT)
                     val scripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
                         Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.ARABIC,
                         Character.UnicodeScript.HEBREW,Character.UnicodeScript.DEVANAGARI,
@@ -296,13 +310,20 @@ internal object PdfContextualFreeText {
                         Character.UnicodeScript.INHERITED)
                     if(visible.isEmpty() || visible.startsWith(' ') || "  " in visible ||
                         text.length-visible.length>1 || text.any { it.isWhitespace() && it!=' ' } ||
-                        bidi.isMixed || pieces.any { it.style.underline || it.style.strike } ||
+                        pieces.any { it.style.underline || it.style.strike } ||
                         visible.codePoints().anyMatch { cp -> Character.UnicodeScript.of(cp) !in scripts ||
                             Character.getType(cp)==Character.FORMAT.toInt() && cp !in setOf(0x200c,0x200d) } ||
                         to<value.length && value[to-1]!=' ' && value[to]!=' ')
                         fail("Unsupported contextual justified line boundary, style or direction")
                     for(k in text.indices) if(text[k]==' ') covered[k]=true
-                    Regex("[^ ]+").findAll(visible).map { it.range }.toList()
+                    Regex("[^ ]+").findAll(visible).map { match ->
+                        val range=match.range
+                        val bidi=requireNotNull(lineBidi)
+                        val level=bidi.getLevelAt(range.first)
+                        if(range.any { bidi.getLevelAt(it)!=level })
+                            fail("Contextual justification word contains mixed bidi levels")
+                        range
+                    }.toList()
                 } else listOf(text.indices)
                 val groups=mutableListOf<List<Segment>>()
                 var glyphCount=0
@@ -313,7 +334,9 @@ internal object PdfContextualFreeText {
                 for(chunk in chunks) {
                     val group=mutableListOf<Segment>()
                     val word=text.subSequence(chunk.first,chunk.last+1)
-                    TextShaper.shapeText(word,0,word.length,dir,base) { start,count,shaped,paint ->
+                    val wordDirection=if(lineBidi==null) dir else if(lineBidi.getLevelAt(chunk.first)%2==0)
+                        TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL
+                    TextShaper.shapeText(word,0,word.length,wordDirection,base) { start,count,shaped,paint ->
                     if(start<0 || count<=0 || count>word.length-start) fail("Invalid shaped source range")
                     val relative=chunk.first+start
                     val absolute=from+relative
@@ -372,9 +395,22 @@ internal object PdfContextualFreeText {
                     if(!natural.isFinite() || natural>layoutWidth || !extra.isFinite() || extra<0f || extra>SCALE*144f)
                         fail("Contextual justification exceeds line or spacing budget")
                     var cursor=0f
-                    val order=if(rtl) groups.indices.reversed() else groups.indices
+                    // Include the inter-word spaces in the bidi reordering,
+                    // otherwise a mixed RTL/LTR line can move a styled gap
+                    // to the wrong visual boundary.
+                    val bidi=requireNotNull(lineBidi)
+                    val tokenCount=groups.size*2-1
+                    val levels=ByteArray(tokenCount) { token ->
+                        val offset=if(token%2==0) chunks[token/2].first else chunks[token/2].last+1
+                        bidi.getLevelAt(offset).toByte()
+                    }
+                    val order=Array<Any>(tokenCount) { it }
+                    java.text.Bidi.reorderVisually(levels,0,order,0,tokenCount)
                     val placed=mutableListOf<Segment>()
-                    for(index in order) {
+                    for(tokenValue in order) {
+                        val token=tokenValue as Int
+                        val index=token/2
+                        if(token%2!=0) { cursor+=gaps[index]+extra;continue }
                         val shift=cursor-origins[index]
                         for(segment in groups[index]) {
                             val positions=segment.positions.copyOf()
@@ -383,8 +419,6 @@ internal object PdfContextualFreeText {
                                 endX=segment.endX+shift))
                         }
                         cursor+=widths[index]
-                        val gap=if(rtl) index-1 else index
-                        if(gap in gaps.indices) cursor+=gaps[gap]+extra
                     }
                     right=cursor
                     placed
@@ -412,11 +446,11 @@ internal object PdfContextualFreeText {
                 val count=w.toLong()*h
                 val natural=h/SCALE
                 val lineHeight=paragraph.lineHeight?.points(paragraph.size) ?: natural
-                if(w !in 1..8192 || h !in 1..8192 || count>2_000_000 || count>MAX_PIXELS-pixels ||
+                if(w !in 1..8192 || h !in 1..8192 || count>2_000_000 || count*layerCount>MAX_PIXELS-pixels ||
                     w/SCALE>width || !lineHeight.isFinite() || lineHeight<natural || lineHeight>720f)
                     fail("Contextual FreeText ink or line spacing exceeds the visible box")
                 if(lineHeight>height-usedHeight) fail("Contextual FreeText exceeds visible height")
-                pixels+=count;usedHeight+=lineHeight
+                pixels+=count*layerCount;usedHeight+=lineHeight
                 val lineStyle=if(line.align==3) paragraph.copy(align=
                     if(rtl && (!justified || chunks.size==1)) 2 else 0) else paragraph
                 result.add(Line(pieces,lineStyle,segments,x0,y0,w,h,lineHeight,paragraphIndices[index]))

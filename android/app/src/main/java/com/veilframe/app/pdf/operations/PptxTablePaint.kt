@@ -100,6 +100,13 @@ internal object PptxTablePaint {
             (cx+dx*span).toFloat(),(cy+dy*span).toFloat())
     }
 
+    fun linearShader(bounds: RectF,fill: Fill.Linear,shade: String="norm"): Shader {
+        val e=endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),fill.angle,fill.scaled)
+        return LinearGradient(e[0],e[1],e[2],e[3],
+            fill.stops.map { PptxCustomGeometry.shadeColor(it.color,shade) }.toIntArray(),
+            fill.stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+    }
+
     fun shadow(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): Shadow? {
         val ref=one(background,"effectRef")
         val local=one(background,"effectLst")
@@ -209,9 +216,7 @@ internal object PptxTablePaint {
             is Fill.PathGradient -> { drawPathGradient(canvas,bounds,fill);return }
             is Fill.Linear -> {
                 paint.color=0xff000000.toInt()
-                val e=endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),fill.angle,fill.scaled)
-                paint.shader=LinearGradient(e[0],e[1],e[2],e[3],fill.stops.map { it.color }.toIntArray(),
-                    fill.stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+                paint.shader=linearShader(bounds,fill)
             }
         }
         canvas.drawRect(bounds,paint)

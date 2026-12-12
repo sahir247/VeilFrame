@@ -837,6 +837,22 @@ class OfficeRenderingDeviceTest {
         } finally { bitmap.recycle() }
     }
 
+    @Test fun gradientCompoundConnectorPreservesStopsAndGap() {
+        val bitmap=Bitmap.createBitmap(220,100,Bitmap.Config.ARGB_8888)
+        try {
+            bitmap.eraseColor(Color.WHITE)
+            val gradient=PptxTablePaint.Fill.Linear(listOf(PptxTablePaint.Stop(0f,Color.RED),
+                PptxTablePaint.Stop(1f,Color.BLUE)),0,false)
+            PptxConnectorRenderer.draw(android.graphics.Canvas(bitmap),10f,50f,210f,50f,
+                PptxStrokeStyle.Spec(18f,compound="dbl"),Color.BLACK,gradient)
+            val left=bitmap.getPixel(20,44)
+            val right=bitmap.getPixel(200,44)
+            assertTrue(Color.red(left)>Color.blue(left))
+            assertTrue(Color.blue(right)>Color.red(right))
+            assertEquals(Color.WHITE,bitmap.getPixel(110,50))
+        } finally { bitmap.recycle() }
+    }
+
     @Test fun curvedCompoundConnectorUsesTangentArrowheadsAndTransparentGaps() {
         val bitmap=Bitmap.createBitmap(220,180,Bitmap.Config.ARGB_8888)
         try {
@@ -1131,6 +1147,33 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun mixedDirectionContextualJustificationRetainsLogicalWordOrder() {
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            fun load(name: String)=context.assets.open("fonts/ocr/"+name+".ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val latin=PdfRichFreeText.Style(load("NotoSans-Regular"),16f,listOf(0f),3)
+            val arabic=latin.copy(font=load("NotoSansArabic-Regular"))
+            val runs=List(4) { i -> listOf(PdfRichFreeText.Run("ABC ",latin),
+                PdfRichFreeText.Run(if(i==3) "العربية" else "العربية ",arabic)) }.flatten()
+            val lines=PdfContextualFreeText.prepare(listOf(PdfRichFreeText.Line(runs,3,latin)),latin,160f,300f)
+            assertTrue(lines.size>1)
+            assertEquals(runs.joinToString("") { it.text },lines.flatMap { it.runs }.joinToString("") { it.text })
+            val ap=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(180f,310f)
+            }
+            com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(ap,true).use { cs ->
+                var top=305f
+                for(line in lines) { line.draw(doc,cs,5f,top);top-=line.advanceHeight }
+            }
+            assertTrue(ap.resources.xObjectNames.iterator().hasNext())
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualJustifiedWordsRetainLogicalTextAndFillSoftWrappedLines() {
         PDFBoxResourceLoader.init(context)
         PDDocument().use { doc ->
@@ -1238,8 +1281,19 @@ class OfficeRenderingDeviceTest {
             assertTrue(alpha.any { (it.toInt() and 255)>0 })
             val mixed=PdfRichFreeText.Line(listOf(PdfRichFreeText.Run("বাংলা ",style),
                 PdfRichFreeText.Run("বাংলা",style.copy(color=listOf(0f,0f,0f)))),0)
-            assertTrue(runCatching { PdfContextualFreeText.prepare(listOf(mixed),style,200f,80f) }
-                .exceptionOrNull() is java.io.IOException)
+            val mixedLine=PdfContextualFreeText.prepare(listOf(mixed),style,200f,80f).single()
+            val mixedAp=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(220f,100f)
+            }
+            com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(mixedAp,true).use {
+                mixedLine.draw(doc,it,5f,90f)
+            }
+            val images=mixedAp.resources.xObjectNames.map {
+                mixedAp.resources.getXObject(it) as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+            }
+            assertEquals(2,images.size)
+            assertEquals(1,images.count { it.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK })
         }
     }
 
