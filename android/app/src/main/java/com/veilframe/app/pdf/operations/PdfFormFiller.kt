@@ -141,7 +141,7 @@ class PdfFormFiller {
             document = PDDocument.load(inputStream)
             inputStream.close()
             
-            val acroForm: PDAcroForm? = document.documentCatalog.acroForm
+            val acroForm: PDAcroForm? = document.documentCatalog.getAcroForm(null)
             
             if (acroForm == null || acroForm.fields.isEmpty()) {
                 document.close()
@@ -241,7 +241,7 @@ class PdfFormFiller {
             
             progressCallback(20)
             
-            val acroForm: PDAcroForm? = document.documentCatalog.acroForm
+            val acroForm: PDAcroForm? = document.documentCatalog.getAcroForm(null)
             
             if (acroForm == null) {
                 document.close()
@@ -274,9 +274,9 @@ class PdfFormFiller {
             
             progressCallback(70)
             
-            // Flatten if requested
+            // Flatten if requested using the verified flattening & widget-appearance pipeline
             if (flatten) {
-                acroForm.flatten()
+                PdfFlattener().flattenForms(document)
             }
             
             progressCallback(85)
@@ -328,7 +328,7 @@ class PdfFormFiller {
                 ?: return@withContext FormFillResult(false, 0, "Cannot open source PDF")
             inputStream.use { source ->
                 PDDocument.load(source).use { document ->
-                    val acroForm = document.documentCatalog.acroForm
+                    val acroForm = document.documentCatalog.getAcroForm(null)
                         ?: return@withContext FormFillResult(false, 0, "PDF has no AcroForm fields")
                     if (acroForm.fields.isEmpty()) {
                         return@withContext FormFillResult(false, 0, "PDF has no AcroForm fields")
@@ -344,7 +344,7 @@ class PdfFormFiller {
                     if (updated == 0) {
                         return@withContext FormFillResult(false, 0, "No editable form fields were updated")
                     }
-                    if (flatten) acroForm.flatten()
+                    if (flatten) PdfFlattener().flattenForms(document)
                     document.save(outputStream)
                     outputStream.flush()
                     FormFillResult(true, updated)

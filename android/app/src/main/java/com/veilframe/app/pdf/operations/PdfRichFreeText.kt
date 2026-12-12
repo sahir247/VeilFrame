@@ -128,14 +128,21 @@ internal object PdfRichFreeText {
                         if(candidates.isNotEmpty()) {
                             familyCandidates=candidates
                             embedded=candidates.first()
-                        } else if(embedded!=null) {
-                            val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
-                            if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
-                        } else family=when(requested) {
-                            "helvetica","sans-serif" -> 0
-                            "times","times-roman","serif" -> 1
-                            "courier","monospace" -> 2
-                            else -> fail("Unsupported rich FreeText font family")
+                        } else {
+                            val baseFamily=when(requested) {
+                                "helvetica","sans-serif" -> 0
+                                "times","times-roman","serif" -> 1
+                                "courier","monospace" -> 2
+                                else -> -1
+                            }
+                            if(baseFamily>=0) {
+                                embedded=null
+                                familyCandidates=null
+                                family=baseFamily
+                            } else if(embedded!=null) {
+                                val saved=requireNotNull(embedded).name.substringAfter('+').lowercase(java.util.Locale.ROOT)
+                                if(requested!=saved) fail("Embedded rich FreeText font substitution unsupported")
+                            } else fail("Unsupported rich FreeText font family")
                         }
                     }
                 }
@@ -165,9 +172,17 @@ internal object PdfRichFreeText {
                     italic=when(value) { "italic","oblique" -> true;"normal" -> false;else -> fail("Unsupported style") }
                 }
                 "color" -> {
+                    val cmykMatch=Regex("""(?:device-)?cmyk\(\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*,\s*([0-9]*\.?[0-9]+)\s*\)""")
+                        .matchEntire(value)
                     color=if(value.matches(Regex("#[0-9a-f]{6}")))
                         (0..2).map { value.substring(1+2*it,3+2*it).toInt(16)/255f }
-                    else {
+                    else if(cmykMatch!=null) {
+                        cmykMatch.groupValues.drop(1).map {
+                            val component=it.toFloatOrNull()?.takeIf { v -> v.isFinite() && v in 0f..1f }
+                                ?: fail("Invalid FreeText CMYK color component")
+                            component
+                        }
+                    } else {
                         val rgb=Regex("""rgb\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*\)""")
                             .matchEntire(value) ?: fail("Unsupported rich FreeText color")
                         rgb.groupValues.drop(1).map {

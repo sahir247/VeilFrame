@@ -879,4 +879,225 @@ class PdfAnnotationAppearanceTest {
             assertFalse(page.hasContents())
         }
     }
+
+    @Test fun richFreeTextSwitchesBetweenEmbeddedAndBase14FontsAndAdmitsCmykOnSameLine() {
+        val context=RuntimeEnvironment.getApplication()
+        PDDocument().use { doc ->
+            val embedded=context.assets.open("fonts/ocr/NotoSansDevanagari-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val xml="""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="font-family:Helvetica;font-weight:bold;color:cmyk(1,0,0,0)">INR </span><span style="color:cmyk(0,1,0,0)">हिन्दी</span><span style="font-family:Courier"> 42</span></p></body>"""
+            val base=PdfRichFreeText.Style(embedded,12f,listOf(0f),0)
+            val lines=PdfRichFreeText.parse(xml,null,base,"INR हिन्दी 42") { requested ->
+                if(requested.contains("devanagari")) embedded else null
+            }
+            assertEquals(1,lines.size)
+            val runs=lines.single().runs
+            assertEquals(3,runs.size)
+            assertEquals(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD,runs[0].style.font)
+            assertEquals(listOf(1f,0f,0f,0f),runs[0].style.color)
+            assertSame(embedded,runs[1].style.font)
+            assertEquals(listOf(0f,1f,0f,0f),runs[1].style.color)
+            assertEquals(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.COURIER,runs[2].style.font)
+        }
+    }
+
+    @Test fun passwordCombRichRotatedAndBeveledTextWidgetsGenerateAndFlatten() {
+        PDDocument().use { doc ->
+            val page=PDPage(PDRectangle(612f,792f)); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+
+            val pw=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="pw"; isPassword=true; defaultAppearance="/Helv 12 Tf 0 g"; value="s3cr3t!"
+            }
+            val pwWidget=pw.widgets.single().apply {
+                rectangle=PDRectangle(40f,700f,140f,24f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f))
+                    setItem(key("BG"),floats(0.95f,0.95f,0.95f))
+                })
+                cosObject.setItem(key("BS"),COSDictionary().apply { setName(key("S"),"B"); setInt(key("W"),1) })
+            }
+            page.annotations.add(pwWidget); form.fields.add(pw)
+
+            val comb=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="pin"; maxLen=6; isComb=true; defaultAppearance="/Helv 0 Tf 0 g"; value="AB12"
+            }
+            val combWidget=comb.widgets.single().apply {
+                rectangle=PDRectangle(40f,660f,180f,26f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f))
+                })
+            }
+            page.annotations.add(combWidget); form.fields.add(comb)
+
+            val richRot=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="note"; isMultiline=true; defaultAppearance="/Helv 11 Tf 0 g"; value="Line A\nLine B"
+                cosObject.setString(key("RV"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Line A</b></p><p><i>Line B</i></p></body>""")
+            }
+            val rotWidget=richRot.widgets.single().apply {
+                rectangle=PDRectangle(40f,500f,40f,120f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setInt(key("R"),90)
+                    setItem(key("BC"),floats(0.2f,0.2f,0.2f))
+                })
+                cosObject.setItem(key("BS"),COSDictionary().apply { setName(key("S"),"I"); setInt(key("W"),1) })
+            }
+            page.annotations.add(rotWidget); form.fields.add(richRot)
+
+            assertEquals(3,PdfFlattener().flattenForms(doc))
+            assertTrue(form.fields.isEmpty())
+            assertTrue(page.annotations.isEmpty())
+            val extracted=com.tom_roush.pdfbox.text.PDFTextStripper().apply { sortByPosition=true }.getText(doc)
+            assertFalse("Password plaintext leaked into appearance",extracted.contains("s3cr3t!"))
+            assertTrue("Expected masked asterisks in extracted=$extracted",extracted.contains("*******"))
+            assertTrue("Expected Line A in extracted=$extracted",extracted.contains("Line A"))
+            assertTrue("Expected Line B in extracted=$extracted",extracted.contains("Line B"))
+        }
+    }
+
+    @Test fun combOverflowAndPasswordMultilineRefuseCleanlyBeforeFlattening() {
+        PDDocument().use { doc ->
+            val page=PDPage(PDRectangle(612f,792f)); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc)
+            doc.documentCatalog.acroForm=form
+            val comb=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="badComb"; maxLen=3; isComb=true; defaultAppearance="/Helv 10 Tf 0 g"
+                cosObject.setString(key("V"),"ABCD")
+            }
+            comb.widgets.single().apply { rectangle=PDRectangle(20f,20f,90f,24f); this.page=page; page.annotations.add(this) }
+            form.fields.add(comb)
+            assertThrows(IOException::class.java) { PdfFlattener().flattenForms(doc) }
+        }
+    }
+
+    @Test fun missingAppearanceButtonsAndChoiceWidgetsGenerateAndFlatten() {
+        PDDocument().use { doc ->
+            val page=PDPage(PDRectangle(612f,792f)); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+            }
+            doc.documentCatalog.acroForm=form
+
+            val check=com.tom_roush.pdfbox.pdmodel.interactive.form.PDCheckBox(form).apply {
+                partialName="agree"
+            }
+            val checkWidget=check.widgets.single().apply {
+                rectangle=PDRectangle(40f,700f,18f,18f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setItem(key("BC"),floats(0f,0f,0f)); setItem(key("BG"),floats(1f,1f,1f)); setString(key("CA"),"4")
+                })
+            }
+            check.cosObject.setName(key("V"),"Yes")
+            page.annotations.add(checkWidget); form.fields.add(check)
+
+            val radio=com.tom_roush.pdfbox.pdmodel.interactive.form.PDRadioButton(form).apply {
+                partialName="choice"; exportValues=listOf("OptA","OptB")
+            }
+            val w1=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget().apply {
+                rectangle=PDRectangle(40f,660f,16f,16f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply { setItem(key("BC"),floats(0f,0f,0f)) })
+            }
+            val w2=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget().apply {
+                rectangle=PDRectangle(70f,660f,16f,16f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply { setItem(key("BC"),floats(0f,0f,0f)) })
+            }
+            radio.widgets=listOf(w1,w2)
+            radio.cosObject.setName(key("V"),"OptB")
+            page.annotations.addAll(listOf(w1,w2)); form.fields.add(radio)
+
+            val btn=com.tom_roush.pdfbox.pdmodel.interactive.form.PDPushButton(form).apply { partialName="submit" }
+            val btnWidget=btn.widgets.single().apply {
+                rectangle=PDRectangle(40f,610f,100f,28f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setString(key("CA"),"Submit"); setItem(key("BC"),floats(0f,0f,0f)); setItem(key("BG"),floats(0.9f,0.9f,0.9f))
+                })
+            }
+            page.annotations.add(btnWidget); form.fields.add(btn)
+
+            val combo=com.tom_roush.pdfbox.pdmodel.interactive.form.PDComboBox(form).apply {
+                partialName="role"; defaultAppearance="/Helv 0 Tf 0 g"
+                setOptions(listOf("e1","e2"),listOf("Editor","Reviewer"))
+                setValue("e2")
+            }
+            combo.widgets.single().apply {
+                rectangle=PDRectangle(40f,560f,140f,24f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply { setItem(key("BC"),floats(0f,0f,0f)) })
+                page.annotations.add(this)
+            }
+            form.fields.add(combo)
+
+            val list=com.tom_roush.pdfbox.pdmodel.interactive.form.PDListBox(form).apply {
+                partialName="tags"; defaultAppearance="/Helv 10 Tf 0 g"; isMultiSelect=true
+                setOptions(listOf("Alpha","Beta","Gamma"))
+                setValue(listOf("Beta"))
+            }
+            list.widgets.single().apply {
+                rectangle=PDRectangle(40f,480f,140f,60f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply { setItem(key("BC"),floats(0f,0f,0f)) })
+                page.annotations.add(this)
+            }
+            form.fields.add(list)
+
+            assertEquals(5,PdfFlattener().flattenForms(doc))
+            assertTrue(form.fields.isEmpty())
+            assertTrue(page.annotations.isEmpty())
+            val extracted=com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc)
+            assertTrue(extracted.contains("Submit"))
+            assertTrue(extracted.contains("Reviewer"))
+            assertTrue(extracted.contains("Beta"))
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(sdk = [35])
+    @Test fun sameLineBase14ContextualMixedAndOverlappingCmykTransparencyGroupGenerate() {
+        val context=RuntimeEnvironment.getApplication()
+        PDDocument().use { doc ->
+            val page=PDPage(PDRectangle(612f,792f)); doc.addPage(page)
+            val hindi=context.assets.open("fonts/ocr/NotoSansDevanagari-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            doc.documentCatalog.acroForm=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply { put(key("Dev"),hindi) }
+            }
+            val mixed=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,600f,360f,90f)
+                contents="Total: हिन्दी 99"
+                cosObject.setString(key("DA"),"/Dev 14 Tf 0 g")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="font-family:Helvetica">Total: </span>हिन्दी<span style="font-family:Courier"> 99</span></p></body>""")
+            }
+            val cmykOverlap=annotation("FreeText").apply {
+                rectangle=PDRectangle(30f,480f,320f,90f)
+                contents="संयोजन"
+                cosObject.setString(key("DA"),"/Dev 20 Tf 1 0 0 0 k")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><u><span style="color:cmyk(1,0,0,0)">सं</span><span style="color:cmyk(0,1,0,0)">योजन</span></u></p></body>""")
+            }
+            page.annotations.addAll(listOf(mixed,cmykOverlap))
+            val mixedAp=PdfAnnotationAppearance.resolve(doc,mixed)
+            assertTrue(mixedAp.resources.fontNames.map { mixedAp.resources.getFont(it) }.any { it is com.tom_roush.pdfbox.pdmodel.font.PDType1Font })
+            val overlapAp=PdfAnnotationAppearance.resolve(doc,cmykOverlap)
+            val childForms=overlapAp.resources.xObjectNames.mapNotNull {
+                overlapAp.resources.getXObject(it) as? com.tom_roush.pdfbox.pdmodel.graphics.form.PDFormXObject
+            }
+            assertTrue("Expected isolated DeviceCMYK transparency group",childForms.any { formXObj ->
+                val group=formXObj.cosObject.getDictionaryObject(key("Group")) as? COSDictionary
+                group?.getNameAsString(key("S"))=="Transparency" &&
+                    group.getNameAsString(key("CS"))=="DeviceCMYK" &&
+                    group.getBoolean(key("I"),false)
+            })
+            assertEquals(2,PdfFlattener().flattenPageAnnotations(doc,page))
+            val stripped=com.tom_roush.pdfbox.text.PDFTextStripper().getText(doc)
+            assertTrue(stripped.contains("Total:"))
+            assertTrue(stripped.contains("99"))
+        }
+    }
 }

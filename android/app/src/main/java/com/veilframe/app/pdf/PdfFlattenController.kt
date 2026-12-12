@@ -235,7 +235,7 @@ class PdfFlattenController(
                 document.use { doc ->
                     pageCount = doc.numberOfPages
                     check(pageCount > 0) { "PDF has no pages to preview" }
-                    val acroForm = doc.documentCatalog.acroForm
+                    val acroForm = doc.documentCatalog.getAcroForm(null)
                     fields = acroForm?.fields?.size ?: 0
                     val renderer = PDFRenderer(doc)
                     // Preview only needs screen resolution. Bound the longest edge to 1280 px;
