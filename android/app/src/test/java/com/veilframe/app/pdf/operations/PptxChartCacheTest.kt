@@ -395,6 +395,18 @@ class PptxChartCacheTest {
         assertEquals(312,scale.tick(1f).length)
     }
 
+    @Test fun savedMajorUnitLabelsDoNotRoundTripThroughFloatCoordinates() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",1_000_000_000.0,2_000_000_000.0,
+            numberFormat="0",majorUnit=300_000_000.0)
+        val chart=XlsxCachedChart("Ticks","line",listOf("A","B"),listOf(
+            XlsxCachedChart.Series("S",listOf(1_100_000_000.0,1_800_000_000.0),valueAxisId="2")),valueAxes=listOf(axis))
+        val expected=listOf("1000000000","1300000000","1600000000","1900000000")
+        val scale=SharedChartValueAxes.build(chart).getValue("2")
+        assertEquals(expected,scale.ticks().map(scale::tick))
+        val reverse=SharedChartValueAxes.build(chart.copy(valueAxes=listOf(axis.copy(reversed=true)))).getValue("2")
+        assertEquals(expected.reversed(),reverse.ticks().map(reverse::tick))
+    }
+
     @Test fun explicitMajorUnitsPreserveNonDivisibleAndReversedTickGrids() {
         val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,numberFormat="0",majorUnit=3.0)
         val chart=XlsxCachedChart("Ticks","line",listOf("A","B"),listOf(

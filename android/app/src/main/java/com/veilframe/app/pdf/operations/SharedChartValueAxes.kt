@@ -21,8 +21,12 @@ internal object SharedChartValueAxes {
             // this scale to position marks.
             if(axis.majorUnit!=null) ticks()
         }
-        fun ticks(): List<Float> {
-            val step=axis.majorUnit ?: return (0..4).map { it/4f }
+        fun ticks(): List<Float> = savedTicks()?.map { it.first } ?: (0..4).map { it/4f }
+
+        // Geometry is a Float, but the saved major-unit label is not. Do not
+        // reconstruct large or high-precision tick values from rounded positions.
+        private fun savedTicks(): List<Pair<Float,java.math.BigDecimal>>? {
+            val step=axis.majorUnit ?: return null
             require(axis.logBase==null && step.isFinite() && step>0 &&
                 axis.minimum!=null && axis.maximum!=null) { "Major unit requires explicit linear bounds" }
             val min=java.math.BigDecimal.valueOf(axis.minimum)
@@ -36,8 +40,11 @@ internal object SharedChartValueAxes {
             }
             return (0..count.intValueExact()).map { i ->
                 val ratio=increment.multiply(java.math.BigDecimal(i)).divide(range,java.math.MathContext.DECIMAL128).toFloat()
-                if(axis.reversed) 1f-ratio else ratio
-            }.sorted()
+                val position=if(axis.reversed) 1f-ratio else ratio
+                position to min.add(increment.multiply(java.math.BigDecimal(i)))
+            }.sortedBy { it.first }.also { ticks ->
+                require(ticks.map { it.first }.distinct().size==ticks.size) { "Collapsed saved chart tick positions" }
+            }
         }
         fun fraction(value: Double): Float {
             val coordinate=if(axis.logBase!=null) {
@@ -55,7 +62,8 @@ internal object SharedChartValueAxes {
         fun tick(ratio: Float): String {
             require(ratio.isFinite() && ratio in 0f..1f)
             val normalized=low+(high-low)*(if(axis.reversed) 1-ratio else ratio)
-            val v=axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
+            val exact=savedTicks()?.firstOrNull { it.first==ratio }?.second
+            val v=exact?.toDouble() ?: axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
             if(!v.isFinite()) return String.format(Locale.US,"%.4g x %.4g",normalized,unit)
             val code=axis.numberFormat
             if(code==null || code=="General") return String.format(Locale.US,"%.4g",v)
@@ -66,6 +74,11 @@ internal object SharedChartValueAxes {
             val percent=code.endsWith("%")
             val decimals=code.substringBefore('%').substringAfter('.', "").length
             val scaled=if(percent) v*100 else v
+            if(exact!=null) {
+                val decimal=if(percent) exact.movePointRight(2) else exact
+                val grouping=if(code.contains(',')) "," else ""
+                return String.format(Locale.US,"%"+grouping+"."+decimals+"f",decimal)+(if(percent) "%" else "")
+            }
             if(!scaled.isFinite()) {
                 // Preserve the requested percent unit without overflowing
                 // the intermediate binary double multiplication.
