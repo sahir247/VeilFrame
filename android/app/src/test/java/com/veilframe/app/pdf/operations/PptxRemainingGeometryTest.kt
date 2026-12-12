@@ -191,4 +191,28 @@ class PptxRemainingGeometryTest {
         val resolved=requireNotNull(PptxConnectorRenderer.resolve(doc,1f,1f,{ null },{ null }))
         assertEquals(strokeGrad,resolved.gradient)
     }
+
+    @Test fun circularPathGradientWithNonZeroFillToRectProducesSmoothFocalTransition() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        val doc=xml("""<p:sp xmlns:p="$p" xmlns:a="$a"><p:spPr>
+            <a:prstGeom prst="rect"/>
+            <a:gradFill><a:gsLst>
+                <a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs>
+                <a:gs pos="100000"><a:srgbClr val="1E3A8A"/></a:gs>
+            </a:gsLst><a:path path="circle"><a:fillToRect l="25000" t="25000" r="25000" b="25000"/></a:path></a:gradFill>
+        </p:spPr></p:sp>""")
+        val grad=doc.documentElement.firstChild.childNodes.let { nl ->
+            (0 until nl.length).map { nl.item(it) }.first { it.localName=="gradFill" }
+        }
+        val fill=PptxTablePaint.parse(grad,{ null }) as PptxTablePaint.Fill.PathGradient
+        assertEquals(0f,PptxTablePaint.circleFraction(0.5f,0.5f,fill.focus,0.8f),0.001f)
+        val midFraction=PptxTablePaint.circleFraction(0.25f,0.5f,fill.focus,0.8f)
+        assertTrue("Expected smooth interior transition inside fillToRect box, got $midFraction",
+            midFraction in 0.25f..0.45f)
+
+        val asym=PptxTablePaint.Focus(0.1f,0.1f,0.3f,0.3f) // l=0.1, r=0.7 -> fx = 0.1 / 0.8 = 0.125
+        assertEquals(0f,PptxTablePaint.circleFraction(0.125f,0.125f,asym,0.8f),0.001f)
+        assertTrue(PptxTablePaint.circleFraction(0.5f,0.5f,asym,0.8f)>0.3f)
+    }
 }

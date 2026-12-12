@@ -72,10 +72,11 @@ internal object PptxSmartArtLayout {
         require(direction in setOf("fromL","fromR","fromT","fromB"))
         val needW=if(horizontal) count*desiredW+(count-1)*spacing else desiredW
         val needH=if(horizontal) desiredH else count*desiredH+(count-1)*spacing
-        val scale=minOf(1.0,width/needW,height/needH)
-        val w=desiredW*scale;val h=desiredH*scale;val gap=spacing*scale
-        val freeW=maxOf(0.0,width-needW*scale)
-        val freeH=maxOf(0.0,height-needH*scale)
+        val scaleX = if (horizontal) minOf(1.0, width / needW) else minOf(1.0, width / needW)
+        val scaleY = if (horizontal) minOf(1.0, height / needH) else minOf(1.0, height / needH)
+        val w = desiredW * scaleX; val h = desiredH * scaleY; val gap = spacing * (if (horizontal) scaleX else scaleY)
+        val freeW = maxOf(0.0, width - needW * scaleX)
+        val freeH = maxOf(0.0, height - needH * scaleY)
         val x0=when(horizontalAlignment) {
             "l" -> 0.0
             "ctr" -> freeW/2
@@ -1267,10 +1268,22 @@ internal object PptxSmartArtLayout {
             val body=if(item.paintText) one(point,"t") else null
             if(body!=null) {
                 val tx=add(sp,DSP,"txBody")
-                if(one(body,"bodyPr",A)==null) add(tx,A,"bodyPr")
+                val srcBodyPr=one(body,"bodyPr",A)
+                if(srcBodyPr==null) {
+                    add(tx,A,"bodyPr").apply { setAttribute("anchor","ctr") }
+                }
                 for(c in children(body)) {
                     if(c.namespaceURI!=A || c.localName !in setOf("bodyPr","lstStyle","p")) fail("unsupported point text")
-                    tx.appendChild(out.importNode(c,true))
+                    val imported=out.importNode(c,true) as Element
+                    if(c.localName=="bodyPr" && attr(imported,"anchor")==null) {
+                        imported.setAttribute("anchor","ctr")
+                    } else if(c.localName=="p") {
+                        val pPr=one(imported,"pPr",A) ?: out.createElementNS(A,"a:pPr").also {
+                            imported.insertBefore(it,imported.firstChild)
+                        }
+                        if(attr(pPr,"algn")==null) pPr.setAttribute("algn","ctr")
+                    }
+                    tx.appendChild(imported)
                 }
                 if(item.nominalFontPt!=null || item.minFontPt!=null) {
                     applyFontFit(out,tx,box,item.nominalFontPt,item.minFontPt)

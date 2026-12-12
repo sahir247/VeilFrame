@@ -170,13 +170,37 @@ internal object PptxTablePaint {
         }
         return (channel(24) shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
-    internal fun circleFraction(x: Float,y: Float,f: Focus): Float {
-        fun side(v: Float,a: Float,b: Float): Float=when {
-            v<a -> if(a<=0f) 0f else (a-v)/a
-            v>b -> if(b>=1f) 0f else (v-b)/(1f-b)
-            else -> 0f
+    /** Circle path gradient: zero-area point focus preserves inscribed/directional radial
+     * extents, while non-degenerate fillToRect uses MS PowerPoint's smooth two-point
+     * conical blend to the circumscribing bounds circle. */
+    internal fun circleFraction(x: Float,y: Float,f: Focus,aspect: Float=1f): Float {
+        if(f.left==f.right && f.top==f.bottom) {
+            fun side(v: Float,a: Float,b: Float): Float=when {
+                v<a -> if(a<=0f) 0f else (a-v)/a
+                v>b -> if(b>=1f) 0f else (v-b)/(1f-b)
+                else -> 0f
+            }
+            return kotlin.math.hypot(side(x,f.left,f.right),side(y,f.top,f.bottom)).coerceIn(0f,1f)
         }
-        return kotlin.math.hypot(side(x,f.left,f.right),side(y,f.top,f.bottom)).coerceIn(0f,1f)
+        val safeAspect=if(aspect.isFinite() && aspect>0f) aspect else 1f
+        val l=f.left; val r=1f-f.right; val t=f.top; val b=1f-f.bottom
+        val fx=if(l+r>1e-5f) (l/(l+r)).coerceIn(0f,1f) else 0.5f
+        val fy=if(t+b>1e-5f) (t/(t+b)).coerceIn(0f,1f) else 0.5f
+        val px=x*safeAspect; val py=y
+        val fu=fx*safeAspect; val fv=fy
+        val dx=fu-px; val dy=fv-py
+        val d2=dx*dx+dy*dy
+        if(d2<=1e-12f) return 0f
+        val cu=0.5f*safeAspect; val cv=0.5f
+        val r1=0.5f*kotlin.math.hypot(safeAspect,1f)
+        val vx=cu-fu; val vy=cv-fv
+        val a=r1*r1-(vx*vx+vy*vy)
+        val proj=dx*vx+dy*vy
+        if(kotlin.math.abs(a)<=1e-6f) {
+            return if(proj<0f) (-d2/(2f*proj)).coerceIn(0f,1f) else 1f
+        }
+        val disc=maxOf(0f,proj*proj+a*d2)
+        return ((proj+kotlin.math.sqrt(disc))/a).coerceIn(0f,1f)
     }
 
     private fun contourSegments(contour: Path): FloatArray {
@@ -216,16 +240,32 @@ internal object PptxTablePaint {
         if(fill is Fill.Linear) { block(linearShader(bounds,fill,shade)); return }
         val pg=fill as Fill.PathGradient
         val stops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
-        if(pg.kind=="circle" && pg.focus.left==pg.focus.right && pg.focus.top==pg.focus.bottom) {
-            val fx=pg.focus.left;val fy=pg.focus.top
-            val rx=maxOf(fx,1f-fx,1e-4f);val ry=maxOf(fy,1f-fy,1e-4f)
-            val shader=RadialGradient(0f,0f,1f,stops.map { it.color }.toIntArray(),
-                stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
-            shader.setLocalMatrix(Matrix().apply {
-                setScale(bounds.width()*rx,bounds.height()*ry)
-                postTranslate(bounds.left+fx*bounds.width(),bounds.top+fy*bounds.height())
-            })
-            block(shader); return
+        if(pg.kind=="circle") {
+            if(pg.focus.left==pg.focus.right && pg.focus.top==pg.focus.bottom) {
+                val fx=pg.focus.left; val fy=pg.focus.top
+                val rx=maxOf(fx,1f-fx,1e-4f); val ry=maxOf(fy,1f-fy,1e-4f)
+                val shader=RadialGradient(0f,0f,1f,stops.map { it.color }.toIntArray(),
+                    stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+                shader.setLocalMatrix(Matrix().apply {
+                    setScale(bounds.width()*rx,bounds.height()*ry)
+                    postTranslate(bounds.left+fx*bounds.width(),bounds.top+fy*bounds.height())
+                })
+                block(shader); return
+            }
+            val l=pg.focus.left; val r=1f-pg.focus.right
+            val t=pg.focus.top; val b=1f-pg.focus.bottom
+            val fx=if(l+r>1e-5f) (l/(l+r)).coerceIn(0f,1f) else 0.5f
+            val fy=if(t+b>1e-5f) (t/(t+b)).coerceIn(0f,1f) else 0.5f
+            if(kotlin.math.abs(fx-0.5f)<1e-4f && kotlin.math.abs(fy-0.5f)<1e-4f) {
+                val radius=maxOf(0.5f*kotlin.math.hypot(bounds.width(),bounds.height()),1e-3f)
+                val shader=RadialGradient(0f,0f,1f,stops.map { it.color }.toIntArray(),
+                    stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+                shader.setLocalMatrix(Matrix().apply {
+                    setScale(radius,radius)
+                    postTranslate(bounds.centerX(),bounds.centerY())
+                })
+                block(shader); return
+            }
         }
         val maxDim=if(pg.kind=="shape" && contour!=null) 256 else 1024
         val w=kotlin.math.ceil(bounds.width().toDouble()).toInt().coerceIn(2,maxDim)
@@ -259,7 +299,7 @@ internal object PptxTablePaint {
         } else {
             for(y in 0 until h) for(x in 0 until w) {
                 val nx=(x+0.5f)/w;val ny=(y+0.5f)/h
-                val f=if(pg.kind=="circle") circleFraction(nx,ny,pg.focus) else pathFraction(nx,ny,pg.focus)
+                val f=if(pg.kind=="circle") circleFraction(nx,ny,pg.focus,bounds.width()/bounds.height()) else pathFraction(nx,ny,pg.focus)
                 pixels[y*w+x]=lut[kotlin.math.round(f*4096).toInt().coerceIn(0,4096)]
             }
         }

@@ -134,7 +134,7 @@ class OfficeConverter {
                 var entry = zis.nextEntry
                 while (entry != null) {
                     if (entry.name == "word/document.xml") {
-                        val xmlContent = zis.bufferedReader(Charsets.UTF_8).readText()
+                        val xmlContent = readBoundedZipEntryText(zis, MAX_DOCX_PREVIEW_XML_BYTES)
                         val pRegex = Regex("<w:p[ >](.*?)</w:p>")
                         val tRegex = Regex("<w:t[^>]*>(.*?)</w:t>")
                         val matches = pRegex.findAll(xmlContent)
@@ -158,8 +158,32 @@ class OfficeConverter {
                     entry = zis.nextEntry
                 }
             }
-        } catch (_: Throwable) { }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("OfficeConverter", "DOCX zip preview extraction failed", e)
+        }
         return sb.toString()
+    }
+
+    private fun readBoundedZipEntryText(zis: java.util.zip.ZipInputStream, maxBytes: Long): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = zis.read(buf)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw java.io.IOException("ZIP entry exceeds ${maxBytes / (1024 * 1024)} MB preview limit")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    companion object {
+        private const val MAX_DOCX_PREVIEW_XML_BYTES = 16L * 1024L * 1024L
     }
 
     /**
@@ -888,7 +912,7 @@ class OfficeConverter {
                                         bitmap.recycle()
                                     }
                                 } catch (e: Exception) {
-                                    e.printStackTrace()
+                                    android.util.Log.w("OfficeConverter", "Skipping unreadable embedded DOCX image", e)
                                 }
                             }
                         }
@@ -948,22 +972,22 @@ class OfficeConverter {
             try {
                 contentStream?.close()
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX PDF content stream", e)
             }
             try {
                 pdf?.close()
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX PDF document", e)
             }
             try {
                 docx?.close()
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("OfficeConverter", "Failed closing XWPFDocument", e)
             }
             try {
                 docxStream?.close()
             } catch (e: Exception) {
-                e.printStackTrace()
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX input stream", e)
             }
         }
     }
@@ -1485,8 +1509,8 @@ class OfficeConverter {
                     val isLine=chart.kind=="line" || (combo && series.chartKind=="line")
                     val legendInk=SharedChartInk.resolveInk(if(isLine) series.stroke?.ink else series.fill,fallback)
                     painter.rect(230f+i*column,231f,8f,8f,legendInk,if(isLine) null else series.stroke,fallback)
-                    label(series.name.take(if(dual.isEmpty()) 14 else 10)+(dual[series.valueAxisId]?.let {
-                        if(it.axis.position=="r") " (R)" else " (L)" } ?: ""),241f+i*column,231f,8f)
+                    label(series.name.take(if(dual.size<=1) 14 else 10)+(if(dual.size>1) dual[series.valueAxisId]?.let {
+                        if(it.axis.position=="r") " (R)" else " (L)" } ?: "" else ""),241f+i*column,231f,8f)
                 }
                 for ((local,index) in indices.withIndex()) {
                     val y = 213f-local*14f
@@ -2527,7 +2551,7 @@ class OfficeConverter {
                             runCatching { key to android.graphics.Color.parseColor(value) }.getOrNull()
                         }.toMap()
                         val data=chart.packagePart.inputStream.use { OpenXmlDocumentParser.readPresentationChart(it,colors) }
-                        PptxChartRenderer.draw(canvas,data,RectF(px,py,px+pw,py+ph),fontScale) { work.ensureActive() }
+                        PptxChartRenderer.draw(canvas,data,RectF(px,py,px+pw,py+ph),fontScale,transparentBackground=true) { work.ensureActive() }
                         continue
                     }
                     if(shape is org.apache.poi.xslf.usermodel.XSLFTable) {
@@ -2642,6 +2666,7 @@ class OfficeConverter {
      */
     suspend fun convertPptxToPdf(pptxFile: File, pdfFile: File, renderMode: String, context: android.content.Context) = withContext(Dispatchers.IO) {
         PDFBoxResourceLoader.init(context)
+        PptxTextLayout.initPlatformFonts(context)
 
         var pdf: PDDocument? = null
         try {
@@ -2666,7 +2691,7 @@ class OfficeConverter {
 
             publishOfficePdf(pdf, pdfFile)
         } finally {
-            try { pdf?.close() } catch (e: Exception) { e.printStackTrace() }
+            try { pdf?.close() } catch (e: Exception) { android.util.Log.w("OfficeConverter", "Failed closing PPTX PDF document", e) }
         }
     }
 

@@ -504,7 +504,13 @@ internal object PptxInheritedStyle {
             "minor" -> ctx.fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
             else -> null
         }
-        val family = directFamily ?: refFamily ?: run.fontFamily?.takeUnless { it.startsWith("+") }
+        val fallbackThemeFamily = when {
+            directFamily != null || refFamily != null -> null
+            ctx.chain.placeholderType in setOf("title", "ctrTitle") ->
+                ctx.fontScheme?.majorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+            else -> ctx.fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+        }
+        val family = directFamily ?: refFamily ?: run.fontFamily?.takeUnless { it.startsWith("+") } ?: fallbackThemeFamily
 
         return ResolvedRun(color, sizePt, family, bold, italic, underline, strike, superscript, subscript)
     }

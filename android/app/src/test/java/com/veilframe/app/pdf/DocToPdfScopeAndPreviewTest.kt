@@ -103,4 +103,21 @@ class DocToPdfScopeAndPreviewTest {
             tempDocx.delete()
         }
     }
+
+    @Test
+    fun testExtractDocxTextViaZip_boundsOversizedXmlEntryWithoutOom() {
+        val tempZipBomb = java.io.File.createTempFile("oversized_xml", ".docx")
+        try {
+            java.util.zip.ZipOutputStream(java.io.FileOutputStream(tempZipBomb)).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("word/document.xml"))
+                val chunk = ByteArray(1024 * 1024) { 'A'.code.toByte() }
+                repeat(17) { zos.write(chunk) } // 17 MiB > 16 MiB bound
+                zos.closeEntry()
+            }
+            val text = com.veilframe.app.pdf.operations.OfficeConverter().extractDocxTextViaZip(tempZipBomb)
+            assertTrue("Oversized document.xml must stop safely and return empty", text.isEmpty())
+        } finally {
+            tempZipBomb.delete()
+        }
+    }
 }

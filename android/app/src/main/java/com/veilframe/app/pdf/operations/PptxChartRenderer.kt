@@ -20,13 +20,16 @@ internal object PptxChartRenderer {
     private fun color(series: XlsxCachedChart.Series,i: Int)=series.rgb?.let { it or 0xff000000.toInt() } ?: palette[i%palette.size]
     private fun format(v: Double)=String.format(java.util.Locale.ROOT,"%.4g",v)
 
-    fun draw(canvas: Canvas,chart: XlsxCachedChart,box: RectF,scale: Float,checkpoint: ()->Unit) {
+    fun draw(canvas: Canvas,chart: XlsxCachedChart,box: RectF,scale: Float,
+             transparentBackground: Boolean=false,checkpoint: ()->Unit) {
         require(box.width() in 100f..8192f && box.height() in 70f..8192f &&
             scale.isFinite() && scale>0f && chart.series.size in 1..6 &&
             chart.categories.size in 1..240) { "Slide chart exceeds supported frame geometry" }
         val dual=SharedChartValueAxes.build(chart)
         val primary=dual.values.singleOrNull { it.axis.position=="l" }
         val secondary=dual.values.singleOrNull { it.axis.position=="r" }
+        val showDualTags=primary!=null && secondary!=null
+        val chartFontFamily=if(transparentBackground) "Arial" else null
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         val w=box.width(); val h=box.height()
         val font=(9f*scale).coerceIn(7f,minOf(w,h)/8)
@@ -36,7 +39,7 @@ internal object PptxChartRenderer {
             if(value.isBlank()) return
             if(width<4f || height<1f) throw IOException("Slide chart label has no visible rectangle")
             PptxTextLayout.draw(canvas,listOf(PptxTextLayout.Paragraph(listOf(
-                PptxTextLayout.Run(value,font,Color.BLACK,bold=bold)),align)),x,y,width,height)
+                PptxTextLayout.Run(value,font,Color.BLACK,family=chartFontFamily,bold=bold)),align)),x,y,width,height)
         }
         fun rect(x1: Float,y1: Float,x2: Float,y2: Float,rgb: Int) {
             paint.color=rgb; paint.style=Paint.Style.FILL
@@ -136,7 +139,11 @@ internal object PptxChartRenderer {
         val saved=canvas.save()
         try {
             canvas.clipRect(box)
-            rect(box.left,box.top,box.right,box.bottom,Color.WHITE)
+            if(chart.chartFill!=null) {
+                if(chart.chartFill.rgb!=null) closedRect(box.left,box.top,box.right,box.bottom,chart.chartFill,null,chart.chartFill.rgb)
+            } else if(!transparentBackground) {
+                rect(box.left,box.top,box.right,box.bottom,Color.WHITE)
+            }
             label(chart.title,box.left+pad,box.top+pad,w-2*pad,lineH,"CENTER",true)
             val legendTop=box.top+pad+lineH
             if(chart.kind=="pie") {
@@ -196,31 +203,77 @@ internal object PptxChartRenderer {
                 }
                 return
             }
-            // Explicit legend for every saved series, even when the chart's
-            // original legend formatting cannot be reconstructed.
-            val legendWidth=(w-2*pad)/chart.series.size
-            for((i,s) in chart.series.withIndex()) {
-                val x=box.left+pad+legendWidth*i
-                val fallback=color(s,i)
-                val isLine=chart.kind in setOf("line","scatter") || chart.kind=="combo" && s.chartKind=="line"
-                val ink=SharedChartInk.resolveInk(if(isLine) s.stroke?.ink else s.fill,fallback)
-                closedRect(x,legendTop+pad,x+font,legendTop+pad+font,ink,if(isLine) null else s.stroke,fallback)
-                label(s.name+(dual[s.valueAxisId]?.let { if(it.axis.position=="r") " (R)" else " (L)" } ?: ""),x+font+pad,legendTop,legendWidth-font-2*pad)
-            }
+            val legendSpec=chart.legend
+            val legendPos=legendSpec?.position ?: "t"
+            val legendVisible=legendPos!="none"
+            val legendOverlay=legendSpec?.overlay==true
             val horizontal=chart.kind=="bar"
-            val hasYUnit=(!horizontal && (primary?.axis?.displayUnitLabel!=null ||
-                secondary?.axis?.displayUnitLabel!=null ||
-                chart.scatterAxes?.y?.displayUnitLabel!=null))
+            val leftDisplayLabel=if(!horizontal) primary?.axis?.displayUnitLabel else null
+            val scatterYDisplayLabel=if(chart.kind=="scatter") chart.scatterAxes?.y?.displayUnitLabel else null
+            val hasLeftYUnit=(leftDisplayLabel!=null || scatterYDisplayLabel!=null)
+            val hasRightYUnit=(!horizontal && secondary?.axis?.displayUnitLabel!=null)
             val hasXUnit=(horizontal && primary?.axis?.displayUnitLabel!=null) ||
                 chart.scatterAxes?.x?.displayUnitLabel!=null
-            val yUnitBanner=if(hasYUnit) lineH+pad*0.4f else 0f
+            val leftUnitBand=if(hasLeftYUnit) lineH+pad*0.4f else 0f
+            val rightUnitBand=if(hasRightYUnit) lineH+pad*0.4f else 0f
             val xUnitBanner=if(hasXUnit) lineH+pad*0.4f else 0f
-            val left=box.left+maxOf(font*5f,w*0.16f)
-            val top=legendTop+lineH+pad+yUnitBanner
-            val right=box.right-if(secondary!=null) maxOf(font*5f,w*0.16f) else pad+font
-            val bottom=box.bottom-pad-lineH-xUnitBanner
+            val legendTopBand=if(legendVisible && !legendOverlay && legendPos in setOf("t","tr")) lineH+pad*0.6f else 0f
+            val legendBottomBand=if(legendVisible && !legendOverlay && legendPos=="b") lineH+pad*0.6f else 0f
+            val legendSideW=if(legendVisible && !legendOverlay && legendPos in setOf("l","r")) maxOf(font*7f,w*0.18f) else 0f
+            val left=box.left+leftUnitBand+maxOf(font*4.2f,w*0.12f)+(if(legendPos=="l") legendSideW else 0f)
+            val top=legendTop+pad*0.5f+legendTopBand
+            val right=box.right-(if(secondary!=null) rightUnitBand+maxOf(font*4.2f,w*0.12f) else pad+font)-(if(legendPos=="r") legendSideW else 0f)
+            val bottom=box.bottom-pad-lineH-xUnitBanner-legendBottomBand
             val pw=right-left; val ph=bottom-top
             require(pw>12f && ph>12f)
+            if(chart.plotFill?.rgb!=null) {
+                closedRect(left,top,right,bottom,chart.plotFill,null,chart.plotFill.rgb)
+            }
+            if(legendVisible) {
+                fun seriesTitle(s: XlsxCachedChart.Series)=s.name+(if(showDualTags) dual[s.valueAxisId]?.let {
+                    if(it.axis.position=="r") " (R)" else " (L)" } ?: "" else "")
+                if(legendPos in setOf("l","r")) {
+                    val lx=if(legendPos=="l") box.left+pad else right+pad+(if(secondary!=null) rightUnitBand+maxOf(font*4.2f,w*0.12f) else font)
+                    val lw=(legendSideW-2*pad).coerceAtLeast(font*3f)
+                    for((i,s) in chart.series.withIndex()) {
+                        val y=top+i*lineH
+                        val fallback=color(s,i)
+                        val isLine=chart.kind in setOf("line","scatter") || chart.kind=="combo" && s.chartKind=="line"
+                        val ink=SharedChartInk.resolveInk(if(isLine) s.stroke?.ink else s.fill,fallback)
+                        closedRect(lx,y+pad*0.6f,lx+font,y+pad*0.6f+font,ink,if(isLine) null else s.stroke,fallback)
+                        label(seriesTitle(s),lx+font+pad,y,lw-font-pad)
+                    }
+                } else if(legendSpec==null) {
+                    val legendWidth=(w-2*pad)/chart.series.size
+                    for((i,s) in chart.series.withIndex()) {
+                        val x=box.left+pad+legendWidth*i
+                        val fallback=color(s,i)
+                        val isLine=chart.kind in setOf("line","scatter") || chart.kind=="combo" && s.chartKind=="line"
+                        val ink=SharedChartInk.resolveInk(if(isLine) s.stroke?.ink else s.fill,fallback)
+                        closedRect(x,legendTop+pad,x+font,legendTop+pad+font,ink,if(isLine) null else s.stroke,fallback)
+                        label(seriesTitle(s),x+font+pad,legendTop,legendWidth-font-2*pad)
+                    }
+                } else {
+                    val measurePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=font }
+                    val itemGap=pad*2f
+                    val items=chart.series.mapIndexed { i, s ->
+                        val title=seriesTitle(s)
+                        val textW=measurePaint.measureText(title)+pad*0.5f
+                        Triple(i,s,font+pad+textW)
+                    }
+                    val totalW=items.sumOf { it.third.toDouble() }.toFloat()+itemGap*maxOf(0,items.size-1)
+                    var cursorX=box.left+maxOf(pad,(w-totalW)/2f)
+                    val ly=if(legendPos=="b") box.bottom-pad-lineH else legendTop+pad*0.2f
+                    for((i,s,itemW) in items) {
+                        val fallback=color(s,i)
+                        val isLine=chart.kind in setOf("line","scatter") || chart.kind=="combo" && s.chartKind=="line"
+                        val ink=SharedChartInk.resolveInk(if(isLine) s.stroke?.ink else s.fill,fallback)
+                        closedRect(cursorX,ly+(lineH-font)/2f,cursorX+font,ly+(lineH+font)/2f,ink,if(isLine) null else s.stroke,fallback)
+                        label(seriesTitle(s),cursorX+font+pad*0.6f,ly,itemW-font-pad*0.4f)
+                        cursorX+=itemW+itemGap
+                    }
+                }
+            }
             val scatter=chart.kind=="scatter"
             val maxAbs=chart.series.flatMap { it.values }.filterNotNull().maxOfOrNull { abs(it) }?.takeIf { it>0.0 } ?: 1.0
             val stacked=chart.kind in setOf("bar","column") && chart.grouping in setOf("stacked","percentStacked")
@@ -237,13 +290,25 @@ internal object PptxChartRenderer {
             val yAxis=xy?.second
             fun drawUnitLabels(leftSpec: XlsxCachedChart.ValueAxis?,rightSpec: XlsxCachedChart.ValueAxis?,
                 xSpec: XlsxCachedChart.ValueAxis?) {
-                val bannerY=top-lineH-pad*0.2f
                 leftSpec?.displayUnitLabel?.let { lbl ->
-                    label(lbl,box.left+pad,bannerY,maxOf(font*6f,pw*0.45f),lineH,"LEFT")
+                    val saveRot=canvas.save()
+                    try {
+                        canvas.translate(box.left+pad,bottom)
+                        canvas.rotate(-90f)
+                        label(lbl,0f,0f,ph,lineH,"RIGHT",bold=true)
+                    } finally {
+                        canvas.restoreToCount(saveRot)
+                    }
                 }
                 rightSpec?.displayUnitLabel?.let { lbl ->
-                    val rw=maxOf(font*6f,pw*0.45f)
-                    label(lbl,(box.right-pad-rw).coerceAtLeast(box.left+pad),bannerY,rw,lineH,"RIGHT")
+                    val saveRot=canvas.save()
+                    try {
+                        canvas.translate(box.right-pad,top)
+                        canvas.rotate(90f)
+                        label(lbl,0f,0f,ph,lineH,"LEFT",bold=true)
+                    } finally {
+                        canvas.restoreToCount(saveRot)
+                    }
                 }
                 xSpec?.displayUnitLabel?.let { lbl ->
                     label(lbl,left,bottom+pad+lineH,pw,lineH,"CENTER")
@@ -300,7 +365,7 @@ internal object PptxChartRenderer {
                         val y=bottom-ratio*ph
                         if(primarySpec?.majorGridlines!=false)
                             styledLine(left,y,right,y,primarySpec?.majorGridStroke,0xffd8dde2.toInt(),1f)
-                        label(v,box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
+                        label(v,box.left+leftUnitBand+pad,y-lineH/2,left-(box.left+leftUnitBand)-2*pad,lineH,"RIGHT")
                     }
                 }
                 tickMarks(primarySpec,primaryTicks,horizontal,major=true,atFarEdge=false)
@@ -314,7 +379,7 @@ internal object PptxChartRenderer {
                         val y=bottom-ratio*ph
                         if(axis.axis.majorGridlines && axis.axis.majorGridStroke!=null)
                             styledLine(left,y,right,y,axis.axis.majorGridStroke,0xffd8dde2.toInt(),1f)
-                        label(axis.tick(ratio),right+pad,y-lineH/2,box.right-right-2*pad,lineH,"LEFT")
+                        label(axis.tick(ratio),right+pad,y-lineH/2,box.right-rightUnitBand-right-2*pad-(if(legendPos=="r") legendSideW else 0f),lineH,"LEFT")
                     }
                     tickMarks(axis.axis,secTicks,false,major=true,atFarEdge=true)
                     axis.axis.axisStroke?.let { styledLine(right,top,right,bottom,it,Color.DKGRAY,1f) }
@@ -356,7 +421,7 @@ internal object PptxChartRenderer {
                 }
                 for(ratio in yTicks) {
                     val y=bottom-ratio*ph
-                    label(yt.label(ratio),box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
+                    label(yt.label(ratio),box.left+leftUnitBand+pad,y-lineH/2,left-(box.left+leftUnitBand)-2*pad,lineH,"RIGHT")
                 }
                 drawUnitLabels(sySpec,null,sxSpec)
             }

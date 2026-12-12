@@ -709,6 +709,24 @@ object OpenXmlDocumentParser {
         require(root.localName() == "chartSpace") { "Invalid spreadsheet chart root" }
         val chart = root.childElements("chart").singleOrNull() ?: return null
         val plot = chart.childElements("plotArea").singleOrNull() ?: return null
+        val chartFill = runCatching {
+            SharedChartInk.fill(root.childElements("spPr").singleOrNull(), theme, allowVariableOpacity = true)
+        }.getOrNull()
+        val plotFill = runCatching {
+            SharedChartInk.fill(plot.childElements("spPr").singleOrNull(), theme, allowVariableOpacity = true)
+        }.getOrNull()
+        val legendNodes = chart.childElements("legend")
+        if (legendNodes.size > 1) return null
+        val chartLegend = legendNodes.singleOrNull()?.let { leg ->
+            val deleted = leg.childElements("delete").singleOrNull()?.getAttribute("val") in setOf("", "1", "true")
+            if (deleted) XlsxCachedChart.Legend("none", false)
+            else {
+                val pos = leg.childElements("legendPos").singleOrNull()?.getAttribute("val")
+                    ?.takeIf { it in setOf("b", "t", "l", "r", "tr") } ?: "r"
+                val ov = leg.childElements("overlay").singleOrNull()?.getAttribute("val") in setOf("", "1", "true")
+                XlsxCachedChart.Legend(pos, ov)
+            }
+        }
         val chartTypes = (0 until plot.childNodes.length).mapNotNull { plot.childNodes.item(it) as? Element }
             .filter { it.localName().endsWith("Chart") }
         val combo = chartTypes.size == 2 &&
@@ -1108,7 +1126,7 @@ object OpenXmlDocumentParser {
             }
             val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart",
                 "scatter", List(longest) { (it + 1).toString() }, parsedScatter, scatterStyle = style,
-                blankDisplay = blankDisplay,scatterAxes=scatterAxes)
+                blankDisplay = blankDisplay,scatterAxes=scatterAxes,chartFill=chartFill,plotFill=plotFill,legend=chartLegend)
             try { XlsxScatterGeometry.build(result) } catch (_: IllegalArgumentException) { return null }
             return result
         }
@@ -1240,7 +1258,8 @@ object OpenXmlDocumentParser {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }
         } catch (_: IllegalArgumentException) { return null }
         val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart", kind, dateLabels, parsed,
-            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole,categoryBars=categoryBars)
+            grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole,categoryBars=categoryBars,
+            chartFill=chartFill,plotFill=plotFill,legend=chartLegend)
         try { SharedChartDates.build(result) } catch (_: IllegalArgumentException) { return null }
         if(valueAxes.isNotEmpty()) {
             try { SharedChartValueAxes.build(result) }

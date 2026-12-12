@@ -475,4 +475,31 @@ class PptxChartCacheTest {
             SharedChartValueAxes.build(chart.copy(valueAxes=listOf(bad)))
         }
     }
+
+    @Test fun chartParsesLegendPlacementAndOptionalPlotAndChartFills() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val body="""<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+            <c:ser><c:tx><c:v>Revenue</c:v></c:tx>
+                <c:cat><c:strLit><c:ptCount val="1"/><c:pt idx="0"><c:v>Q1</c:v></c:pt></c:strLit></c:cat>
+                <c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>10</c:v></c:pt></c:numLit></c:val>
+            </c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart>
+            <c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+            <c:valAx><c:axId val="2"/><c:scaling/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>"""
+        val transparentXml="""<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="$a">
+            <c:chart><c:plotArea>$body</c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend></c:chart>
+        </c:chartSpace>"""
+        val parsed=OpenXmlDocumentParser.readPresentationChart(transparentXml.byteInputStream(),emptyMap())
+        assertNull(parsed.chartFill)
+        assertNull(parsed.plotFill)
+        assertEquals("b",parsed.legend?.position)
+        assertEquals(false,parsed.legend?.overlay)
+
+        val filledXml="""<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="$a">
+            <c:spPr><a:solidFill><a:srgbClr val="F8FAFC"/></a:solidFill></c:spPr>
+            <c:chart><c:plotArea><c:spPr><a:solidFill><a:srgbClr val="E2E8F0"/></a:solidFill></c:spPr>$body</c:plotArea></c:chart>
+        </c:chartSpace>"""
+        val filled=OpenXmlDocumentParser.readPresentationChart(filledXml.byteInputStream(),emptyMap())
+        assertEquals(0xF8FAFC,filled.chartFill?.rgb)
+        assertEquals(0xE2E8F0,filled.plotFill?.rgb)
+    }
 }

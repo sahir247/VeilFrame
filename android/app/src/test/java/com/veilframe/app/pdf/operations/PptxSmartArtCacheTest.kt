@@ -565,4 +565,33 @@ class PptxSmartArtCacheTest {
         assertEquals(8.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.width,10.0)
         assertEquals(4.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.height,10.0)
     }
+
+    @Test fun linearSmartArtCentersOmittedTextAlignmentAndPreservesFitAxisHeight() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="doc" type="doc"/>
+            <dgm:pt modelId="n1"><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Ingest</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="n2"><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Sanitize</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="n3"><dgm:t><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Verify</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst>
+            <dgm:cxn srcId="doc" destId="n1" srcOrd="0"/><dgm:cxn srcId="doc" destId="n2" srcOrd="1"/><dgm:cxn srcId="doc" destId="n3" srcOrd="2"/>
+            </dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="lin"><dgm:param type="linDir" val="fromL"/></dgm:alg>
+            <dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="110"/><dgm:constr type="h" for="ch" forName="node" val="80"/><dgm:constr type="sibSp" val="12"/></dgm:constrLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node0"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach>
+            </dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node0"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node0"><dgm:fillClrLst><a:schemeClr val="accent1"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,127.0*36_000.0,127.0*36_000.0)
+        val res=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        val shapes=res.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(3,shapes.length)
+        val box0=PptxShapeTransform.shape(shapes.item(0))!!.bounds
+        assertEquals(80.0*36_000.0,box0.height,10.0)
+        val firstShape=shapes.item(0) as org.w3c.dom.Element
+        val bodyPr=firstShape.getElementsByTagNameNS(a,"bodyPr").item(0) as org.w3c.dom.Element
+        val pPr=firstShape.getElementsByTagNameNS(a,"pPr").item(0) as org.w3c.dom.Element
+        assertEquals("ctr",bodyPr.getAttribute("anchor"))
+        assertEquals("ctr",pPr.getAttribute("algn"))
+    }
 }

@@ -12,7 +12,12 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     val firstSliceAngle: Int = 0,
     val scatterAxes: ScatterAxes? = null,
     val dateAxis: DateAxis? = null,val pieHolePercent: Int=0,
-    val categoryBars: CategoryBars? = null) {
+    val categoryBars: CategoryBars? = null,
+    val chartFill: Ink? = null,
+    val plotFill: Ink? = null,
+    val legend: Legend? = null) {
+    /** Explicit legend placement from DrawingML Chart (<c:legend>). */
+    data class Legend(val position: String = "b", val overlay: Boolean = false)
     /** Saved gap and overlap for ordinary categorical bars, in percent of bar width. */
     data class CategoryBars(val gapWidth: Int,val overlap: Int)
     /** Applies to drawing categorical lines only; cached worksheet values remain unchanged. */

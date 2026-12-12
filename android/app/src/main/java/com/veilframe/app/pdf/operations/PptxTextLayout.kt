@@ -1,5 +1,6 @@
 package com.veilframe.app.pdf.operations
 
+import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -29,6 +30,62 @@ internal object PptxTextLayout {
         val marginLeft: Float = 0f,val marginRight: Float = 0f,
         val before: Float = 0f,val after: Float = 0f,val lineMultiplier: Float = 1f,
         val firstIndent: Float = 0f,val verticalAdvancePx: Float?=null,val rightToLeft: Boolean?=null)
+
+    private class ResolvedTypefaceSpan(private val resolved: Typeface) : MetricAffectingSpan() {
+        override fun updateMeasureState(tp: TextPaint) { tp.typeface = resolved }
+        override fun updateDrawState(tp: TextPaint) { tp.typeface = resolved }
+    }
+
+    @Volatile private var arialRegularFace: Typeface? = null
+    @Volatile private var arialBoldFace: Typeface? = null
+    @Volatile private var arialItalicFace: Typeface? = null
+    @Volatile private var arialBoldItalicFace: Typeface? = null
+
+    /** Load bundled Liberation Sans (metric-compatible with Arial) once so slide
+     * titles, labels, and mixed CJK runs avoid Android Roboto width drift. */
+    internal fun initPlatformFonts(context: Context) {
+        if (arialRegularFace != null) return
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            runCatching {
+                val assets = context.assets
+                fun buildFace(assetPath: String, weight: Int, slant: Int): Typeface {
+                    val font = android.graphics.fonts.Font.Builder(assets, assetPath).build()
+                    val family = android.graphics.fonts.FontFamily.Builder(font).build()
+                    return Typeface.CustomFallbackBuilder(family)
+                        .setSystemFallback("sans-serif")
+                        .setStyle(android.graphics.fonts.FontStyle(weight, slant))
+                        .build()
+                }
+                val reg = buildFace(
+                    "fonts/Helvetica-Regular.ttf",
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT
+                )
+                val bold = buildFace(
+                    "fonts/Helvetica-Bold.ttf",
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT
+                )
+                val italic = Typeface.create(reg, Typeface.ITALIC)
+                val boldItalic = Typeface.create(bold, Typeface.BOLD_ITALIC)
+                arialRegularFace = reg
+                arialBoldFace = bold
+                arialItalicFace = italic
+                arialBoldItalicFace = boldItalic
+            }
+        }
+    }
+
+    private fun resolveArialCompatibleFace(familyName: String?, bold: Boolean, italic: Boolean): Typeface? {
+        val norm = familyName?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
+        if (norm !in setOf("arial", "helvetica", "liberation sans", "arial mt")) return null
+        return when {
+            bold && italic -> arialBoldItalicFace
+            bold -> arialBoldFace
+            italic -> arialItalicFace
+            else -> arialRegularFace
+        }
+    }
 
     internal data class FixedLine(val top: Float,val bottom: Float,val shift: Float)
     private data class Positioned(val layout: StaticLayout,val x: Float,val y: Float,
@@ -89,11 +146,10 @@ internal object PptxTextLayout {
         val builder = StaticLayout.Builder.obtain(content,0,content.length,paint,available.toInt())
             .setAlignment(align).setTextDirection(direction)
             .setIncludePad(true).setLineSpacing(0f,if(paragraph.verticalAdvancePx==null) paragraph.lineMultiplier else 1f)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE).setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+            .applyDeterministicWrapping(justify = paragraph.alignment == "JUSTIFY")
         if (paragraph.firstIndent != 0f) builder.setIndents(
             if (rtl) null else intArrayOf(paragraph.firstIndent.toInt(),0),
             if (rtl) intArrayOf(paragraph.firstIndent.toInt(),0) else null)
-        if (paragraph.alignment == "JUSTIFY") builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
         if (android.os.Build.VERSION.SDK_INT>=28) builder.setUseLineSpacingFromFallbacks(true)
         val result = builder.build()
         if (result.lineCount !in 1..4096 || result.height<=0 ||
@@ -117,9 +173,15 @@ internal object PptxTextLayout {
             val value = run.text.replace("\r\n","\n").replace('\r','\n').replace('\u000b','\n').replace('\t',' ')
             if (value.length > 16384-content.length)
                 throw OfficeTextEncodingException("Slide paragraph exceeds text budget")
-            val style = (if(run.bold) Typeface.BOLD else 0) or (if(run.italic) Typeface.ITALIC else 0)
+            val style = when {
+                run.bold && run.italic -> Typeface.BOLD_ITALIC
+                run.bold -> Typeface.BOLD
+                run.italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            val resolvedCustom = resolveArialCompatibleFace(run.family, run.bold, run.italic)
             val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = Typeface.create(run.family ?: "sans-serif",style)
+                typeface = resolvedCustom ?: createStyledTypeface(run.family ?: "sans-serif", run.bold, run.italic)
                 textSize = run.size
             }
             if (!value.codePoints().allMatch { cp ->
@@ -140,8 +202,12 @@ internal object PptxTextLayout {
             fun span(value: Any) = content.setSpan(value,start,content.length,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             span(RunMetricsSpan(run.size,run.trackingPx))
             span(ForegroundColorSpan(run.color))
-            run.family?.takeIf { it.isNotBlank() }?.let { span(TypefaceSpan(it)) }
-            if (style != 0) span(StyleSpan(style))
+            if (resolvedCustom != null) {
+                span(ResolvedTypefaceSpan(resolvedCustom))
+            } else {
+                run.family?.takeIf { it.isNotBlank() }?.let { span(TypefaceSpan(it)) }
+                if (style != 0) span(StyleSpan(style))
+            }
             if (run.underline) span(UnderlineSpan())
             if (run.strike) span(StrikethroughSpan())
             if (run.superscript) span(SuperscriptSpan())
