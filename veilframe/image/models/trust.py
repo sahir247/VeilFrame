@@ -230,6 +230,22 @@ class TrustAnchorRegistry:
     """
     anchors: Dict[str, TrustAnchor] = field(default_factory=dict)
     registry_version: str = "1.0.0"
+    bundle_signature: Optional[bytes] = None
+
+    def canonical_bundle_bytes(self) -> bytes:
+        """Return canonical UTF-8 bytes signed by a pinned root key."""
+        import json as _json
+        payload = {
+            "registry_version": self.registry_version,
+            "anchors": [
+                {
+                    **self.anchors[aid].to_dict(),
+                    "public_key_der_hex": self.anchors[aid].public_key_der.hex(),
+                }
+                for aid in sorted(self.anchors)
+            ],
+        }
+        return _json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
     def add_anchor(self, anchor: TrustAnchor) -> None:
         if anchor.anchor_id in self.anchors:
@@ -338,16 +354,33 @@ class PinnedRoots:
         return len(self.root_public_keys) == 0
 
     def validate_registry_bundle(self, registry: TrustAnchorRegistry) -> bool:
-        """Verify the registry was signed by a pinned root key.
+        """Verify the registry bundle Ed25519 signature against pinned root keys.
 
-        In development mode (no pinned keys) this always returns True.
-        Production builds must override with actual signature verification.
+        Fail-closed: returns False if no root keys are pinned, if the registry
+        lacks a signature, or if no pinned root key verifies the canonical payload.
         """
-        if self.is_development_mode:
-            return True  # Permissive in dev; strict in production
-        raise NotImplementedError(
-            "Production root key validation is not implemented in this build."
-        )
+        if not self.root_public_keys or not registry.bundle_signature:
+            return False
+
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
+
+        payload = registry.canonical_bundle_bytes()
+        for key_bytes in self.root_public_keys:
+            try:
+                if len(key_bytes) == 32:
+                    pubkey = Ed25519PublicKey.from_public_bytes(key_bytes)
+                else:
+                    loaded = load_der_public_key(key_bytes)
+                    if not isinstance(loaded, Ed25519PublicKey):
+                        continue
+                    pubkey = loaded
+                pubkey.verify(registry.bundle_signature, payload)
+                return True
+            except (InvalidSignature, ValueError, TypeError):
+                continue
+        return False
 
 
 # ---------------------------------------------------------------------------
