@@ -2389,12 +2389,8 @@ class OfficeConverter {
                                 spacing(paragraph.spaceBefore),spacing(paragraph.spaceAfter),multiplier,
                                 (paragraph.indent ?: 0.0).toFloat()*fontScale,
                                 lineSpace?.takeIf { it<0 }?.let { (-it*fontScale).toFloat() },
-                                when(PptxTableStyle.attr(PptxTableStyle.one(paragraph.xmlObject.domNode,"pPr"),"rtl")) {
-                                    null -> null
-                                    "1","true" -> true
-                                    "0","false" -> false
-                                    else -> throw OfficeTextEncodingException("Invalid slide paragraph direction")
-                                }))
+                                PptxShapeTransform.paragraphDirection(shape,paragraph.xmlObject.domNode,
+                                    paragraph.indentLevel)))
                         }
                         if (rendered.any { it.runs.any { run -> run.text.isNotBlank() } }) {
                             val l = shape.leftInset.toFloat()*fontScale

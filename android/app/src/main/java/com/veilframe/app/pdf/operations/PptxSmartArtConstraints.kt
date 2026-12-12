@@ -146,6 +146,25 @@ internal object PptxSmartArtConstraints {
                 }
             }
             for(name in names) { derive(name,horizontal);derive(name,vertical) }
+            // Distinct affine bounds can become exactly coincident after
+            // referenced sibling dimensions have been solved. Propagate only
+            // a unique interval; never choose an arbitrary feasible size.
+            val bounds=equations.filter { it.relation!="equ" }.groupBy { it.target }
+            for((target,rules) in bounds) {
+                var low: Double?=null;var high: Double?=null
+                for(rule in rules) {
+                    val reference=if(rule.source==null || rule.factor==0.0) 0.0
+                        else values[rule.source] ?: continue
+                    val rhs=rule.constant+reference*rule.factor
+                    if(!rhs.isFinite()) throw IOException("Nonfinite SmartArt bound")
+                    if(rule.relation=="gte") low=maxOf(low ?: rhs,rhs)
+                    else high=minOf(high ?: rhs,rhs)
+                }
+                if(low!=null && high!=null) {
+                    if(low>high) throw IOException("Conflicting SmartArt interval: "+target)
+                    if(low==high) put(target,low)
+                }
+            }
             if(!changed) {
                 if(names.any { name -> properties.any { Key(name,it) !in values } })
                     solveCoupled()

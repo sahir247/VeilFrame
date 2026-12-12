@@ -217,3 +217,11 @@ Extend native FreeText shaping to mixed embedded faces, colors, sizes and decora
 - New exact-head CI and independent physical/Office reference acceptance remain mandatory. A06/A28 remain partial; no whole-finding promotion, gate weakening or OCR replacement.
 
 - A06 phase 17 follow-up: contextual preparation now enforces paragraph, source character/run and aggregate 32 MiB embedded font budgets before native font/shaping work; vertical overflow including empty paragraphs is rejected immediately. Added API31+ instrumentation for pre-font admission and blank overflow. Tests require fresh CI/device execution; no contextual justification, CMYK, complex widgets or legacy Android parity claim.
+
+
+## 2026-12-12 — phase 18 Office fidelity and adaptive interval propagation
+
+- A28: paragraph direction resolves direct pPr, matching list level, list default, then POI shape placeholder chain; explicit false wins. Shared shape/table path. Global presentation/master text-style fallbacks and exact typography remain open. Microsoft hierarchy: https://learn.microsoft.com/en-us/openspecs/office_standards/ms-odrawxml/cfcdf788-e02d-4bcf-975e-b92044db3328
+- A28: saved built-in/custom value-axis display units without independent unit label scale tick text only, including exact decimal major grids; preserve value positions and refuse unsupported visible unit label, duplicate/custom-invalid/log unit configurations. Shared categorical and XY scales. https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.charts.displayunits
+- A28: propagate distinct affine lower/upper bounds only when resolved interval endpoints coincide exactly; contradictory and nonunique intervals remain refused. Not a general SmartArt adaptive-rule engine.
+- Added XML/geometry regressions; source edits not yet CI- or device-verified. No gate weakening, OCR replacement, whole-finding promotion or independent reference parity claim.

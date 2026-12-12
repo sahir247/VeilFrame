@@ -407,6 +407,27 @@ class PptxChartCacheTest {
         assertEquals(expected.reversed(),reverse.ticks().map(reverse::tick))
     }
 
+    @Test fun displayUnitsScaleLabelsButNotGeometryAndRefuseVisibleUnsupportedLabel() {
+        val series="""<c:ser><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
+            <c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1000</c:v></c:pt><c:pt idx="1"><c:v>3000</c:v></c:pt></c:numLit></c:val></c:ser>"""
+        fun parse(units: String)=OpenXmlDocumentParser.readPresentationChart(xml(
+            """<c:lineChart>$series<c:axId val="1"/><c:axId val="2"/></c:lineChart>
+                <c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+                <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="4000"/></c:scaling>
+                <c:axPos val="l"/><c:crossAx val="1"/><c:numFmt formatCode="0.0"/><c:majorUnit val="1000"/>
+                <c:dispUnits>$units</c:dispUnits></c:valAx>""").byteInputStream(),emptyMap())
+        val chart=parse("""<c:builtInUnit val="thousands"/>""")
+        val scale=SharedChartValueAxes.build(chart).getValue("2")
+        assertEquals(listOf("0.0","1.0","2.0","3.0","4.0"),scale.ticks().map(scale::tick))
+        assertEquals(.75f,scale.fraction(3000.0),.001f)
+        val custom=SharedChartValueAxes.build(parse("""<c:custUnit val="2000"/>""")).getValue("2")
+        assertEquals(listOf("0.0","0.5","1.0","1.5","2.0"),custom.ticks().map(custom::tick))
+        for(bad in listOf("""<c:custUnit val="0"/>""",
+            """<c:builtInUnit val="thousands"/><c:dispUnitsLbl/>""",
+            """<c:builtInUnit val="thousands"/><c:custUnit val="1000"/>"""))
+            assertTrue(runCatching { parse(bad) }.isFailure)
+    }
+
     @Test fun explicitMajorUnitsPreserveNonDivisibleAndReversedTickGrids() {
         val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,numberFormat="0",majorUnit=3.0)
         val chart=XlsxCachedChart("Ticks","line",listOf("A","B"),listOf(

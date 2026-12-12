@@ -17,6 +17,7 @@ internal object SharedChartValueAxes {
             require(unit.isFinite() && unit>0 && low.isFinite() && high.isFinite() &&
                 high>low && (high-low).isFinite() && supportedFormat(axis.numberFormat))
             axis.logBase?.let { require(it.isFinite() && it in 2.0..1000.0) }
+            axis.displayUnit?.let { require(it.isFinite() && it>0.0 && axis.logBase==null) }
             // Validate the exact saved tick grid even if a caller only uses
             // this scale to position marks.
             if(axis.majorUnit!=null) ticks()
@@ -63,8 +64,16 @@ internal object SharedChartValueAxes {
             require(ratio.isFinite() && ratio in 0f..1f)
             val normalized=low+(high-low)*(if(axis.reversed) 1-ratio else ratio)
             val exact=savedTicks()?.firstOrNull { it.first==ratio }?.second
-            val v=exact?.toDouble() ?: axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
-            if(!v.isFinite()) return String.format(Locale.US,"%.4g x %.4g",normalized,unit)
+            val raw=exact?.toDouble() ?: axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
+            val display=axis.displayUnit
+            if(!raw.isFinite()) {
+                require(display==null) { "Display-unit tick value exceeds budget" }
+                return String.format(Locale.US,"%.4g x %.4g",normalized,unit)
+            }
+            val decimal=if(display!=null) (exact ?: java.math.BigDecimal.valueOf(raw)).divide(
+                java.math.BigDecimal.valueOf(display),java.math.MathContext.DECIMAL128) else exact
+            val v=decimal?.toDouble() ?: raw
+            require(v.isFinite()) { "Display-unit tick value exceeds budget" }
             val code=axis.numberFormat
             if(code==null || code=="General") return String.format(Locale.US,"%.4g",v)
             if(scientificFormat.matches(code)) {
@@ -74,10 +83,10 @@ internal object SharedChartValueAxes {
             val percent=code.endsWith("%")
             val decimals=code.substringBefore('%').substringAfter('.', "").length
             val scaled=if(percent) v*100 else v
-            if(exact!=null) {
-                val decimal=if(percent) exact.movePointRight(2) else exact
+            if(decimal!=null) {
+                val formatted=if(percent) decimal.movePointRight(2) else decimal
                 val grouping=if(code.contains(',')) "," else ""
-                return String.format(Locale.US,"%"+grouping+"."+decimals+"f",decimal)+(if(percent) "%" else "")
+                return String.format(Locale.US,"%"+grouping+"."+decimals+"f",formatted)+(if(percent) "%" else "")
             }
             if(!scaled.isFinite()) {
                 // Preserve the requested percent unit without overflowing

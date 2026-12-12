@@ -89,6 +89,22 @@ class PptxSmartArtConstraintsTest {
         }
     }
 
+    @Test fun resolvedDistinctAffineBoundsCanDetermineUniqueSize() {
+        val base=listOf(zero("a","l"),zero("a","t"),e("a","h","","h"),
+            e("b","l","a","r"),zero("b","t"),e("b","h","","h"),e("b","w","","w",.25))
+        val low=e("a","w","b","w",2.0).copy(relation="gte")
+        val high=e("a","w","","w",.5).copy(relation="lte")
+        val result=PptxSmartArtConstraints.solve(800.0,400.0,listOf("a","b"),base+low+high)
+        assertEquals(400.0,result.getValue("a").w,0.0)
+        assertEquals(400.0,result.getValue("b").x,0.0)
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(800.0,400.0,listOf("a","b"),base+low+high.copy(factor=.6))
+        }
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solve(800.0,400.0,listOf("a","b"),base+low+high.copy(factor=.4))
+        }
+    }
+
     @Test fun identicalOpposingBoundsResolveUniqueSizeWithoutInventingPreference() {
         val base=listOf(zero("a","l"),zero("a","t"),e("a","h","","h"))
         val equal=e("a","w","","w",.5)

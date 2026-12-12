@@ -96,6 +96,17 @@ class PptxShapeTransformTest {
         assertEquals(40.0,frame.bounds.width,0.0001)
     }
 
+    @Test fun listParagraphDirectionResolvesLevelBeforeDefaultAndPreservesFalse() {
+        val root=xml("""<p:txBody><a:bodyPr/><a:lstStyle><a:defPPr rtl="1"/>
+            <a:lvl1pPr rtl="0"/><a:lvl2pPr/><a:lvl3pPr rtl="true"/></a:lstStyle></p:txBody>""")
+        assertEquals(false,PptxShapeTransform.listParagraphDirection(root,0))
+        assertEquals(true,PptxShapeTransform.listParagraphDirection(root,1))
+        assertEquals(true,PptxShapeTransform.listParagraphDirection(root,2))
+        assertEquals(null,PptxShapeTransform.listParagraphDirection(xml("<p:txBody/>"),0))
+        assertTrue(runCatching { PptxShapeTransform.listParagraphDirection(
+            xml("""<p:txBody><a:lstStyle><a:defPPr rtl="bad"/></a:lstStyle></p:txBody>"""),0) }.isFailure)
+    }
+
     @Test fun missingOrZeroChildExtentFailsWithoutInventingGeometry() {
         assertTrue(runCatching { PptxShapeTransform.group(xml("""<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="10" cy="20"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="10"/></a:xfrm></p:grpSpPr>""")) }.isFailure)
     }

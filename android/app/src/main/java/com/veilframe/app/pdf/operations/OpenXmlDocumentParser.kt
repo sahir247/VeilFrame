@@ -918,7 +918,32 @@ object OpenXmlDocumentParser {
             val major=majorNodes.singleOrNull()?.getAttribute("val")?.toDoubleOrNull()
             if(majorNodes.isNotEmpty() && (major==null || !major.isFinite() || major<=0.0 ||
                 min==null || max==null || log!=null)) return null
-            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major)
+            val unitNodes=v.childElements("dispUnits")
+            if(unitNodes.size>1) return null
+            val display=unitNodes.singleOrNull()?.let { units ->
+                // A visible display-unit label has independent geometry/style.
+                // Refuse it until that label is supported, rather than omit it.
+                if(units.childElements("dispUnitsLbl").isNotEmpty() ||
+                    units.childElements("extLst").isNotEmpty()) return null
+                val built=units.childElements("builtInUnit")
+                val custom=units.childElements("custUnit")
+                if(built.size+custom.size!=1) return null
+                val value=if(built.isNotEmpty()) when(built.single().getAttribute("val")) {
+                    "hundreds" -> 1e2
+                    "thousands" -> 1e3
+                    "tenThousands" -> 1e4
+                    "hundredThousands" -> 1e5
+                    "millions" -> 1e6
+                    "tenMillions" -> 1e7
+                    "hundredMillions" -> 1e8
+                    "billions" -> 1e9
+                    "trillions" -> 1e12
+                    else -> return null
+                } else custom.single().getAttribute("val").toDoubleOrNull() ?: return null
+                if(!value.isFinite() || value<=0.0 || log!=null) return null
+                value
+            }
+            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major,display)
         }
         if(combo) {
             val different=ids(seriesTypes[0]).toSet()!=ids(seriesTypes[1]).toSet()
@@ -954,7 +979,7 @@ object OpenXmlDocumentParser {
                 val scaling=v.childElements("scaling").singleOrNull()
                 listOf("logBase","min","max").any { scaling?.childElements(it)?.isNotEmpty()==true } ||
                     scaling?.childElements("orientation")?.singleOrNull()?.getAttribute("val")=="maxMin" ||
-                    v.childElements("majorUnit").isNotEmpty()
+                    v.childElements("majorUnit").isNotEmpty() || v.childElements("dispUnits").isNotEmpty()
             }
             if(explicit.isNotEmpty()) {
                 if(kind !in setOf("line","column","combo") || grouping in setOf("stacked","percentStacked") ||

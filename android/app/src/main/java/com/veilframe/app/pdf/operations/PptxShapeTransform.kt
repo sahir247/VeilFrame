@@ -130,6 +130,36 @@ internal object PptxShapeTransform {
         })
         found
     }
+    private fun direction(raw: String?): Boolean? = when(raw) {
+        null -> null
+        "1","true" -> true
+        "0","false" -> false
+        else -> throw IOException("Invalid slide paragraph direction")
+    }
+    internal fun listParagraphDirection(root: Node,level: Int): Boolean? {
+        require(level in 0..8) { "Invalid slide paragraph level" }
+        val body=properties(root,"txBody") ?: one(root,"txBody",drawing) ?: return null
+        val list=one(body,"lstStyle",drawing) ?: return null
+        val levelValue=one(list,"lvl"+(level+1)+"pPr",drawing)?.let { attr(it,"rtl") }
+        return direction(levelValue ?: one(list,"defPPr",drawing)?.let { attr(it,"rtl") })
+    }
+    /** Direct pPr overrides the matching list level and defPPr. Resolve
+     * missing list properties along POI's shape/placeholder chain. */
+    fun paragraphDirection(shape: org.apache.poi.xslf.usermodel.XSLFTextShape,
+        paragraph: Node,level: Int): Boolean? {
+        require(level in 0..8) { "Invalid slide paragraph level" }
+        direction(one(paragraph,"pPr",drawing)?.let { attr(it,"rtl") })?.let { return it }
+        listParagraphDirection(shape.xmlObject.domNode,level)?.let { return it }
+        if(shape is org.apache.poi.xslf.usermodel.XSLFTableCell) return null
+        var found: Boolean?=null
+        shape.fetchShapeProperty(object: org.apache.poi.xslf.model.PropertyFetcher<Boolean>() {
+            override fun fetch(candidate: org.apache.poi.xslf.usermodel.XSLFShape): Boolean {
+                found=listParagraphDirection(candidate.xmlObject.domNode,level) ?: return false
+                return true
+            }
+        })
+        return found
+    }
     data class TextFrame(val bounds: Rect,val correction: Affine,val stacked: Boolean = false,
         val columnsRtl: Boolean = false,val nativeVertical: Boolean = false)
 
