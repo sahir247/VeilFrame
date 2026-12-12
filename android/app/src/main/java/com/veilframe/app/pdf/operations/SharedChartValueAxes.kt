@@ -20,6 +20,7 @@ internal object SharedChartValueAxes {
             axis.displayUnit?.let { require(it.isFinite() && it>0.0 && axis.logBase==null) }
             // Validate the exact saved tick grid even if a caller only uses
             // this scale to position marks.
+            require(axis.majorTickMark in setOf("none","in","out","cross"))
             if(axis.majorUnit!=null) ticks()
             if(axis.minorUnit!=null || axis.minorGridlines || axis.minorTickMark!="none") minorTicks()
         }

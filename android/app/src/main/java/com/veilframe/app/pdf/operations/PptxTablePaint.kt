@@ -1,8 +1,14 @@
 package com.veilframe.app.pdf.operations
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import org.w3c.dom.Node
@@ -80,8 +86,6 @@ internal object PptxTablePaint {
         }
         val box=Focus(inset("l"),inset("t"),1f-inset("r"),1f-inset("b"))
         require(box.left<=box.right && box.top<=box.bottom) { "Inverted gradient focus rectangle" }
-        if(kind=="circle" && box!=Focus(.5f,.5f,.5f,.5f))
-            throw IOException("Off-center or extended circular gradient unsupported")
         return Fill.PathGradient(stops,kind,box)
     }
 
@@ -166,32 +170,107 @@ internal object PptxTablePaint {
         }
         return (channel(24) shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
-    private fun drawPathGradient(canvas: Canvas,bounds: RectF,fill: Fill.PathGradient) {
-        if(fill.kind=="circle") {
-            // Native elliptical radial shader in normalized local coordinates.
-            val shader=android.graphics.RadialGradient(0f,0f,1f,fill.stops.map { it.color }.toIntArray(),
-                fill.stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
-            shader.setLocalMatrix(android.graphics.Matrix().apply {
-                setScale(bounds.width()/2,bounds.height()/2)
-                postTranslate(bounds.centerX(),bounds.centerY())
+    internal fun circleFraction(x: Float,y: Float,f: Focus): Float {
+        fun side(v: Float,a: Float,b: Float): Float=when {
+            v<a -> if(a<=0f) 0f else (a-v)/a
+            v>b -> if(b>=1f) 0f else (v-b)/(1f-b)
+            else -> 0f
+        }
+        return kotlin.math.hypot(side(x,f.left,f.right),side(y,f.top,f.bottom)).coerceIn(0f,1f)
+    }
+
+    private fun contourSegments(contour: Path): FloatArray {
+        val m=PathMeasure(contour,false)
+        val pts=mutableListOf<Float>()
+        val pos=FloatArray(2)
+        do {
+            val len=m.length
+            if(!len.isFinite() || len<=0f) continue
+            val steps=kotlin.math.ceil(len/4f).toInt().coerceIn(8,128)
+            for(i in 0 until steps) {
+                val d0=len*i/steps;val d1=len*(i+1)/steps
+                if(!m.getPosTan(d0,pos,null)) continue
+                val x0=pos[0];val y0=pos[1]
+                if(!m.getPosTan(d1,pos,null)) continue
+                pts.add(x0);pts.add(y0);pts.add(pos[0]);pts.add(pos[1])
+                if(pts.size>=512*4) break
+            }
+            if(pts.size>=512*4) break
+        } while(m.nextContour())
+        return pts.toFloatArray()
+    }
+
+    private fun pointToSegmentDistSq(px: Float,py: Float,x1: Float,y1: Float,x2: Float,y2: Float): Float {
+        val dx=x2-x1;val dy=y2-y1
+        val denom=dx*dx+dy*dy
+        val t=if(denom<=1e-12f) 0f else (((px-x1)*dx+(py-y1)*dy)/denom).coerceIn(0f,1f)
+        val ex=x1+t*dx-px;val ey=y1+t*dy-py
+        return ex*ex+ey*ey
+    }
+
+    internal fun withShader(bounds: RectF,fill: Fill?,shade: String="norm",contour: Path?=null,block: (Shader?)->Unit) {
+        if(fill==null || fill is Fill.Solid) { block(null); return }
+        if(!bounds.width().isFinite() || !bounds.height().isFinite() || bounds.width()<=0f || bounds.height()<=0f) {
+            block(null); return
+        }
+        if(fill is Fill.Linear) { block(linearShader(bounds,fill,shade)); return }
+        val pg=fill as Fill.PathGradient
+        val stops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
+        if(pg.kind=="circle" && pg.focus.left==pg.focus.right && pg.focus.top==pg.focus.bottom) {
+            val fx=pg.focus.left;val fy=pg.focus.top
+            val rx=maxOf(fx,1f-fx,1e-4f);val ry=maxOf(fy,1f-fy,1e-4f)
+            val shader=RadialGradient(0f,0f,1f,stops.map { it.color }.toIntArray(),
+                stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+            shader.setLocalMatrix(Matrix().apply {
+                setScale(bounds.width()*rx,bounds.height()*ry)
+                postTranslate(bounds.left+fx*bounds.width(),bounds.top+fy*bounds.height())
             })
-            canvas.drawRect(bounds,Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader=shader })
-            return
+            block(shader); return
         }
-        // Rasterize the rectangular distance field once, rather than
-        // compositing four overlapping translucent trapezoids. Bound memory
-        // and resample on the output canvas for large table regions.
-        val w=kotlin.math.ceil(bounds.width().toDouble()).toInt().coerceIn(2,1024)
-        val h=kotlin.math.ceil(bounds.height().toDouble()).toInt().coerceIn(2,1024)
-        val lut=IntArray(4097) { colorAt(fill.stops,it/4096f) }
+        val maxDim=if(pg.kind=="shape" && contour!=null) 256 else 1024
+        val w=kotlin.math.ceil(bounds.width().toDouble()).toInt().coerceIn(2,maxDim)
+        val h=kotlin.math.ceil(bounds.height().toDouble()).toInt().coerceIn(2,maxDim)
+        val lut=IntArray(4097) { colorAt(stops,it/4096f) }
         val pixels=IntArray(w*h)
-        for(y in 0 until h) for(x in 0 until w) {
-            val f=pathFraction((x+.5f)/w,(y+.5f)/h,fill.focus)
-            pixels[y*w+x]=lut[kotlin.math.round(f*4096).toInt().coerceIn(0,4096)]
+        if(pg.kind=="shape" && contour!=null) {
+            val segs=contourSegments(contour)
+            val fl=bounds.left+pg.focus.left*bounds.width()
+            val fr=bounds.left+pg.focus.right*bounds.width()
+            val ft=bounds.top+pg.focus.top*bounds.height()
+            val fb=bounds.top+pg.focus.bottom*bounds.height()
+            for(y in 0 until h) for(x in 0 until w) {
+                val px=bounds.left+(x+0.5f)/w*bounds.width()
+                val py=bounds.top+(y+0.5f)/h*bounds.height()
+                val fx=px.coerceIn(fl,fr);val fy=py.coerceIn(ft,fb)
+                val dFocus=kotlin.math.hypot(px-fx,py-fy)
+                val f=if(dFocus<=1e-5f || segs.isEmpty()) 0f else {
+                    var minSq=Float.POSITIVE_INFINITY
+                    var i=0
+                    while(i+3<segs.size) {
+                        val dSq=pointToSegmentDistSq(px,py,segs[i],segs[i+1],segs[i+2],segs[i+3])
+                        if(dSq<minSq) minSq=dSq
+                        i+=4
+                    }
+                    val dEdge=kotlin.math.sqrt(minSq)
+                    (dFocus/(dFocus+dEdge)).coerceIn(0f,1f)
+                }
+                pixels[y*w+x]=lut[kotlin.math.round(f*4096).toInt().coerceIn(0,4096)]
+            }
+        } else {
+            for(y in 0 until h) for(x in 0 until w) {
+                val nx=(x+0.5f)/w;val ny=(y+0.5f)/h
+                val f=if(pg.kind=="circle") circleFraction(nx,ny,pg.focus) else pathFraction(nx,ny,pg.focus)
+                pixels[y*w+x]=lut[kotlin.math.round(f*4096).toInt().coerceIn(0,4096)]
+            }
         }
-        val bitmap=android.graphics.Bitmap.createBitmap(pixels,w,h,android.graphics.Bitmap.Config.ARGB_8888)
+        val bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
         try {
-            canvas.drawBitmap(bitmap,null,bounds,Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            val shader=BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+            shader.setLocalMatrix(Matrix().apply {
+                setScale(bounds.width()/w,bounds.height()/h)
+                postTranslate(bounds.left,bounds.top)
+            })
+            block(shader)
         } finally { bitmap.recycle() }
     }
 
@@ -211,14 +290,15 @@ internal object PptxTablePaint {
                 paint.clearShadowLayer()
             }
         }
-        when(fill) {
-            is Fill.Solid -> paint.color=fill.color
-            is Fill.PathGradient -> { drawPathGradient(canvas,bounds,fill);return }
-            is Fill.Linear -> {
-                paint.color=0xff000000.toInt()
-                paint.shader=linearShader(bounds,fill)
-            }
+        if(fill is Fill.Solid) {
+            paint.color=fill.color
+            canvas.drawRect(bounds,paint)
+            return
         }
-        canvas.drawRect(bounds,paint)
+        paint.color=0xff000000.toInt()
+        withShader(bounds,fill) { shader ->
+            paint.shader=shader
+            canvas.drawRect(bounds,paint)
+        }
     }
 }

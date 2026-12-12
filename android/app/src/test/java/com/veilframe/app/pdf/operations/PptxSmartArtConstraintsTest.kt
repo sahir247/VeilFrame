@@ -116,4 +116,37 @@ class PptxSmartArtConstraintsTest {
                 base+equal.copy(relation="gte")+equal.copy(relation="lte",factor=.6))
         }
     }
+
+    @Test fun solveAdaptiveRelaxesRulesInPriorityOrderAndPreservesOrthogonalAxes() {
+        val base=listOf(
+            zero("spacer","l"),zero("spacer","t"),e("spacer","h","","h"),
+            PptxSmartArtConstraints.Equation(k("spacer","w"),null,constant=120.0),
+            e("card","l","spacer","r"),zero("card","t"),e("card","h","","h"),
+            PptxSmartArtConstraints.Equation(k("card","w"),null,constant=480.0)
+        )
+        val rules=listOf(
+            PptxSmartArtConstraints.Rule(k("spacer","w"),floorVal=50.0),
+            PptxSmartArtConstraints.Rule(k("card","w"),floorVal=200.0)
+        )
+        val adapted=PptxSmartArtConstraints.solveAdaptive(500.0,300.0,listOf("spacer","card"),base,rules)
+        assertEquals(50.0,adapted.getValue("spacer").w,0.01)
+        assertEquals(450.0,adapted.getValue("card").w,0.01)
+
+        val orthoEq=listOf(
+            zero("icon","l"),zero("icon","t"),
+            PptxSmartArtConstraints.Equation(k("icon","w"),null,constant=350.0),
+            PptxSmartArtConstraints.Equation(k("icon","h"),null,constant=600.0)
+        )
+        val orthoRules=listOf(
+            PptxSmartArtConstraints.Rule(k("icon","w"),floorVal=20.0),
+            PptxSmartArtConstraints.Rule(k("icon","h"),floorVal=20.0)
+        )
+        val orthoAdapted=PptxSmartArtConstraints.solveAdaptive(400.0,300.0,listOf("icon"),orthoEq,orthoRules)
+        assertEquals(350.0,orthoAdapted.getValue("icon").w,0.01)
+        assertEquals(300.0,orthoAdapted.getValue("icon").h,0.01)
+
+        assertThrows(IOException::class.java) {
+            PptxSmartArtConstraints.solveAdaptive(200.0,300.0,listOf("spacer","card"),base,rules)
+        }
+    }
 }

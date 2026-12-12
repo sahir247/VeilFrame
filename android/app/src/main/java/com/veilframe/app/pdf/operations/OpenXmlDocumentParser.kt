@@ -920,46 +920,98 @@ object OpenXmlDocumentParser {
                 min==null || max==null || log!=null)) return null
             val unitNodes=v.childElements("dispUnits")
             if(unitNodes.size>1) return null
+            var displayLabel: String?=null
             val display=unitNodes.singleOrNull()?.let { units ->
-                // A visible display-unit label has independent geometry/style.
-                // Refuse it until that label is supported, rather than omit it.
-                if(units.childElements("dispUnitsLbl").isNotEmpty() ||
-                    units.childElements("extLst").isNotEmpty()) return null
+                if(units.childElements("extLst").isNotEmpty()) return null
                 val built=units.childElements("builtInUnit")
                 val custom=units.childElements("custUnit")
-                if(built.size+custom.size!=1) return null
-                val value=if(built.isNotEmpty()) when(built.single().getAttribute("val")) {
-                    "hundreds" -> 1e2
-                    "thousands" -> 1e3
-                    "tenThousands" -> 1e4
-                    "hundredThousands" -> 1e5
-                    "millions" -> 1e6
-                    "tenMillions" -> 1e7
-                    "hundredMillions" -> 1e8
-                    "billions" -> 1e9
-                    "trillions" -> 1e12
+                val lblNodes=units.childElements("dispUnitsLbl")
+                if(built.size+custom.size!=1 || lblNodes.size>1) return null
+                for(i in 0 until units.childNodes.length) {
+                    val child=units.childNodes.item(i) as? Element ?: continue
+                    if(child.localName() !in setOf("builtInUnit","custUnit","dispUnitsLbl")) return null
+                }
+                val (value,defaultLabel)=if(built.isNotEmpty()) when(built.single().getAttribute("val")) {
+                    "hundreds" -> 1e2 to "Hundreds"
+                    "thousands" -> 1e3 to "Thousands"
+                    "tenThousands" -> 1e4 to "Ten Thousands"
+                    "hundredThousands" -> 1e5 to "Hundred Thousands"
+                    "millions" -> 1e6 to "Millions"
+                    "tenMillions" -> 1e7 to "Ten Millions"
+                    "hundredMillions" -> 1e8 to "Hundred Millions"
+                    "billions" -> 1e9 to "Billions"
+                    "trillions" -> 1e12 to "Trillions"
                     else -> return null
-                } else custom.single().getAttribute("val").toDoubleOrNull() ?: return null
+                } else {
+                    val rawCust=custom.single().getAttribute("val")
+                    val cv=rawCust.toDoubleOrNull() ?: return null
+                    cv to ("x " + rawCust)
+                }
                 if(!value.isFinite() || value<=0.0 || log!=null) return null
+                lblNodes.singleOrNull()?.let { lbl ->
+                    for(i in 0 until lbl.childNodes.length) {
+                        val child=lbl.childNodes.item(i) as? Element ?: continue
+                        if(child.localName() !in setOf("layout","tx","spPr","txPr","delete")) return null
+                    }
+                    val delNodes=lbl.childElements("delete")
+                    val txNodes=lbl.childElements("tx")
+                    if(delNodes.size>1 || txNodes.size>1) return null
+                    val hidden=delNodes.singleOrNull()?.let { d ->
+                        when(d.getAttribute("val")) {
+                            "","1","true" -> true
+                            "0","false" -> false
+                            else -> return null
+                        }
+                    } ?: false
+                    if(!hidden) {
+                        val parsedLbl=if(txNodes.isEmpty()) defaultLabel else text(txNodes.single()) ?: return null
+                        if(parsedLbl.length>128 || parsedLbl.any { it.isISOControl() }) return null
+                        displayLabel=parsedLbl
+                    }
+                }
                 value
             }
+            fun parseGrid(tagName: String,defaultVisible: Boolean): Pair<Boolean,XlsxCachedChart.Stroke?>? {
+                val nodes=v.childElements(tagName)
+                if(nodes.size>1) return null
+                if(nodes.isEmpty()) return defaultVisible to null
+                val g=nodes.single()
+                var spPr: Element?=null
+                for(i in 0 until g.childNodes.length) {
+                    val child=g.childNodes.item(i) as? Element ?: continue
+                    if(child.localName()!="spPr" || spPr!=null) return null
+                    spPr=child
+                }
+                if(spPr==null) return true to null
+                val directFill=runCatching { SharedChartInk.fill(spPr,theme,allowVariableOpacity=true) }.getOrNull()
+                if(directFill!=null && directFill.rgb==null) return false to null
+                val stroke=try {
+                    SharedChartInk.stroke(spPr,theme,allowGradient=presentation)
+                } catch(_: Exception) { return null }
+                if(stroke!=null && stroke.ink?.rgb==null && stroke.ink!=null) return false to null
+                return true to stroke
+            }
+            val majorGrid=parseGrid("majorGridlines",true) ?: return null
+            val minorGrid=parseGrid("minorGridlines",false) ?: return null
             val minorNodes=v.childElements("minorUnit")
-            val grids=v.childElements("minorGridlines")
             val marks=v.childElements("minorTickMark")
-            if(listOf(minorNodes,grids,marks).any { it.size>1 }) return null
+            val majorMarks=v.childElements("majorTickMark")
+            if(listOf(minorNodes,marks,majorMarks).any { it.size>1 }) return null
             val minor=minorNodes.singleOrNull()?.getAttribute("val")?.toDoubleOrNull()
             val mark=marks.singleOrNull()?.getAttribute("val") ?: "none"
-            if(mark !in setOf("none","in","out","cross")) return null
-            // Default gridline ink only. Explicit styling has independent
-            // DrawingML effects and is not silently replaced by this subset.
-            if(grids.any { g -> (0 until g.childNodes.length).any {
-                g.childNodes.item(it) is Element
-            } }) return null
+            val majorMark=majorMarks.singleOrNull()?.getAttribute("val") ?: "none"
+            if(mark !in setOf("none","in","out","cross") || majorMark !in setOf("none","in","out","cross")) return null
+            val axisSpNodes=v.childElements("spPr")
+            if(axisSpNodes.size>1) return null
+            val axisStroke=axisSpNodes.singleOrNull()?.let { sp ->
+                try { SharedChartInk.stroke(sp,theme,allowGradient=presentation) } catch(_: Exception) { return null }
+            }
             if(minorNodes.isNotEmpty() && (minor==null || !minor.isFinite() || minor<=0.0)) return null
-            if((minor!=null || grids.isNotEmpty() || mark!="none") &&
+            if((minor!=null || minorGrid.first || mark!="none") &&
                 (minor==null || major==null || min==null || max==null || log!=null)) return null
             return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major,display,
-                minor,grids.isNotEmpty(),mark)
+                minor,minorGrid.first,mark,displayLabel,majorGrid.first,majorGrid.second,minorGrid.second,
+                majorMark,axisStroke)
         }
         if(combo) {
             val different=ids(seriesTypes[0]).toSet()!=ids(seriesTypes[1]).toSet()
@@ -997,6 +1049,8 @@ object OpenXmlDocumentParser {
                     scaling?.childElements("orientation")?.singleOrNull()?.getAttribute("val")=="maxMin" ||
                     v.childElements("majorUnit").isNotEmpty() || v.childElements("dispUnits").isNotEmpty() ||
                     v.childElements("minorUnit").isNotEmpty() || v.childElements("minorGridlines").isNotEmpty() ||
+                    v.childElements("majorGridlines").isNotEmpty() || v.childElements("spPr").isNotEmpty() ||
+                    v.childElements("majorTickMark").any { it.getAttribute("val")!="none" } ||
                     v.childElements("minorTickMark").any { it.getAttribute("val")!="none" }
             }
             if(explicit.isNotEmpty()) {

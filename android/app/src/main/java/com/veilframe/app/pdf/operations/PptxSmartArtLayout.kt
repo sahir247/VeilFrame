@@ -215,9 +215,72 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    private data class RuleSpec(
+        val type: String,
+        val scope: String,
+        val forName: String,
+        val ptType: String,
+        val floorVal: Double?,
+        val factor: Double?,
+        val maxVal: Double?
+    )
+
     private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
         val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0,
-        val adjustments: Map<String,Long> = emptyMap())
+        val adjustments: Map<String,Long> = emptyMap(),
+        val nominalFontPt: Double?=null,val minFontPt: Double?=null)
+
+    private fun parseRules(ruleLst: Element?,allowedTypes: Set<String>,validChildNames: Set<String>?,
+        allowSelf: Boolean): List<RuleSpec> {
+        if(ruleLst==null) return emptyList()
+        return children(ruleLst).map { c ->
+            if(c.namespaceURI!=D || c.localName!="rule") fail("unsupported rule element")
+            empty(c)
+            for(i in 0 until c.attributes.length) {
+                val a=c.attributes.item(i)
+                if(a.namespaceURI=="http://www.w3.org/2000/xmlns/") continue
+                if(a.namespaceURI!=null || a.nodeName !in setOf("type","for","forName","ptType","val","fact","max"))
+                    fail("unsupported rule attribute: "+a.nodeName)
+            }
+            val type=identity(c,"type")
+            if(type !in allowedTypes) fail("unsupported rule type: "+type)
+            val scope=attr(c,"for") ?: "self"
+            if(scope !in setOf("self","ch","des")) fail("unsupported rule scope: "+scope)
+            val forName=attr(c,"forName") ?: ""
+            val ptType=attr(c,"ptType") ?: "all"
+            if(ptType !in setOf("all","node","nonAsst","asst","parTrans","sibTrans","doc"))
+                fail("unsupported rule point type: "+ptType)
+            if(scope=="ch" && validChildNames!=null && forName.isNotEmpty() && forName !in validChildNames)
+                fail("unknown rule target child: "+forName)
+            if(scope=="self" && !allowSelf && type !in setOf("primFontSz","secFontSz"))
+                fail("unsupported self rule in container: "+type)
+            val isFont=type in setOf("primFontSz","secFontSz")
+            fun optNum(key: String,maxAbs: Double,scale: Double): Double? {
+                val raw=attr(c,key) ?: return null
+                if(raw.equals("NaN",ignoreCase=true)) return null
+                val d=raw.toDoubleOrNull() ?: fail("invalid rule number for "+key)
+                if(!d.isFinite() || d<0.0 || d>maxAbs || (isFont && key!="fact" && d<1.0))
+                    fail("rule number out of range for "+key)
+                return d*scale
+            }
+            val floorVal=optNum("val",if(isFont) 400.0 else 100_000.0,if(isFont) 1.0 else 36_000.0)
+            val maxVal=optNum("max",if(isFont) 400.0 else 100_000.0,if(isFont) 1.0 else 36_000.0)
+            val factor=optNum("fact",1000.0,1.0)
+            if(floorVal!=null && maxVal!=null && maxVal<floorVal) fail("conflicting rule max < val")
+            if(floorVal==null && factor==null && maxVal==null) fail("empty adaptive rule without bounds")
+            RuleSpec(type,scope,forName,ptType,floorVal,factor,maxVal)
+        }
+    }
+
+    private fun relaxScalar(base: Double,rules: List<Pair<Int,RuleSpec>>,alphas: DoubleArray,minFloor: Double): Double {
+        var cur=base
+        for((idx,rule) in rules) {
+            val floor=maxOf(minFloor,rule.floorVal ?: (rule.factor?.let { cur*it } ?: minFloor))
+            val upper=rule.maxVal?.let { minOf(cur,it) } ?: cur
+            cur=if(floor<=upper) floor+alphas[idx]*(upper-floor) else minOf(upper,cur)
+        }
+        return cur
+    }
 
     /** The DiagramML roundRect first adjustment is a fractional linear
      * corner handle. Translate to the DrawingML preset guide (100000 = 1).
@@ -264,10 +327,25 @@ internal object PptxSmartArtLayout {
         return mapOf("adj" to roundedAdjustment(attr(adj,"idx"),attr(adj,"val")))
     }
 
+    private data class FontSpec(val nominalPt: Double?=null,val minPt: Double?=null) {
+        fun mergeChild(child: FontSpec)=FontSpec(child.nominalPt ?: nominalPt,child.minPt ?: minPt)
+    }
+
     private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean,
-        rootMapped: Boolean=false,transition: Boolean=false): Item {
+        rootMapped: Boolean=false,transition: Boolean=false,inheritedFont: FontSpec=FontSpec()): Item {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst"))
-        empty(one(node,"ruleLst"));empty(one(node,"constrLst"))
+        var leafNomPt: Double?=null
+        for(c in children(one(node,"constrLst"))) {
+            if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"type")!="primFontSz" ||
+                attr(c,"op") !in setOf(null,"none","equ")) fail("unsupported leaf constraint")
+            empty(c)
+            val pt=attr(c,"val")?.toDoubleOrNull() ?: fail("invalid leaf font size")
+            if(!pt.isFinite() || pt !in 1.0..400.0) fail("leaf font size out of range")
+            leafNomPt=pt
+        }
+        val leafFontRules=parseRules(one(node,"ruleLst"),setOf("primFontSz","secFontSz"),null,allowSelf=true)
+        val leafMinPt=leafFontRules.lastOrNull { it.type=="primFontSz" }?.floorVal
+        val mergedFont=inheritedFont.mergeChild(FontSpec(leafNomPt,leafMinPt))
         val alg=one(node,"alg")
         val type=attr(alg,"type")
         if(type !in setOf("sp","tx")) fail("unsupported leaf algorithm")
@@ -292,14 +370,16 @@ internal object PptxSmartArtLayout {
             hidden && (!composite || type!="tx" || kind!="rect")) fail("unsupported hidden geometry")
         if(composite && type=="tx" && axis!="self" && !rootMapped) fail("text leaf has no self mapping")
         return Item(if(axis=="self" || rootMapped) point else null,box,kind,attr(node,"styleLbl") ?: "node1",
-            hidden,!composite || type=="tx",index,shapeAdjustments(shape,kind))
+            hidden,!composite || type=="tx",index,shapeAdjustments(shape,kind),mergedFont.nominalPt,mergedFont.minPt)
     }
+
+    private data class CompositeSlot(val node: Element,val box: Box,val font: FontSpec)
 
     /** Composite layout nodes are local coordinate systems; child
      * constraints refer to the parent frame or a named sibling. */
-    private fun compositeSlots(node: Element,box: Box): List<Pair<Element,Box>> {
+    private fun compositeSlots(node: Element,box: Box,inheritedFont: FontSpec=FontSpec()): List<CompositeSlot> {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode"))
-        empty(one(node,"ruleLst"));empty(one(node,"presOf"));empty(one(node,"shape"))
+        empty(one(node,"presOf"));empty(one(node,"shape"))
         if(attr(one(node,"shape"),"type")!=null || attr(one(node,"presOf"),"axis")!=null)
             fail("visible or remapped composite container")
         val alg=one(node,"alg")
@@ -307,46 +387,75 @@ internal object PptxSmartArtLayout {
         empty(alg)
         val nodes=children(node).filter { it.namespaceURI==D && it.localName=="layoutNode" }
         val names=nodes.map { identity(it,"name") }
-        val equations=children(one(node,"constrLst")).map { c ->
-            if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"none","equ","gte","lte") ||
-                attr(c,"for")!="ch" || attr(c,"ptType") !in setOf(null,"all","node") ||
-                attr(c,"refPtType") !in setOf(null,"all","node")) fail("unsupported composite constraint")
-            empty(c)
-            val target=PptxSmartArtConstraints.Key(identity(c,"forName"),identity(c,"type"))
-            val ref=attr(c,"refType")
-            val value=attr(c,"val")
-            val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid composite factor") } ?: 1.0
-            val source=if(ref!=null && ref!="none") {
-                if(value!=null && value.toDoubleOrNull()!=0.0) fail("mixed composite absolute/reference constraint")
-                val refName=attr(c,"refForName")
-                if(refName==null && attr(c,"refFor") !in setOf(null,"self") ||
-                    refName!=null && attr(c,"refFor")!="ch") fail("unsupported composite reference")
-                PptxSmartArtConstraints.Key(refName.orEmpty(),ref)
-            } else {
-                if(value==null || attr(c,"refForName")!=null ||
-                    attr(c,"refFor") !in setOf(null,"self") || factor!=1.0) fail("unsupported absolute composite constraint")
-                null
+        val nominalFonts=mutableMapOf<String,Double>()
+        var selfNominalFont: Double?=null
+        val equations=buildList {
+            for(c in children(one(node,"constrLst"))) {
+                if(c.namespaceURI!=D || c.localName!="constr" || attr(c,"op") !in setOf(null,"none","equ","gte","lte") ||
+                    attr(c,"ptType") !in setOf(null,"all","node") ||
+                    attr(c,"refPtType") !in setOf(null,"all","node")) fail("unsupported composite constraint")
+                empty(c)
+                val type=identity(c,"type")
+                if(type=="primFontSz") {
+                    val scope=attr(c,"for") ?: "ch"
+                    val pt=attr(c,"val")?.toDoubleOrNull() ?: fail("invalid composite font size")
+                    if(!pt.isFinite() || pt !in 1.0..400.0 || scope !in setOf("ch","self","des"))
+                        fail("unsupported composite font constraint")
+                    val fn=attr(c,"forName")
+                    if(fn!=null) nominalFonts[fn]=pt else selfNominalFont=pt
+                    continue
+                }
+                if(attr(c,"for")!="ch") fail("unsupported composite constraint")
+                val target=PptxSmartArtConstraints.Key(identity(c,"forName"),type)
+                val ref=attr(c,"refType")
+                val value=attr(c,"val")
+                val factor=attr(c,"fact")?.let { it.toDoubleOrNull() ?: fail("invalid composite factor") } ?: 1.0
+                val source=if(ref!=null && ref!="none") {
+                    if(value!=null && value.toDoubleOrNull()!=0.0) fail("mixed composite absolute/reference constraint")
+                    val refName=attr(c,"refForName")
+                    if(refName==null && attr(c,"refFor") !in setOf(null,"self") ||
+                        refName!=null && attr(c,"refFor")!="ch") fail("unsupported composite reference")
+                    PptxSmartArtConstraints.Key(refName.orEmpty(),ref)
+                } else {
+                    if(value==null || attr(c,"refForName")!=null ||
+                        attr(c,"refFor") !in setOf(null,"self") || factor!=1.0) fail("unsupported absolute composite constraint")
+                    null
+                }
+                add(PptxSmartArtConstraints.Equation(target,source,factor,
+                    if(source==null) absoluteLength(requireNotNull(value)) else 0.0,
+                    attr(c,"op")?.takeUnless { it=="none" } ?: "equ"))
             }
-            PptxSmartArtConstraints.Equation(target,source,factor,
-                if(source==null) absoluteLength(requireNotNull(value)) else 0.0,
-                attr(c,"op")?.takeUnless { it=="none" } ?: "equ")
         }
-        val positions=PptxSmartArtConstraints.solve(box.w,box.h,names,equations)
+        val allRules=parseRules(one(node,"ruleLst"),
+            PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz"),names.toSet(),allowSelf=false)
+        val spatialRules=allRules.filter { it.type in PptxSmartArtConstraints.properties }.map {
+            PptxSmartArtConstraints.Rule(PptxSmartArtConstraints.Key(it.forName,it.type),
+                it.ptType,it.floorVal,it.factor,it.maxVal)
+        }
+        val minFonts=mutableMapOf<String,Double>()
+        var selfMinFont: Double?=null
+        for(r in allRules) if(r.type=="primFontSz" && r.floorVal!=null) {
+            if(r.forName.isNotEmpty()) minFonts[r.forName]=r.floorVal else selfMinFont=r.floorVal
+        }
+        val positions=PptxSmartArtConstraints.solveAdaptive(box.w,box.h,names,equations,spatialRules)
+        val baseFont=inheritedFont.mergeChild(FontSpec(selfNominalFont,selfMinFont))
         return nodes.mapIndexed { i,child ->
-            val local=positions.getValue(names[i])
-            child to local.copy(x=box.x+local.x,y=box.y+local.y)
+            val nm=names[i]
+            val local=positions.getValue(nm)
+            val childFont=baseFont.mergeChild(FontSpec(nominalFonts[nm],minFonts[nm]))
+            CompositeSlot(child,local.copy(x=box.x+local.x,y=box.y+local.y),childFont)
         }
     }
 
     private fun expandComposite(node: Element,point: Element,box: Box,index: Int,depth: Int,
-        output: MutableList<Item>) {
+        output: MutableList<Item>,inheritedFont: FontSpec=FontSpec()) {
         require(depth in 1..8 && output.size<1024) { "SmartArt composite expansion budget exceeded" }
-        for((child,placed) in compositeSlots(node,box)) {
+        for((child,placed,slotFont) in compositeSlots(node,box,inheritedFont)) {
             if(attr(one(child,"alg"),"type")=="composite")
-                expandComposite(child,point,placed,index,depth+1,output)
+                expandComposite(child,point,placed,index,depth+1,output,slotFont)
             else {
                 if(output.size>=1024) fail("composite shape budget exceeded")
-                output.add(leafItem(child,point,placed,index,true))
+                output.add(leafItem(child,point,placed,index,true,inheritedFont=slotFont))
             }
         }
     }
@@ -357,7 +466,7 @@ internal object PptxSmartArtLayout {
     private fun rootCompositeItems(dm: Element,node: Element,frame: PptxShapeTransform.Rect): List<Item> {
         val points=flatPoints(dm)
         val items=mutableListOf<Item>()
-        for((child,box) in compositeSlots(node,Box(0.0,0.0,frame.width,frame.height))) {
+        for((child,box,slotFont) in compositeSlots(node,Box(0.0,0.0,frame.width,frame.height))) {
             if(items.size>=1024) fail("root composite shape budget exceeded")
             val pres=one(child,"presOf")
             val axis=attr(pres,"axis")
@@ -365,7 +474,7 @@ internal object PptxSmartArtLayout {
                 if(attr(one(child,"alg"),"type")!="sp" ||
                     listOf("st","cnt","step","ptType","hideLastTrans").any { attr(pres,it)!=null })
                     fail("unsupported unmapped root composite slot")
-                items.add(leafItem(child,null,box,0,true))
+                items.add(leafItem(child,null,box,0,true,inheritedFont=slotFont))
             } else {
                 val raw=attr(pres,"st")
                 val start=if(raw==null) 1 else raw.toIntOrNull() ?: fail("invalid root composite start")
@@ -377,8 +486,8 @@ internal object PptxSmartArtLayout {
                     empty(pres)
                     val mapped=child.cloneNode(true) as Element
                     mapped.removeChild(requireNotNull(one(mapped,"presOf")))
-                    expandComposite(mapped,point,box,start-1,1,items)
-                } else items.add(leafItem(child,point,box,start-1,true,rootMapped=true))
+                    expandComposite(mapped,point,box,start-1,1,items,slotFont)
+                } else items.add(leafItem(child,point,box,start-1,true,rootMapped=true,inheritedFont=slotFont))
             }
         }
         for(point in points) {
@@ -423,9 +532,10 @@ internal object PptxSmartArtLayout {
             fail("unsupported root assistant or assistant subtree")
         val seen=mutableSetOf<String>()
         var align: String?=null
-        fun container(n: Element,type: String) {
+        fun container(n: Element,type: String,allowRules: Boolean=false) {
             allowed(n,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode","forEach"))
-            empty(one(n,"presOf"));empty(one(n,"shape"));empty(one(n,"ruleLst"))
+            empty(one(n,"presOf"));empty(one(n,"shape"))
+            if(!allowRules) empty(one(n,"ruleLst"))
             if(attr(one(n,"presOf"),"axis")!=null || attr(one(n,"shape"),"type")!=null)
                 fail("visible or remapped hierarchy container")
             val alg=one(n,"alg") ?: fail("missing hierarchy algorithm")
@@ -475,19 +585,27 @@ internal object PptxSmartArtLayout {
                 listOf("st","cnt","step","hideLastTrans").any { attr(loop,it)!=null }) fail("unsupported hierarchy iterator")
             return requireNotNull(role) to (one(loop,"layoutNode") ?: fail("missing hierarchy root template"))
         }
-        container(root,"hierChild")
+        container(root,"hierChild",allowRules=true)
         val (rootRole,top)=iterator(root)
         if(rootRole!="node") fail("unsupported root assistant iterator")
         var dw=frame.width;var dh=frame.height
         // Explicit geometry sizing and spacing on the root. A common
         // size is used across the finite unrolled hierarchy.
         var siblingGap: Double?=null;var levelGap: Double?=null
+        var hierNominalFontPt: Double?=null
         val properties=mutableSetOf<String>()
         for(c in children(one(root,"constrLst"))) {
             val key=identity(c,"type")
             if(c.namespaceURI!=D || c.localName!="constr" || !properties.add(key) ||
                 attr(c,"op") !in setOf(null,"none","equ") || attr(c,"refFor") !in setOf(null,"self") ||
                 attr(c,"refForName")!=null) fail("unsupported hierarchy constraint")
+            if(key=="primFontSz") {
+                empty(c)
+                val pt=attr(c,"val")?.toDoubleOrNull() ?: fail("invalid hierarchy font size")
+                if(!pt.isFinite() || pt !in 1.0..400.0) fail("hierarchy font size out of range")
+                hierNominalFontPt=pt
+                continue
+            }
             val size=dimension(c,frame,1.0)
             require(size.isFinite() && size>=0)
             when(key) {
@@ -504,6 +622,10 @@ internal object PptxSmartArtLayout {
                 else -> fail("unsupported hierarchy constraint")
             }
         }
+        val hierRules=parseRules(one(root,"ruleLst"),
+            setOf("w","h","sibSp","sp","primFontSz","secFontSz"),setOf(identity(top,"name")),allowSelf=true)
+        val hierSpatialRules=hierRules.filter { it.type in setOf("w","h","sibSp","sp") }.mapIndexed { idx,r -> idx to r }
+        val hierFont=FontSpec(hierNominalFontPt,hierRules.lastOrNull { it.type=="primFontSz" }?.floorVal)
         fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
             val childIds=childrenOf(id)
@@ -544,15 +666,39 @@ internal object PptxSmartArtLayout {
         val forest=childrenOf(docId).map { build(it,top,0) }
         if(seen!=ids) fail("hierarchy contains disconnected data")
         val a=align ?: fail("missing explicit hierarchy alignment")
-        val gap=minOf(dw,dh)*.1
-        val placed=PptxSmartArtHierarchy.place(forest,frame.width,frame.height,dw,dh,
-            siblingGap ?: gap,levelGap ?: gap,a)
+        val defaultGap=minOf(dw,dh)*.1
+        val baseSib=siblingGap ?: defaultGap
+        val baseLvl=levelGap ?: defaultGap
+        fun hierParams(alphas: DoubleArray): DoubleArray {
+            val rulesByIdx=hierSpatialRules.mapIndexed { idx,pair -> idx to pair.second }
+            return doubleArrayOf(
+                relaxScalar(dw,rulesByIdx.filter { it.second.type=="w" },alphas,1.0),
+                relaxScalar(dh,rulesByIdx.filter { it.second.type=="h" },alphas,1.0),
+                relaxScalar(baseSib,rulesByIdx.filter { it.second.type=="sibSp" },alphas,0.0),
+                relaxScalar(baseLvl,rulesByIdx.filter { it.second.type=="sp" },alphas,0.0)
+            )
+        }
+        val placed=if(hierSpatialRules.isEmpty()) {
+            PptxSmartArtHierarchy.place(forest,frame.width,frame.height,dw,dh,baseSib,baseLvl,a)
+        } else {
+            PptxSmartArtConstraints.solveWithRules(hierSpatialRules.size) { alphas ->
+                val p=hierParams(alphas)
+                runCatching {
+                    val boxes=PptxSmartArtHierarchy.place(forest,frame.width,frame.height,p[0],p[1],p[2],p[3],a)
+                    val firstBox=boxes.first().box
+                    if(firstBox.w>=p[0]*(1.0-1e-6) && firstBox.h>=p[1]*(1.0-1e-6)) boxes else null
+                }.getOrNull()
+            } ?: run {
+                val p=hierParams(DoubleArray(hierSpatialRules.size))
+                PptxSmartArtHierarchy.place(forest,frame.width,frame.height,p[0],p[1],p[2],p[3],a)
+            }
+        }
         val result=mutableListOf<Item>()
         for((index,p) in placed.withIndex()) {
             val value=p.value
             if(attr(one(value.leaf,"alg"),"type")=="composite")
-                expandComposite(value.leaf,value.data,p.box,index,1,result)
-            else result.add(leafItem(value.leaf,value.data,p.box,index,false))
+                expandComposite(value.leaf,value.data,p.box,index,1,result,hierFont)
+            else result.add(leafItem(value.leaf,value.data,p.box,index,false,inheritedFont=hierFont))
         }
         for(point in content) if(one(point,"t")!=null &&
             result.count { it.point===point && it.paintText }!=1) fail("hierarchy text mapping is missing or ambiguous")
@@ -707,7 +853,7 @@ internal object PptxSmartArtLayout {
         if(attr(one(node,"alg"),"type")=="composite")
             return render(rootCompositeItems(dm,node,frame),qs,cs)
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","forEach","varLst"))
-        empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"ruleLst"));empty(one(node,"varLst"))
+        empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"varLst"))
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
         val alg=one(node,"alg") ?: fail("missing root algorithm")
         val algorithm=attr(alg,"type")
@@ -778,6 +924,7 @@ internal object PptxSmartArtLayout {
         // Solve explicit child dimensions against the root. Missing sizes
         // use the linear algorithm's full-area natural child dimensions.
         var dw=frame.width;var dh=frame.height;var gap=0.0
+        var rootNominalFontPt: Double?=null
         val seen=mutableSetOf<String>()
         val transitionDimensions=mutableMapOf<String,Element>()
         for(c in children(one(node,"constrLst"))) {
@@ -785,7 +932,12 @@ internal object PptxSmartArtLayout {
                 fail("unsupported constraint")
             val type=identity(c,"type")
             if(!seen.add(type+":"+(attr(c,"forName") ?: ""))) fail("duplicate constraint")
-            if(type in setOf("w","h")) {
+            if(type=="primFontSz") {
+                empty(c)
+                val pt=attr(c,"val")?.toDoubleOrNull() ?: fail("invalid root font size")
+                if(!pt.isFinite() || pt !in 1.0..400.0) fail("root font size out of range")
+                rootNominalFontPt=pt
+            } else if(type in setOf("w","h")) {
                 if(transitionName!=null && attr(c,"forName")==transitionName) {
                     if(attr(c,"for")!="ch") fail("unsupported transition size target")
                     transitionDimensions[type]=c
@@ -803,9 +955,31 @@ internal object PptxSmartArtLayout {
                 require(gap.isFinite() && gap>=0)
             } else fail("unsupported constraint "+type)
         }
+        val validChildren=setOf(name)+listOfNotNull(transitionName)
+        val rootRules=parseRules(one(node,"ruleLst"),
+            setOf("w","h","sibSp","sp","primFontSz","secFontSz"),validChildren,allowSelf=true)
+        val rootFont=FontSpec(rootNominalFontPt,rootRules.lastOrNull { it.type=="primFontSz" }?.floorVal)
+        val rootSpatial=rootRules.filter { it.type in setOf("w","h","sibSp") }.mapIndexed { idx,r -> idx to r }
         val ordered=flatPoints(dm)
         if(iteratorCount(ordered.size,attr(loop,"st"),attr(loop,"cnt"),attr(loop,"step"))!=ordered.size)
             fail("flat iterator omits content; multi-iterator layout unsupported")
+        fun applyRootSpatial(baseTw: Double,baseTh: Double,alphas: DoubleArray): DoubleArray {
+            val wNodeRules=rootSpatial.filter { it.second.type=="w" && (it.second.forName.isEmpty() || it.second.forName==name) }
+            val hNodeRules=rootSpatial.filter { it.second.type=="h" && (it.second.forName.isEmpty() || it.second.forName==name) }
+            val gapRules=rootSpatial.filter { it.second.type=="sibSp" }
+            val cw=relaxScalar(dw,wNodeRules,alphas,1.0)
+            val ch=relaxScalar(dh,hNodeRules,alphas,1.0)
+            val cgap=relaxScalar(gap,gapRules,alphas,0.0)
+            val ctw=if(transitionName!=null) {
+                val twRules=rootSpatial.filter { it.second.type=="w" && (it.second.forName.isEmpty() || it.second.forName==transitionName) }
+                relaxScalar(baseTw,twRules,alphas,1.0)
+            } else baseTw
+            val cth=if(transitionName!=null) {
+                val thRules=rootSpatial.filter { it.second.type=="h" && (it.second.forName.isEmpty() || it.second.forName==transitionName) }
+                relaxScalar(baseTh,thRules,alphas,1.0)
+            } else baseTh
+            return doubleArrayOf(cw,ch,cgap,ctw,cth)
+        }
         if(transitionLeaf!=null) {
             val transitions=siblingTransitions(dm,ordered)
             fun transitionSize(type: String): Double {
@@ -827,16 +1001,27 @@ internal object PptxSmartArtLayout {
                 return value
             }
             val tw=transitionSize("w");val th=transitionSize("h")
-            val sizes=ordered.flatMapIndexed { i,_ ->
-                if(i<transitions.size) listOf(dw to dh,tw to th) else listOf(dw to dh)
+            val solvedP=if(rootSpatial.isEmpty()) doubleArrayOf(dw,dh,gap,tw,th) else {
+                val nCount=ordered.size; val tCount=transitions.size
+                val horiz=direction in setOf("fromL","fromR")
+                PptxSmartArtConstraints.solveWithRules(rootSpatial.size) { alphas ->
+                    val p=applyRootSpatial(tw,th,alphas)
+                    val total=nCount+tCount
+                    val needW=if(horiz) nCount*p[0]+tCount*p[3]+maxOf(0,total-1)*p[2] else maxOf(p[0],p[3])
+                    val needH=if(horiz) maxOf(p[1],p[4]) else nCount*p[1]+tCount*p[4]+maxOf(0,total-1)*p[2]
+                    if(needW<=frame.width+1e-6 && needH<=frame.height+1e-6) p else null
+                } ?: applyRootSpatial(tw,th,DoubleArray(rootSpatial.size))
             }
-            val boxes=linearSlots(frame.width,frame.height,sizes,direction,gap,
+            val sizes=ordered.flatMapIndexed { i,_ ->
+                if(i<transitions.size) listOf(solvedP[0] to solvedP[1],solvedP[3] to solvedP[4]) else listOf(solvedP[0] to solvedP[1])
+            }
+            val boxes=linearSlots(frame.width,frame.height,sizes,direction,solvedP[2],
                 param("horzAlign") ?: "ctr",param("vertAlign") ?: "mid",
                 param("nodeHorzAlign") ?: "ctr",param("nodeVertAlign") ?: "mid")
             val items=mutableListOf<Item>()
             for((i,entry) in ordered.withIndex()) {
-                if(composite) expandComposite(leaf,entry,boxes[2*i],i,1,items)
-                else items.add(leafItem(leaf,entry,boxes[2*i],i,false))
+                if(composite) expandComposite(leaf,entry,boxes[2*i],i,1,items,rootFont)
+                else items.add(leafItem(leaf,entry,boxes[2*i],i,false,inheritedFont=rootFont))
                 if(one(entry,"t")!=null && items.count { it.point===entry && it.paintText }!=1)
                     fail("composite text mapping is missing or ambiguous")
                 if(i<transitions.size) {
@@ -844,32 +1029,80 @@ internal object PptxSmartArtLayout {
                     if(spacer) {
                         if(one(point,"t")!=null || one(point,"spPr")!=null || one(point,"prSet")!=null)
                             fail("invisible transition contains explicit data or styling")
-                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true))
+                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true,inheritedFont=rootFont))
                 }
             }
             return render(items,qs,cs)
         }
         val boxes=when(algorithm) {
-            "cycle" -> cycle(frame.width,frame.height,ordered.size,dw,dh,gap,
-                angleParam("stAng",0.0),angleParam("spanAng",360.0))
+            "cycle" -> {
+                val stAng=angleParam("stAng",0.0); val spAng=angleParam("spanAng",360.0)
+                val solvedP=if(rootSpatial.isEmpty()) doubleArrayOf(dw,dh,gap,0.0,0.0) else {
+                    PptxSmartArtConstraints.solveWithRules(rootSpatial.size) { alphas ->
+                        val p=applyRootSpatial(0.0,0.0,alphas)
+                        val count=ordered.size
+                        val fits=if(count==1) p[0]<=frame.width+1e-6 && p[1]<=frame.height+1e-6 else {
+                            val full=kotlin.math.abs(spAng)==360.0
+                            val step=spAng/(if(full) count else count-1)
+                            val pts=List(count) { i -> Math.toRadians(stAng+i*step) }.map { kotlin.math.sin(it) to -kotlin.math.cos(it) }
+                            var chord=Double.POSITIVE_INFINITY
+                            for(i in pts.indices) for(j in i+1 until pts.size)
+                                chord=minOf(chord,kotlin.math.hypot(pts[i].first-pts[j].first,pts[i].second-pts[j].second))
+                            if(chord<=1e-6) false else {
+                                val r=(kotlin.math.hypot(p[0],p[1])+p[2])/chord
+                                val spanW=pts.maxOf { it.first*r }-pts.minOf { it.first*r }+p[0]
+                                val spanH=pts.maxOf { it.second*r }-pts.minOf { it.second*r }+p[1]
+                                spanW<=frame.width+1e-6 && spanH<=frame.height+1e-6
+                            }
+                        }
+                        if(fits) p else null
+                    } ?: applyRootSpatial(0.0,0.0,DoubleArray(rootSpatial.size))
+                }
+                cycle(frame.width,frame.height,ordered.size,solvedP[0],solvedP[1],solvedP[2],stAng,spAng)
+            }
             "snake" -> {
                 val breakpoint=param("bkpt") ?: fail("missing snake breakpoint")
                 val fixed=param("bkPtFixedVal")?.let { it.toIntOrNull() ?: fail("invalid fixed snake break") }
                 val flow=param("flowDir") ?: fail("missing snake flow direction")
-                val limit=snakeBreak(frame.width,frame.height,ordered.size,dw,dh,gap,flow,breakpoint,fixed)
                 val grow=param("grDir") ?: fail("missing snake grow direction")
                 val continuation=param("contDir") ?: fail("missing snake continuation direction")
                 if(continuation !in setOf("sameDir","revDir")) fail("invalid snake continuation direction")
-                snake(frame.width,frame.height,ordered.size,dw,dh,gap,flow,grow,continuation=="revDir",limit)
+                val solvedP=if(rootSpatial.isEmpty()) doubleArrayOf(dw,dh,gap,0.0,0.0) else {
+                    PptxSmartArtConstraints.solveWithRules(rootSpatial.size) { alphas ->
+                        val p=applyRootSpatial(0.0,0.0,alphas)
+                        val lim=snakeBreak(frame.width,frame.height,ordered.size,p[0],p[1],p[2],flow,breakpoint,fixed)
+                        val slots=minOf(ordered.size,lim)
+                        val tracks=(ordered.size+slots-1)/slots
+                        val rows=if(flow=="row") tracks else slots
+                        val cols=if(flow=="row") slots else tracks
+                        val needW=cols*p[0]+(cols-1)*p[2]
+                        val needH=rows*p[1]+(rows-1)*p[2]
+                        if(needW<=frame.width+1e-6 && needH<=frame.height+1e-6) p else null
+                    } ?: applyRootSpatial(0.0,0.0,DoubleArray(rootSpatial.size))
+                }
+                val limit=snakeBreak(frame.width,frame.height,ordered.size,solvedP[0],solvedP[1],solvedP[2],flow,breakpoint,fixed)
+                snake(frame.width,frame.height,ordered.size,solvedP[0],solvedP[1],solvedP[2],flow,grow,continuation=="revDir",limit)
             }
-            else -> linear(frame.width,frame.height,ordered.size,direction,dw,dh,gap,
-                param("horzAlign") ?: "ctr",param("vertAlign") ?: "mid")
+            else -> {
+                val horiz=direction in setOf("fromL","fromR")
+                val solvedP=if(rootSpatial.isEmpty()) doubleArrayOf(dw,dh,gap,0.0,0.0) else {
+                    PptxSmartArtConstraints.solveWithRules(rootSpatial.size) { alphas ->
+                        val p=applyRootSpatial(0.0,0.0,alphas)
+                        val count=ordered.size
+                        val needW=if(horiz) count*p[0]+(count-1)*p[2] else p[0]
+                        val needH=if(horiz) p[1] else count*p[1]+(count-1)*p[2]
+                        if(needW<=frame.width+1e-6 && needH<=frame.height+1e-6) p else null
+                    } ?: applyRootSpatial(0.0,0.0,DoubleArray(rootSpatial.size))
+                }
+                linear(frame.width,frame.height,ordered.size,direction,solvedP[0],solvedP[1],solvedP[2],
+                    param("horzAlign") ?: "ctr",param("vertAlign") ?: "mid")
+            }
         }
 
         val items=mutableListOf<Item>()
         for((i,entry) in ordered.withIndex()) {
-            if(composite) expandComposite(leaf,entry,boxes[i],i,1,items)
-            else items.add(leafItem(leaf,entry,boxes[i],i,false))
+            if(composite) expandComposite(leaf,entry,boxes[i],i,1,items,rootFont)
+            else items.add(leafItem(leaf,entry,boxes[i],i,false,inheritedFont=rootFont))
         }
         // A composite card may have separate shape and text slots, but
         // must not silently drop or duplicate the source content.
@@ -878,6 +1111,89 @@ internal object PptxSmartArtLayout {
                 fail("composite text mapping is missing or ambiguous")
         }
         return render(items,qs,cs)
+    }
+
+    private fun applyFontFit(out: Document,tx: Element,box: Box,nominalPt: Double?,minPt: Double?) {
+        val baseDefault=nominalPt ?: 14.0
+        val bodyPr=one(tx,"bodyPr",A)
+        fun inset(key: String,defaultPt: Double)=attr(bodyPr,key)?.toDoubleOrNull()?.div(12_700.0)?.coerceAtLeast(0.0) ?: defaultPt
+        val boxWpt=(box.w/12_700.0).coerceAtLeast(1.0)
+        val boxHpt=(box.h/12_700.0).coerceAtLeast(1.0)
+        val hMargin=(inset("lIns",7.2)+inset("rIns",7.2)).coerceAtMost(boxWpt*0.7)
+        val vMargin=(inset("tIns",3.6)+inset("bIns",3.6)).coerceAtMost(boxHpt*0.7)
+        val availW=(boxWpt-hMargin).coerceAtLeast(1.0)
+        val availH=(boxHpt-vMargin).coerceAtLeast(1.0)
+        val paragraphs=children(tx).filter { it.namespaceURI==A && it.localName=="p" }
+        if(paragraphs.isEmpty()) return
+        val metrics=paragraphs.map { p ->
+            var maxPt=baseDefault
+            val segments=mutableListOf(0)
+            var foundExplicit=false
+            val pPr=one(p,"pPr",A)
+            val defSz=attr(one(pPr,"defRPr",A),"sz")?.toDoubleOrNull()?.div(100.0)
+            val pDefault=defSz ?: baseDefault
+            for(c in children(p)) {
+                if(c.namespaceURI!=A) continue
+                when(c.localName) {
+                    "br" -> segments.add(0)
+                    "r","fld" -> {
+                        val sz=attr(one(c,"rPr",A),"sz")?.toDoubleOrNull()?.div(100.0) ?: pDefault
+                        if(!foundExplicit) { maxPt=sz; foundExplicit=true } else maxPt=maxOf(maxPt,sz)
+                        val txt=children(c).filter { it.namespaceURI==A && it.localName=="t" }.sumOf { it.textContent?.length ?: 0 }
+                        segments[segments.lastIndex]=segments.last()+txt
+                    }
+                }
+            }
+            maxPt to segments
+        }
+        val maxRunPt=metrics.maxOf { it.first }
+        fun fitsAt(scale: Double): Boolean {
+            var totalH=0.0
+            for((pt,segs) in metrics) {
+                val eff=pt*scale
+                val cpl=maxOf(1,kotlin.math.floor(availW/maxOf(1.0,eff*0.58)).toInt())
+                for(len in segs) {
+                    val lines=if(len<=0) 1 else maxOf(1,(len+cpl-1)/cpl)
+                    totalH+=lines*eff*1.25
+                }
+            }
+            return totalH<=availH+1e-6
+        }
+        val scale=if(fitsAt(1.0) || minPt==null) 1.0 else {
+            val minScale=(minPt/maxRunPt).coerceIn(0.05,1.0)
+            if(!fitsAt(minScale)) minScale else {
+                var lo=minScale; var hi=1.0
+                repeat(24) {
+                    val mid=(lo+hi)*0.5
+                    if(fitsAt(mid)) lo=mid else hi=mid
+                }
+                lo
+            }
+        }
+        if(nominalPt==null && scale>=0.999) return
+        for(p in paragraphs) {
+            val pPr=one(p,"pPr",A)
+            val defRPr=one(pPr,"defRPr",A)
+            if(defRPr!=null) {
+                val base=attr(defRPr,"sz")?.toDoubleOrNull()?.div(100.0) ?: baseDefault
+                defRPr.setAttribute("sz",((base*scale)*100.0).roundToLong().coerceAtLeast(100).toString())
+            }
+            val pDefault=attr(defRPr,"sz")?.toDoubleOrNull()?.div(100.0)?.div(scale) ?: baseDefault
+            for(c in children(p)) {
+                if(c.namespaceURI!=A) continue
+                if(c.localName=="r" || c.localName=="fld") {
+                    val existing=one(c,"rPr",A)
+                    val rPr=existing ?: out.createElementNS(A,"a:rPr").also { created ->
+                        c.insertBefore(created,c.firstChild)
+                    }
+                    val base=attr(existing,"sz")?.toDoubleOrNull()?.div(100.0) ?: pDefault
+                    rPr.setAttribute("sz",((base*scale)*100.0).roundToLong().coerceAtLeast(100).toString())
+                } else if(c.localName=="endParaRPr") {
+                    val base=attr(c,"sz")?.toDoubleOrNull()?.div(100.0) ?: pDefault
+                    c.setAttribute("sz",((base*scale)*100.0).roundToLong().coerceAtLeast(100).toString())
+                }
+            }
+        }
     }
 
     private fun render(items: List<Item>,qs: Element,cs: Element): Document {
@@ -955,6 +1271,9 @@ internal object PptxSmartArtLayout {
                 for(c in children(body)) {
                     if(c.namespaceURI!=A || c.localName !in setOf("bodyPr","lstStyle","p")) fail("unsupported point text")
                     tx.appendChild(out.importNode(c,true))
+                }
+                if(item.nominalFontPt!=null || item.minFontPt!=null) {
+                    applyFontFit(out,tx,box,item.nominalFontPt,item.minFontPt)
                 }
             }
         }

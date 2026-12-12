@@ -144,6 +144,16 @@ internal class PdfChartPaint(private val stream: PDPageContentStream,
         if(w<=0f || h<=0f) return
         closed(fill,outline,fallback,Bounds(x,y,w,h)) { stream.addRect(x,y,w,h) }
     }
+    fun line(x1: Float,y1: Float,x2: Float,y2: Float,spec: XlsxCachedChart.Stroke?,
+        fallbackRgb: Int,defaultWidth: Float) {
+        val ink=SharedChartInk.resolveInk(spec?.ink,fallbackRgb) ?: return
+        stream.saveGraphicsState()
+        try {
+            alpha(255,ink.alpha)
+            strokeColor(ink,spec,spec?.widthPt ?: defaultWidth)
+            stream.moveTo(x1,y1);stream.lineTo(x2,y2);stream.stroke()
+        } finally { stream.restoreGraphicsState() }
+    }
     /** Paint all contiguous subpaths in one operation; alpha is not applied
      * again at every vertex and dash phase is continuous within each subpath. */
     fun polyline(points: List<Pair<Float,Float>?>,series: XlsxCachedChart.Series,fallback: Int,defaultWidth: Float) {

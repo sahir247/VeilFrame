@@ -104,10 +104,13 @@ internal object XlsxAnchoredChartRenderer {
             val dates=SharedChartDates.build(chart)
             val secondary=axes.values.singleOrNull { it.axis.position=="r" }
             val primary=axes.values.singleOrNull { it.axis.position=="l" }
+            val yUnitSpace=if(primary?.axis?.displayUnitLabel!=null || secondary?.axis?.displayUnitLabel!=null ||
+                chart.scatterAxes?.y?.displayUnitLabel!=null) 9f else 0f
+            val xUnitSpace=if(chart.scatterAxes?.x?.displayUnitLabel!=null) 8f else 0f
             val x0=p.left+if(primary!=null || xy!=null) 40f else 22f
-            val y0=bottom+17f
+            val y0=bottom+17f+xUnitSpace
             val w=p.width-(x0-p.left)-(if(secondary!=null) 40f else 11f)
-            val h=p.height-42f
+            val h=p.height-42f-yUnitSpace-xUnitSpace
             require(w > 0f && h > 0f)
             stroke(0xD8DDE2); stream.setLineWidth(0.35f)
             fun axisLabel(value: String,x: Float,width: Float,baseline: Float) {
@@ -118,23 +121,32 @@ internal object XlsxAnchoredChartRenderer {
                     stream.newLineAtOffset(x,baseline);stream.showText(value);stream.endText()
                 }
             }
+            fun tickMarks(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,
+                major: Boolean,far: Boolean=false) {
+                if(spec==null) return
+                val mode=if(major) spec.majorTickMark else spec.minorTickMark
+                val len=if(major) 3f else 2f
+                val inside=if(mode in setOf("in","cross")) len else 0f
+                val outside=if(mode in setOf("out","cross")) len else 0f
+                if(inside+outside<=0f) return
+                stroke(0x555555);stream.setLineWidth(0.35f)
+                for(ratio in ticks) {
+                    val x=x0+ratio*w;val y=y0+ratio*h
+                    if(horizontalAxis) line(x,y0-outside,x,y0+inside)
+                    else if(far) line(x0+w-inside,y,x0+w+outside,y)
+                    else line(x0-outside,y,x0+inside,y)
+                }
+            }
             fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,far: Boolean=false) {
                 if(spec==null) return
                 for(ratio in ticks) {
                     val x=x0+ratio*w;val y=y0+ratio*h
                     if(spec.minorGridlines) {
-                        stroke(0xECEFF1);stream.setLineWidth(0.25f)
-                        if(horizontalAxis) line(x,y0,x,y0+h) else line(x0,y,x0+w,y)
-                    }
-                    val inside=if(spec.minorTickMark in setOf("in","cross")) 2f else 0f
-                    val outside=if(spec.minorTickMark in setOf("out","cross")) 2f else 0f
-                    if(inside+outside>0f) {
-                        stroke(0x555555);stream.setLineWidth(0.35f)
-                        if(horizontalAxis) line(x,y0-outside,x,y0+inside)
-                        else if(far) line(x0+w-inside,y,x0+w+outside,y)
-                        else line(x0-outside,y,x0+inside,y)
+                        if(horizontalAxis) painter.line(x,y0,x,y0+h,spec.minorGridStroke,0xECEFF1,0.25f)
+                        else painter.line(x0,y,x0+w,y,spec.minorGridStroke,0xECEFF1,0.25f)
                     }
                 }
+                tickMarks(spec,ticks,horizontalAxis,major=false,far=far)
             }
             if(xy!=null) {
                 minorAxis(chart.scatterAxes?.x,xy.first.minorTicks(),true)
@@ -143,22 +155,53 @@ internal object XlsxAnchoredChartRenderer {
                 minorAxis(primary?.axis,primary?.minorTicks().orEmpty(),false)
                 minorAxis(secondary?.axis,secondary?.minorTicks().orEmpty(),false,true)
             }
-            stroke(0xD8DDE2);stream.setLineWidth(0.35f)
             val primaryTicks=primary?.ticks() ?: xy?.second?.ticks() ?: (0..4).map { it/4f }
+            val yPrimarySpec=primary?.axis ?: chart.scatterAxes?.y
             for(ratio in primaryTicks) {
                 val y=y0+ratio*h
-                line(x0,y,x0+w,y)
+                if(yPrimarySpec?.majorGridlines!=false)
+                    painter.line(x0,y,x0+w,y,yPrimarySpec?.majorGridStroke,0xD8DDE2,0.35f)
                 if(primary!=null || xy!=null)
                     axisLabel(primary?.tick(ratio) ?: requireNotNull(xy).second.label(ratio),p.left+2f,36f,y-2f)
             }
-            secondary?.let { axis -> for(ratio in axis.ticks())
-                axisLabel(axis.tick(ratio),x0+w+3f,35f,y0+ratio*h-2f) }
+            tickMarks(yPrimarySpec,primaryTicks,false,major=true)
+            yPrimarySpec?.axisStroke?.let { painter.line(x0,y0,x0,y0+h,it,0x555555,0.5f) }
+            secondary?.let { axis ->
+                val secTicks=axis.ticks()
+                for(ratio in secTicks) {
+                    val y=y0+ratio*h
+                    if(axis.axis.majorGridlines && axis.axis.majorGridStroke!=null)
+                        painter.line(x0,y,x0+w,y,axis.axis.majorGridStroke,0xD8DDE2,0.35f)
+                    axisLabel(axis.tick(ratio),x0+w+3f,35f,y-2f)
+                }
+                tickMarks(axis.axis,secTicks,false,major=true,far=true)
+                axis.axis.axisStroke?.let { painter.line(x0+w,y0,x0+w,y0+h,it,0x555555,0.5f) }
+            }
+            val labelCapW=minOf(80f,p.width*0.45f)
+            (primary?.axis ?: chart.scatterAxes?.y)?.displayUnitLabel?.let { lbl ->
+                axisLabel(lbl,p.left+4f,labelCapW,y0+h+3f)
+            }
+            secondary?.axis?.displayUnitLabel?.let { lbl ->
+                axisLabel(lbl,(p.left+p.width-labelCapW-4f).coerceAtLeast(p.left+4f),labelCapW,y0+h+3f)
+            }
             if(xy!=null) {
-                val ticks=if(chart.scatterAxes?.x?.majorUnit!=null) xy.first.ticks() else listOf(0f,1f)
+                val sxSpec=chart.scatterAxes?.x
+                val ticks=if(sxSpec?.majorUnit!=null) xy.first.ticks() else listOf(0f,1f)
+                if(sxSpec?.majorGridlines==true && sxSpec.majorGridStroke!=null) {
+                    for(ratio in xy.first.ticks()) {
+                        val x=x0+ratio*w
+                        painter.line(x,y0,x,y0+h,sxSpec.majorGridStroke,0xD8DDE2,0.35f)
+                    }
+                }
+                tickMarks(sxSpec,ticks,true,major=true)
+                sxSpec?.axisStroke?.let { painter.line(x0,y0,x0+w,y0,it,0x555555,0.5f) }
                 val labelW=minOf(36f,w/ticks.size)
                 for(ratio in ticks) {
                     val x=(x0+ratio*w-labelW/2).coerceIn(p.left,p.left+p.width-labelW)
                     axisLabel(xy.first.label(ratio),x,labelW,y0-9f)
+                }
+                sxSpec?.displayUnitLabel?.let { lbl ->
+                    axisLabel(lbl,(x0+w/2f-labelCapW/2f).coerceIn(p.left,p.left+p.width-labelCapW),labelCapW,bottom+2f)
                 }
             }
             if(dates!=null) {

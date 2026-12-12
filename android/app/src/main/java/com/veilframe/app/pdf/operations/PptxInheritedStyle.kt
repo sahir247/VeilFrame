@@ -1,0 +1,605 @@
+package com.veilframe.app.pdf.operations
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import org.apache.poi.sl.usermodel.Placeholder
+import org.apache.poi.xslf.usermodel.XSLFPictureShape
+import org.apache.poi.xslf.usermodel.XSLFShape
+import org.apache.poi.xslf.usermodel.XSLFSheet
+import org.apache.poi.xslf.usermodel.XSLFSimpleShape
+import org.apache.poi.xslf.usermodel.XSLFSlide
+import org.apache.poi.xslf.usermodel.XSLFTextParagraph
+import org.apache.poi.xslf.usermodel.XSLFTextRun
+import org.apache.poi.xslf.usermodel.XSLFTextShape
+import org.w3c.dom.Node
+
+/**
+ * Resolves full OOXML PresentationML + DrawingML style inheritance across
+ * shape -> layout placeholder -> slide master placeholder -> master txStyles ->
+ * presentation defaultTextStyle and theme fmtScheme/fontScheme/clrScheme.
+ */
+internal object PptxInheritedStyle {
+    private val drawingNs = setOf(
+        "http://schemas.openxmlformats.org/drawingml/2006/main",
+        "http://purl.oclc.org/ooxml/drawingml/main"
+    )
+    private val presNs = setOf(
+        "http://schemas.openxmlformats.org/presentationml/2006/main",
+        "http://purl.oclc.org/ooxml/presentationml/main"
+    )
+
+    private fun children(node: Node?, namespaces: Set<String>? = null): List<Node> {
+        if (node == null) return emptyList()
+        val out = mutableListOf<Node>()
+        var c = node.firstChild
+        while (c != null) {
+            if (c.nodeType == Node.ELEMENT_NODE && (namespaces == null || c.namespaceURI in namespaces)) {
+                out.add(c)
+            }
+            c = c.nextSibling
+        }
+        return out
+    }
+
+    private fun elementRoot(node: Node?): Node? =
+        if (node?.nodeType == Node.DOCUMENT_NODE) children(node).firstOrNull() else node
+
+    private fun one(node: Node?, name: String, namespaces: Set<String>): Node? {
+        val root = elementRoot(node) ?: return null
+        return children(root, namespaces).firstOrNull { it.localName == name }
+    }
+
+    private fun attr(node: Node?, name: String): String? =
+        node?.attributes?.getNamedItem(name)?.nodeValue?.takeIf { it.isNotEmpty() }
+
+    private fun placeholderNode(shapeNode: Node?): Node? {
+        val root = elementRoot(shapeNode) ?: return null
+        val nv = one(root, "nvSpPr", presNs)
+            ?: one(root, "nvPicPr", presNs)
+            ?: one(root, "nvCxnSpPr", presNs)
+            ?: one(root, "nvGraphicFramePr", presNs)
+            ?: one(root, "nvGrpSpPr", presNs)
+            ?: return null
+        val nvPr = one(nv, "nvPr", presNs) ?: return null
+        return one(nvPr, "ph", presNs)
+    }
+
+    private fun matchPlaceholder(sheet: XSLFSheet?, type: String?, idx: String?): Node? {
+        if (sheet == null || (type == null && idx == null)) return null
+        val candidates = mutableListOf<Pair<Node, Pair<String?, String?>>>()
+        for (s in sheet.shapes) {
+            val dom = s.xmlObject.domNode ?: continue
+            val ph = placeholderNode(dom) ?: continue
+            candidates.add(dom to (attr(ph, "type") to attr(ph, "idx")))
+        }
+        if (idx != null) {
+            candidates.firstOrNull { (_, p) -> p.second == idx && (type == null || p.first == null || p.first == type) }
+                ?.let { return it.first }
+            candidates.firstOrNull { (_, p) -> p.second == idx }?.let { return it.first }
+        }
+        if (type != null) {
+            candidates.firstOrNull { (_, p) -> p.first == type }?.let { return it.first }
+            val fallbackType = when (type) {
+                "ctrTitle" -> "title"
+                "subTitle" -> "body"
+                else -> null
+            }
+            if (fallbackType != null) {
+                candidates.firstOrNull { (_, p) -> p.first == fallbackType }?.let { return it.first }
+            }
+        }
+        return null
+    }
+
+    internal data class InheritanceChain(
+        val nodes: List<Node>,
+        val placeholderType: String?
+    )
+
+    internal fun chainFor(shape: XSLFShape, slide: XSLFSlide): InheritanceChain {
+        val shapeDom = shape.xmlObject.domNode
+        val ph = placeholderNode(shapeDom)
+        if (ph == null || shape.sheet !== slide) {
+            val phType = ph?.let { attr(it, "type") ?: (shape as? XSLFTextShape)?.textType?.let(::placeholderEnumToXml) }
+            return InheritanceChain(listOfNotNull(shapeDom), phType)
+        }
+        val phType = attr(ph, "type")
+        val phIdx = attr(ph, "idx")
+        val layout = slide.slideLayout
+        val layoutMatch = matchPlaceholder(layout, phType, phIdx)
+        val layoutPh = placeholderNode(layoutMatch)
+        val effType = phType ?: attr(layoutPh, "type")
+            ?: (shape as? XSLFTextShape)?.textType?.let(::placeholderEnumToXml)
+        val effIdx = phIdx ?: attr(layoutPh, "idx")
+        val master = layout?.slideMaster
+        val masterMatch = matchPlaceholder(master, effType, effIdx)
+        val masterPh = placeholderNode(masterMatch)
+        val finalType = effType ?: attr(masterPh, "type")
+        return InheritanceChain(listOfNotNull(shapeDom, layoutMatch, masterMatch), finalType)
+    }
+
+    private fun placeholderEnumToXml(p: Placeholder): String = when (p) {
+        Placeholder.TITLE -> "title"
+        Placeholder.CENTERED_TITLE -> "ctrTitle"
+        Placeholder.SUBTITLE -> "subTitle"
+        Placeholder.BODY -> "body"
+        Placeholder.DATETIME -> "dt"
+        Placeholder.SLIDE_NUMBER -> "sldNum"
+        Placeholder.FOOTER -> "ftr"
+        Placeholder.HEADER -> "hdr"
+        Placeholder.CONTENT -> "obj"
+        Placeholder.CHART -> "chart"
+        Placeholder.TABLE -> "tbl"
+        Placeholder.CLIP_ART -> "clipArt"
+        Placeholder.DGM -> "dgm"
+        Placeholder.MEDIA -> "media"
+        Placeholder.SLIDE_IMAGE -> "sldImg"
+        Placeholder.PICTURE -> "pic"
+        else -> "body"
+    }
+
+    internal data class ShapeAppearance(
+        val geomOwner: Node,
+        val fillColor: Int?,
+        val gradientFill: PptxTablePaint.Fill?,
+        val lineColor: Int?,
+        val gradientLine: PptxTablePaint.Fill?,
+        val stroke: PptxStrokeStyle.Spec?
+    )
+
+    private fun fillLookup(slide: XSLFSlide): (Int) -> Node? {
+        val fmt = slide.theme?.xmlObject?.themeElements?.fmtScheme
+        return { index ->
+            val list = if (index > 1000) fmt?.bgFillStyleLst?.domNode else fmt?.fillStyleLst?.domNode
+            val i = if (index > 1000) index - 1001 else index - 1
+            list?.let { children(it).getOrNull(i) }
+        }
+    }
+
+    private fun lineLookup(slide: XSLFSlide): (Int) -> Node? {
+        val list = slide.theme?.xmlObject?.themeElements?.fmtScheme?.lnStyleLst
+        return { index ->
+            if (list != null && index in 1..list.sizeOfLnArray()) list.getLnArray(index - 1).domNode else null
+        }
+    }
+
+    private fun parseGradientSafe(fillNode: Node, theme: (String) -> Int?, placeholder: Int? = null): PptxTablePaint.Fill? =
+        runCatching { PptxTablePaint.parse(fillNode, theme, placeholder) }.getOrNull()
+
+    internal fun resolveAppearance(
+        shape: XSLFSimpleShape,
+        slide: XSLFSlide,
+        theme: (String) -> Int?,
+        fontScale: Float,
+        defaultStrokeWidth: Float,
+        isPicture: Boolean
+    ): ShapeAppearance {
+        val chain = chainFor(shape, slide)
+        val geomOwner = chain.nodes.firstOrNull { node ->
+            val spPr = one(node, "spPr", presNs)
+            spPr != null && (one(spPr, "custGeom", drawingNs) != null || one(spPr, "prstGeom", drawingNs) != null)
+        } ?: chain.nodes.first()
+
+        val fLookup = fillLookup(slide)
+        val lLookup = lineLookup(slide)
+
+        var fillColor: Int? = null
+        var gradientFill: PptxTablePaint.Fill? = null
+        if (!isPicture) {
+            var resolvedDirectFill = false
+            for (node in chain.nodes) {
+                val spPr = one(node, "spPr", presNs) ?: continue
+                val direct = runCatching { PptxTableStyle.directFill(spPr) }.getOrNull() ?: continue
+                resolvedDirectFill = true
+                when (direct.localName) {
+                    "noFill" -> { /* transparent */ }
+                    "solidFill" -> fillColor = runCatching { PptxTableStyle.solid(direct, theme) }.getOrNull()
+                    "gradFill" -> gradientFill = parseGradientSafe(direct, theme)
+                    "pattFill" -> {
+                        val fg = one(direct, "fgClr", drawingNs)?.let { children(it, drawingNs).firstOrNull() }
+                        fillColor = fg?.let { runCatching { PptxTableStyle.colorNode(it, theme) }.getOrNull() }
+                    }
+                }
+                break
+            }
+            if (!resolvedDirectFill) {
+                for (node in chain.nodes) {
+                    val styleNode = one(node, "style", presNs) ?: continue
+                    val fillRef = one(styleNode, "fillRef", drawingNs) ?: continue
+                    val inherited = runCatching { PptxTableStyle.inheritedFill(styleNode, fLookup, theme) }.getOrNull()
+                    if (inherited != null) {
+                        when (inherited.node.localName) {
+                            "noFill" -> { /* idx 0 / 1000 */ }
+                            "solidFill" -> fillColor = runCatching {
+                                PptxTableStyle.solid(inherited.node, theme, inherited.placeholder)
+                            }.getOrNull()
+                            "gradFill" -> gradientFill = parseGradientSafe(inherited.node, theme, inherited.placeholder)
+                        }
+                        break
+                    }
+                    // Keep index 0 noFill final without falling back to lower chain levels
+                    if (attr(fillRef, "idx")?.toIntOrNull() in setOf(0, 1000)) break
+                }
+            }
+        }
+
+        // Line / Stroke resolution across spPr chain + style/lnRef
+        val lnNodes = chain.nodes.mapNotNull { one(one(it, "spPr", presNs), "ln", drawingNs) }
+        var themeBorder: PptxTableStyle.Border? = null
+        for (node in chain.nodes) {
+            val styleNode = one(node, "style", presNs) ?: continue
+            if (one(styleNode, "lnRef", drawingNs) == null) continue
+            themeBorder = runCatching { PptxTableStyle.inheritedBorder(styleNode, lLookup, theme) }.getOrNull()
+            break
+        }
+        val directLineWithFill = lnNodes.firstOrNull { ln ->
+            runCatching { PptxTableStyle.directFill(ln) }.getOrNull() != null
+        }
+        val lineFillNode = directLineWithFill?.let { runCatching { PptxTableStyle.directFill(it) }.getOrNull() }
+            ?: themeBorder?.node?.let { runCatching { PptxTableStyle.directFill(it) }.getOrNull() }
+        val linePlaceholder = if (directLineWithFill != null) null else themeBorder?.placeholder
+
+        var lineColor: Int? = null
+        var gradientLine: PptxTablePaint.Fill? = null
+        if (lineFillNode != null) {
+            when (lineFillNode.localName) {
+                "noFill" -> { /* explicit no stroke */ }
+                "solidFill" -> lineColor = runCatching {
+                    PptxTableStyle.solid(lineFillNode, theme, linePlaceholder)
+                }.getOrNull()
+                "gradFill" -> gradientLine = parseGradientSafe(lineFillNode, theme, linePlaceholder)
+            }
+        }
+        val stroke = if (lineColor != null || gradientLine != null) {
+            val orderedLn = (lnNodes + listOfNotNull(themeBorder?.node)).distinct()
+            val primaryLn = orderedLn.firstOrNull()
+            val baseLn = orderedLn.getOrNull(1)
+            if (primaryLn != null) {
+                val customPath = one(one(geomOwner, "spPr", presNs), "custGeom", drawingNs) != null
+                runCatching {
+                    PptxStrokeStyle.parse(
+                        primaryLn, fontScale, defaultStrokeWidth,
+                        straightConnector = customPath, inherited = baseLn, closedOutline = true
+                    )
+                }.getOrNull() ?: PptxStrokeStyle.Spec(defaultStrokeWidth)
+            } else PptxStrokeStyle.Spec(defaultStrokeWidth)
+        } else null
+
+        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke)
+    }
+
+    internal fun drawSlideBackground(
+        canvas: Canvas,
+        slide: XSLFSlide,
+        theme: (String) -> Int?,
+        width: Float,
+        height: Float,
+        showMaster: Boolean,
+        checkpoint: () -> Unit
+    ) {
+        val layout = slide.slideLayout
+        val master = if (showMaster) layout?.slideMaster else null
+        val sheets = listOfNotNull<XSLFSheet>(slide, layout, master)
+        val fLookup = fillLookup(slide)
+        for (sheet in sheets) {
+            val cSld = one(sheet.xmlObject.domNode, "cSld", presNs) ?: continue
+            val bg = one(cSld, "bg", presNs) ?: continue
+            val bgPr = one(bg, "bgPr", presNs)
+            if (bgPr != null) {
+                PptxPictureRenderer.reference(bg)?.let { reference ->
+                    val bytes = PptxPictureRenderer.read(sheet, reference, checkpoint)
+                    PptxPictureRenderer.draw(canvas, bytes, reference.crop, RectF(0f, 0f, width, height))
+                    return
+                }
+                val direct = runCatching { PptxTableStyle.directFill(bgPr) }.getOrNull()
+                if (direct != null) {
+                    when (direct.localName) {
+                        "noFill" -> return
+                        "solidFill" -> runCatching { PptxTableStyle.solid(direct, theme) }.getOrNull()
+                            ?.let { canvas.drawColor(it); return }
+                        "gradFill" -> parseGradientSafe(direct, theme)?.let { fill ->
+                            val rect = RectF(0f, 0f, width, height)
+                            PptxTablePaint.withShader(rect, fill) { shader ->
+                                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    style = Paint.Style.FILL
+                                    if (shader != null) this.shader = shader else color = fillColorFallback(fill)
+                                }
+                                canvas.drawRect(rect, p)
+                            }
+                            return
+                        }
+                    }
+                }
+            }
+            val bgRef = one(bg, "bgRef", drawingNs) ?: one(bg, "bgRef", presNs)
+            if (bgRef != null) {
+                val phColor = children(bgRef, drawingNs).firstOrNull()
+                    ?.let { runCatching { PptxTableStyle.colorNode(it, theme) }.getOrNull() }
+                val idx = attr(bgRef, "idx")?.toIntOrNull()
+                if (idx != null) {
+                    if (idx == 0 || idx == 1000) return
+                    val entry = fLookup(idx)
+                    if (entry != null) {
+                        when (entry.localName) {
+                            "solidFill" -> runCatching { PptxTableStyle.solid(entry, theme, phColor) }.getOrNull()
+                                ?.let { canvas.drawColor(it); return }
+                            "gradFill" -> parseGradientSafe(entry, theme, phColor)?.let { fill ->
+                                val rect = RectF(0f, 0f, width, height)
+                                PptxTablePaint.withShader(rect, fill) { shader ->
+                                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        style = Paint.Style.FILL
+                                        if (shader != null) this.shader = shader else color = fillColorFallback(fill)
+                                    }
+                                    canvas.drawRect(rect, p)
+                                }
+                                return
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fillColorFallback(fill: PptxTablePaint.Fill): Int = when (fill) {
+        is PptxTablePaint.Fill.Solid -> fill.color
+        is PptxTablePaint.Fill.Linear -> fill.stops.first().color
+        is PptxTablePaint.Fill.PathGradient -> fill.stops.first().color
+    }
+
+    private fun masterTextStyleNode(slide: XSLFSlide, phType: String?): Node? {
+        val masterDom = slide.slideLayout?.slideMaster?.xmlObject?.domNode ?: return null
+        val txStyles = one(masterDom, "txStyles", presNs) ?: return null
+        val tag = when (phType) {
+            null -> "otherStyle"
+            "title", "ctrTitle" -> "titleStyle"
+            else -> "bodyStyle"
+        }
+        return one(txStyles, tag, presNs)
+    }
+
+    private fun listStyleLevelNodes(listStyle: Node?, level: Int): List<Node> {
+        if (listStyle == null) return emptyList()
+        val lvlTag = "lvl${level.coerceIn(0, 8) + 1}pPr"
+        return listOfNotNull(one(listStyle, lvlTag, drawingNs), one(listStyle, "defPPr", drawingNs))
+    }
+
+    internal data class TextInheritanceContext(
+        val chain: InheritanceChain,
+        val pPrChainsByLevel: Array<List<Node>>,
+        val masterStylePPrs: (Int) -> List<Node>,
+        val fontScheme: org.openxmlformats.schemas.drawingml.x2006.main.CTFontScheme?,
+        val styleFontRefIdx: String?,
+        val styleFontRefColor: Int?
+    )
+
+    internal fun textContext(
+        shape: XSLFTextShape,
+        slide: XSLFSlide,
+        presDefaultTextStyle: Node?,
+        theme: (String) -> Int?
+    ): TextInheritanceContext {
+        val isTableCell = shape is org.apache.poi.xslf.usermodel.XSLFTableCell
+        val chain = chainFor(shape, slide)
+        val masterStyle = if (isTableCell) null else masterTextStyleNode(slide, chain.placeholderType)
+        val listStyles = chain.nodes.mapNotNull { node ->
+            val txBody = one(node, "txBody", presNs) ?: one(node, "txBody", drawingNs)
+            one(txBody, "lstStyle", drawingNs)
+        }
+        var fontRefIdx: String? = null
+        var fontRefColor: Int? = null
+        for (node in chain.nodes) {
+            val style = one(node, "style", presNs) ?: continue
+            val fontRef = one(style, "fontRef", drawingNs) ?: continue
+            fontRefIdx = attr(fontRef, "idx")?.takeIf { it in setOf("major", "minor", "none") }
+            fontRefColor = children(fontRef, drawingNs).firstOrNull()
+                ?.let { runCatching { PptxTableStyle.colorNode(it, theme) }.getOrNull() }
+            break
+        }
+        val byLevel = Array(9) { lvl ->
+            buildList {
+                for (ls in listStyles) addAll(listStyleLevelNodes(ls, lvl))
+                addAll(listStyleLevelNodes(masterStyle, lvl))
+                if (!isTableCell) addAll(listStyleLevelNodes(presDefaultTextStyle, lvl))
+            }
+        }
+        return TextInheritanceContext(
+            chain, byLevel,
+            { lvl -> byLevel[lvl.coerceIn(0, 8)] },
+            slide.theme?.xmlObject?.themeElements?.fontScheme,
+            fontRefIdx, fontRefColor
+        )
+    }
+
+    private fun toggle(raw: String?): Boolean? = when (raw) {
+        null -> null
+        "1", "true", "on" -> true
+        "0", "false", "off" -> false
+        else -> null
+    }
+
+    private fun resolveFontToken(
+        raw: String?,
+        fontScheme: org.openxmlformats.schemas.drawingml.x2006.main.CTFontScheme?
+    ): String? {
+        if (raw.isNullOrBlank()) return null
+        return when (raw) {
+            "+mj-lt" -> fontScheme?.majorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+            "+mn-lt" -> fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+            "+mj-ea" -> fontScheme?.majorFont?.ea?.typeface?.takeIf { it.isNotBlank() }
+            "+mn-ea" -> fontScheme?.minorFont?.ea?.typeface?.takeIf { it.isNotBlank() }
+            "+mj-cs" -> fontScheme?.majorFont?.cs?.typeface?.takeIf { it.isNotBlank() }
+            "+mn-cs" -> fontScheme?.minorFont?.cs?.typeface?.takeIf { it.isNotBlank() }
+            else -> if (raw.startsWith("+")) null else raw
+        }
+    }
+
+    internal data class ResolvedRun(
+        val color: Int,
+        val sizePt: Float,
+        val family: String?,
+        val bold: Boolean,
+        val italic: Boolean,
+        val underline: Boolean,
+        val strike: Boolean,
+        val superscript: Boolean,
+        val subscript: Boolean
+    )
+
+    internal fun resolveRunStyle(
+        ctx: TextInheritanceContext,
+        paragraph: XSLFTextParagraph,
+        run: XSLFTextRun,
+        level: Int,
+        defaultSize: Float,
+        defaultColor: Int,
+        theme: (String) -> Int?,
+        tableColorOverride: Int? = null,
+        tableBoldOverride: Boolean? = null,
+        tableItalicOverride: Boolean? = null,
+        tableFontRefOverride: String? = null
+    ): ResolvedRun {
+        val pNode = paragraph.xmlObject.domNode
+        val rNode = run.xmlObject.domNode
+        val directRPr = one(rNode, "rPr", drawingNs)
+        val paraDefRPr = one(one(pNode, "pPr", drawingNs), "defRPr", drawingNs)
+        val inheritedDefRPrs = ctx.masterStylePPrs(level).mapNotNull { one(it, "defRPr", drawingNs) }
+        val rPrChain = listOfNotNull(directRPr, paraDefRPr) + inheritedDefRPrs
+
+        val color = tableColorOverride ?: run {
+            var resolved: Int? = null
+            for (rPr in rPrChain) {
+                val directFill = runCatching { PptxTableStyle.directFill(rPr) }.getOrNull()
+                if (directFill != null) {
+                    resolved = if (directFill.localName == "noFill") 0
+                    else runCatching { PptxTableStyle.solid(directFill, theme) }.getOrNull()
+                    if (resolved != null) break
+                }
+            }
+            resolved ?: ctx.styleFontRefColor ?: defaultColor
+        }
+
+        val sizePt = rPrChain.firstNotNullOfOrNull { rPr ->
+            attr(rPr, "sz")?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }?.div(100f)
+        } ?: run.fontSize?.toFloat() ?: defaultSize
+
+        val bold = tableBoldOverride ?: rPrChain.firstNotNullOfOrNull { toggle(attr(it, "b")) } ?: run.isBold
+        val italic = tableItalicOverride ?: rPrChain.firstNotNullOfOrNull { toggle(attr(it, "i")) } ?: run.isItalic
+        val underline = rPrChain.firstNotNullOfOrNull { attr(it, "u") }?.let { it != "none" } ?: run.isUnderlined
+        val strike = rPrChain.firstNotNullOfOrNull { attr(it, "strike") }?.let { it != "noStrike" } ?: run.isStrikethrough
+        val baselineVal = rPrChain.firstNotNullOfOrNull { attr(it, "baseline")?.toIntOrNull() }
+        val superscript = baselineVal?.let { it > 0 } ?: run.isSuperscript
+        val subscript = baselineVal?.let { it < 0 } ?: run.isSubscript
+
+        val directFamily = rPrChain.firstNotNullOfOrNull { rPr ->
+            val raw = attr(one(rPr, "latin", drawingNs), "typeface")
+                ?: attr(one(rPr, "ea", drawingNs), "typeface")
+                ?: attr(one(rPr, "cs", drawingNs), "typeface")
+            resolveFontToken(raw, ctx.fontScheme)
+        }
+        val refKind = tableFontRefOverride ?: ctx.styleFontRefIdx
+        val refFamily = when (refKind) {
+            "major" -> ctx.fontScheme?.majorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+            "minor" -> ctx.fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+            else -> null
+        }
+        val family = directFamily ?: refFamily ?: run.fontFamily?.takeUnless { it.startsWith("+") }
+
+        return ResolvedRun(color, sizePt, family, bold, italic, underline, strike, superscript, subscript)
+    }
+
+    internal data class ResolvedParagraph(
+        val alignment: String,
+        val leftMarginPt: Float,
+        val rightMarginPt: Float,
+        val indentPt: Float,
+        val spaceBefore: Double?,
+        val spaceAfter: Double?,
+        val lineSpacing: Double?
+    )
+
+    private fun parseSpacing(spcNode: Node?): Double? {
+        if (spcNode == null) return null
+        one(spcNode, "spcPct", drawingNs)?.let { pct ->
+            attr(pct, "val")?.toDoubleOrNull()?.let { return it / 1000.0 }
+        }
+        one(spcNode, "spcPts", drawingNs)?.let { pts ->
+            attr(pts, "val")?.toDoubleOrNull()?.let { return -it / 100.0 }
+        }
+        return null
+    }
+
+    internal fun resolveParagraph(
+        ctx: TextInheritanceContext,
+        paragraph: XSLFTextParagraph,
+        level: Int
+    ): ResolvedParagraph {
+        val pPr = one(paragraph.xmlObject.domNode, "pPr", drawingNs)
+        val chain = listOfNotNull(pPr) + ctx.masterStylePPrs(level)
+        val algnRaw = chain.firstNotNullOfOrNull { attr(it, "algn") }
+        val alignment = when (algnRaw) {
+            "l" -> "LEFT"
+            "ctr" -> "CENTER"
+            "r" -> "RIGHT"
+            "just", "justLow", "dist", "thaiDist" -> "JUSTIFY"
+            else -> paragraph.textAlign?.name ?: "LEFT"
+        }
+        val marL = chain.firstNotNullOfOrNull { attr(it, "marL")?.toDoubleOrNull() }?.div(12700.0)?.toFloat()
+            ?: paragraph.leftMargin?.toFloat() ?: 0f
+        val marR = chain.firstNotNullOfOrNull { attr(it, "marR")?.toDoubleOrNull() }?.div(12700.0)?.toFloat()
+            ?: paragraph.rightMargin?.toFloat() ?: 0f
+        val indent = chain.firstNotNullOfOrNull { attr(it, "indent")?.toDoubleOrNull() }?.div(12700.0)?.toFloat()
+            ?: paragraph.indent?.toFloat() ?: 0f
+        val spcBef = chain.firstNotNullOfOrNull { parseSpacing(one(it, "spcBef", drawingNs)) }
+            ?: paragraph.spaceBefore
+        val spcAft = chain.firstNotNullOfOrNull { parseSpacing(one(it, "spcAft", drawingNs)) }
+            ?: paragraph.spaceAfter
+        val lnSpc = chain.firstNotNullOfOrNull { parseSpacing(one(it, "lnSpc", drawingNs)) }
+            ?: paragraph.lineSpacing
+        return ResolvedParagraph(alignment, marL, marR, indent, spcBef, spcAft, lnSpc)
+    }
+
+    internal fun bodyInsetsAndAnchor(
+        shape: XSLFTextShape,
+        slide: XSLFSlide
+    ): Triple<FloatArray, String, Boolean> {
+        if (shape is org.apache.poi.xslf.usermodel.XSLFTableCell) {
+            val insets = floatArrayOf(
+                shape.leftInset.toFloat(),
+                shape.topInset.toFloat(),
+                shape.rightInset.toFloat(),
+                shape.bottomInset.toFloat()
+            )
+            return Triple(insets, shape.verticalAlignment?.name ?: "TOP", false)
+        }
+        val chain = chainFor(shape, slide)
+        val bodies = chain.nodes.mapNotNull {
+            one(one(it, "txBody", presNs) ?: one(it, "txBody", drawingNs), "bodyPr", drawingNs)
+        }
+        fun inset(attrName: String, fallback: Float): Float =
+            bodies.firstNotNullOfOrNull { attr(it, attrName)?.toDoubleOrNull() }?.div(12700.0)?.toFloat()
+                ?: fallback
+        val insets = floatArrayOf(
+            inset("lIns", shape.leftInset.toFloat()),
+            inset("tIns", shape.topInset.toFloat()),
+            inset("rIns", shape.rightInset.toFloat()),
+            inset("bIns", shape.bottomInset.toFloat())
+        )
+        val anchor = when (bodies.firstNotNullOfOrNull { attr(it, "anchor") }) {
+            "t" -> "TOP"
+            "ctr" -> "MIDDLE"
+            "b" -> "BOTTOM"
+            "just" -> "JUSTIFIED"
+            "dist" -> "DISTRIBUTED"
+            else -> shape.verticalAlignment?.name ?: "TOP"
+        }
+        val anchorCtr = bodies.firstNotNullOfOrNull { toggle(attr(it, "anchorCtr")) } ?: false
+        return Triple(insets, anchor, anchorCtr)
+    }
+
+    internal fun safeDefaultTextStyleNode(ppt: org.apache.poi.xslf.usermodel.XMLSlideShow): Node? {
+        val ctPres = runCatching { ppt.ctPresentation.domNode }.getOrNull() ?: return null
+        return one(ctPres, "defaultTextStyle", presNs)
+    }
+}

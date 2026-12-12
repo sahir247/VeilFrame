@@ -26,7 +26,10 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     data class ValueAxis(val id: String,val position: String,val minimum: Double?=null,
         val maximum: Double?=null,val reversed: Boolean=false,val numberFormat: String?=null,val logBase: Double?=null,
         val majorUnit: Double?=null,val displayUnit: Double?=null,
-        val minorUnit: Double?=null,val minorGridlines: Boolean=false,val minorTickMark: String="none")
+        val minorUnit: Double?=null,val minorGridlines: Boolean=false,val minorTickMark: String="none",
+        val displayUnitLabel: String?=null,val majorGridlines: Boolean=true,
+        val majorGridStroke: Stroke?=null,val minorGridStroke: Stroke?=null,
+        val majorTickMark: String="none",val axisStroke: Stroke?=null)
 
     /** Numeric XY axes are distinct from categorical value-axis assignments. */
     data class ScatterAxes(val x: ValueAxis,val y: ValueAxis)

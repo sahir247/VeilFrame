@@ -44,13 +44,13 @@ internal object PptxConnectorRenderer {
             setOf("curvedConnector2","curvedConnector3","curvedConnector4","curvedConnector5")
     }
     data class Resolved(val spec: PptxStrokeStyle.Spec,val color: Int,
-        val gradient: PptxTablePaint.Fill.Linear?=null)
-    fun directGradient(root: Node,stroke: Boolean,theme: (String)->Int?): PptxTablePaint.Fill.Linear? {
+        val gradient: PptxTablePaint.Fill?=null)
+    fun directGradient(root: Node,stroke: Boolean,theme: (String)->Int?): PptxTablePaint.Fill? {
         val props=properties(root) ?: return null
         val selected=fill(if(stroke) one(props,"ln",drawing) else props) ?: return null
         if(selected.localName!="gradFill") return null
-        return PptxTablePaint.parse(selected,theme) as? PptxTablePaint.Fill.Linear
-            ?: throw IOException("Unsupported non-linear shape gradient")
+        return PptxTablePaint.parse(selected,theme)?.takeUnless { it is PptxTablePaint.Fill.Solid }
+            ?: throw IOException("Unsupported shape gradient")
     }
     private fun attr(node: Node,key: String)=node.attributes?.getNamedItem(key)?.nodeValue
     private fun fill(line: Node?): Node? {
@@ -86,8 +86,9 @@ internal object PptxConnectorRenderer {
                 ?: throw IOException("Missing connector gradient stops")).any { stop ->
                 PptxTableStyle.children(stop).any { it.localName=="schemeClr" && attr(it,"val")=="phClr" }
             }
-            val gradient=PptxTablePaint.parse(selected,resolveTheme,if(usesPlaceholder) placeholder else null) as? PptxTablePaint.Fill.Linear
-                ?: throw IOException("Unsupported non-linear connector gradient")
+            val gradient=PptxTablePaint.parse(selected,resolveTheme,if(usesPlaceholder) placeholder else null)
+                ?.takeUnless { it is PptxTablePaint.Fill.Solid }
+                ?: throw IOException("Unsupported connector gradient")
             return Resolved(spec,0xff000000.toInt(),gradient)
         }
         return Resolved(spec,readColor(selected,resolveTheme))
@@ -131,7 +132,7 @@ internal object PptxConnectorRenderer {
     }
 
     fun draw(canvas: Canvas,x1: Float,y1: Float,x2: Float,y2: Float,
-        spec: PptxStrokeStyle.Spec,color: Int,gradient: PptxTablePaint.Fill.Linear?=null) {
+        spec: PptxStrokeStyle.Spec,color: Int,gradient: PptxTablePaint.Fill?=null) {
         if(spec.width<=0f) return
         val dx=x2-x1; val dy=y2-y1
         val length=hypot(dx,dy)
@@ -175,10 +176,12 @@ internal object PptxConnectorRenderer {
         val bounds=android.graphics.RectF(minOf(x1,x2),minOf(y1,y2),maxOf(x1,x2),maxOf(y1,y2))
         if(bounds.width()==0f) bounds.inset(-spec.width/2,0f)
         if(bounds.height()==0f) bounds.inset(0f,-spec.width/2)
-        canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color=color;style=Paint.Style.FILL
-            if(gradient!=null) shader=PptxTablePaint.linearShader(bounds,gradient)
-        })
+        PptxTablePaint.withShader(bounds,gradient,contour=ink) { shader ->
+            canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color=color;style=Paint.Style.FILL
+                this.shader=shader
+            })
+        }
     }
     private fun decorationInk(endSpec: PptxStrokeStyle.End,tip: Float,direction: Float,l: Float,
         width: Float,fit: Float,spec: PptxStrokeStyle.Spec,color: Int): Path {
@@ -212,15 +215,16 @@ internal object PptxConnectorRenderer {
     /** Arc-length synchronized bands on a single open curve. Exact source
      * segment for single strokes; bounded sampled normal offsets for compounds. */
     fun drawCurved(canvas: Canvas,path: Path,spec: PptxStrokeStyle.Spec,color: Int,
-        gradient: PptxTablePaint.Fill.Linear?=null,gradientBounds: android.graphics.RectF?=null) {
+        gradient: PptxTablePaint.Fill?=null,gradientBounds: android.graphics.RectF?=null) {
         if(spec.width<=0f) return
-        canvas.drawPath(curvedInk(path,spec,color),Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color=color;style=Paint.Style.FILL
-            if(gradient!=null) {
-                val bounds=gradientBounds ?: android.graphics.RectF().also { path.computeBounds(it,true) }
-                shader=PptxTablePaint.linearShader(bounds,gradient)
-            }
-        })
+        val ink=curvedInk(path,spec,color)
+        val bounds=gradientBounds ?: android.graphics.RectF().also { path.computeBounds(it,true) }
+        PptxTablePaint.withShader(bounds,gradient,contour=ink) { shader ->
+            canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.color=color;style=Paint.Style.FILL
+                this.shader=shader
+            })
+        }
     }
 
     internal fun curvedInk(path: Path,spec: PptxStrokeStyle.Spec,color: Int): Path {

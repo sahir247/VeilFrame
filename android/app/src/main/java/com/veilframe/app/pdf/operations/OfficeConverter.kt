@@ -1345,37 +1345,79 @@ class OfficeConverter {
                 val zero = if (horizontal) left + normalizedFraction(0.0)*width else bottom + (primary?.zero() ?: normalizedFraction(0.0))*height
                 stroke(0xB0B0B0); stream.setLineWidth(0.5f)
                 if (horizontal) line(zero,bottom,zero,bottom+height) else line(left,zero,left+width,zero)
+                fun ticksFor(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,
+                    major: Boolean,far: Boolean=false) {
+                    if(spec==null) return
+                    val mode=if(major) spec.majorTickMark else spec.minorTickMark
+                    val len=if(major) 4f else 3f
+                    val inside=if(mode in setOf("in","cross")) len else 0f
+                    val outside=if(mode in setOf("out","cross")) len else 0f
+                    if(inside+outside<=0f) return
+                    stroke(0x555555); stream.setLineWidth(0.5f)
+                    for(f in ticks) {
+                        val x=left+f*width; val y=bottom+f*height
+                        if(horizontalAxis) line(x,bottom-outside,x,bottom+inside)
+                        else if(far) line(left+width-inside,y,left+width+outside,y)
+                        else line(left-outside,y,left+inside,y)
+                    }
+                }
                 fun minorAxis(axis: SharedChartValueAxes.Scale?,far: Boolean) {
                     if(axis==null) return
                     val spec=axis.axis
-                    for(f in axis.minorTicks()) {
-                        val y=bottom+f*height
-                        if(spec.minorGridlines) { stroke(0xECEFF1);line(left,y,left+width,y) }
-                        val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
-                        val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
-                        if(inside+outside>0f) {
-                            stroke(0x555555)
-                            if(far) line(left+width-inside,y,left+width+outside,y)
-                            else line(left-outside,y,left+inside,y)
+                    val ticks=axis.minorTicks()
+                    for(f in ticks) {
+                        val x=left+f*width; val y=bottom+f*height
+                        if(spec.minorGridlines) {
+                            if(horizontal) painter.line(x,bottom,x,bottom+height,spec.minorGridStroke,0xECEFF1,0.4f)
+                            else painter.line(left,y,left+width,y,spec.minorGridStroke,0xECEFF1,0.4f)
                         }
                     }
+                    ticksFor(spec,ticks,horizontal && !far,major=false,far=far)
                 }
                 minorAxis(primary,false);minorAxis(secondary,true)
-                for (f in primary?.ticks() ?: (0..4).map { it/4f }) {
+                val primaryTicks=primary?.ticks() ?: (0..4).map { it/4f }
+                val primarySpec=primary?.axis
+                for (f in primaryTicks) {
                     val normalized = min + (high - min)*f
                     val v = normalized * maxAbs
                     val value = primary?.tick(f) ?: if (percentStacked) String.format(java.util.Locale.US, "%.0f%%", normalized*100)
                         else if (v.isFinite()) String.format(java.util.Locale.US, "%.4g", v)
                         else String.format(java.util.Locale.US, "%.4g x %.4g", normalized, maxAbs)
-                    stroke(0xE0E0E0)
-                    if (horizontal) { val x = left + f*width; line(x,bottom,x,bottom+height); label(value,x-10f,bottom-25f,8f) }
-                    else {
+                    if (horizontal) {
+                        val x = left + f*width
+                        if(primarySpec?.majorGridlines!=false)
+                            painter.line(x,bottom,x,bottom+height,primarySpec?.majorGridStroke,0xE0E0E0,0.5f)
+                        label(value,x-10f,bottom-25f,8f)
+                    } else {
                         val y = bottom + f*height
-                        line(left,y,left+width,y); label(value,30f,y-3f,8f)
+                        if(primarySpec?.majorGridlines!=false)
+                            painter.line(left,y,left+width,y,primarySpec?.majorGridStroke,0xE0E0E0,0.5f)
+                        label(value,30f,y-3f,8f)
                     }
                 }
-                secondary?.let { axis -> for(f in axis.ticks())
-                    label(axis.tick(f),left+width+5f,bottom+f*height-3f,8f) }
+                ticksFor(primarySpec,primaryTicks,horizontal,major=true,far=false)
+                primarySpec?.axisStroke?.let {
+                    if(horizontal) painter.line(left,bottom,left+width,bottom,it,0x555555,0.6f)
+                    else painter.line(left,bottom,left,bottom+height,it,0x555555,0.6f)
+                }
+                secondary?.let { axis ->
+                    val secTicks=axis.ticks()
+                    for(f in secTicks) {
+                        val y=bottom+f*height
+                        if(axis.axis.majorGridlines && axis.axis.majorGridStroke!=null)
+                            painter.line(left,y,left+width,y,axis.axis.majorGridStroke,0xE0E0E0,0.5f)
+                        label(axis.tick(f),left+width+5f,y-3f,8f)
+                    }
+                    ticksFor(axis.axis,secTicks,horizontalAxis=false,major=true,far=true)
+                    axis.axis.axisStroke?.let { painter.line(left+width,bottom,left+width,bottom+height,it,0x555555,0.6f) }
+                }
+                primarySpec?.displayUnitLabel?.let { lbl ->
+                    if(horizontal) label(lbl,left+width/2f-20f,bottom-36f,8f,true)
+                    else label(lbl,30f,bottom+height+10f,8f,true)
+                }
+                secondary?.axis?.displayUnitLabel?.let { lbl ->
+                    label(lbl,left+width-30f,bottom+height+10f,8f,true)
+                }
                 stream.saveGraphicsState()
                 try {
                 if(dual.isNotEmpty() || dates!=null) {
@@ -1481,39 +1523,55 @@ class OfficeConverter {
                     (chart.sourceAnchor?.let { " / cells $it" } ?: ""),30f,529f)
                 val left = 98f; val bottom = 272f; val width = 672f; val height = 234f
                 stream.setStrokingColor(210,210,210); stream.setLineWidth(0.6f)
+                fun axisTicks(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,major: Boolean) {
+                    if(spec==null) return
+                    val mode=if(major) spec.majorTickMark else spec.minorTickMark
+                    val len=if(major) 4f else 3f
+                    val inside=if(mode in setOf("in","cross")) len else 0f
+                    val outside=if(mode in setOf("out","cross")) len else 0f
+                    if(inside+outside<=0f) return
+                    stream.setStrokingColor(85,85,85); stream.setLineWidth(0.5f)
+                    for(f in ticks) {
+                        val x=left+f*width; val y=bottom+f*height
+                        if(horizontalAxis) { stream.moveTo(x,bottom-outside); stream.lineTo(x,bottom+inside); stream.stroke() }
+                        else { stream.moveTo(left-outside,y); stream.lineTo(left+inside,y); stream.stroke() }
+                    }
+                }
                 fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean) {
                     if(spec==null) return
-                    fun line(x1: Float,y1: Float,x2: Float,y2: Float) {
-                        stream.moveTo(x1,y1);stream.lineTo(x2,y2);stream.stroke()
-                    }
                     for(f in ticks) {
                         val x=left+f*width;val y=bottom+f*height
                         if(spec.minorGridlines) {
-                            stream.setStrokingColor(236,239,241)
-                            if(horizontalAxis) line(x,bottom,x,bottom+height) else line(left,y,left+width,y)
-                        }
-                        val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
-                        val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
-                        if(inside+outside>0f) {
-                            stream.setStrokingColor(85,85,85)
-                            if(horizontalAxis) line(x,bottom-outside,x,bottom+inside)
-                            else line(left-outside,y,left+inside,y)
+                            if(horizontalAxis) painter.line(x,bottom,x,bottom+height,spec.minorGridStroke,0xECEFF1,0.4f)
+                            else painter.line(left,y,left+width,y,spec.minorGridStroke,0xECEFF1,0.4f)
                         }
                     }
+                    axisTicks(spec,ticks,horizontalAxis,major=false)
                 }
-                minorAxis(chart.scatterAxes?.x,xAxis.minorTicks(),true)
-                minorAxis(chart.scatterAxes?.y,yAxis.minorTicks(),false)
-                stream.setStrokingColor(210,210,210)
-                for (f in xAxis.ticks()) {
+                val sxSpec=chart.scatterAxes?.x
+                val sySpec=chart.scatterAxes?.y
+                val xMajorTicks=xAxis.ticks()
+                val yMajorTicks=yAxis.ticks()
+                minorAxis(sxSpec,xAxis.minorTicks(),true)
+                minorAxis(sySpec,yAxis.minorTicks(),false)
+                for (f in xMajorTicks) {
                     val x=left+f*width
-                    stream.moveTo(x,bottom);stream.lineTo(x,bottom+height);stream.stroke()
+                    if(sxSpec?.majorGridlines!=false)
+                        painter.line(x,bottom,x,bottom+height,sxSpec?.majorGridStroke,0xD2D2D2,0.5f)
                     textAt(xAxis.label(f),x-12f,bottom-20f,8f)
                 }
-                for (f in yAxis.ticks()) {
+                for (f in yMajorTicks) {
                     val y=bottom+f*height
-                    stream.moveTo(left,y);stream.lineTo(left+width,y);stream.stroke()
+                    if(sySpec?.majorGridlines!=false)
+                        painter.line(left,y,left+width,y,sySpec?.majorGridStroke,0xD2D2D2,0.5f)
                     textAt(yAxis.label(f),30f,y-3f,8f)
                 }
+                axisTicks(sxSpec,xMajorTicks,true,major=true)
+                axisTicks(sySpec,yMajorTicks,false,major=true)
+                sxSpec?.axisStroke?.let { painter.line(left,bottom,left+width,bottom,it,0x555555,0.6f) }
+                sySpec?.axisStroke?.let { painter.line(left,bottom,left,bottom+height,it,0x555555,0.6f) }
+                sxSpec?.displayUnitLabel?.let { lbl -> textAt(lbl,left+width/2f-20f,bottom-34f,8f) }
+                sySpec?.displayUnitLabel?.let { lbl -> textAt(lbl,30f,bottom+height+10f,8f) }
                 for ((seriesIndex,series) in chart.series.withIndex()) {
                     checkpoint()
                     require(series.xValues.size == series.values.size)
@@ -2191,41 +2249,6 @@ class OfficeConverter {
         return colorMap
     }
 
-    private fun extractRunColor(run: Any?, defaultColor: Int): Int {
-        if (run == null) return defaultColor
-        try {
-            val xmlRun = try {
-                run.javaClass.getMethod("getXmlObject").invoke(run)
-            } catch (t: Throwable) {
-                try {
-                    val m = run.javaClass.getDeclaredMethod("fetchXmlObject")
-                    m.isAccessible = true
-                    m.invoke(run)
-                } catch (t2: Throwable) { null }
-            }
-            if (xmlRun != null) {
-                val rPr = try { xmlRun.javaClass.getMethod("getRPr").invoke(xmlRun) } catch (t: Throwable) { null }
-                if (rPr != null) {
-                    val solidFill = try { rPr.javaClass.getMethod("getSolidFill").invoke(rPr) } catch (t: Throwable) { null }
-                    if (solidFill != null) {
-                        val srgb = try { solidFill.javaClass.getMethod("getSrgbClr").invoke(solidFill) } catch (t: Throwable) { null }
-                        if (srgb != null) {
-                            val hexBytes = try { srgb.javaClass.getMethod("getVal").invoke(srgb) as? ByteArray } catch (t: Throwable) { null }
-                            if (hexBytes != null && hexBytes.size >= 3) {
-                                return android.graphics.Color.rgb(
-                                    hexBytes[0].toInt() and 0xFF,
-                                    hexBytes[1].toInt() and 0xFF,
-                                    hexBytes[2].toInt() and 0xFF
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } catch (_: Throwable) { }
-        return defaultColor
-    }
-
     /**
      * Renders supported PowerPoint slide content to bounded bitmaps; layout and font substitution are approximate.
      * Returns a list of Bitmaps, one per slide.
@@ -2288,30 +2311,35 @@ class OfficeConverter {
                 }
             }
 
+            val presDefaultTextStyle = PptxInheritedStyle.safeDefaultTextStyleNode(ppt)
             val work = currentCoroutineContext()
             for (slide in ppt.slides) {
                 work.ensureActive()
                 val themeColors = extractThemeColorScheme(slide)
+                val showMaster = try {
+                    (slide.javaClass.getMethod("getDisplayMasterShapes").invoke(slide) as? Boolean) ?: true
+                } catch (_: Throwable) { true }
+                val tableColors by lazy {
+                    val layout = slide.slideLayout
+                    PptxTableStyle.themeColors(
+                        slide.theme?.xmlObject?.domNode, slide.xmlObject.domNode,
+                        layout?.xmlObject?.domNode, layout?.slideMaster?.xmlObject?.domNode
+                    )
+                }
+                val themeLookup: (String) -> Int? = { key ->
+                    tableColors[key] ?: resolveSchemeColorName(key, themeColors)?.let {
+                        runCatching { android.graphics.Color.parseColor(it) }.getOrNull()
+                    }
+                }
                 val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
                 pending = bitmap
                 val canvas = android.graphics.Canvas(bitmap) // isRecycled checked above
                 canvas.drawColor(android.graphics.Color.WHITE)
 
-                // 1. Slide Background Color
-                val bgColorHex = getSlideBgColor(slide)
-                if (bgColorHex != null) {
-                    try {
-                        canvas.drawColor(android.graphics.Color.parseColor(bgColorHex))
-                    } catch (_: Throwable) { }
-                }
-
-                // The background's image relationship belongs to this slide, not the entire deck.
-                slide.xmlObject.cSld.bg?.let { background ->
-                    PptxPictureRenderer.reference(background.domNode)?.let { reference ->
-                        val bytes = PptxPictureRenderer.read(slide,reference) { work.ensureActive() }
-                        PptxPictureRenderer.draw(canvas,bytes,reference.crop,RectF(0f,0f,targetWidth.toFloat(),targetHeight.toFloat()))
-                    }
-                }
+                // 1. Slide Background (direct solid/gradient/image, bgRef, or layout/master cascade)
+                PptxInheritedStyle.drawSlideBackground(
+                    canvas, slide, themeLookup, targetWidth.toFloat(), targetHeight.toFloat(), showMaster
+                ) { work.ensureActive() }
 
                 // 2. Flatten all shapes (including nested group children and Slide Master / Layout background shapes)
                 data class SlideLeaf(val shape: XSLFShape,val ancestor: PptxShapeTransform.Affine,
@@ -2344,9 +2372,6 @@ class OfficeConverter {
                         }
                     }
                 }
-                val showMaster = try {
-                    (slide.javaClass.getMethod("getDisplayMasterShapes").invoke(slide) as? Boolean) ?: true
-                } catch (_: Throwable) { true }
                 if (showMaster) {
                     val masterShapes = slide.slideLayout?.slideMaster?.shapes ?: emptyList()
                     collectBitmapShapes(masterShapes,isMasterOrLayout = true)
@@ -2356,41 +2381,33 @@ class OfficeConverter {
                 collectBitmapShapes(slide.shapes)
 
                 // Shared attributed text path for both ordinary shapes and table cells.
-                val tableColors by lazy {
-                    val layout=slide.slideLayout
-                    PptxTableStyle.themeColors(slide.theme?.xmlObject?.domNode,slide.xmlObject.domNode,
-                        layout?.xmlObject?.domNode,layout?.slideMaster?.xmlObject?.domNode)
-                }
                 fun drawShapeText(shape: XSLFTextShape,px: Float,py: Float,pw: Float,ph: Float,
                     pixelMatrix: PptxShapeTransform.Affine,defaultSize: Float,
                     tableText: PptxTableStyle.TextStyle?=null) {
                         val paragraphs = shape.textParagraphs
-                         val defaultColor = resolveColor("tx1",android.graphics.Color.BLACK,themeColors)
+                        val defaultColor = themeLookup("tx1") ?: resolveColor("tx1",android.graphics.Color.BLACK,themeColors)
+                        val textCtx = PptxInheritedStyle.textContext(shape, slide, presDefaultTextStyle, themeLookup)
                         val rendered = mutableListOf<PptxTextLayout.Paragraph>()
                         val numbering=PptxListNumbering()
                         for (paragraph in paragraphs) {
                             work.ensureActive()
+                            val level = paragraph.indentLevel
+                            val paraProps = PptxInheritedStyle.resolveParagraph(textCtx, paragraph, level)
                             val runs = paragraph.textRuns.map { run ->
-                                val size = run.fontSize?.toFloat() ?: defaultSize
                                 val cellStyle=tableText?.let {
                                     PptxTableStyle.runStyle(it,paragraph.xmlObject.domNode,run.xmlObject.domNode,tableColors::get)
                                 }
-                                val font=when(cellStyle?.fontRef) {
-                                    "major","minor" -> {
-                                        val scheme=slide.theme?.xmlObject?.themeElements?.fontScheme
-                                        val set=if(cellStyle.fontRef=="major") scheme?.majorFont else scheme?.minorFont
-                                        val direct=PptxTableStyle.one(PptxTableStyle.one(run.xmlObject.domNode,"rPr"),"latin")
-                                            ?: PptxTableStyle.one(PptxTableStyle.one(PptxTableStyle.one(paragraph.xmlObject.domNode,"pPr"),"defRPr"),"latin")
-                                        PptxTableStyle.attr(direct,"typeface")?.takeUnless { it.startsWith("+") }
-                                            ?: set?.latin?.typeface ?: run.fontFamily
-                                    }
-                                    else -> run.fontFamily
-                                }
-                                PptxTextLayout.Run(run.rawText.orEmpty(),size*fontScale,
-                                    cellStyle?.color ?: extractRunColor(run,defaultColor),font,
-                                    cellStyle?.bold ?: run.isBold,cellStyle?.italic ?: run.isItalic,
-                                    run.isUnderlined,run.isStrikethrough,run.isSuperscript,run.isSubscript,
-                                    (run.characterSpacing*fontScale).toFloat())
+                                val rStyle = PptxInheritedStyle.resolveRunStyle(
+                                    textCtx, paragraph, run, level, defaultSize, defaultColor, themeLookup,
+                                    cellStyle?.color, cellStyle?.bold, cellStyle?.italic, cellStyle?.fontRef
+                                )
+                                PptxTextLayout.Run(
+                                    run.rawText.orEmpty(), rStyle.sizePt*fontScale,
+                                    rStyle.color, rStyle.family,
+                                    rStyle.bold, rStyle.italic,
+                                    rStyle.underline, rStyle.strike, rStyle.superscript, rStyle.subscript,
+                                    (run.characterSpacing*fontScale).toFloat()
+                                )
                             }.toMutableList()
                             if (runs.isEmpty()) runs.add(PptxTextLayout.Run("",defaultSize*fontScale,defaultColor))
                             val hasText=runs.any { it.text.isNotBlank() }
@@ -2400,7 +2417,7 @@ class OfficeConverter {
                             val explicitStart=PptxTableStyle.attr(directNumber,"startAt")?.let {
                                 it.toIntOrNull() ?: throw OfficeTextEncodingException("Invalid automatic list start")
                             }
-                            val label=numbering.next(paragraph.indentLevel,scheme?.name,
+                            val label=numbering.next(level,scheme?.name,
                                 if(scheme!=null) paragraph.autoNumberingStartAt ?: 1 else 1,explicitStart,hasText)
                             if(paragraph.isBullet && hasText) {
                                 val bullet=label ?: paragraph.bulletCharacter?.takeIf { it.isNotEmpty() } ?: "•"
@@ -2418,24 +2435,24 @@ class OfficeConverter {
                                 raw >= 0 -> (raw/100*largest).toFloat()
                                 else -> (-raw*fontScale).toFloat()
                             }
-                            val lineSpace = paragraph.lineSpacing
+                            val lineSpace = paraProps.lineSpacing
                             val multiplier = if (lineSpace == null) 1f else if (lineSpace >= 0)
                                 (lineSpace/100).toFloat() else (-lineSpace*fontScale/largest).toFloat()
                             rendered.add(PptxTextLayout.Paragraph(runs,
-                                paragraph.textAlign?.name ?: "LEFT",
-                                (paragraph.leftMargin ?: 0.0).toFloat()*fontScale,
-                                (paragraph.rightMargin ?: 0.0).toFloat()*fontScale,
-                                spacing(paragraph.spaceBefore),spacing(paragraph.spaceAfter),multiplier,
-                                (paragraph.indent ?: 0.0).toFloat()*fontScale,
+                                paraProps.alignment,
+                                paraProps.leftMarginPt*fontScale,
+                                paraProps.rightMarginPt*fontScale,
+                                spacing(paraProps.spaceBefore),spacing(paraProps.spaceAfter),multiplier,
+                                paraProps.indentPt*fontScale,
                                 lineSpace?.takeIf { it<0 }?.let { (-it*fontScale).toFloat() },
-                                PptxShapeTransform.paragraphDirection(shape,paragraph.xmlObject.domNode,
-                                    paragraph.indentLevel)))
+                                PptxShapeTransform.paragraphDirection(shape,paragraph.xmlObject.domNode,level)))
                         }
                         if (rendered.any { it.runs.any { run -> run.text.isNotBlank() } }) {
-                            val l = shape.leftInset.toFloat()*fontScale
-                            val r = shape.rightInset.toFloat()*fontScale
-                            val top = shape.topInset.toFloat()*fontScale
-                            val bottom = shape.bottomInset.toFloat()*fontScale
+                            val (insets, verticalAnchor, _) = PptxInheritedStyle.bodyInsetsAndAnchor(shape, slide)
+                            val l = insets[0]*fontScale
+                            val top = insets[1]*fontScale
+                            val r = insets[2]*fontScale
+                            val bottom = insets[3]*fontScale
                             val body = if(shape is org.apache.poi.xslf.usermodel.XSLFTableCell)
                                 PptxShapeTransform.textBody(shape.xmlObject.domNode) else PptxShapeTransform.textBody(shape)
                             val frame = PptxShapeTransform.textFrame(pixelMatrix,
@@ -2449,7 +2466,7 @@ class OfficeConverter {
                                 val textTop = box.y.toFloat()+top
                                 val textWidth = box.width.toFloat()-l-r
                                 val textHeight = box.height.toFloat()-top-bottom
-                                val vertical = shape.verticalAlignment?.name ?: "TOP"
+                                val vertical = verticalAnchor
                                 if(frame.nativeVertical) PptxVerticalText.draw(canvas,rendered,textLeft,textTop,
                                     textWidth,textHeight,vertical,frame.columnsRtl)
                                 else if(frame.stacked) PptxTextLayout.drawStacked(canvas,rendered,textLeft,textTop,
@@ -2530,7 +2547,7 @@ class OfficeConverter {
                             2f*(targetWidth/960f),{ index ->
                                 val styles=shape.sheet.theme?.xmlObject?.themeElements?.fmtScheme?.lnStyleLst
                                 if(styles!=null && index<=styles.sizeOfLnArray()) styles.getLnArray(index-1).domNode else null
-                            },{ key -> resolveSchemeColorName(key,themeColors)?.let { android.graphics.Color.parseColor(it) } })
+                            },themeLookup)
                         if(line!=null) {
                             if(straightConnector) PptxConnectorRenderer.draw(canvas,px,py,px+pw,py+ph,line.spec,line.color,line.gradient)
                             else {
@@ -2547,8 +2564,14 @@ class OfficeConverter {
                     val diagramStyle=if(leaf.diagramPart!=null)
                         PptxSmartArtCache.paintStyle(shape.xmlObject.domNode,shape.sheet,fontScale,tableColors::get,picture!=null)
                         else null
-                    val custom = PptxCustomGeometry.parse(shape.xmlObject.domNode,pw/sx,ph/sy,includePresets=true)
-                    val geomType = if(custom!=null) ShapeGeom.FREEFORM else getShapeGeometryType(shape)
+                    val inheritedAppearance = if(diagramStyle == null && shape is XSLFSimpleShape) {
+                        PptxInheritedStyle.resolveAppearance(
+                            shape, slide, themeLookup, fontScale, 2f*(targetWidth/960f), picture != null
+                        )
+                    } else null
+                    val geomNode = inheritedAppearance?.geomOwner ?: shape.xmlObject.domNode
+                    val custom = PptxCustomGeometry.parse(geomNode,pw/sx,ph/sy,includePresets=true)
+                    val geomType = if(custom!=null) ShapeGeom.FREEFORM else getShapeGeometryTypeFromNode(geomNode, shape)
                     if (picture != null) {
                         if (geomType != ShapeGeom.RECTANGLE)
                             throw java.io.IOException("Nonrectangular slide picture fill is unsupported")
@@ -2560,30 +2583,22 @@ class OfficeConverter {
                     // Draw geometry fill & stroke
                     if (shape is XSLFSimpleShape) {
                         val bounds=RectF(px,py,px+pw,py+ph)
-                        val gradientFill=if(diagramStyle==null && picture==null)
-                            PptxConnectorRenderer.directGradient(shape.xmlObject.domNode,false,tableColors::get) else null
-                        val fillColor = if(diagramStyle!=null) diagramStyle.fill
-                            else if (picture == null && gradientFill==null) getShapeFillColor(shape, themeColors) else null
+                        val gradientFill=inheritedAppearance?.gradientFill
+                        val fillColor = diagramStyle?.fill ?: inheritedAppearance?.fillColor
                         if (fillColor != null || gradientFill!=null) {
                             val fillPaint = Paint().apply {
                                 color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
-                                if(gradientFill!=null) shader=PptxTablePaint.linearShader(bounds,gradientFill)
                             }
                             if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,fillPaint,gradient=gradientFill)
-                            else drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint)
+                            else drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint, gradient=gradientFill)
                         }
-                        val gradientLine=if(diagramStyle==null)
-                            PptxConnectorRenderer.directGradient(shape.xmlObject.domNode,true,tableColors::get) else null
-                        val lineColor = if(diagramStyle!=null) diagramStyle.line
-                            else if(gradientLine==null) getShapeLineColor(shape, themeColors) else null
+                        val gradientLine=inheritedAppearance?.gradientLine
+                        val lineColor = diagramStyle?.line ?: inheritedAppearance?.lineColor
                         if (lineColor != null || gradientLine!=null) {
-                            val line=diagramStyle?.stroke ?: PptxStrokeStyle.fromShape(shape.xmlObject.domNode,fontScale,
-                                2f*(targetWidth/960f),customPath=custom!=null)
-                            val strokePaint=line.paint(lineColor ?: android.graphics.Color.BLACK).apply {
-                                if(gradientLine!=null) shader=PptxTablePaint.linearShader(bounds,gradientLine)
-                            }
-                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,strokePaint,line)
-                            else drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint,line)
+                            val line=diagramStyle?.stroke ?: inheritedAppearance?.stroke ?: PptxStrokeStyle.Spec(2f*(targetWidth/960f))
+                            val strokePaint=line.paint(lineColor ?: android.graphics.Color.BLACK)
+                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,strokePaint,line,gradient=gradientLine)
+                            else drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint,line,gradientLine)
                         }
                     }
 
@@ -2593,7 +2608,7 @@ class OfficeConverter {
                         // Geometry may define an inscribed text rectangle separate
                         // from the outer path; body insets are applied after this.
                         if(shape.text.isNotBlank()) {
-                            val textRect=PptxCustomGeometry.textBounds(shape.xmlObject.domNode,pw/sx,ph/sy)
+                            val textRect=PptxCustomGeometry.textBounds(geomNode,pw/sx,ph/sy)
                                 ?.mapped(px,py,pw,ph) ?: floatArrayOf(px,py,pw,ph)
                             drawShapeText(shape,textRect[0],textRect[1],textRect[2],textRect[3],matrix.pixelAffine(sx,sy),
                                 if(isTitle) 26f else if(geomType==ShapeGeom.ELLIPSE) 12f else 14f,
@@ -2908,6 +2923,41 @@ class OfficeConverter {
 
     private enum class ShapeGeom { RECTANGLE, ROUNDED_RECTANGLE, ELLIPSE, HEXAGON, TRIANGLE, DIAMOND, FREEFORM }
 
+    private fun getShapeGeometryTypeFromNode(geomNode: org.w3c.dom.Node, shape: Any): ShapeGeom {
+        try {
+            val element = if (geomNode.nodeType == org.w3c.dom.Node.DOCUMENT_NODE) geomNode.firstChild else geomNode
+            var c = element?.firstChild
+            var spPr: org.w3c.dom.Node? = null
+            while (c != null) {
+                if (c.nodeType == org.w3c.dom.Node.ELEMENT_NODE && c.localName == "spPr") {
+                    spPr = c
+                    break
+                }
+                c = c.nextSibling
+            }
+            var pc = spPr?.firstChild
+            while (pc != null) {
+                if (pc.nodeType == org.w3c.dom.Node.ELEMENT_NODE) {
+                    if (pc.localName == "custGeom") return ShapeGeom.FREEFORM
+                    if (pc.localName == "prstGeom") {
+                        val prst = pc.attributes?.getNamedItem("prst")?.nodeValue?.lowercase()
+                        if (prst != null) {
+                            when {
+                                prst.contains("hexagon") -> return ShapeGeom.HEXAGON
+                                prst.contains("ellipse") || prst.contains("oval") || prst.contains("circle") -> return ShapeGeom.ELLIPSE
+                                prst.contains("roundrect") -> return ShapeGeom.ROUNDED_RECTANGLE
+                                prst.contains("triangle") -> return ShapeGeom.TRIANGLE
+                                prst.contains("diamond") -> return ShapeGeom.DIAMOND
+                            }
+                        }
+                    }
+                }
+                pc = pc.nextSibling
+            }
+        } catch (_: Throwable) {}
+        return getShapeGeometryType(shape)
+    }
+
     private fun getShapeGeometryType(shape: Any): ShapeGeom {
         try {
             if (shape is org.apache.poi.sl.usermodel.SimpleShape<*, *>) {
@@ -2951,7 +3001,8 @@ class OfficeConverter {
     private fun drawShapeGeometry(
         canvas: android.graphics.Canvas, geom: ShapeGeom,
         px: Float, py: Float, pw: Float, ph: Float, paint: Paint,
-        stroke: PptxStrokeStyle.Spec?=null
+        stroke: PptxStrokeStyle.Spec?=null,
+        gradient: PptxTablePaint.Fill?=null
     ) {
         val path=android.graphics.Path().apply {
             when(geom) {
@@ -2968,38 +3019,14 @@ class OfficeConverter {
                 ShapeGeom.FREEFORM -> throw java.io.IOException("Custom shape geometry could not be resolved")
             }
         }
-        if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color,paint.shader)
-        else canvas.drawPath(path,paint)
-    }
-
-    private fun extractAlphaFromColorObj(colorObj: Any?): Long? {
-        if (colorObj == null) return null
-        try {
-            val alphaList = try { colorObj.javaClass.getMethod("getAlphaList").invoke(colorObj) as? List<*> } catch (_: Throwable) { null }
-            if (!alphaList.isNullOrEmpty()) {
-                val firstAlpha = alphaList[0]
-                val valObj = try { firstAlpha?.javaClass?.getMethod("getVal")?.invoke(firstAlpha) } catch (_: Throwable) { null }
-                val l = extractLongValueOC(valObj)
-                if (l != null) return l
+        PptxTablePaint.withShader(RectF(px,py,px+pw,py+ph),gradient,contour=path) { gradShader ->
+            val effectiveShader=gradShader ?: paint.shader
+            if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color,effectiveShader)
+            else {
+                val p=if(effectiveShader!==paint.shader) Paint(paint).apply { shader=effectiveShader } else paint
+                canvas.drawPath(path,p)
             }
-        } catch (_: Throwable) {}
-        try {
-            val alphaArray = try { colorObj.javaClass.getMethod("getAlphaArray").invoke(colorObj) as? Array<*> } catch (_: Throwable) { null }
-            if (!alphaArray.isNullOrEmpty()) {
-                val firstAlpha = alphaArray[0]
-                val valObj = try { firstAlpha?.javaClass?.getMethod("getVal")?.invoke(firstAlpha) } catch (_: Throwable) { null }
-                val l = extractLongValueOC(valObj)
-                if (l != null) return l
-            }
-        } catch (_: Throwable) {}
-        try {
-            val xmlStr = colorObj.toString()
-            val match = Regex("""(?:<a:alpha|alpha)[^>]*val=["'](\d+)["']""", RegexOption.IGNORE_CASE).find(xmlStr)
-            if (match != null) {
-                return match.groupValues[1].toLongOrNull()
-            }
-        } catch (_: Throwable) {}
-        return null
+        }
     }
 
     private fun resolveSchemeColorName(schemeName: String, themeColors: Map<String, String>): String? {
@@ -3020,166 +3047,6 @@ class OfficeConverter {
             s.contains("bg2") || s.contains("lt2") -> "#F8FAFC"
             s.contains("hlink") -> "#2563EB"
             else -> null
-        }
-    }
-
-    private fun extractColorAndAlphaFromFill(fillObj: Any?, themeColors: Map<String, String>): Int? {
-        if (fillObj == null) return null
-        try {
-            var hexColor: String? = null
-            var alphaVal: Long? = null
-
-            var solidFill: Any? = fillObj
-            try {
-                val sf = fillObj.javaClass.getMethod("getSolidFill").invoke(fillObj)
-                if (sf != null) solidFill = sf
-            } catch (_: Throwable) {}
-
-            val srgb = try { solidFill?.javaClass?.getMethod("getSrgbClr")?.invoke(solidFill) } catch (_: Throwable) { null }
-            if (srgb != null) {
-                val bytes = try { srgb.javaClass.getMethod("getVal").invoke(srgb) as? ByteArray } catch (_: Throwable) { null }
-                if (bytes != null && bytes.size >= 3) {
-                    hexColor = String.format("#%02X%02X%02X", bytes[0].toInt() and 0xFF, bytes[1].toInt() and 0xFF, bytes[2].toInt() and 0xFF)
-                }
-                alphaVal = extractAlphaFromColorObj(srgb)
-            }
-
-            if (hexColor == null) {
-                val schemeClr = try { solidFill?.javaClass?.getMethod("getSchemeClr")?.invoke(solidFill) } catch (_: Throwable) { null }
-                if (schemeClr != null) {
-                    val valObj = try { schemeClr.javaClass.getMethod("getVal").invoke(schemeClr) } catch (_: Throwable) { null }
-                    hexColor = resolveSchemeColorName(valObj?.toString() ?: "", themeColors)
-                    alphaVal = extractAlphaFromColorObj(schemeClr)
-                }
-            }
-
-            if (hexColor == null) {
-                val prstClr = try { solidFill?.javaClass?.getMethod("getPrstClr")?.invoke(solidFill) } catch (_: Throwable) { null }
-                if (prstClr != null) {
-                    val valObj = try { prstClr.javaClass.getMethod("getVal").invoke(prstClr) } catch (_: Throwable) { null }
-                    hexColor = when (valObj?.toString()?.lowercase()) {
-                        "black" -> "#000000"; "white" -> "#FFFFFF"; "red" -> "#FF0000"; "green" -> "#008000"; "blue" -> "#0000FF"; else -> null
-                    }
-                    alphaVal = extractAlphaFromColorObj(prstClr)
-                }
-            }
-
-            if (hexColor == null) {
-                val gradFill = try { fillObj.javaClass.getMethod("getGradFill").invoke(fillObj) } catch (_: Throwable) { null }
-                if (gradFill != null) {
-                    val gsLst = try { gradFill.javaClass.getMethod("getGsLst").invoke(gradFill) } catch (_: Throwable) { null }
-                    if (gsLst != null) {
-                        val gsArray = try {
-                            val m = gsLst.javaClass.getMethod("getGsArray")
-                            m.invoke(gsLst) as? Array<*>
-                        } catch (_: Throwable) { null }
-                        if (!gsArray.isNullOrEmpty() && gsArray[0] != null) {
-                            return extractColorAndAlphaFromFill(gsArray[0], themeColors)
-                        }
-                    }
-                }
-            }
-
-            if (hexColor == null) return null
-
-            val rgbInt = android.graphics.Color.parseColor(hexColor)
-            val alphaInt = if (alphaVal != null && alphaVal >= 0) {
-                val alphaFloat = when {
-                    alphaVal > 100L -> (alphaVal.toFloat() / 100000f).coerceIn(0f, 1f)
-                    else -> (alphaVal.toFloat() / 100f).coerceIn(0f, 1f)
-                }
-                (alphaFloat * 255f).toInt().coerceIn(0, 255)
-            } else {
-                val a = (rgbInt shr 24) and 0xFF
-                if (a == 0) 255 else a
-            }
-
-            return android.graphics.Color.argb(alphaInt, (rgbInt shr 16) and 0xFF, (rgbInt shr 8) and 0xFF, rgbInt and 0xFF)
-        } catch (_: Throwable) {
-            return null
-        }
-    }
-
-    /**
-     * Extracts shape fill color as Android Color int, or null if none.
-     */
-    private fun getShapeFillColor(shape: XSLFSimpleShape, themeColors: Map<String, String>): Int? {
-        return try {
-            val xmlObj = try {
-                shape.javaClass.getMethod("getXmlObject").invoke(shape)
-            } catch (_: Throwable) { null } ?: return null
-
-            val spPr = try {
-                xmlObj.javaClass.getMethod("getSpPr").invoke(xmlObj)
-            } catch (_: Throwable) { null } ?: return null
-
-            extractColorAndAlphaFromFill(spPr, themeColors)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /**
-     * Extracts shape line/border color as Android Color int, or null if none.
-     */
-    private fun getShapeLineColor(shape: XSLFSimpleShape, themeColors: Map<String, String>): Int? {
-        return try {
-            val xmlObj = try {
-                shape.javaClass.getMethod("getXmlObject").invoke(shape)
-            } catch (_: Throwable) { null } ?: return null
-
-            val spPr = try {
-                xmlObj.javaClass.getMethod("getSpPr").invoke(xmlObj)
-            } catch (_: Throwable) { null } ?: return null
-
-            val ln = try {
-                spPr.javaClass.getMethod("getLn").invoke(spPr)
-            } catch (_: Throwable) { null } ?: return null
-
-            extractColorAndAlphaFromFill(ln, themeColors)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    /**
-     * Extracts slide background color as hex string, or null if none.
-     */
-    private fun getSlideBgColor(slide: org.apache.poi.sl.usermodel.Slide<*, *>): String? {
-        if (slide !is org.apache.poi.xslf.usermodel.XSLFSlide) return null
-        return try {
-            val ctSlide = try {
-                slide.javaClass.getMethod("getXmlObject").invoke(slide)
-            } catch (t: Throwable) { null } ?: return null
-
-            val cSld = try {
-                ctSlide.javaClass.getMethod("getCSld").invoke(ctSlide)
-            } catch (t: Throwable) { null } ?: return null
-
-            val bg = try {
-                cSld.javaClass.getMethod("getBg").invoke(cSld)
-            } catch (t: Throwable) { null } ?: return null
-
-            val bgPr = try {
-                bg.javaClass.getMethod("getBgPr").invoke(bg)
-            } catch (t: Throwable) { null } ?: return null
-
-            val solidFill = try {
-                bgPr.javaClass.getMethod("getSolidFill").invoke(bgPr)
-            } catch (t: Throwable) { null } ?: return null
-
-            val srgbClr = try {
-                solidFill.javaClass.getMethod("getSrgbClr").invoke(solidFill)
-            } catch (t: Throwable) { null } ?: return null
-
-            val hexBytes = try {
-                srgbClr.javaClass.getMethod("getVal").invoke(srgbClr) as? ByteArray
-            } catch (t: Throwable) { null } ?: return null
-
-            val hex = hexBytes.joinToString("") { String.format("%02X", it) }
-            if (hex.isNotBlank()) "#$hex" else null
-        } catch (t: Throwable) {
-            null
         }
     }
 

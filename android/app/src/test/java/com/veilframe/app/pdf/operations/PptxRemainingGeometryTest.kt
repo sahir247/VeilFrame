@@ -160,4 +160,35 @@ class PptxRemainingGeometryTest {
         assertEquals(8f,inset[1].low,0.001f)
         assertEquals(12f,inset[1].high,0.001f)
     }
+
+    @Test fun nonlinearCircleAndShapeFillAndStrokeGradientsParseAndResolve() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val p="http://schemas.openxmlformats.org/presentationml/2006/main"
+        val doc=xml("""<p:sp xmlns:p="$p" xmlns:a="$a"><p:spPr>
+            <a:prstGeom prst="diamond"/>
+            <a:gradFill><a:gsLst>
+                <a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs>
+                <a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>
+            </a:gsLst><a:path path="circle"><a:fillToRect l="25000" t="25000" r="75000" b="75000"/></a:path></a:gradFill>
+            <a:ln w="50800"><a:gradFill><a:gsLst>
+                <a:gs pos="0"><a:srgbClr val="00FF00"/></a:gs>
+                <a:gs pos="100000"><a:srgbClr val="000000"/></a:gs>
+            </a:gsLst><a:path path="shape"/></a:gradFill></a:ln>
+        </p:spPr></p:sp>""")
+        val spPr=doc.documentElement.firstChild
+        val fill=PptxTablePaint.parse(spPr.childNodes.let { nl ->
+            (0 until nl.length).map { nl.item(it) }.first { it.localName=="gradFill" }
+        },{ null }) as PptxTablePaint.Fill.PathGradient
+        assertEquals("circle",fill.kind)
+        assertEquals(0.25f,fill.focus.left,0.0001f)
+        assertEquals(0.25f,fill.focus.top,0.0001f)
+        assertEquals(0.25f,fill.focus.right,0.0001f)
+        assertEquals(0.25f,fill.focus.bottom,0.0001f)
+        assertEquals(0f,PptxTablePaint.circleFraction(0.25f,0.25f,fill.focus),0.0001f)
+        assertTrue(PptxTablePaint.circleFraction(1f,1f,fill.focus)>0.99f)
+        val strokeGrad=PptxConnectorRenderer.directGradient(doc,stroke=true) { null } as PptxTablePaint.Fill.PathGradient
+        assertEquals("shape",strokeGrad.kind)
+        val resolved=requireNotNull(PptxConnectorRenderer.resolve(doc,1f,1f,{ null },{ null }))
+        assertEquals(strokeGrad,resolved.gradient)
+    }
 }

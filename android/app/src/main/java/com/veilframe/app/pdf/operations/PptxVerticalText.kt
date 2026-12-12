@@ -2,9 +2,13 @@ package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.icu.lang.UCharacter
 import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextPaint
+import androidx.text.vertical.FontShearSpan
 import androidx.text.vertical.TextOrientation
+import androidx.text.vertical.TextOrientationSpan
 import androidx.text.vertical.VerticalTextLayout
 import kotlin.math.ceil
 
@@ -13,8 +17,8 @@ import kotlin.math.ceil
  * without reflecting the glyphs or reversing the logical source text.
  */
 internal object PptxVerticalText {
-    private data class Column(val layout: VerticalTextLayout?,val width: Float,val offset: Float,
-        val top: Float,val inkTop: Int)
+    private data class SegmentDraw(val layout: VerticalTextLayout,val topOffset: Float,val inkTop: Int)
+    private data class Column(val segments: List<SegmentDraw>,val width: Float,val offset: Float)
 
     /** Track the occupied envelope independently of advance: tight spacing may
      * overlap columns, but cannot allow the final ink beyond the frame. */
@@ -54,11 +58,34 @@ internal object PptxVerticalText {
         return start to available
     }
 
-    private fun layout(text: CharSequence,paint: TextPaint,start: Int,end: Int,height: Float): VerticalTextLayout =
-        VerticalTextLayout(text,start,end,paint,height,TextOrientation.Mixed).also {
+    private fun layout(text: CharSequence,paint: TextPaint,start: Int,end: Int,height: Float,
+        orientation: TextOrientation = TextOrientation.Mixed): VerticalTextLayout =
+        VerticalTextLayout(text,start,end,paint,height,orientation).also {
             if(!it.isVerticalTextSupported() || it.lineCount<1 || !it.width.isFinite() || it.width<=0)
                 throw OfficeTextEncodingException("Vertical text shaping unavailable on this device")
         }
+
+    private fun prepareSpans(runs: List<PptxTextLayout.Run>): Pair<SpannableStringBuilder,TextPaint> {
+        val (content,paint)=PptxTextLayout.attributed(runs)
+        var cursor=0
+        for(run in runs) {
+            val len=run.text.replace("\r\n","\n").replace('\r','\n').replace('\u000b','\n').replace('\t',' ').length
+            if(len<=0) continue
+            val end=(cursor+len).coerceAtMost(content.length)
+            if(run.italic && end>cursor) {
+                content.setSpan(FontShearSpan(),cursor,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            when(run.verticalOrientation) {
+                "upright" -> content.setSpan(TextOrientationSpan.Upright(),cursor,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                "sideways" -> content.setSpan(TextOrientationSpan.Sideways(),cursor,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                "combineUpright" -> content.setSpan(TextOrientationSpan.CombineUpright(),cursor,end,Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                null -> {}
+                else -> throw OfficeTextEncodingException("Unsupported run vertical orientation: ${run.verticalOrientation}")
+            }
+            cursor=end
+        }
+        return content to paint
+    }
 
     /** Check actual ink extent, including an overlong unbreakable run. The
      * public beta API exposes width/column count, but not laid-out height.
@@ -73,7 +100,8 @@ internal object PptxVerticalText {
         }
     }
 
-    private fun ink(column: VerticalTextLayout,height: Float,maxSize: Float,budget: InkBudget): Pair<Int,Int> {
+    private fun ink(column: VerticalTextLayout,height: Float,maxSize: Float,budget: InkBudget,
+        xSlack: Int=2,ySlack: Int=2): Pair<Int,Int> {
         val pad=ceil(maxSize*2+8).toInt()
         val w=ceil(column.width).toInt()
         val h=ceil(height).toInt()
@@ -91,8 +119,7 @@ internal object PptxVerticalText {
             for(y in 0 until bh) {
                 bitmap.getPixels(row,0,bw,0,y,bw,1)
                 for(x in row.indices) if((row[x] ushr 24)>8) {
-                    // Allow two pixels of antialiasing overhang.
-                    if(x<pad-2 || x>=pad+w+2 || y<pad-2 || y>=pad+h+2)
+                    if(x<pad-xSlack || x>=pad+w+xSlack || y<pad-ySlack || y>=pad+h+ySlack)
                         throw OfficeTextEncodingException("Vertical glyph ink exceeds visible column")
                     first=minOf(first,y-pad); last=maxOf(last,y-pad)
                 }
@@ -102,11 +129,56 @@ internal object PptxVerticalText {
         } finally { bitmap.recycle() }
     }
 
+    private fun justifySegments(section: SpannableStringBuilder,paint: TextPaint,start: Int,end: Int,
+        available: Float,orientation: TextOrientation,maxSize: Float,budget: InkBudget,
+        xSlack: Int,ySlack: Int,inlineStart: Float): List<SegmentDraw>? {
+        val wordRanges=mutableListOf<IntRange>()
+        var cursor=start
+        while(cursor<end) {
+            while(cursor<end && (section[cursor]==' ' || section[cursor]=='\u3000')) cursor++
+            if(cursor>=end) break
+            var next=cursor
+            while(next<end && section[next]!=' ' && section[next]!='\u3000') next++
+            wordRanges.add(cursor until next)
+            cursor=next
+        }
+        val ranges=if(wordRanges.size>=2) wordRanges else {
+            val str=section.subSequence(start,end).toString()
+            val uprightOnly=str.codePoints().allMatch { cp ->
+                Character.isWhitespace(cp) ||
+                    (android.os.Build.VERSION.SDK_INT>=29 && UCharacter.getIntPropertyValue(cp,4120)==1)
+            }
+            if(!uprightOnly) return null
+            val clusters=mutableListOf<IntRange>()
+            val it=android.icu.text.BreakIterator.getCharacterInstance(java.util.Locale.ROOT)
+            it.setText(str)
+            var s=it.first(); var e=it.next()
+            while(e!=android.icu.text.BreakIterator.DONE) {
+                clusters.add((start+s) until (start+e))
+                s=e; e=it.next()
+            }
+            if(clusters.size<2) return null else clusters
+        }
+        val laidOut=ranges.map { range ->
+            val segLayout=layout(section,paint,range.first,range.last+1,available,orientation)
+            val (segTop,segBottom)=ink(segLayout,available,maxSize,budget,xSlack,ySlack)
+            Triple(segLayout,segTop,segBottom-segTop)
+        }
+        val sumInk=laidOut.sumOf { it.third }
+        if(sumInk>available) return null
+        val gap=(available-sumInk)/(laidOut.size-1).toFloat()
+        var y=inlineStart
+        return laidOut.map { (segLayout,segTop,segInkH) ->
+            SegmentDraw(segLayout,y,segTop).also { y+=segInkH+gap }
+        }
+    }
+
     fun draw(canvas: Canvas,paragraphs: List<PptxTextLayout.Paragraph>,left: Float,top: Float,
-        width: Float,height: Float,anchor: String,rtlColumns: Boolean) {
+        width: Float,height: Float,anchor: String,rtlColumns: Boolean,
+        orientation: TextOrientation = TextOrientation.Mixed) {
         if(!listOf(left,top,width,height).all { it.isFinite() } || width !in 4f..8192f ||
-            height !in 4f..8192f || paragraphs.size>256 ||
-            paragraphs.sumOf { p -> p.runs.sumOf { it.text.length.toLong() } }>8192L)
+            height !in 4f..8192f || paragraphs.size>512 ||
+            paragraphs.sumOf { p -> p.runs.sumOf { it.text.length.toLong() } }>16384L)
             throw OfficeTextEncodingException("Vertical text exceeds layout budget")
         val columns=mutableListOf<Column>()
         val flow=ColumnFlow(width)
@@ -115,22 +187,25 @@ internal object PptxVerticalText {
         for(p in paragraphs) {
             if(!listOf(p.before,p.after,p.marginLeft,p.marginRight,p.firstIndent,p.lineMultiplier).all { it.isFinite() } ||
                 p.before<0 || p.after<0 || p.marginLeft<0 || p.marginRight<0 ||
-                (p.verticalAdvancePx==null && p.lineMultiplier !in 0.5f..5f) || p.alignment !in setOf("LEFT","CENTER","RIGHT"))
+                (p.verticalAdvancePx==null && p.lineMultiplier !in 0.5f..5f) ||
+                p.alignment !in setOf("LEFT","CENTER","RIGHT","JUSTIFY"))
                 throw OfficeTextEncodingException("Unsupported vertical paragraph spacing or indentation")
-            val (text,paint)=PptxTextLayout.attributed(p.runs)
+            val (text,paint)=prepareSpans(p.runs)
             inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,true)
             inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,false)
             val maxSize=p.runs.maxOfOrNull { it.size } ?: 14f
+            val hasDecorations=p.runs.any { it.italic || it.underline || it.strike }
+            val hasShift=p.runs.any { it.superscript || it.subscript }
+            val xSlack=if(hasDecorations) maxOf(2,ceil(maxSize*0.45f).toInt()+4) else 2
+            val ySlack=if(hasShift) maxOf(2,ceil(maxSize*0.25f).toInt()+4) else 2
             var start=0
             fun addBlank(first: Boolean,last: Boolean) {
-                if(columns.size>=128) throw OfficeTextEncodingException("Vertical text exceeds column budget")
-                val (inlineStart,_)=inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,first)
-                // Empty columns reserve the current font's nominal em without
-                // manufacturing a visible glyph or invoking ink verification.
+                if(columns.size>=512) throw OfficeTextEncodingException("Vertical text exceeds column budget")
+                inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,first)
                 val w=maxSize.coerceAtLeast(1f)
                 val position=flow.admit(w,if(first) p.before else 0f,
                     if(last) p.after else columnGap(w,p.lineMultiplier,p.verticalAdvancePx))
-                columns.add(Column(null,w,position,inlineStart,0))
+                columns.add(Column(emptyList(),w,position))
             }
             while(start<=text.length) {
                 val newline=text.indexOf('\n',start).let { if(it<0) text.length else it }
@@ -149,49 +224,76 @@ internal object PptxVerticalText {
                 var offset=0
                 var boundary=0
                 while(offset<section.length) {
-                    if(columns.size>=128) throw OfficeTextEncodingException("Vertical text exceeds column budget")
+                    if(columns.size>=512) throw OfficeTextEncodingException("Vertical text exceeds column budget")
                     val first=offset==0 && start==0
                     val (inlineStart,available)=inlineBounds(height,p.marginLeft,p.marginRight,p.firstIndent,first)
-                    // Find longest legal line-break prefix that fits one column.
-                    // Never split a contextual Mongolian word into isolated letters.
                     var low=boundary; var high=ends.lastIndex
                     var best=-1
                     var chosen: VerticalTextLayout?=null
                     while(low<=high) {
-                        if(++attempts>2048) throw OfficeTextEncodingException("Vertical line search exceeds budget")
+                        if(++attempts>4096) throw OfficeTextEncodingException("Vertical line search exceeds budget")
                         val mid=(low+high)/2
-                        val candidate=layout(section,paint,offset,ends[mid],available)
+                        val candidate=layout(section,paint,offset,ends[mid],available,orientation)
                         if(candidate.lineCount==1 && candidate.width<=flow.room(if(first) p.before else 0f)+0.05f) {
                             best=mid; chosen=candidate; low=mid+1
                         } else high=mid-1
                     }
-                    val column=chosen ?: throw OfficeTextEncodingException("Unbreakable vertical text does not fit")
-                    val (inkTop,inkBottom)=ink(column,available,maxSize,inkBudget)
-                    val spare=(available-(inkBottom-inkTop)).coerceAtLeast(0f)
-                    val y=inlineStart+when(p.alignment) { "CENTER" -> spare/2; "RIGHT" -> spare; else -> 0f }
+                    var column=chosen ?: throw OfficeTextEncodingException("Unbreakable vertical text does not fit")
+                    var trimEnd=ends[best]
+                    while(trimEnd>offset+1 && section[trimEnd-1]==' ') trimEnd--
+                    if(trimEnd<ends[best] && section.subSequence(offset,trimEnd).isNotBlank()) {
+                        column=layout(section,paint,offset,trimEnd,available,orientation)
+                    } else {
+                        trimEnd=ends[best]
+                    }
+                    val softWrapped=ends[best]<section.length
+                    val justifiedSegments=if(p.alignment=="JUSTIFY" && softWrapped) {
+                        justifySegments(section,paint,offset,trimEnd,available,orientation,maxSize,inkBudget,xSlack,ySlack,inlineStart)
+                    } else null
+                    val colWidth=if(justifiedSegments!=null) {
+                        maxOf(column.width,justifiedSegments.maxOf { it.layout.width })
+                    } else column.width
+                    val segments=justifiedSegments ?: run {
+                        val (inkTop,inkBottom)=ink(column,available,maxSize,inkBudget,xSlack,ySlack)
+                        val spare=(available-(inkBottom-inkTop)).coerceAtLeast(0f)
+                        val y=inlineStart+when(p.alignment) {
+                            "CENTER" -> spare/2f
+                            "RIGHT" -> spare
+                            else -> 0f
+                        }
+                        listOf(SegmentDraw(column,y,inkTop))
+                    }
                     val before=if(first) p.before else 0f
                     val last=ends[best]==section.length && newline==text.length
-                    val after=if(last) p.after else columnGap(column.width,p.lineMultiplier,p.verticalAdvancePx)
-                    val position=flow.admit(column.width,before,after)
-                    columns.add(Column(column,column.width,position,y,inkTop))
+                    val after=if(last) p.after else columnGap(colWidth,p.lineMultiplier,p.verticalAdvancePx)
+                    val position=flow.admit(colWidth,before,after)
+                    columns.add(Column(segments,colWidth,position))
                     offset=ends[best]; boundary=best+1
                 }
                 if(newline==text.length) break
                 start=newline+1
-                // A trailing break reserves one final empty column.
             }
         }
         val spare=(width-flow.extent).coerceAtLeast(0f)
-        val shift=when(anchor) {
+        val nonBlank=columns.filter { it.segments.isNotEmpty() }
+        val blockShift=when(anchor) {
             "TOP" -> 0f
             "MIDDLE" -> spare/2f
             "BOTTOM" -> spare
+            "JUSTIFIED","DISTRIBUTED" -> if(columns.size<2) spare/2f else 0f
             else -> throw OfficeTextEncodingException("Unsupported vertical text anchor")
         }
-        val x=if(rtlColumns) left+width-shift else left+shift
-        for(c in columns) {
-            val right=if(rtlColumns) x-c.offset else x+c.offset+c.width
-            c.layout?.draw(canvas,right,top+c.top-c.inkTop)
+        val extraColGap=if((anchor=="JUSTIFIED" || anchor=="DISTRIBUTED") && columns.size>=2 && nonBlank.isNotEmpty()) {
+            spare/(columns.size-1).toFloat()
+        } else 0f
+        val x=if(rtlColumns) left+width-blockShift else left+blockShift
+        for((idx,c) in columns.withIndex()) {
+            val colShift=c.offset+idx*extraColGap
+            val right=if(rtlColumns) x-colShift else x+colShift+c.width
+            for(seg in c.segments) {
+                val segAlign=(c.width-seg.layout.width)/2f
+                seg.layout.draw(canvas,right-segAlign,top+seg.topOffset-seg.inkTop)
+            }
         }
     }
 }

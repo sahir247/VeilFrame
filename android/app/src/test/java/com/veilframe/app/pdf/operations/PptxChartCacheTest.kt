@@ -407,23 +407,42 @@ class PptxChartCacheTest {
         assertEquals(expected.reversed(),reverse.ticks().map(reverse::tick))
     }
 
-    @Test fun displayUnitsScaleLabelsButNotGeometryAndRefuseVisibleUnsupportedLabel() {
+    @Test fun displayUnitsPreserveLabelsAndStyledGridlinesWhileRefusingInvalidChildren() {
         val series="""<c:ser><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
             <c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1000</c:v></c:pt><c:pt idx="1"><c:v>3000</c:v></c:pt></c:numLit></c:val></c:ser>"""
-        fun parse(units: String)=OpenXmlDocumentParser.readPresentationChart(xml(
+        fun parse(units: String,extraAxisXml: String="")=OpenXmlDocumentParser.readPresentationChart(xml(
             """<c:lineChart>$series<c:axId val="1"/><c:axId val="2"/></c:lineChart>
                 <c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
                 <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="4000"/></c:scaling>
                 <c:axPos val="l"/><c:crossAx val="1"/><c:numFmt formatCode="0.0"/><c:majorUnit val="1000"/>
-                <c:dispUnits>$units</c:dispUnits></c:valAx>""").byteInputStream(),emptyMap())
-        val chart=parse("""<c:builtInUnit val="thousands"/>""")
+                <c:dispUnits>$units</c:dispUnits>$extraAxisXml</c:valAx>""").byteInputStream(),emptyMap())
+        val chart=parse("""<c:builtInUnit val="thousands"/><c:dispUnitsLbl/>""")
         val scale=SharedChartValueAxes.build(chart).getValue("2")
         assertEquals(listOf("0.0","1.0","2.0","3.0","4.0"),scale.ticks().map(scale::tick))
+        assertEquals("Thousands",scale.axis.displayUnitLabel)
         assertEquals(.75f,scale.fraction(3000.0),.001f)
-        val custom=SharedChartValueAxes.build(parse("""<c:custUnit val="2000"/>""")).getValue("2")
+        val customLbl=parse("""<c:custUnit val="2000"/><c:dispUnitsLbl><c:tx><c:v>x2K USD</c:v></c:tx></c:dispUnitsLbl>""")
+        val custom=SharedChartValueAxes.build(customLbl).getValue("2")
         assertEquals(listOf("0.0","0.5","1.0","1.5","2.0"),custom.ticks().map(custom::tick))
+        assertEquals("x2K USD",custom.axis.displayUnitLabel)
+        val deleted=parse("""<c:builtInUnit val="thousands"/><c:dispUnitsLbl><c:delete val="1"/></c:dispUnitsLbl>""")
+        assertNull(deleted.valueAxes.single().displayUnitLabel)
+        val styled=parse("""<c:builtInUnit val="millions"/><c:dispUnitsLbl/>""",
+            """<c:majorGridlines><c:spPr><a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="25400"><a:solidFill><a:srgbClr val="118844"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>
+                <c:minorUnit val="500"/>
+                <c:minorGridlines><c:spPr><a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="12700"><a:solidFill><a:srgbClr val="AAAAAA"/></a:solidFill><a:prstDash val="dot"/></a:ln></c:spPr></c:minorGridlines>
+                <c:majorTickMark val="cross"/><c:minorTickMark val="out"/>""")
+        val sAxis=styled.valueAxes.single()
+        assertEquals("Millions",sAxis.displayUnitLabel)
+        assertTrue(sAxis.majorGridlines && sAxis.minorGridlines)
+        assertEquals(0x118844,sAxis.majorGridStroke?.ink?.rgb)
+        assertEquals(2.0f,sAxis.majorGridStroke?.widthPt ?: 0f,0.001f)
+        assertTrue(sAxis.majorGridStroke!!.dashRatios.isNotEmpty())
+        assertEquals(0xAAAAAA,sAxis.minorGridStroke?.ink?.rgb)
+        assertEquals("cross",sAxis.majorTickMark)
         for(bad in listOf("""<c:custUnit val="0"/>""",
-            """<c:builtInUnit val="thousands"/><c:dispUnitsLbl/>""",
+            """<c:builtInUnit val="thousands"/><c:dispUnitsLbl><c:tx/></c:dispUnitsLbl>""",
+            """<c:builtInUnit val="thousands"/><c:dispUnitsLbl><c:extLst/></c:dispUnitsLbl>""",
             """<c:builtInUnit val="thousands"/><c:custUnit val="1000"/>"""))
             assertTrue(runCatching { parse(bad) }.isFailure)
     }

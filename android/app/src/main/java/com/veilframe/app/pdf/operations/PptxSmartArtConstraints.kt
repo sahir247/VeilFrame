@@ -12,6 +12,109 @@ internal object PptxSmartArtConstraints {
     data class Key(val name: String,val property: String)
     data class Equation(val target: Key,val source: Key?,val factor: Double=1.0,val constant: Double=0.0,
         val relation: String="equ")
+    data class Rule(val target: Key,val ptType: String="all",val floorVal: Double?=null,
+        val factor: Double?=null,val maxVal: Double?=null)
+
+    internal fun <T> solveWithRules(ruleCount: Int,evaluate: (DoubleArray)->T?): T? {
+        require(ruleCount in 0..128)
+        if(ruleCount==0) return evaluate(DoubleArray(0))
+        evaluate(DoubleArray(ruleCount) { 1.0 })?.let { return it }
+        var activeCount=-1
+        for(m in 0 until ruleCount) {
+            val probe=DoubleArray(ruleCount) { idx -> if(idx<=m) 0.0 else 1.0 }
+            if(evaluate(probe)!=null) { activeCount=m; break }
+        }
+        if(activeCount<0) return null
+        val alphas=DoubleArray(ruleCount) { idx -> if(idx<=activeCount) 0.0 else 1.0 }
+        fun maximize(index: Int): T {
+            val candidateMax=alphas.copyOf().also { it[index]=1.0 }
+            evaluate(candidateMax)?.let { alphas[index]=1.0; return it }
+            var lo=0.0; var hi=1.0
+            var best=requireNotNull(evaluate(alphas))
+            repeat(36) {
+                val mid=(lo+hi)*0.5
+                val attempt=alphas.copyOf().also { it[index]=mid }
+                val res=evaluate(attempt)
+                if(res!=null) { lo=mid; best=res } else hi=mid
+            }
+            alphas[index]=lo
+            return best
+        }
+        var result=maximize(activeCount)
+        for(j in activeCount-1 downTo 0) result=maximize(j)
+        return result
+    }
+
+    fun solveAdaptive(width: Double,height: Double,names: List<String>,equations: List<Equation>,
+        rules: List<Rule>): Map<String,PptxSmartArtLayout.Box> {
+        if(rules.isEmpty()) return solve(width,height,names,equations)
+        require(width.isFinite() && height.isFinite() && width>0 && height>0 &&
+            names.size in 1..64 && names.distinct().size==names.size && names.all { it.isNotBlank() } &&
+            equations.size in 1..512 && rules.size<=128)
+        require(equations.all { e ->
+            e.target.name in names && e.target.property in properties &&
+                (e.source==null || (e.source.name=="" || e.source.name in names) && e.source.property in properties) &&
+                e.factor.isFinite() && abs(e.factor)<=1000 && e.constant.isFinite() &&
+                e.relation in setOf("equ","gte","lte")
+        })
+        require(rules.all { r ->
+            r.target.property in properties && (r.target.name.isEmpty() || r.target.name in names) &&
+                (r.floorVal==null || r.floorVal.isFinite() && r.floorVal>=0.0) &&
+                (r.factor==null || r.factor.isFinite() && r.factor in 0.0..1000.0) &&
+                (r.maxVal==null || r.maxVal.isFinite() && r.maxVal>=0.0) &&
+                (r.floorVal==null || r.maxVal==null || r.maxVal>=r.floorVal)
+        })
+        fun parentRefValue(prop: String)=when(prop) {
+            "l","t" -> 0.0
+            "r","w" -> width
+            "b","h" -> height
+            "ctrX" -> width*0.5
+            "ctrY" -> height*0.5
+            else -> 0.0
+        }
+        fun applyRules(alphas: DoubleArray): List<Equation> {
+            val out=ArrayList<Equation>(equations.size+rules.size)
+            for(eq in equations) {
+                if(eq.relation!="equ") { out.add(eq); continue }
+                var curEq=eq
+                for((idx,r) in rules.withIndex()) {
+                    if(r.target.property!=curEq.target.property) continue
+                    if(r.target.name.isNotEmpty() && r.target.name!=curEq.target.name) continue
+                    val alpha=alphas[idx]
+                    val src=curEq.source
+                    if(src==null) {
+                        val floor=r.floorVal ?: (r.factor?.let { curEq.constant*it } ?: 0.0)
+                        val upper=r.maxVal?.let { minOf(curEq.constant,it) } ?: curEq.constant
+                        val relaxed=if(floor<=upper) floor+alpha*(upper-floor) else minOf(upper,curEq.constant)
+                        curEq=curEq.copy(constant=relaxed)
+                    } else if(r.factor!=null) {
+                        val floorF=minOf(curEq.factor,r.factor)
+                        val relaxedF=floorF+alpha*(curEq.factor-floorF)
+                        curEq=curEq.copy(factor=relaxedF)
+                    } else if(r.floorVal!=null) {
+                        if(src.name.isEmpty()) {
+                            val ref=parentRefValue(src.property)
+                            if(ref>0.0) {
+                                val base=ref*curEq.factor
+                                val floor=minOf(base,r.floorVal)
+                                val upper=r.maxVal?.let { minOf(base,it) } ?: base
+                                val relaxed=if(floor<=upper) floor+alpha*(upper-floor) else minOf(upper,base)
+                                curEq=curEq.copy(factor=relaxed/ref)
+                            }
+                        } else {
+                            curEq=curEq.copy(factor=alpha*curEq.factor)
+                            if(alpha<1.0) out.add(Equation(curEq.target,null,0.0,r.floorVal,"gte"))
+                        }
+                    }
+                }
+                out.add(curEq)
+            }
+            return out
+        }
+        return solveWithRules(rules.size) { alphas ->
+            runCatching { solve(width,height,names,applyRules(alphas)) }.getOrNull()
+        } ?: throw IOException("SmartArt adaptive rules cannot satisfy frame constraints")
+    }
     private val horizontal=mapOf("l" to (1.0 to 0.0),"r" to (1.0 to 1.0),
         "ctrX" to (1.0 to .5),"w" to (0.0 to 1.0))
     private val vertical=mapOf("t" to (1.0 to 0.0),"b" to (1.0 to 1.0),

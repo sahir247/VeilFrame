@@ -456,4 +456,113 @@ class PptxSmartArtCacheTest {
             }
         }
     }
+
+    @Test fun adaptiveLinearCompositeHierarchyRulesAdjustPrioritySpacingWidthAndFontSize() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/>
+            <dgm:pt modelId="a"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Long Adaptive Headline Text Inside Narrow Box</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="b"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Two</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="c"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Three</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst>
+            <dgm:cxn srcId="root" destId="a" srcOrd="0"/>
+            <dgm:cxn srcId="root" destId="b" srcOrd="1"/>
+            <dgm:cxn srcId="root" destId="c" srcOrd="2"/>
+            </dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="lin"/><dgm:shape/>
+            <dgm:constrLst>
+                <dgm:constr type="w" for="ch" forName="node" val="10"/>
+                <dgm:constr type="h" for="ch" forName="node" val="8"/>
+                <dgm:constr type="sibSp" val="4"/>
+                <dgm:constr type="primFontSz" for="ch" forName="node" val="20"/>
+            </dgm:constrLst>
+            <dgm:ruleLst>
+                <dgm:rule type="sibSp" fact="NaN" max="NaN" val="1"/>
+                <dgm:rule type="w" for="ch" forName="node" val="4"/>
+                <dgm:rule type="primFontSz" for="ch" forName="node" val="6"/>
+            </dgm:ruleLst>
+            <dgm:forEach axis="ch" ptType="node">
+                <dgm:layoutNode name="node" styleLbl="node1">
+                    <dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="rect"/>
+                </dgm:layoutNode>
+            </dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node1"><dgm:fillClrLst><a:schemeClr val="accent2"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,28.0*36_000.0,10.0*36_000.0)
+        val result=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        val shapes=result.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(3,shapes.length)
+        val boxes=(0 until 3).map { PptxShapeTransform.shape(shapes.item(it))!!.bounds }
+        assertEquals(8.0*36_000.0,boxes[0].height,1.0)
+        assertEquals(36_000.0,boxes[1].x-boxes[0].x-boxes[0].width,1.0)
+        assertEquals((26.0/3.0)*36_000.0,boxes[0].width,10.0)
+        val firstRPr=(shapes.item(0) as org.w3c.dom.Element).getElementsByTagNameNS(a,"rPr").item(0) as org.w3c.dom.Element
+        val sz=firstRPr.getAttribute("sz").toInt()
+        assertTrue("Expected adapted font sz in [600..1999], got $sz",sz in 600..1999)
+        assertEquals(3,org.openxmlformats.schemas.presentationml.x2006.main.SldDocument.Factory.parse(result.document).sld.cSld.spTree.sizeOfSpArray())
+
+        val badRuleLayout=layout.cloneNode(true) as org.w3c.dom.Document
+        val firstRule=badRuleLayout.getElementsByTagNameNS(dgm,"rule").item(0) as org.w3c.dom.Element
+        firstRule.setAttribute("max","0.5")
+        assertThrows(java.io.IOException::class.java) {
+            PptxSmartArtLayout.reconstruct(data,badRuleLayout,quick,colors,frame)
+        }
+
+        val compData=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="root" type="doc"/>
+            <dgm:pt modelId="x"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Card</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="root" destId="x" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>""")
+        val compLayout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="composite"/><dgm:shape/>
+            <dgm:constrLst>
+                <dgm:constr type="l" for="ch" forName="icon" val="0"/>
+                <dgm:constr type="t" for="ch" forName="icon" val="0"/>
+                <dgm:constr type="w" for="ch" forName="icon" val="6"/>
+                <dgm:constr type="h" for="ch" forName="icon" refType="h"/>
+                <dgm:constr type="l" for="ch" forName="label" refFor="ch" refForName="icon" refType="r"/>
+                <dgm:constr type="t" for="ch" forName="label" val="0"/>
+                <dgm:constr type="w" for="ch" forName="label" val="8"/>
+                <dgm:constr type="h" for="ch" forName="label" refType="h"/>
+            </dgm:constrLst>
+            <dgm:ruleLst>
+                <dgm:rule type="w" for="ch" forName="icon" val="2"/>
+                <dgm:rule type="w" for="ch" forName="label" val="4"/>
+            </dgm:ruleLst>
+            <dgm:layoutNode name="icon" styleLbl="node1"><dgm:alg type="sp"/><dgm:shape type="ellipse"/></dgm:layoutNode>
+            <dgm:layoutNode name="label" styleLbl="node1"><dgm:alg type="tx"/><dgm:presOf axis="ch" ptType="node" st="1" cnt="1"/><dgm:shape type="rect"/></dgm:layoutNode>
+            </dgm:layoutNode></dgm:layoutDef>""")
+        val compFrame=PptxShapeTransform.Rect(0.0,0.0,10.0*36_000.0,5.0*36_000.0)
+        val compRes=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(compData,compLayout,quick,colors,compFrame),compFrame)
+        val compShapes=compRes.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(2.0*36_000.0,PptxShapeTransform.shape(compShapes.item(0))!!.bounds.width,10.0)
+        assertEquals(8.0*36_000.0,PptxShapeTransform.shape(compShapes.item(1))!!.bounds.width,10.0)
+
+        val hierData=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="doc" type="doc"/><dgm:pt modelId="m"/><dgm:pt modelId="c1"/><dgm:pt modelId="c2"/>
+            </dgm:ptLst><dgm:cxnLst><dgm:cxn srcId="doc" destId="m" srcOrd="0"/><dgm:cxn srcId="m" destId="c1" srcOrd="0"/><dgm:cxn srcId="m" destId="c2" srcOrd="1"/></dgm:cxnLst></dgm:dataModel>""")
+        val hierLayout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="hierChild"><dgm:param type="hierAlign" val="bCtrCh"/></dgm:alg>
+            <dgm:constrLst>
+                <dgm:constr type="w" for="ch" forName="node" val="8"/>
+                <dgm:constr type="h" for="ch" forName="node" val="4"/>
+                <dgm:constr type="sibSp" val="4"/>
+                <dgm:constr type="sp" val="2"/>
+            </dgm:constrLst>
+            <dgm:ruleLst>
+                <dgm:rule type="sibSp" val="1"/>
+                <dgm:rule type="w" for="ch" forName="node" val="4"/>
+            </dgm:ruleLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node"><dgm:alg type="hierRoot"/>
+                <dgm:layoutNode name="leaf" styleLbl="node1"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+                <dgm:layoutNode name="kids"><dgm:alg type="hierChild"/><dgm:forEach axis="ch" ptType="node">
+                    <dgm:layoutNode name="kid"><dgm:alg type="sp"/><dgm:presOf axis="self"/><dgm:shape type="rect"/></dgm:layoutNode>
+                </dgm:forEach></dgm:layoutNode>
+            </dgm:layoutNode></dgm:forEach></dgm:layoutNode></dgm:layoutDef>""")
+        val hierFrame=PptxShapeTransform.Rect(0.0,0.0,17.0*36_000.0,12.0*36_000.0)
+        val hierRes=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(hierData,hierLayout,quick,colors,hierFrame),hierFrame)
+        val hierShapes=hierRes.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(3,hierShapes.length)
+        assertEquals(8.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.width,10.0)
+        assertEquals(4.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.height,10.0)
+    }
 }

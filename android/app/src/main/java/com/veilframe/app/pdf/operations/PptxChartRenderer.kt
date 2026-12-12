@@ -77,6 +77,12 @@ internal object PptxChartRenderer {
                 applyGradient(this,ink,bounds)
             }
         }
+        fun styledLine(x1: Float,y1: Float,x2: Float,y2: Float,spec: XlsxCachedChart.Stroke?,
+            fallbackRgb: Int,defaultWidth: Float) {
+            val ink=SharedChartInk.resolveInk(spec?.ink,fallbackRgb) ?: return
+            val path=Path().apply { moveTo(x1,y1); lineTo(x2,y2) }
+            canvas.drawPath(path,pen(ink,spec,(spec?.widthPt ?: defaultWidth)*scale,path))
+        }
         fun closed(path: Path,fill: XlsxCachedChart.Ink?,outline: XlsxCachedChart.Stroke?,fallback: Int,
             gradientBounds: RectF?=null) {
             fill?.let { ink -> canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -202,10 +208,17 @@ internal object PptxChartRenderer {
                 label(s.name+(dual[s.valueAxisId]?.let { if(it.axis.position=="r") " (R)" else " (L)" } ?: ""),x+font+pad,legendTop,legendWidth-font-2*pad)
             }
             val horizontal=chart.kind=="bar"
+            val hasYUnit=(!horizontal && (primary?.axis?.displayUnitLabel!=null ||
+                secondary?.axis?.displayUnitLabel!=null ||
+                chart.scatterAxes?.y?.displayUnitLabel!=null))
+            val hasXUnit=(horizontal && primary?.axis?.displayUnitLabel!=null) ||
+                chart.scatterAxes?.x?.displayUnitLabel!=null
+            val yUnitBanner=if(hasYUnit) lineH+pad*0.4f else 0f
+            val xUnitBanner=if(hasXUnit) lineH+pad*0.4f else 0f
             val left=box.left+maxOf(font*5f,w*0.16f)
-            val top=legendTop+lineH+pad
+            val top=legendTop+lineH+pad+yUnitBanner
             val right=box.right-if(secondary!=null) maxOf(font*5f,w*0.16f) else pad+font
-            val bottom=box.bottom-pad-lineH
+            val bottom=box.bottom-pad-lineH-xUnitBanner
             val pw=right-left; val ph=bottom-top
             require(pw>12f && ph>12f)
             val scatter=chart.kind=="scatter"
@@ -222,22 +235,45 @@ internal object PptxChartRenderer {
             val xy=if(scatter) XlsxScatterGeometry.build(chart) else null
             val xAxis=xy?.first
             val yAxis=xy?.second
+            fun drawUnitLabels(leftSpec: XlsxCachedChart.ValueAxis?,rightSpec: XlsxCachedChart.ValueAxis?,
+                xSpec: XlsxCachedChart.ValueAxis?) {
+                val bannerY=top-lineH-pad*0.2f
+                leftSpec?.displayUnitLabel?.let { lbl ->
+                    label(lbl,box.left+pad,bannerY,maxOf(font*6f,pw*0.45f),lineH,"LEFT")
+                }
+                rightSpec?.displayUnitLabel?.let { lbl ->
+                    val rw=maxOf(font*6f,pw*0.45f)
+                    label(lbl,(box.right-pad-rw).coerceAtLeast(box.left+pad),bannerY,rw,lineH,"RIGHT")
+                }
+                xSpec?.displayUnitLabel?.let { lbl ->
+                    label(lbl,left,bottom+pad+lineH,pw,lineH,"CENTER")
+                }
+            }
+            fun tickMarks(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,
+                major: Boolean,atFarEdge: Boolean=false) {
+                if(spec==null) return
+                val mode=if(major) spec.majorTickMark else spec.minorTickMark
+                val len=if(major) 4f else 3f
+                val inside=if(mode in setOf("in","cross")) len else 0f
+                val outside=if(mode in setOf("out","cross")) len else 0f
+                if(inside+outside<=0f) return
+                for(ratio in ticks) {
+                    val x=left+ratio*pw; val y=bottom-ratio*ph
+                    if(horizontalAxis) line(x,bottom-inside,x,bottom+outside,Color.DKGRAY)
+                    else if(atFarEdge) line(right-inside,y,right+outside,y,Color.DKGRAY)
+                    else line(left-outside,y,left+inside,y,Color.DKGRAY)
+                }
+            }
             fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,atFarEdge: Boolean=false) {
                 if(spec==null) return
                 for(ratio in ticks) {
                     val x=left+ratio*pw;val y=bottom-ratio*ph
                     if(spec.minorGridlines) {
-                        if(horizontalAxis) line(x,top,x,bottom,0xffeceff1.toInt())
-                        else line(left,y,right,y,0xffeceff1.toInt())
-                    }
-                    val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
-                    val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
-                    if(inside+outside>0f) {
-                        if(horizontalAxis) line(x,bottom-inside,x,bottom+outside,Color.DKGRAY)
-                        else if(atFarEdge) line(right-inside,y,right+outside,y,Color.DKGRAY)
-                        else line(left-outside,y,left+inside,y,Color.DKGRAY)
+                        if(horizontalAxis) styledLine(x,top,x,bottom,spec.minorGridStroke,0xffeceff1.toInt(),0.8f)
+                        else styledLine(left,y,right,y,spec.minorGridStroke,0xffeceff1.toInt(),0.8f)
                     }
                 }
+                tickMarks(spec,ticks,horizontalAxis,major=false,atFarEdge=atFarEdge)
             }
             if(scatter) {
                 minorAxis(chart.scatterAxes?.x,xAxis?.minorTicks().orEmpty(),true)
@@ -248,6 +284,7 @@ internal object PptxChartRenderer {
             }
             if(!scatter) {
                 val primaryTicks=primary?.ticks() ?: (0..4).map { it/4f }
+                val primarySpec=primary?.axis
                 for(ratio in primaryTicks) {
                     val value=low+span*ratio
                     val v=primary?.tick(ratio) ?: if(percent) "${(value*100).toInt()}%" else {
@@ -256,29 +293,62 @@ internal object PptxChartRenderer {
                     }
                     if(horizontal) {
                         val x=left+ratio*pw
-                        line(x,top,x,bottom,0xffd8dde2.toInt())
+                        if(primarySpec?.majorGridlines!=false)
+                            styledLine(x,top,x,bottom,primarySpec?.majorGridStroke,0xffd8dde2.toInt(),1f)
                         label(v,(x-font*2).coerceAtLeast(box.left),bottom+pad,font*4,lineH,"CENTER")
                     } else {
                         val y=bottom-ratio*ph
-                        line(left,y,right,y,0xffd8dde2.toInt())
+                        if(primarySpec?.majorGridlines!=false)
+                            styledLine(left,y,right,y,primarySpec?.majorGridStroke,0xffd8dde2.toInt(),1f)
                         label(v,box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
                     }
                 }
+                tickMarks(primarySpec,primaryTicks,horizontal,major=true,atFarEdge=false)
+                primarySpec?.axisStroke?.let { axStroke ->
+                    if(horizontal) styledLine(left,bottom,right,bottom,axStroke,Color.DKGRAY,1f)
+                    else styledLine(left,top,left,bottom,axStroke,Color.DKGRAY,1f)
+                }
                 secondary?.let { axis ->
-                    for(ratio in axis.ticks()) {
+                    val secTicks=axis.ticks()
+                    for(ratio in secTicks) {
                         val y=bottom-ratio*ph
+                        if(axis.axis.majorGridlines && axis.axis.majorGridStroke!=null)
+                            styledLine(left,y,right,y,axis.axis.majorGridStroke,0xffd8dde2.toInt(),1f)
                         label(axis.tick(ratio),right+pad,y-lineH/2,box.right-right-2*pad,lineH,"LEFT")
                     }
+                    tickMarks(axis.axis,secTicks,false,major=true,atFarEdge=true)
+                    axis.axis.axisStroke?.let { styledLine(right,top,right,bottom,it,Color.DKGRAY,1f) }
                 }
+                drawUnitLabels(
+                    if(!horizontal) primarySpec else null,
+                    secondary?.axis,
+                    if(horizontal) primarySpec else null
+                )
             } else {
-                line(left,bottom,right,bottom,Color.DKGRAY)
-                line(left,top,left,bottom,Color.DKGRAY)
+                val sxSpec=chart.scatterAxes?.x
+                val sySpec=chart.scatterAxes?.y
                 val xt=requireNotNull(xAxis)
                 val yt=requireNotNull(yAxis)
-                val explicitX=chart.scatterAxes?.x?.majorUnit!=null
-                val explicitY=chart.scatterAxes?.y?.majorUnit!=null
+                val explicitX=sxSpec?.majorUnit!=null
+                val explicitY=sySpec?.majorUnit!=null
                 val xTicks=if(explicitX) xt.ticks() else listOf(0f,1f)
                 val yTicks=if(explicitY) yt.ticks() else listOf(0f,1f)
+                if(sxSpec?.majorGridlines==true && sxSpec.majorGridStroke!=null) {
+                    for(ratio in xt.ticks()) {
+                        val x=left+ratio*pw
+                        styledLine(x,top,x,bottom,sxSpec.majorGridStroke,0xffd8dde2.toInt(),1f)
+                    }
+                }
+                if(sySpec?.majorGridlines==true && sySpec.majorGridStroke!=null) {
+                    for(ratio in yt.ticks()) {
+                        val y=bottom-ratio*ph
+                        styledLine(left,y,right,y,sySpec.majorGridStroke,0xffd8dde2.toInt(),1f)
+                    }
+                }
+                styledLine(left,bottom,right,bottom,sxSpec?.axisStroke,Color.DKGRAY,1f)
+                styledLine(left,top,left,bottom,sySpec?.axisStroke,Color.DKGRAY,1f)
+                tickMarks(sxSpec,xTicks,horizontalAxis=true,major=true)
+                tickMarks(sySpec,yTicks,horizontalAxis=false,major=true)
                 val labelW=minOf(pw/xTicks.size,font*5)
                 for(ratio in xTicks) {
                     val x=left+ratio*pw
@@ -288,6 +358,7 @@ internal object PptxChartRenderer {
                     val y=bottom-ratio*ph
                     label(yt.label(ratio),box.left+pad,y-lineH/2,left-box.left-2*pad,lineH,"RIGHT")
                 }
+                drawUnitLabels(sySpec,null,sxSpec)
             }
             val dates=SharedChartDates.build(chart)
             val slot=(if(horizontal) ph else pw)/chart.categories.size

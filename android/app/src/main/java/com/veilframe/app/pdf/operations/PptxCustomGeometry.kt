@@ -219,7 +219,7 @@ internal object PptxCustomGeometry {
     }
 
     fun draw(canvas: Canvas,paths: List<Subpath>,bounds: RectF,paint: Paint,stroke: PptxStrokeStyle.Spec?=null,
-        gradient: PptxTablePaint.Fill.Linear?=null) {
+        gradient: PptxTablePaint.Fill?=null) {
         require(bounds.width()>0 && bounds.height()>0)
         if(stroke!=null && paint.style==Paint.Style.STROKE &&
             (stroke.compound!="sng" || stroke.head.type!="none" || stroke.tail.type!="none" || stroke.alignment=="in")) {
@@ -272,24 +272,29 @@ internal object PptxCustomGeometry {
             for(path in closedPaths) union(PptxClosedOutline.ink(path,stroke,paint.color))
             for(path in openPaths) union(PptxConnectorRenderer.curvedInk(path,stroke,paint.color))
             // One composite preserves gaps and avoids extra alpha at intersections.
-            canvas.drawPath(aggregate,Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color=paint.color;style=Paint.Style.FILL;shader=paint.shader
-            })
+            PptxTablePaint.withShader(bounds,gradient,contour=aggregate) { shader ->
+                canvas.drawPath(aggregate,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color=paint.color;style=Paint.Style.FILL;this.shader=shader ?: paint.shader
+                })
+            }
             return
         }
         for(spec in paths) {
             if(paint.style==Paint.Style.FILL && !spec.fill || paint.style==Paint.Style.STROKE && !spec.stroke) continue
             val path=materialize(spec,bounds)
-            val facePaint=if(paint.style==Paint.Style.FILL && spec.fillMode!="norm") {
-                if(paint.shader!=null && gradient==null) throw IOException("Non-solid shaded path fill unsupported")
-                Paint(paint).apply {
-                    if(gradient!=null) shader=PptxTablePaint.linearShader(bounds,gradient,spec.fillMode)
-                    else color=shadeColor(paint.color,spec.fillMode)
+            if(paint.style==Paint.Style.FILL && spec.fillMode!="norm" && paint.shader!=null && gradient==null) {
+                throw IOException("Non-solid shaded path fill unsupported")
+            }
+            val effectiveShade=if(paint.style==Paint.Style.FILL) spec.fillMode else "norm"
+            PptxTablePaint.withShader(bounds,gradient,effectiveShade,path) { gradShader ->
+                val facePaint=Paint(paint).apply {
+                    if(gradShader!=null) shader=gradShader
+                    else if(paint.style==Paint.Style.FILL && spec.fillMode!="norm") color=shadeColor(paint.color,spec.fillMode)
                 }
-            } else paint
-            if(stroke!=null && facePaint.style==Paint.Style.STROKE)
-                PptxClosedOutline.draw(canvas,path,stroke,facePaint.color,facePaint.shader)
-            else canvas.drawPath(path,facePaint)
+                if(stroke!=null && facePaint.style==Paint.Style.STROKE)
+                    PptxClosedOutline.draw(canvas,path,stroke,facePaint.color,facePaint.shader)
+                else canvas.drawPath(path,facePaint)
+            }
         }
     }
 

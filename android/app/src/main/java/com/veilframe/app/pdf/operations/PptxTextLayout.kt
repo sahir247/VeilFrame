@@ -23,7 +23,7 @@ internal object PptxTextLayout {
     data class Run(val text: String,val size: Float,val color: Int,val family: String? = null,
         val bold: Boolean = false,val italic: Boolean = false,val underline: Boolean = false,
         val strike: Boolean = false,val superscript: Boolean = false,val subscript: Boolean = false,
-        val trackingPx: Float=0f)
+        val trackingPx: Float=0f,val verticalOrientation: String? = null)
 
     data class Paragraph(val runs: List<Run>,val alignment: String = "LEFT",
         val marginLeft: Float = 0f,val marginRight: Float = 0f,

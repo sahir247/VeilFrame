@@ -2897,4 +2897,72 @@ class OfficeConverterFidelityTest {
             assertTrue(Regex("""(?m)\bsh\s*$""").containsMatchIn(operators))
         }
     }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [35])
+    @Test fun chartDisplayUnitLabelAndStyledGridsRenderAcrossPdfAndCanvas() = runBlocking {
+        val wb = """<workbook><sheets><sheet name="Units" sheetId="1"/></sheets></workbook>"""
+        val sheet = """<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="d"/></worksheet>"""
+        val sheetRel = """<Relationships><Relationship Id="d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/d.xml"/></Relationships>"""
+        val drawing = """<xdr:wsDr><xdr:graphicFrame><c:chart r:id="c"/></xdr:graphicFrame></xdr:wsDr>"""
+        val drawingRel = """<Relationships><Relationship Id="c" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/units.xml"/></Relationships>"""
+        val chartXml = """<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:title><c:tx><c:v>Revenue</c:v></c:tx></c:title><c:plotArea>
+            <c:lineChart><c:grouping val="standard"/>
+                <c:ser><c:cat><c:strLit><c:ptCount val="2"/><c:pt idx="0"><c:v>Q1</c:v></c:pt><c:pt idx="1"><c:v>Q2</c:v></c:pt></c:strLit></c:cat>
+                <c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>2000</c:v></c:pt><c:pt idx="1"><c:v>4000</c:v></c:pt></c:numLit></c:val></c:ser>
+                <c:axId val="1"/><c:axId val="2"/>
+            </c:lineChart>
+            <c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+            <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/><c:max val="5000"/></c:scaling><c:axPos val="l"/><c:crossAx val="1"/>
+                <c:majorGridlines><c:spPr><a:ln w="25400"><a:solidFill><a:srgbClr val="D02020"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr></c:majorGridlines>
+                <c:minorGridlines><c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="8888AA"/></a:solidFill><a:prstDash val="dot"/></a:ln></c:spPr></c:minorGridlines>
+                <c:numFmt formatCode="0"/>
+                <c:majorUnit val="1000"/><c:minorUnit val="500"/>
+                <c:majorTickMark val="out"/><c:minorTickMark val="in"/>
+                <c:dispUnits><c:builtInUnit val="thousands"/><c:dispUnitsLbl/></c:dispUnits>
+            </c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>"""
+        val input = createZip(mapOf("xl/workbook.xml" to wb, "xl/worksheets/sheet1.xml" to sheet,
+            "xl/worksheets/_rels/sheet1.xml.rels" to sheetRel, "xl/drawings/d.xml" to drawing,
+            "xl/drawings/_rels/d.xml.rels" to drawingRel, "xl/charts/units.xml" to chartXml))
+        val parsed = OpenXmlDocumentParser.parseXlsx(input).sheets.single().charts.single()
+        assertEquals("Thousands", parsed.valueAxes.single().displayUnitLabel)
+        val out = File(tempFolder.root, "chart-units-grid.pdf")
+        OfficeConverter().convertXlsxToPdf(input, out, context)
+        PDDocument.load(out).use { pdf ->
+            val text = PDFTextStripper().getText(pdf)
+            assertTrue("Expected Thousands display-unit label in PDF: $text", text.contains("Thousands"))
+            val parser = com.tom_roush.pdfbox.pdfparser.PDFStreamParser(pdf.getPage(1))
+            parser.parse()
+            val tokens = parser.tokens
+            val hasRedStroke = tokens.indices.any { i ->
+                val op = tokens[i] as? com.tom_roush.pdfbox.contentstream.operator.Operator
+                op?.name == "RG" && i >= 3 &&
+                    kotlin.math.abs((tokens[i - 3] as com.tom_roush.pdfbox.cos.COSNumber).floatValue() - 0xD0 / 255f) < 0.01f &&
+                    kotlin.math.abs((tokens[i - 2] as com.tom_roush.pdfbox.cos.COSNumber).floatValue() - 0x20 / 255f) < 0.01f &&
+                    kotlin.math.abs((tokens[i - 1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue() - 0x20 / 255f) < 0.01f
+            }
+            val hasDash = tokens.indices.any { i ->
+                val op = tokens[i] as? com.tom_roush.pdfbox.contentstream.operator.Operator
+                op?.name == "d" && i >= 2 && (tokens[i - 2] as? com.tom_roush.pdfbox.cos.COSArray)?.size() ?: 0 > 0
+            }
+            assertTrue("Expected styled red major gridline RG operator in PDF", hasRedStroke)
+            assertTrue("Expected dashed gridline operator in PDF", hasDash)
+        }
+        val bmp = android.graphics.Bitmap.createBitmap(480, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        try {
+            bmp.eraseColor(android.graphics.Color.WHITE)
+            PptxChartRenderer.draw(android.graphics.Canvas(bmp), parsed, android.graphics.RectF(0f, 0f, 480f, 300f), 1f) {}
+            var redPixels = 0
+            for (y in 0 until bmp.height) for (x in 0 until bmp.width) {
+                val px = bmp.getPixel(x, y)
+                if (android.graphics.Color.red(px) > 180 && android.graphics.Color.green(px) < 60 && android.graphics.Color.blue(px) < 60) {
+                    redPixels++
+                }
+            }
+            assertTrue("Expected styled red major gridline pixels on Canvas, got $redPixels", redPixels > 50)
+        } finally {
+            bmp.recycle()
+        }
+    }
 }
