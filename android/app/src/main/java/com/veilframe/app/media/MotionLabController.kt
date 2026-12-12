@@ -1,17 +1,15 @@
 package com.veilframe.app.media
 
 import android.app.Activity
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
-import com.arthenica.ffmpegkit.FFmpegKit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import com.arthenica.ffmpegkit.ReturnCode
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -37,6 +35,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.cv.core.CvRuntime
+import com.veilframe.app.cv.motion.MotionLabTimingContract
+import com.veilframe.app.cv.motion.MotionLabDiskBudget
+import com.veilframe.app.cv.motion.MotionLabTrimContract
+import com.veilframe.app.cv.motion.MotionLabTrackInspection
 import java.io.File
 import java.util.Locale
 import java.util.UUID
@@ -69,6 +71,12 @@ class MotionLabController(
         const val MAX_DURATION_S = 60
         const val MAX_FRAMES = 1800
         const val WARN_DURATION_S = 30
+        // Save readers can outlive a controller during recreation. Keep
+        // retirement and leases process-wide, not tied to an Activity.
+        private val resultLeases=ResourceLeases<File>(identity=false) { file ->
+            runCatching { check(!file.exists() || file.delete()) { "Motion output deletion refused" } }
+                .onFailure { Log.w(TAG, "Failed retiring motion output", it) }
+        }
     }
 
     enum class MotionMethod {
@@ -78,6 +86,8 @@ class MotionLabController(
     }
 
     private var sourceUri: Uri? = null
+    private var ownedTrimFile: File? = null
+    private var sourceGeneration = 0L
     val currentSourceUri: Uri? get() = sourceUri
     private var videoDurationMs: Long = 0L
     private var multiplier = 2
@@ -89,7 +99,11 @@ class MotionLabController(
     override val isProcessing: Boolean get() = activeJobId != null || job?.isActive == true || isTrimming
     override val supportsBackgroundExecution: Boolean get() = true
     @Volatile private var cancelRequested = false
-    private var outputFile: File? = null
+    private val results=MotionResultOwner(resultLeases)
+    private val outputFile: File? get()=results.currentFile
+
+    private fun retireOutput() = results.discard()
+
 
     init {
         wire()
@@ -179,19 +193,7 @@ class MotionLabController(
     override fun hasUnsavedWork(): Boolean = sourceUri != null || outputFile != null
 
     fun discardCurrentWork() {
-        outputFile?.let { file ->
-            try {
-                if (file.exists()) file.delete()
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed deleting output file on discard", t)
-            }
-        }
-        outputFile = null
-        try {
-            activity.cacheDir.listFiles { _, name ->
-                name.startsWith("motion_clip_") || name.startsWith("motion_temp_in_")
-            }?.forEach { it.delete() }
-        } catch (_: Throwable) {}
+        retireOutput()
         binding.cardMotionLabResult.visibility = View.GONE
         updateControlStates()
         Toast.makeText(activity, "Work discarded", Toast.LENGTH_SHORT).show()
@@ -199,24 +201,13 @@ class MotionLabController(
 
     override fun discardAndReleaseAllResources() {
         cancel()
-        outputFile?.let { file ->
-            try {
-                if (file.exists()) file.delete()
-            } catch (t: Throwable) {
-                Log.w(TAG, "Failed deleting output file on discard", t)
-            }
-        }
-        outputFile = null
-        try {
-            activity.cacheDir.listFiles { _, name ->
-                name.startsWith("motion_clip_") || name.startsWith("motion_temp_in_")
-            }?.forEach { it.delete() }
-        } catch (_: Throwable) {}
+        retireOutput()
         reset()
         MotionLabForegroundService.stop(activity)
     }
 
     fun reset() {
+        sourceGeneration++
         cancelRequested = true
         activeJobId?.let { id ->
             VeilFrameProcessingService.cancelProcessing(activity, id)
@@ -225,13 +216,10 @@ class MotionLabController(
         rifeDownloadJob?.cancel()
         job?.cancel()
         isTrimming = false
-        outputFile?.let { file ->
-            try {
-                if (file.exists()) file.delete()
-            } catch (_: Throwable) {}
-        }
+        retireOutput()
+        ownedTrimFile?.delete()
+        ownedTrimFile = null
         sourceUri = null
-        outputFile = null
         videoDurationMs = 0L
         isTarget60fps = true
         multiplier = 2
@@ -256,6 +244,7 @@ class MotionLabController(
     }
 
     fun cancel() {
+        sourceGeneration++
         cancelRequested = true
         activeJobId?.let { id ->
             VeilFrameProcessingService.cancelProcessing(activity, id)
@@ -264,13 +253,14 @@ class MotionLabController(
         rifeDownloadJob?.cancel()
         job?.cancel()
         isTrimming = false
-        FFmpegKit.cancel()
+        // The trim coroutine cancels its own native session; the foreground
+        // service likewise owns its native sessions. Never cancel globally.
         MotionLabForegroundService.stop(activity)
-        outputFile?.let { file ->
-            try { if (file.exists()) file.delete() } catch (_: Throwable) {}
-        }
-        outputFile = null
+        retireOutput()
+        val cancelledGeneration=sourceGeneration
         scope.launch(Dispatchers.Main) {
+            if(cancelledGeneration!=sourceGeneration || activeJobId!=null ||
+                activity.isDestroyed || activity.isFinishing) return@launch
             binding.containerMotionLabProgress.visibility = View.GONE
             binding.cardMotionLabResult.visibility = View.GONE
             binding.tvMotionLabStatus.text = "Cancelled"
@@ -340,8 +330,11 @@ class MotionLabController(
         }
     }
 
-    fun setSource(uri: Uri) {
+    fun setSource(uri: Uri) = setSourceInternal(uri, restoringCompleted = false)
+
+    private fun setSourceInternal(uri: Uri, restoringCompleted: Boolean) {
         if (job?.isActive == true || activeJobId != null || isTrimming) return
+        sourceGeneration++
         try {
             val retriever = android.media.MediaMetadataRetriever()
             if (uri.scheme == "file" && uri.path != null) {
@@ -361,7 +354,23 @@ class MotionLabController(
             val prefs = activity.getSharedPreferences("veilframe_motion_lab", Context.MODE_PRIVATE)
             val skipWarning = prefs.getBoolean("skip_long_video_warning", false)
 
-            if (durationS > WARN_DURATION_S && !skipWarning) {
+            if (!restoringCompleted && durationMs > MotionLabTimingContract.MAX_DURATION_MS) {
+                // The service rejects >60 s by design; never let a dismissible
+                // 30-second performance warning imply longer clips are supported.
+                applySourceInternal(uri, durationMs, durationS, fpsLabel, name)
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("Trim required for Motion Lab")
+                    .setMessage(
+                        "This clip is ${durationS}s long. Motion Lab currently accepts at most " +
+                        "60 seconds and 1,800 source frames. Trim the video before processing; " +
+                        "unsupported clips are never silently shortened."
+                    )
+                    .setPositiveButton("Trim video") { _, _ ->
+                        if (!isProcessing) openTrimDialog()
+                    }
+                    .setNegativeButton("Later", null)
+                    .show()
+            } else if (!restoringCompleted && durationS > WARN_DURATION_S && !skipWarning) {
                 showLongVideoWarningDialog(uri, durationMs, durationS, fpsLabel, name)
             } else {
                 applySourceInternal(uri, durationMs, durationS, fpsLabel, name)
@@ -381,6 +390,7 @@ class MotionLabController(
         fpsLabel: String,
         name: String
     ) {
+        val generation = sourceGeneration
         val dialogView = LayoutInflater.from(activity).inflate(R.layout.dialog_motion_long_video_warning, null)
         val cbDoNotShow = dialogView.findViewById<MaterialCheckBox>(R.id.cbDoNotShowAgain)
         val tvMessage = dialogView.findViewById<TextView>(R.id.tvWarningMessage)
@@ -395,7 +405,7 @@ class MotionLabController(
                     val prefs = activity.getSharedPreferences("veilframe_motion_lab", Context.MODE_PRIVATE)
                     prefs.edit().putBoolean("skip_long_video_warning", true).apply()
                 }
-                applySourceInternal(uri, durationMs, durationS, fpsLabel, name)
+                if (generation == sourceGeneration) applySourceInternal(uri, durationMs, durationS, fpsLabel, name)
             }
             .setNegativeButton("Cancel") { _, _ ->
                 // User chose not to load long video
@@ -410,8 +420,12 @@ class MotionLabController(
         fpsLabel: String,
         name: String
     ) {
+        if (ownedTrimFile?.let { Uri.fromFile(it) } != uri) {
+            ownedTrimFile?.delete()
+            ownedTrimFile = null
+        }
         sourceUri = uri
-        outputFile = null
+        results.clearSelection()
         videoDurationMs = durationMs
         binding.cardMotionLabResult.visibility = View.GONE
         binding.btnMotionLabTrim.visibility = View.VISIBLE
@@ -619,6 +633,8 @@ class MotionLabController(
     }
 
     private fun executeTrim(inputUri: Uri, startSec: Float, durationSec: Float) {
+        if (isProcessing || sourceUri != inputUri) return
+        val generation = ++sourceGeneration
         isTrimming = true
         binding.containerMotionLabProgress.visibility = View.VISIBLE
         binding.progressMotionLab.isIndeterminate = true
@@ -626,77 +642,71 @@ class MotionLabController(
         updateControlStates()
 
         job = scope.launch(Dispatchers.IO) {
+            var ownedInput: File? = null
+            val trimmedFile = File(activity.cacheDir, "motion_clip_${UUID.randomUUID()}.mp4")
+            var handedOff = false
             try {
-                // Ensure local input file for FFmpeg fast seeking
                 val localInputFile = if (inputUri.scheme == "file") {
                     File(inputUri.path ?: "")
                 } else {
-                    val temp = File(activity.cacheDir, "motion_temp_in_${System.currentTimeMillis()}.mp4")
+                    val temp = File(activity.cacheDir, "motion_temp_in_${UUID.randomUUID()}.mp4")
+                    ownedInput = temp
                     activity.contentResolver.openInputStream(inputUri)?.use { input ->
-                        temp.outputStream().use { output -> input.copyTo(output) }
-                    }
+                        MotionLabDiskBudget.stageInput(input,temp,activity.cacheDir)
+                    } ?: error("Cannot open source video")
                     temp
                 }
-
-                if (!localInputFile.exists() || localInputFile.length() == 0L) {
-                    throw IllegalStateException("Failed to read source video for trimming")
+                check(localInputFile.isFile && localInputFile.length() > 0) { "Failed to read source video" }
+                val sourceAudioTracks=MotionLabTrackInspection.audioTrackCount(localInputFile)
+                val args=MotionLabTrimContract.arguments(localInputFile.absolutePath,
+                    trimmedFile.absolutePath,startSec,durationSec)
+                val session = MotionLabDiskBudget.monitor(check={
+                    MotionLabDiskBudget.requireHeadroom(activity.cacheDir)
+                }) { executeOwnedFfmpeg(args) }
+                check(ReturnCode.isSuccess(session.returnCode) && trimmedFile.isFile && trimmedFile.length() > 0) {
+                    "Trim failed. Please try another segment."
                 }
-
-                val trimmedFile = File(activity.cacheDir, "motion_clip_${System.currentTimeMillis()}.mp4")
-                val startStr = String.format(Locale.US, "%.3f", startSec)
-                val durStr = String.format(Locale.US, "%.3f", durationSec)
-
-                // 1. Attempt ultra-fast stream copy
-                val copyArgs = arrayOf(
-                    "-y",
-                    "-ss", startStr,
-                    "-i", localInputFile.absolutePath,
-                    "-t", durStr,
-                    "-c", "copy",
-                    "-avoid_negative_ts", "make_zero",
-                    trimmedFile.absolutePath
-                )
-                val copySession = FFmpegKit.executeWithArguments(copyArgs)
-                val copySuccess = ReturnCode.isSuccess(copySession.returnCode) && trimmedFile.exists() && trimmedFile.length() > 0
-
-                val finalSuccess = if (copySuccess) {
-                    true
-                } else {
-                    // 2. Fallback to ultrafast libx264 re-encode
-                    trimmedFile.delete()
-                    val encArgs = arrayOf(
-                        "-y",
-                        "-ss", startStr,
-                        "-i", localInputFile.absolutePath,
-                        "-t", durStr,
-                        "-c:v", "libx264",
-                        "-preset", "ultrafast",
-                        "-crf", "18",
-                        "-c:a", "copy",
-                        trimmedFile.absolutePath
-                    )
-                    val encSession = FFmpegKit.executeWithArguments(encArgs)
-                    ReturnCode.isSuccess(encSession.returnCode) && trimmedFile.exists() && trimmedFile.length() > 0
-                }
-
+                val trimmedTimeline=MotionLabTrackInspection.read(trimmedFile)
+                MotionLabTrimContract.verifyCadence(session.getAllLogsAsString(5000),
+                    trimmedTimeline.presentationUs,sourceAudioTracks,trimmedTimeline.audioTracks)
+                val retriever = android.media.MediaMetadataRetriever()
+                val clipDuration = try {
+                    retriever.setDataSource(trimmedFile.absolutePath)
+                    retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull()?.takeIf { it > 0L } ?: error("Trimmed video has no readable duration")
+                } finally { retriever.release() }
+                MotionLabTrimContract.verifyDuration(clipDuration,durationSec)
+                ensureActive()
                 withContext(Dispatchers.Main) {
+                    if (generation != sourceGeneration || sourceUri != inputUri) return@withContext
+                    // setSource() rejects an active trim job; commit the validated
+                    // result directly on the UI owner instead.
                     isTrimming = false
-                    binding.containerMotionLabProgress.visibility = View.GONE
-                    if (finalSuccess) {
-                        setSource(Uri.fromFile(trimmedFile))
-                        Toast.makeText(activity, "Clip trimmed (${String.format(Locale.US, "%.1f", durationSec)}s)", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(activity, "Trim failed. Please try another segment.", Toast.LENGTH_LONG).show()
-                    }
-                    updateControlStates()
+                    val previous = ownedTrimFile
+                    ownedTrimFile = trimmedFile
+                    applySourceInternal(Uri.fromFile(trimmedFile), clipDuration, clipDuration / 1000L,
+                        "", trimmedFile.name)
+                    handedOff = true
+                    previous?.takeIf { it != trimmedFile }?.delete()
+                    Toast.makeText(activity, "Clip trimmed (${String.format(Locale.US, "%.1f", clipDuration / 1000.0)}s)", Toast.LENGTH_SHORT).show()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "executeTrim error", e)
                 withContext(Dispatchers.Main) {
-                    isTrimming = false
-                    binding.containerMotionLabProgress.visibility = View.GONE
-                    Toast.makeText(activity, "Trim error: ${e.message}", Toast.LENGTH_LONG).show()
-                    updateControlStates()
+                    if (generation == sourceGeneration) Toast.makeText(activity, "Trim error: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                ownedInput?.delete()
+                if (!handedOff) trimmedFile.delete()
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (generation == sourceGeneration) {
+                        job = null
+                        isTrimming = false
+                        binding.containerMotionLabProgress.visibility = View.GONE
+                        updateControlStates()
+                    }
                 }
             }
         }
@@ -726,6 +736,17 @@ class MotionLabController(
     private fun runInterpolation() {
         val uri = sourceUri ?: return
         if (isProcessing) return
+        if (videoDurationMs <= 0L ||
+            videoDurationMs > MotionLabTimingContract.MAX_DURATION_MS
+        ) {
+            Toast.makeText(
+                activity,
+                "Trim to a complete clip of 60 seconds or less before interpolation",
+                Toast.LENGTH_LONG
+            ).show()
+            openTrimDialog()
+            return
+        }
         cancelRequested = false
 
         try {
@@ -746,8 +767,8 @@ class MotionLabController(
         activeJobId = jobId
 
         val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
-        val resultFile = File(exportDir, "motionlab_${System.currentTimeMillis()}.mp4")
-        outputFile = null
+        val resultFile = File(exportDir, "motionlab_$jobId.mp4")
+        results.clearSelection()
 
         attachJobCallback(jobId)
         updateControlStates()
@@ -763,42 +784,28 @@ class MotionLabController(
         )
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun saveToGallery() {
-        val out = outputFile ?: return
-        scope.launch(Dispatchers.IO) {
+        val lease=results.acquireCurrent() ?: return
+        val out=lease.file
+        scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             try {
-                val resolver = activity.contentResolver
-                val fileName = out.name
-                val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                } else {
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                }
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame")
-                        put(MediaStore.Video.Media.IS_PENDING, 1)
-                    }
-                }
-                val uri = resolver.insert(collection, values)
-                    ?: throw IllegalStateException("MediaStore insert refused")
-                resolver.openOutputStream(uri)?.use { os -> out.inputStream().use { it.copyTo(os) } }
-                    ?: throw IllegalStateException("openOutputStream returned null")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                }
+                val cc = kotlinx.coroutines.currentCoroutineContext()
+                MotionGalleryPublisher.publishVideo(activity.contentResolver,out) { cc.ensureActive() }
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Saved to Gallery (Movies/VeilFrame)", Toast.LENGTH_SHORT).show()
+                    if (!activity.isDestroyed && !activity.isFinishing && results.isCurrent(lease))
+                        Toast.makeText(activity, "Saved to Gallery (Movies/VeilFrame)", Toast.LENGTH_SHORT).show()
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Gallery save failed", e)
                 withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                    if (!activity.isDestroyed && !activity.isFinishing && results.isCurrent(lease))
+                        Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
                 }
+            } finally {
+                lease.release()
             }
         }
     }
@@ -806,12 +813,15 @@ class MotionLabController(
     fun syncWithActiveService() {
         val currentJob = VeilFrameProcessingService.activeJob
         if (currentJob != null && currentJob.type == com.veilframe.app.media.JobType.MOTION_LAB_RIFE) {
+            if (activeJobId!=null && activeJobId!=currentJob.id) return
+            if (sourceUri!=null && sourceUri!=currentJob.inputUri) return
             when (currentJob.state) {
                 com.veilframe.app.media.JobState.RUNNING -> {
-                    activeJobId = currentJob.id
                     if (sourceUri == null) {
-                        setSource(currentJob.inputUri)
+                        // Restore metadata before the busy flag would block intake.
+                        setSourceInternal(currentJob.inputUri,restoringCompleted=true)
                     }
+                    activeJobId = currentJob.id
                     binding.containerMotionLabProgress.visibility = View.VISIBLE
                     binding.cardMotionLabResult.visibility = View.GONE
                     val pct = currentJob.progressPercent
@@ -829,11 +839,12 @@ class MotionLabController(
                 com.veilframe.app.media.JobState.COMPLETED -> {
                     val outUri = currentJob.outputUri
                     val outFile = outUri?.path?.let { File(it) }
-                    if (outFile != null && outFile.exists() && outFile.length() > 0L) {
-                        outputFile = outFile
+                    if(activeJobId==currentJob.id) activeJobId=null
+                    if (outFile != null && results.admissible(outFile)) {
                         if (sourceUri == null) {
-                            setSource(currentJob.inputUri)
+                            setSourceInternal(currentJob.inputUri, restoringCompleted = true)
                         }
+                        if(!results.adopt(outFile)) return
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = outFile.length() / (1024.0 * 1024.0)
@@ -856,11 +867,16 @@ class MotionLabController(
     }
 
     private fun attachJobCallback(jobId: UUID) {
-        MotionLabForegroundService.cancelHook = { cancel() }
+        MotionLabForegroundService.cancelHook = {
+            scope.launch(Dispatchers.Main) {
+                if(activeJobId==jobId && !activity.isDestroyed && !activity.isFinishing) cancel()
+            }
+        }
         VeilFrameProcessingService.jobCallback = object : VeilFrameProcessingService.Companion.JobCallback {
             override fun onProgress(id: UUID, percent: Int, status: String) {
                 if (id == jobId) {
                     scope.launch(Dispatchers.Main) {
+                        if(activeJobId!=id || activity.isDestroyed || activity.isFinishing) return@launch
                         binding.tvMotionLabStatus.text = status
                         binding.progressMotionLab.isIndeterminate = false
                         binding.progressMotionLab.setProgressCompat(percent, true)
@@ -870,14 +886,20 @@ class MotionLabController(
 
             override fun onCompleted(id: UUID, outputPath: String) {
                 if (id == jobId) {
-                    activeJobId = null
                     val out = File(outputPath)
-                    outputFile = out
                     scope.launch(Dispatchers.Main) {
+                        if (activeJobId != id || activity.isDestroyed || activity.isFinishing) return@launch
+                        activeJobId = null
+                        if (!results.adopt(out)) {
+                            binding.containerMotionLabProgress.visibility = View.GONE
+                            binding.tvMotionLabStatus.text = "Motion output unavailable"
+                            updateControlStates()
+                            return@launch
+                        }
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = out.length() / (1024.0 * 1024.0)
-                        val targetFpsStr = if (isTarget60fps) "60 fps" else "${multiplier}x fps"
+                        val targetFpsStr = if (isTarget60fps) "60 fps (CFR)" else "${multiplier}× frames · source cadence"
                         binding.tvMotionLabResultInfo.text =
                             "Interpolation complete · $targetFpsStr · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
                         updateControlStates()
@@ -887,8 +909,9 @@ class MotionLabController(
 
             override fun onFailed(id: UUID, error: String) {
                 if (id == jobId) {
-                    activeJobId = null
                     scope.launch(Dispatchers.Main) {
+                        if(activeJobId!=id || activity.isDestroyed || activity.isFinishing) return@launch
+                        activeJobId = null
                         binding.containerMotionLabProgress.visibility = View.GONE
                         binding.tvMotionLabStatus.text = "Failed: $error"
                         updateControlStates()
@@ -900,35 +923,12 @@ class MotionLabController(
     }
 
     private fun syncRateChipsForMethod() {
-        if (isProcessing) {
-            binding.chipMotion60fps.isEnabled = false
-            binding.chipMotion2x.isEnabled = false
-            binding.chipMotion4x.isEnabled = false
-            return
-        }
-        when (method) {
-            MotionMethod.RIFE -> {
-                // RIFE only supports 60 fps
-                binding.chipMotion60fps.isEnabled = true
-                binding.chipMotion60fps.alpha = 1.0f
-                binding.chipMotion60fps.isChecked = true
-                isTarget60fps = true
-                multiplier = 2
-
-                binding.chipMotion2x.isEnabled = false
-                binding.chipMotion2x.alpha = 0.38f
-                binding.chipMotion4x.isEnabled = false
-                binding.chipMotion4x.alpha = 0.38f
-            }
-            MotionMethod.DIS, MotionMethod.FARNEBACK -> {
-                // Fallbacks support 60 fps, 2x, and 4x
-                binding.chipMotion60fps.isEnabled = true
-                binding.chipMotion60fps.alpha = 1.0f
-                binding.chipMotion2x.isEnabled = true
-                binding.chipMotion2x.alpha = 1.0f
-                binding.chipMotion4x.isEnabled = true
-                binding.chipMotion4x.alpha = 1.0f
-            }
+        // Every bundled RIFE model uses v4 arbitrary timesteps. Retain the
+        // independent rate selection across all interpolation backends.
+        val enabled=!isProcessing
+        for(chip in listOf(binding.chipMotion60fps,binding.chipMotion2x,binding.chipMotion4x)) {
+            chip.isEnabled=enabled
+            chip.alpha=if(enabled) 1f else .38f
         }
     }
 }

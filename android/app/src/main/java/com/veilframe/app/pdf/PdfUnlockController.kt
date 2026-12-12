@@ -426,6 +426,7 @@ class PdfUnlockController(
     }
 
     private fun saveUnlockedPdf() {
+        if(pendingSaveGeneration!=null) return
         val file = unlockedPdfFile
         val result = unlockedResult
         if (file == null && result == null) return

@@ -8,6 +8,8 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
+import com.veilframe.app.storage.VerifiedMediaTransfer
 
 /**
  * Manages Storage Access Framework (SAF) tree URIs, persistable permissions,
@@ -76,6 +78,47 @@ class SafDestinationManager(private val context: Context) {
             uri.lastPathSegment ?: "Custom Folder"
         }
     }
+
+    /**
+     * Publish a newly created document and verify its bytes by reopening it.
+     * Never overwrite a pre-existing document; only the returned created URI
+     * belongs to the caller's batch. Providers need not implement atomic writes.
+     */
+    fun copyVerifiedFileToDocumentTree(
+        file: File, treeUri: Uri, mimeType: String, checkpoint: () -> Unit
+    ): Uri {
+        val expectedLength = file.length()
+        require(file.isFile && expectedLength > 0L) { "Invalid encoded output" }
+        checkpoint()
+        val admitted=VerifiedMediaTransfer.snapshot(expectedLength,{ file.inputStream() },checkpoint)
+        val tree = DocumentFile.fromTreeUri(context, treeUri) ?: throw IOException("Destination unavailable")
+        val created = tree.createFile(mimeType, file.name) ?: throw IOException("Destination refused output")
+        try {
+            VerifiedMediaTransfer.copyAndVerify(expectedLength,admitted,{ file.inputStream() },
+                { context.contentResolver.openOutputStream(created.uri,"wt") },
+                { context.contentResolver.openInputStream(created.uri) },checkpoint)
+            checkpoint()
+            return created.uri
+        } catch (failure: Throwable) {
+            if (!deleteCreatedDocument(created.uri)) {
+                Log.e(TAG, "Provider refused cleanup of an incomplete newly created document")
+                if (failure is kotlinx.coroutines.CancellationException) {
+                    failure.addSuppressed(IOException("Destination cleanup failed; a partial file may remain"))
+                } else {
+                    throw IOException("Destination transfer failed and cleanup was refused; a partial file may remain", failure)
+                }
+            }
+            throw failure
+        }
+    }
+
+    /** Only use with URIs returned from this batch's createFile calls. */
+    fun deleteCreatedDocument(uri: Uri): Boolean =
+        try { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+        catch (failure: Exception) {
+            Log.w(TAG, "Provider refused deletion of a newly created document", failure)
+            false
+        }
 
     fun copyFileToDocumentTree(file: File, treeUri: Uri, mimeType: String): Uri? {
         val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return null

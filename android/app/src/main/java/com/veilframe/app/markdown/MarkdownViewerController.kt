@@ -28,6 +28,8 @@ import com.veilframe.app.databinding.DialogMarkdownTocBinding
 import com.veilframe.app.databinding.LayoutMarkdownViewerBinding
 import com.veilframe.app.storage.SafStorageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -63,6 +65,40 @@ class MarkdownViewerController(
     }
 
     private val state = MarkdownViewerState()
+    private val documentEpoch = MarkdownDocumentEpoch()
+    val saveGeneration: Long get() = documentEpoch.current
+    private var documentReady = false
+    private var directSaveActive = false
+    private var pendingSaveAsGeneration: Long?=null
+
+    private fun saving(): Boolean=directSaveActive || pendingSaveAsGeneration!=null
+
+    fun beginSaveAs(generation: Long,content: String): Boolean {
+        if(saving() || !isCurrentSave(generation,content)) return false
+        pendingSaveAsGeneration=generation
+        return true
+    }
+
+    fun finishSaveAs(generation: Long) {
+        if(pendingSaveAsGeneration==generation) pendingSaveAsGeneration=null
+    }
+
+    private fun beginDocument(ready: Boolean): Long {
+        documentReady=ready
+        // Programmatic editor updates cannot dirty the new document.
+        state.isEditMode=false
+        if(!ready) {
+            state.rawMarkdown=""
+            binding.etMarkdownSource.setText("")
+        }
+        return documentEpoch.advance()
+    }
+
+    private fun visibleContent(): String =
+        if(state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
+
+    private fun isCurrentSave(generation: Long, content: String): Boolean =
+        documentReady && documentEpoch.matches(generation) && visibleContent()==content
     val currentDocumentUri: Uri? get() = state.documentUri
     val currentDocumentFile: File? get() = state.documentFile
     private val resourceResolver = MarkdownResourceResolver(activity)
@@ -317,6 +353,10 @@ class MarkdownViewerController(
     }
 
     fun switchToWriteMode() {
+        if(!documentReady) {
+            Toast.makeText(activity,"Open a readable document first",Toast.LENGTH_SHORT).show()
+            return
+        }
         state.isEditMode = true
         binding.wvMarkdown.visibility = View.GONE
         binding.layoutMarkdownEditor.visibility = View.VISIBLE
@@ -329,6 +369,7 @@ class MarkdownViewerController(
     }
 
     fun createNewDocument() {
+        beginDocument(true)
         state.documentUri = null
         state.documentFile = null
         state.documentTitle = "Untitled.md"
@@ -341,50 +382,56 @@ class MarkdownViewerController(
         Toast.makeText(activity, "New Markdown document created", Toast.LENGTH_SHORT).show()
     }
 
-    fun saveCurrentDocument() {
-        val content = if (state.isEditMode) {
-            val edited = binding.etMarkdownSource.text.toString()
-            state.rawMarkdown = edited
-            edited
-        } else {
-            state.rawMarkdown
+    fun saveCurrentDocument(onSaved: ()->Unit = {}) {
+        if(!documentReady || saving()) {
+            Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
+            return
         }
-
-        // 1. Direct local file save
-        val localFile = state.documentFile
-        if (localFile != null && localFile.canWrite()) {
-            try {
-                localFile.writeText(content, Charsets.UTF_8)
-                state.isModified = false
-                Toast.makeText(activity, "Saved ${localFile.name}", Toast.LENGTH_SHORT).show()
-                return
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed writing to local file: ${e.message}", e)
-            }
+        val content=visibleContent()
+        val generation=saveGeneration
+        val local=state.documentFile?.takeIf { it.canWrite() }
+        val uri=state.documentUri?.takeIf { it.scheme=="content" }
+        if(local==null && uri==null) {
+            // Save As adopts the destination only after successful verification.
+            // Stay in the viewer until the user can see the result.
+            saveAsDocument()
+            return
         }
-
-        // 2. SAF Content URI in-place overwrite
-        val uri = state.documentUri
-        if (uri != null && uri.scheme == "content") {
+        directSaveActive=true
+        activity.lifecycleScope.launch {
             try {
-                activity.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
-                    out.flush()
+                val saved=withContext(Dispatchers.IO) {
+                    val bytes=content.toByteArray(Charsets.UTF_8)
+                    if(local!=null) {
+                        val cc=kotlinx.coroutines.currentCoroutineContext()
+                        MarkdownAtomicSave.write(local,bytes) { cc.ensureActive() }
+                        true
+                    } else SafStorageManager(activity).copyBytesToUriVerified(bytes,requireNotNull(uri),allowEmpty=true)
                 }
-                state.isModified = false
-                Toast.makeText(activity, "Saved document", Toast.LENGTH_SHORT).show()
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "In-place URI write not permitted or failed: ${e.message}")
-            }
+                if(!saved) {
+                    Toast.makeText(activity,"Save could not be verified; use Save As to a new destination",Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                if(isCurrentSave(generation,content)) {
+                    state.rawMarkdown=content
+                    state.isModified=false
+                    Toast.makeText(activity,"Saved document",Toast.LENGTH_SHORT).show()
+                    onSaved()
+                } else Toast.makeText(activity,"Earlier document version saved; current edits retained",Toast.LENGTH_LONG).show()
+            } catch(cancelled: CancellationException) {
+                throw cancelled
+            } catch(e: Exception) {
+                Log.w(TAG,"Document save failed",e)
+                Toast.makeText(activity,"Save failed; current edits retained",Toast.LENGTH_LONG).show()
+            } finally { directSaveActive=false }
         }
-
-        // 3. Fallback to Save As
-        Toast.makeText(activity, "Please select destination to save file", Toast.LENGTH_SHORT).show()
-        saveAsDocument()
     }
 
     fun saveAsDocument() {
+        if(!documentReady || saving()) {
+            Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
+            return
+        }
         val content = if (state.isEditMode) {
             val edited = binding.etMarkdownSource.text.toString()
             state.rawMarkdown = edited
@@ -401,7 +448,13 @@ class MarkdownViewerController(
         onSaveAsMarkdownRequest(suggestedName, content)
     }
 
-    fun onDocumentSavedAs(newUri: Uri, newName: String) {
+    fun onDocumentSavedAs(newUri: Uri, newName: String, generation: Long, content: String) {
+        if(!isCurrentSave(generation,content)) {
+            Toast.makeText(activity,"Earlier document version saved; current edits retained",Toast.LENGTH_LONG).show()
+            return
+        }
+        documentEpoch.advance()
+        state.rawMarkdown=content
         state.documentUri = newUri
         state.documentFile = null
         state.documentTitle = newName
@@ -424,8 +477,7 @@ class MarkdownViewerController(
                 .setTitle("Unsaved changes")
                 .setMessage("You have unsaved changes in '${state.documentTitle}'. Do you want to save before leaving?")
                 .setPositiveButton("Save") { _, _ ->
-                    saveCurrentDocument()
-                    onNavigateBack()
+                    saveCurrentDocument { onNavigateBack() }
                 }
                 .setNegativeButton("Discard") { _, _ ->
                     state.isModified = false
@@ -458,6 +510,7 @@ class MarkdownViewerController(
     }
 
     fun openDocument(uri: Uri, title: String? = null) {
+        val generation=beginDocument(false)
         val resolvedTitle = title ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.md"
         Log.d(TAG, "[MARKDOWN] Document loaded: $resolvedTitle")
         state.documentUri = uri
@@ -472,14 +525,24 @@ class MarkdownViewerController(
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
                 activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
+                    val cc=kotlinx.coroutines.currentCoroutineContext()
+                    MarkdownTextInput.read(stream) { cc.ensureActive() }
+                } ?: throw java.io.IOException("Provider returned no input stream")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to read document from URI: ${e.message}", e)
-                "# Error Opening Document\n\nCould not read file: `${e.message}`"
+                null
             }
 
             withContext(Dispatchers.Main) {
+                if(!documentEpoch.matches(generation)) return@withContext
+                if(content==null) {
+                    binding.progressMarkdownLoading.visibility=View.GONE
+                    binding.layoutMarkdownError.visibility=View.VISIBLE
+                    return@withContext
+                }
+                documentReady=true
                 state.rawMarkdown = content
                 binding.etMarkdownSource.setText(content)
                 binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
@@ -490,6 +553,7 @@ class MarkdownViewerController(
     }
 
     fun openDocument(file: File) {
+        val generation=beginDocument(false)
         Log.d(TAG, "[MARKDOWN] Document loaded: ${file.name}")
         state.documentFile = file
         state.documentUri = Uri.fromFile(file)
@@ -502,13 +566,23 @@ class MarkdownViewerController(
 
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
-                file.readText(Charsets.UTF_8)
+                val cc=kotlinx.coroutines.currentCoroutineContext()
+                file.inputStream().use { MarkdownTextInput.read(it) { cc.ensureActive() } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to read document from File: ${e.message}", e)
-                "# Error Opening Document\n\nCould not read `${file.name}`: ${e.message}"
+                null
             }
 
             withContext(Dispatchers.Main) {
+                if(!documentEpoch.matches(generation)) return@withContext
+                if(content==null) {
+                    binding.progressMarkdownLoading.visibility=View.GONE
+                    binding.layoutMarkdownError.visibility=View.VISIBLE
+                    return@withContext
+                }
+                documentReady=true
                 state.rawMarkdown = content
                 binding.etMarkdownSource.setText(content)
                 binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
@@ -519,6 +593,7 @@ class MarkdownViewerController(
     }
 
     fun openMarkdownContent(content: String, title: String, baseUri: Uri? = null) {
+        beginDocument(true)
         Log.d(TAG, "[MARKDOWN] Document loaded: $title")
         state.documentFile = null
         state.documentUri = baseUri
@@ -613,12 +688,26 @@ class MarkdownViewerController(
     }
 
     override fun reload() {
-        loadMarkdown(state.rawMarkdown, state.documentUri, getDocumentKey())
+        if(documentReady) {
+            loadMarkdown(state.rawMarkdown,state.documentUri,getDocumentKey())
+        } else {
+            val file=state.documentFile
+            val uri=state.documentUri
+            when {
+                file!=null -> openDocument(file)
+                uri!=null -> openDocument(uri,state.documentTitle)
+                else -> Toast.makeText(activity,"No document to reopen",Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun clear() {
+        beginDocument(false)
         stopWatchdog()
         state.lifecycleState = ViewerLifecycleState.IDLE
+        state.documentUri=null
+        state.documentFile=null
+        state.isModified=false
         state.rawMarkdown = ""
         state.tableOfContents = emptyList()
         binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.render('', '') : null;", null)

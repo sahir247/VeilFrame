@@ -1,0 +1,85 @@
+package com.veilframe.app.pdf.operations
+
+import org.junit.Assert.*
+import org.junit.Test
+import javax.xml.parsers.DocumentBuilderFactory
+
+class PptxStrokeStyleTest {
+    private fun line(attrs: String,body: String)=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+        .newDocumentBuilder().parse("""<a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" $attrs>$body</a:ln>""".byteInputStream()).documentElement
+
+    @Test fun explicitWidthCapJoinAndCustomDashes() {
+        val spec=PptxStrokeStyle.parse(line("""w="25400" cap="rnd" """,
+            """<a:bevel/><a:custDash><a:ds d="200000" sp="50%"/></a:custDash>"""),2f,1f)
+        assertEquals(4f,spec.width,0.001f)
+        assertEquals("rnd",spec.cap)
+        assertEquals("bevel",spec.join)
+        assertEquals(listOf(8f,2f),spec.dash)
+    }
+
+    @Test fun presetSolidAndDashedUseActualWidth() {
+        val dashed=PptxStrokeStyle.parse(line("""w="12700" ""","""<a:prstDash val="dash"/>"""),2f,1f)
+        assertEquals(listOf(6f,8f),dashed.dash)
+        assertTrue(PptxStrokeStyle.parse(line("","""<a:prstDash val="solid"/>"""),2f,1f).dash.isEmpty())
+    }
+
+    @Test fun officeJoinDefaultsAndSameKindInheritanceArePreserved() {
+        val empty=line("","")
+        val implicit=PptxStrokeStyle.parse(empty,1f,1f)
+        assertEquals("round",implicit.join)
+        assertEquals("round",PptxStrokeStyle.Spec(1f).join)
+        val miter=line("","""<a:miter/>""")
+        val explicit=PptxStrokeStyle.parse(miter,1f,1f)
+        assertEquals("miter",explicit.join)
+        assertEquals(8f,explicit.miter,0f)
+        val base=line("","""<a:miter lim="600000"/>""")
+        assertEquals(6f,PptxStrokeStyle.parse(miter,1f,1f,inherited=base).miter,0f)
+        assertEquals(6f,PptxStrokeStyle.parse(empty,1f,1f,inherited=base).miter,0f)
+        assertEquals(3f,PptxStrokeStyle.parse(line("","""<a:miter lim="300%"/>"""),1f,1f,inherited=base).miter,0f)
+        assertEquals(8f,PptxStrokeStyle.parse(miter,1f,1f,inherited=line("","""<a:bevel/>""")).miter,0f)
+        assertEquals("bevel",PptxStrokeStyle.parse(line("","""<a:bevel/>"""),1f,1f,inherited=base).join)
+        assertTrue(runCatching { PptxStrokeStyle.parse(line("","""<a:miter lim="50000"/>"""),1f,1f) }.isFailure)
+    }
+
+    @Test fun thinDashesUseActualWidthRatherThanOnePixelFloor() {
+        val custom=line("""w="6350" ""","""<a:custDash><a:ds d="200000" sp="100000"/></a:custDash>""")
+        val spec=PptxStrokeStyle.parse(custom,1f,1f)
+        assertEquals(0.5f,spec.width,0f)
+        assertEquals(listOf(1f,0.5f),spec.dash)
+        val preset=PptxStrokeStyle.parse(line("""w="6350" ""","""<a:prstDash val="dash"/>"""),1f,1f)
+        assertEquals(listOf(1.5f,2f),preset.dash)
+        val zero=PptxStrokeStyle.parse(line("""w="0" ""","""<a:prstDash val="dash"/>"""),1f,1f)
+        assertTrue(zero.dash.isEmpty())
+    }
+
+    @Test fun centeredClosedCompoundCapsAreAdmittedAndContinuousSeamsHaveNoCaps() {
+        val spec=PptxStrokeStyle.parse(line("""w="152400" cmpd="dbl" cap="rnd" """,
+            """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
+        assertEquals("rnd",spec.cap)
+        assertEquals("dbl",spec.compound)
+        assertEquals(listOf(PptxClosedOutline.Cap(20f,false,20f),PptxClosedOutline.Cap(40f,true,10f)),
+            PptxClosedOutline.dashCaps(50f,listOf(20f,20f)))
+        assertEquals(listOf(PptxClosedOutline.Cap(0f,true,20f),PptxClosedOutline.Cap(20f,false,20f)),
+            PptxClosedOutline.dashCaps(40f,listOf(20f,20f)))
+        assertTrue(PptxClosedOutline.dashCaps(10f,listOf(20f,20f)).isEmpty())
+        val asym=PptxStrokeStyle.parse(line("""cmpd="thickThin" cap="rnd" algn="in" """,
+            """<a:prstDash val="dash"/>"""),1f,1f,closedOutline=true)
+        assertEquals("thickThin",asym.compound)
+        assertEquals("in",asym.alignment)
+    }
+
+    @Test fun connectorUsesSharedNamedColorAndTransforms() {
+        val root=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }.newDocumentBuilder().parse(
+            """<p:cxnSp xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:spPr><a:prstGeom prst="line"/><a:ln w="12700"><a:solidFill><a:prstClr val="red"><a:hueOff val="7200000"/><a:alpha val="50000"/></a:prstClr></a:solidFill></a:ln></p:spPr></p:cxnSp>""".byteInputStream()).documentElement
+        val result=PptxConnectorRenderer.resolve(root,1f,1f,{null},{null})!!
+        assertEquals(0x8000ff00.toInt(),result.color)
+        assertEquals(1f,result.spec.width,0.001f)
+    }
+
+    @Test fun refusesInvalidOrUnsupportedOutlines() {
+        for(n in listOf(line("""w="-1" """,""),line("""cmpd="dbl" """,""),
+            line("","""<a:custDash><a:ds d="0" sp="100000"/></a:custDash>"""),
+            line("","""<a:headEnd type="triangle"/>""")))
+            assertTrue(runCatching { PptxStrokeStyle.parse(n,1f,1f) }.isFailure)
+    }
+}

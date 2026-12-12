@@ -266,21 +266,21 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="60 fps" />
+                        android:text="60 fps (CFR)" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotion2x"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="2× frames" />
+                        android:text="2× cadence" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotion4x"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="4× frames" />
+                        android:text="4× cadence" />
                 </com.google.android.material.chip.ChipGroup>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

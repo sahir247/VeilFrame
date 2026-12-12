@@ -36,6 +36,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // CI uses Google's official Maven Central mirror for the entire Central
+        // graph, including parent POMs and imported BOMs. A per-module allowlist
+        // split that graph and repeatedly triggered canonical Central HTTP 429.
+        // Google Android artifacts still resolve first; local resolution is unchanged.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
     }
 }

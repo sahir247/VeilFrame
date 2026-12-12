@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
-import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -16,7 +15,6 @@ import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.qr.WeChatQrEngine
 import org.opencv.android.Utils
 import org.opencv.core.Mat
-import java.util.concurrent.TimeUnit
 
 /**
  * Unified offline PII detector leveraging all bundled Vision & Neural subsystems:
@@ -57,15 +55,17 @@ object PiiMultiModalDetector {
         if (includeNcnn) {
             if (ncnnEngine != null) {
                 runCatching {
-                    val ncnnDets = ncnnEngine.detect(
+                    val result = ncnnEngine.detectWithStatus(
                         bitmap = bitmap,
                         targetWidth = srcW,
                         targetHeight = srcH,
                         confThreshold = confThreshold,
                         iouThreshold = iouThreshold
                     )
-                    candidates += ncnnDets
-                    successfulEngines += "NCNN_VISION"
+                    candidates += result.detections
+                    successfulEngines += result.successfulEngines
+                    failedEngines.putAll(result.failedEngines)
+                    if (result.failedEngines.isEmpty()) successfulEngines += "NCNN_VISION"
                 }.onFailure {
                     Log.w(TAG, "NCNN PII pass failed: ${it.message}")
                     failedEngines["NCNN_VISION"] = it.message ?: "Inference failure"
@@ -189,7 +189,11 @@ object PiiMultiModalDetector {
                 .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
                 .build()
             scanner = BarcodeScanning.getClient(options)
-            val barcodes = Tasks.await(scanner.process(InputImage.fromBitmap(bitmap, 0)), 3500L, TimeUnit.MILLISECONDS)
+            val client=requireNotNull(scanner)
+            scanner=null // task owner closes the client, including on timeout
+            val barcodes = PiiTaskBitmapOwner.await(bitmap,3500L,{ client.close() }) { owned ->
+                client.process(InputImage.fromBitmap(owned,0))
+            }
             for (bc in barcodes) {
                 val box: Rect = bc.boundingBox ?: continue
                 if (box.right > box.left && box.bottom > box.top) {
@@ -220,7 +224,11 @@ object PiiMultiModalDetector {
         var recognizer: com.google.mlkit.vision.text.TextRecognizer? = null
         try {
             recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-            val result = Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), 4000L, TimeUnit.MILLISECONDS)
+            val client=requireNotNull(recognizer)
+            recognizer=null
+            val result = PiiTaskBitmapOwner.await(bitmap,4000L,{ client.close() }) { owned ->
+                client.process(InputImage.fromBitmap(owned,0))
+            }
             for (block in result.textBlocks) {
                 for (line in block.lines) {
                     val lineLabel = PiiTextClassifier.classifySensitiveText(line.text)
