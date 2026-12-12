@@ -1345,6 +1345,22 @@ class OfficeConverter {
                 val zero = if (horizontal) left + normalizedFraction(0.0)*width else bottom + (primary?.zero() ?: normalizedFraction(0.0))*height
                 stroke(0xB0B0B0); stream.setLineWidth(0.5f)
                 if (horizontal) line(zero,bottom,zero,bottom+height) else line(left,zero,left+width,zero)
+                fun minorAxis(axis: SharedChartValueAxes.Scale?,far: Boolean) {
+                    if(axis==null) return
+                    val spec=axis.axis
+                    for(f in axis.minorTicks()) {
+                        val y=bottom+f*height
+                        if(spec.minorGridlines) { stroke(0xECEFF1);line(left,y,left+width,y) }
+                        val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
+                        val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
+                        if(inside+outside>0f) {
+                            stroke(0x555555)
+                            if(far) line(left+width-inside,y,left+width+outside,y)
+                            else line(left-outside,y,left+inside,y)
+                        }
+                    }
+                }
+                minorAxis(primary,false);minorAxis(secondary,true)
                 for (f in primary?.ticks() ?: (0..4).map { it/4f }) {
                     val normalized = min + (high - min)*f
                     val v = normalized * maxAbs
@@ -1465,6 +1481,29 @@ class OfficeConverter {
                     (chart.sourceAnchor?.let { " / cells $it" } ?: ""),30f,529f)
                 val left = 98f; val bottom = 272f; val width = 672f; val height = 234f
                 stream.setStrokingColor(210,210,210); stream.setLineWidth(0.6f)
+                fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean) {
+                    if(spec==null) return
+                    fun line(x1: Float,y1: Float,x2: Float,y2: Float) {
+                        stream.moveTo(x1,y1);stream.lineTo(x2,y2);stream.stroke()
+                    }
+                    for(f in ticks) {
+                        val x=left+f*width;val y=bottom+f*height
+                        if(spec.minorGridlines) {
+                            stream.setStrokingColor(236,239,241)
+                            if(horizontalAxis) line(x,bottom,x,bottom+height) else line(left,y,left+width,y)
+                        }
+                        val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
+                        val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
+                        if(inside+outside>0f) {
+                            stream.setStrokingColor(85,85,85)
+                            if(horizontalAxis) line(x,bottom-outside,x,bottom+inside)
+                            else line(left-outside,y,left+inside,y)
+                        }
+                    }
+                }
+                minorAxis(chart.scatterAxes?.x,xAxis.minorTicks(),true)
+                minorAxis(chart.scatterAxes?.y,yAxis.minorTicks(),false)
+                stream.setStrokingColor(210,210,210)
                 for (f in xAxis.ticks()) {
                     val x=left+f*width
                     stream.moveTo(x,bottom);stream.lineTo(x,bottom+height);stream.stroke()

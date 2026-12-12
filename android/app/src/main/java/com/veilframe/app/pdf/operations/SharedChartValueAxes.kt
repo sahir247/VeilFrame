@@ -21,6 +21,7 @@ internal object SharedChartValueAxes {
             // Validate the exact saved tick grid even if a caller only uses
             // this scale to position marks.
             if(axis.majorUnit!=null) ticks()
+            if(axis.minorUnit!=null || axis.minorGridlines || axis.minorTickMark!="none") minorTicks()
         }
         fun ticks(): List<Float> = savedTicks()?.map { it.first } ?: (0..4).map { it/4f }
 
@@ -46,6 +47,34 @@ internal object SharedChartValueAxes {
             }.sortedBy { it.first }.also { ticks ->
                 require(ticks.map { it.first }.distinct().size==ticks.size) { "Collapsed saved chart tick positions" }
             }
+        }
+        /** Exact linear minor grid; exclude major marks before Float projection. */
+        fun minorTicks(): List<Float> {
+            require(axis.minorTickMark in setOf("none","in","out","cross"))
+            val minor=axis.minorUnit ?: run {
+                require(!axis.minorGridlines && axis.minorTickMark=="none")
+                return emptyList()
+            }
+            val major=requireNotNull(axis.majorUnit)
+            require(axis.logBase==null && minor.isFinite() && minor>0.0 && minor<major)
+            val min=java.math.BigDecimal.valueOf(requireNotNull(axis.minimum))
+            val max=java.math.BigDecimal.valueOf(requireNotNull(axis.maximum))
+            val range=max.subtract(min)
+            val step=java.math.BigDecimal.valueOf(minor)
+            val majorStep=java.math.BigDecimal.valueOf(major)
+            val count=range.divideToIntegralValue(step)
+            require(count<=java.math.BigDecimal(80)) { "Minor chart tick count exceeds budget" }
+            val majors=ticks().toSet()
+            return (1..count.intValueExact()).mapNotNull { i ->
+                val delta=step.multiply(java.math.BigDecimal(i))
+                if(delta>=range || delta.remainder(majorStep).signum()==0) null
+                else {
+                    val ratio=delta.divide(range,java.math.MathContext.DECIMAL128).toFloat()
+                    (if(axis.reversed) 1f-ratio else ratio).also {
+                        require(it>0f && it<1f && it !in majors) { "Collapsed minor chart tick position" }
+                    }
+                }
+            }.sorted().also { require(it.distinct().size==it.size) }
         }
         fun fraction(value: Double): Float {
             val coordinate=if(axis.logBase!=null) {

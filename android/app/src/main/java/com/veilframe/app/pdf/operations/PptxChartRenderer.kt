@@ -222,6 +222,30 @@ internal object PptxChartRenderer {
             val xy=if(scatter) XlsxScatterGeometry.build(chart) else null
             val xAxis=xy?.first
             val yAxis=xy?.second
+            fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,atFarEdge: Boolean=false) {
+                if(spec==null) return
+                for(ratio in ticks) {
+                    val x=left+ratio*pw;val y=bottom-ratio*ph
+                    if(spec.minorGridlines) {
+                        if(horizontalAxis) line(x,top,x,bottom,0xffeceff1.toInt())
+                        else line(left,y,right,y,0xffeceff1.toInt())
+                    }
+                    val inside=if(spec.minorTickMark in setOf("in","cross")) 3f else 0f
+                    val outside=if(spec.minorTickMark in setOf("out","cross")) 3f else 0f
+                    if(inside+outside>0f) {
+                        if(horizontalAxis) line(x,bottom-inside,x,bottom+outside,Color.DKGRAY)
+                        else if(atFarEdge) line(right-inside,y,right+outside,y,Color.DKGRAY)
+                        else line(left-outside,y,left+inside,y,Color.DKGRAY)
+                    }
+                }
+            }
+            if(scatter) {
+                minorAxis(chart.scatterAxes?.x,xAxis?.minorTicks().orEmpty(),true)
+                minorAxis(chart.scatterAxes?.y,yAxis?.minorTicks().orEmpty(),false)
+            } else {
+                minorAxis(primary?.axis,primary?.minorTicks().orEmpty(),horizontal)
+                minorAxis(secondary?.axis,secondary?.minorTicks().orEmpty(),false,true)
+            }
             if(!scatter) {
                 val primaryTicks=primary?.ticks() ?: (0..4).map { it/4f }
                 for(ratio in primaryTicks) {

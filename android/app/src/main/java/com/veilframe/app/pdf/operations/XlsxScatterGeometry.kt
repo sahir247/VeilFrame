@@ -13,6 +13,7 @@ internal object XlsxScatterGeometry {
             return raw.toFloat().coerceIn(0f,1f)
         }
         fun ticks(): List<Float> = explicit?.ticks() ?: (0..4).map { it/4f }
+        fun minorTicks(): List<Float> = explicit?.minorTicks().orEmpty()
         fun label(position: Float): String {
             explicit?.let { return it.tick(position) }
             val normalized = minimum + span*position

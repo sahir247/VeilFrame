@@ -428,6 +428,20 @@ class PptxChartCacheTest {
             assertTrue(runCatching { parse(bad) }.isFailure)
     }
 
+    @Test fun minorGridAndTickMarksUseExactSavedLinearSpacing() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,majorUnit=3.0,
+            minorUnit=1.0,minorGridlines=true,minorTickMark="cross")
+        val scale=SharedChartValueAxes.Scale(axis,10.0,0.0,1.0)
+        assertEquals(listOf(.1f,.2f,.4f,.5f,.7f,.8f),scale.minorTicks())
+        val reverse=SharedChartValueAxes.Scale(axis.copy(reversed=true),10.0,0.0,1.0)
+        assertEquals(6,reverse.minorTicks().size)
+        for((a,b) in reverse.minorTicks().zip(listOf(.2f,.3f,.5f,.6f,.8f,.9f)))
+            assertEquals(a,b,.00001f)
+        for(bad in listOf(axis.copy(minorUnit=.001),axis.copy(minorUnit=3.0),
+            axis.copy(minorUnit=null),axis.copy(minorTickMark="bad")))
+            assertThrows(IllegalArgumentException::class.java) { SharedChartValueAxes.Scale(bad,10.0,0.0,1.0) }
+    }
+
     @Test fun explicitMajorUnitsPreserveNonDivisibleAndReversedTickGrids() {
         val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,numberFormat="0",majorUnit=3.0)
         val chart=XlsxCachedChart("Ticks","line",listOf("A","B"),listOf(

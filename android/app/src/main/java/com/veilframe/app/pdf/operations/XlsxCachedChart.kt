@@ -25,7 +25,8 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     /** Saved value-axis identity and linear scaling, shared by both renderers. */
     data class ValueAxis(val id: String,val position: String,val minimum: Double?=null,
         val maximum: Double?=null,val reversed: Boolean=false,val numberFormat: String?=null,val logBase: Double?=null,
-        val majorUnit: Double?=null,val displayUnit: Double?=null)
+        val majorUnit: Double?=null,val displayUnit: Double?=null,
+        val minorUnit: Double?=null,val minorGridlines: Boolean=false,val minorTickMark: String="none")
 
     /** Numeric XY axes are distinct from categorical value-axis assignments. */
     data class ScatterAxes(val x: ValueAxis,val y: ValueAxis)

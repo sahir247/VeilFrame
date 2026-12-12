@@ -118,6 +118,32 @@ internal object XlsxAnchoredChartRenderer {
                     stream.newLineAtOffset(x,baseline);stream.showText(value);stream.endText()
                 }
             }
+            fun minorAxis(spec: XlsxCachedChart.ValueAxis?,ticks: List<Float>,horizontalAxis: Boolean,far: Boolean=false) {
+                if(spec==null) return
+                for(ratio in ticks) {
+                    val x=x0+ratio*w;val y=y0+ratio*h
+                    if(spec.minorGridlines) {
+                        stroke(0xECEFF1);stream.setLineWidth(0.25f)
+                        if(horizontalAxis) line(x,y0,x,y0+h) else line(x0,y,x0+w,y)
+                    }
+                    val inside=if(spec.minorTickMark in setOf("in","cross")) 2f else 0f
+                    val outside=if(spec.minorTickMark in setOf("out","cross")) 2f else 0f
+                    if(inside+outside>0f) {
+                        stroke(0x555555);stream.setLineWidth(0.35f)
+                        if(horizontalAxis) line(x,y0-outside,x,y0+inside)
+                        else if(far) line(x0+w-inside,y,x0+w+outside,y)
+                        else line(x0-outside,y,x0+inside,y)
+                    }
+                }
+            }
+            if(xy!=null) {
+                minorAxis(chart.scatterAxes?.x,xy.first.minorTicks(),true)
+                minorAxis(chart.scatterAxes?.y,xy.second.minorTicks(),false)
+            } else {
+                minorAxis(primary?.axis,primary?.minorTicks().orEmpty(),false)
+                minorAxis(secondary?.axis,secondary?.minorTicks().orEmpty(),false,true)
+            }
+            stroke(0xD8DDE2);stream.setLineWidth(0.35f)
             val primaryTicks=primary?.ticks() ?: xy?.second?.ticks() ?: (0..4).map { it/4f }
             for(ratio in primaryTicks) {
                 val y=y0+ratio*h

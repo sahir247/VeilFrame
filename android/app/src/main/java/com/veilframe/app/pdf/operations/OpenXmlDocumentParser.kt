@@ -943,7 +943,23 @@ object OpenXmlDocumentParser {
                 if(!value.isFinite() || value<=0.0 || log!=null) return null
                 value
             }
-            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major,display)
+            val minorNodes=v.childElements("minorUnit")
+            val grids=v.childElements("minorGridlines")
+            val marks=v.childElements("minorTickMark")
+            if(listOf(minorNodes,grids,marks).any { it.size>1 }) return null
+            val minor=minorNodes.singleOrNull()?.getAttribute("val")?.toDoubleOrNull()
+            val mark=marks.singleOrNull()?.getAttribute("val") ?: "none"
+            if(mark !in setOf("none","in","out","cross")) return null
+            // Default gridline ink only. Explicit styling has independent
+            // DrawingML effects and is not silently replaced by this subset.
+            if(grids.any { g -> (0 until g.childNodes.length).any {
+                g.childNodes.item(it) is Element
+            } }) return null
+            if(minorNodes.isNotEmpty() && (minor==null || !minor.isFinite() || minor<=0.0)) return null
+            if((minor!=null || grids.isNotEmpty() || mark!="none") &&
+                (minor==null || major==null || min==null || max==null || log!=null)) return null
+            return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major,display,
+                minor,grids.isNotEmpty(),mark)
         }
         if(combo) {
             val different=ids(seriesTypes[0]).toSet()!=ids(seriesTypes[1]).toSet()
@@ -979,7 +995,9 @@ object OpenXmlDocumentParser {
                 val scaling=v.childElements("scaling").singleOrNull()
                 listOf("logBase","min","max").any { scaling?.childElements(it)?.isNotEmpty()==true } ||
                     scaling?.childElements("orientation")?.singleOrNull()?.getAttribute("val")=="maxMin" ||
-                    v.childElements("majorUnit").isNotEmpty() || v.childElements("dispUnits").isNotEmpty()
+                    v.childElements("majorUnit").isNotEmpty() || v.childElements("dispUnits").isNotEmpty() ||
+                    v.childElements("minorUnit").isNotEmpty() || v.childElements("minorGridlines").isNotEmpty() ||
+                    v.childElements("minorTickMark").any { it.getAttribute("val")!="none" }
             }
             if(explicit.isNotEmpty()) {
                 if(kind !in setOf("line","column","combo") || grouping in setOf("stacked","percentStacked") ||
