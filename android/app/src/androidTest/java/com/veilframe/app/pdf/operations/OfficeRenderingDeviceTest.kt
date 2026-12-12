@@ -1131,6 +1131,41 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualJustifiedWordsRetainLogicalTextAndFillSoftWrappedLines() {
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            for((fontName,word) in listOf("NotoSansDevanagari-Regular" to "हिन्दी",
+                "NotoSansBengali-Regular" to "বাংলা","NotoSansArabic-Regular" to "العربية")) {
+                val font=context.assets.open("fonts/ocr/"+fontName+".ttf").use {
+                    com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+                }
+                val style=PdfRichFreeText.Style(font,16f,listOf(0f),3)
+                val source=List(8) { word }.joinToString(" ")
+                val lines=PdfContextualFreeText.prepare(listOf(
+                    PdfRichFreeText.Line(listOf(PdfRichFreeText.Run(source,style)),3,style)),
+                    style,120f,300f)
+                assertTrue("Expected wrapping: "+fontName,lines.size>1)
+                assertEquals(source,lines.flatMap { it.runs }.joinToString("") { it.text })
+                assertTrue("Missing justified width: "+fontName,lines.dropLast(1).any { it.width>=116f })
+                assertTrue(lines.all { it.width<=120f })
+                val appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                    resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                    bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(130f,310f)
+                }
+                com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(appearance,true).use { cs ->
+                    var top=305f
+                    for(line in lines) {
+                        line.draw(doc,cs,5f,top)
+                        top-=line.advanceHeight
+                    }
+                }
+                assertTrue(appearance.resources.xObjectNames.iterator().hasNext())
+            }
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualFreeTextRejectsUnboundedSourceBeforeOpeningFonts() {
         PDFBoxResourceLoader.init(context)
         val style=PdfRichFreeText.Style(com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA,

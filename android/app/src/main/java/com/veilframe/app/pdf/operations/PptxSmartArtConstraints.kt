@@ -161,7 +161,7 @@ internal object PptxSmartArtConstraints {
                     else high=minOf(high ?: rhs,rhs)
                 }
                 if(low!=null && high!=null) {
-                    if(low>high) throw IOException("Conflicting SmartArt interval: "+target)
+                    if(low>high+epsilon(target)) throw IOException("Conflicting SmartArt interval: "+target)
                     if(low==high) put(target,low)
                 }
             }

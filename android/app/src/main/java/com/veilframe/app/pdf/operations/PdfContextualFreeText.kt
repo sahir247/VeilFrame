@@ -186,7 +186,7 @@ internal object PdfContextualFreeText {
             val source=line.runs.filter { it.text.isNotEmpty() }
             val value=source.joinToString("") { it.text }
             val paragraph=(line.paragraphStyle ?: source.firstOrNull()?.style ?: fallback).copy(align=line.align)
-            if(line.align !in 0..2) fail("Contextual justified FreeText is not yet supported")
+            if(line.align !in 0..3) fail("Unsupported contextual FreeText alignment")
             if(value.isBlank()) {
                 val h=paragraph.lineHeight?.points(paragraph.size) ?: paragraph.size*1.2f
                 if(!h.isFinite() || h<paragraph.size || h>720f) fail("Invalid contextual blank line height")
@@ -218,7 +218,10 @@ internal object PdfContextualFreeText {
             }
             val rtl=TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(value,0,value.length)
             val dir=if(rtl) TextDirectionHeuristics.RTL else TextDirectionHeuristics.LTR
-            val layout=StaticLayout.Builder.obtain(attributed,0,attributed.length,base,(width*SCALE).toInt())
+            // Leave a small raster envelope for actual glyph ink overhang.
+            val layoutWidth=(width*SCALE).toInt()-if(line.align==3) 12 else 0
+            if(layoutWidth<4) fail("Contextual FreeText justification box too narrow")
+            val layout=StaticLayout.Builder.obtain(attributed,0,attributed.length,base,layoutWidth)
                 .setTextDirection(dir).setIncludePad(false)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
@@ -234,19 +237,46 @@ internal object PdfContextualFreeText {
                     if(hi<=lo) null else sp.run.copy(text=value.substring(lo,hi))
                 }
                 pieces.forEach { PdfRichFreeText.width(it) }
-                val segments=mutableListOf<Segment>()
+                val justified=line.align==3 && i<layout.lineCount-1
                 val covered=BooleanArray(to-from)
+                // Justify only ordinary inter-word spaces in a single bidi
+                // direction. Shape complete words, not individual characters,
+                // so contextual forms and conjuncts within words are retained.
+                val chunks=if(justified) {
+                    val visible=text.toString().trimEnd(' ')
+                    val bidi=java.text.Bidi(visible,if(rtl) java.text.Bidi.DIRECTION_RIGHT_TO_LEFT
+                        else java.text.Bidi.DIRECTION_LEFT_TO_RIGHT)
+                    val scripts=setOf(Character.UnicodeScript.LATIN,Character.UnicodeScript.GREEK,
+                        Character.UnicodeScript.CYRILLIC,Character.UnicodeScript.ARABIC,
+                        Character.UnicodeScript.HEBREW,Character.UnicodeScript.DEVANAGARI,
+                        Character.UnicodeScript.BENGALI,Character.UnicodeScript.COMMON,
+                        Character.UnicodeScript.INHERITED)
+                    if(visible.isEmpty() || visible.startsWith(' ') || "  " in visible ||
+                        text.length-visible.length>1 || text.any { it.isWhitespace() && it!=' ' } ||
+                        bidi.isMixed || pieces.any { it.style.underline || it.style.strike } ||
+                        visible.codePoints().anyMatch { cp -> Character.UnicodeScript.of(cp) !in scripts ||
+                            Character.getType(cp)==Character.FORMAT.toInt() && cp !in setOf(0x200c,0x200d) } ||
+                        to<value.length && value[to-1]!=' ' && value[to]!=' ')
+                        fail("Unsupported contextual justified line boundary, style or direction")
+                    for(k in text.indices) if(text[k]==' ') covered[k]=true
+                    Regex("[^ ]+").findAll(visible).map { it.range }.toList()
+                } else listOf(text.indices)
+                val groups=mutableListOf<List<Segment>>()
                 var glyphCount=0
-                var left=if(rtl) -layout.getLineWidth(i) else 0f
-                var right=if(rtl) 0f else layout.getLineWidth(i)
+                var left=if(justified) 0f else if(rtl) -layout.getLineWidth(i) else 0f
+                var right=if(justified || rtl) 0f else layout.getLineWidth(i)
                 var top=0f;var bottom=0f
                 val bounds=RectF()
-                TextShaper.shapeText(text,0,text.length,dir,base) { start,count,shaped,paint ->
-                    if(start<0 || count<=0 || count>text.length-start) fail("Invalid shaped source range")
-                    val absolute=from+start
+                for(chunk in chunks) {
+                    val group=mutableListOf<Segment>()
+                    val word=text.subSequence(chunk.first,chunk.last+1)
+                    TextShaper.shapeText(word,0,word.length,dir,base) { start,count,shaped,paint ->
+                    if(start<0 || count<=0 || count>word.length-start) fail("Invalid shaped source range")
+                    val relative=chunk.first+start
+                    val absolute=from+relative
                     val sp=spans.firstOrNull { absolute>=it.start && absolute+count<=it.end }
                         ?: fail("Shaped run crosses saved style boundary")
-                    for(k in start until start+count) {
+                    for(k in relative until relative+count) {
                         if(covered[k]) fail("Duplicate shaped source range")
                         covered[k]=true
                     }
@@ -259,7 +289,6 @@ internal object PdfContextualFreeText {
                         stable.isFakeBoldText || stable.textSkewX!=0f ||
                         kotlin.math.abs(stable.textSize-sp.run.style.size*SCALE)>.01f)
                         fail("Invalid or synthetic shaped font metrics")
-                    left=minOf(left,x0);right=maxOf(right,x1)
                     top=minOf(top,stable.fontMetrics.ascent);bottom=maxOf(bottom,stable.fontMetrics.descent)
                     if(sp.run.style.underline) bottom=maxOf(bottom,stable.textSize*.15f)
                     if(sp.run.style.strike) top=minOf(top,-stable.textSize*.35f)
@@ -274,16 +303,63 @@ internal object PdfContextualFreeText {
                         if(actual.sourceIdentifier!=font.sourceIdentifier || actual.ttcIndex!=font.ttcIndex ||
                             actual.style!=font.style || id==0 || !x.isFinite() || !y.isFinite())
                             fail("Missing embedded contextual glyph or substituted font")
-                        font.getGlyphBounds(id,stable,bounds)
-                        if(!listOf(bounds.left,bounds.right,bounds.top,bounds.bottom).all { it.isFinite() })
+                        ids[j]=id;positions[2*j]=x;positions[2*j+1]=y
+                    }
+                    group.add(Segment(font,stable,ids,positions,x0,x1,sp.run.style))
+                    }
+                    if(group.isEmpty()) fail("Missing shaped contextual word")
+                    groups.add(group)
+                }
+                val segments=if(justified) {
+                    val origins=groups.map { group -> group.minOf { it.startX } }
+                    val widths=groups.mapIndexed { index,group ->
+                        (group.maxOf { it.endX }-origins[index]).also {
+                            if(!it.isFinite() || it<=0f) fail("Invalid contextual word advance")
+                        }
+                    }
+                    val gaps=chunks.dropLast(1).map { chunk ->
+                        val space=chunk.last+1
+                        if(space>=text.length || text[space]!=' ') fail("Invalid contextual gap")
+                        Layout.getDesiredWidth(text,space,space+1,base).also {
+                            if(!it.isFinite() || it<=0f) fail("Invalid contextual space advance")
+                        }
+                    }
+                    val natural=widths.sum()+gaps.sum()
+                    val extra=if(gaps.isEmpty()) 0f else (layoutWidth-natural)/gaps.size
+                    if(!natural.isFinite() || natural>layoutWidth || !extra.isFinite() || extra<0f || extra>SCALE*144f)
+                        fail("Contextual justification exceeds line or spacing budget")
+                    var cursor=0f
+                    val order=if(rtl) groups.indices.reversed() else groups.indices
+                    val placed=mutableListOf<Segment>()
+                    for(index in order) {
+                        val shift=cursor-origins[index]
+                        for(segment in groups[index]) {
+                            val positions=segment.positions.copyOf()
+                            for(k in positions.indices step 2) positions[k]+=shift
+                            placed.add(segment.copy(positions=positions,startX=segment.startX+shift,
+                                endX=segment.endX+shift))
+                        }
+                        cursor+=widths[index]
+                        val gap=if(rtl) index-1 else index
+                        if(gap in gaps.indices) cursor+=gaps[gap]+extra
+                    }
+                    right=cursor
+                    placed
+                } else groups.flatten()
+                // Validate the actual shifted ink envelope, not the logical
+                // word widths or the unpositioned native glyph bounds.
+                for(segment in segments) {
+                    left=minOf(left,segment.startX);right=maxOf(right,segment.endX)
+                    for(j in segment.ids.indices) {
+                        val x=segment.positions[2*j];val y=segment.positions[2*j+1]
+                        segment.face.getGlyphBounds(segment.ids[j],segment.paint,bounds)
+                        if(!listOf(x,y,bounds.left,bounds.right,bounds.top,bounds.bottom).all { it.isFinite() })
                             fail("Invalid shaped glyph bounds")
                         if(!bounds.isEmpty) {
                             left=minOf(left,x+bounds.left);right=maxOf(right,x+bounds.right)
                             top=minOf(top,y+bounds.top);bottom=maxOf(bottom,y+bounds.bottom)
                         }
-                        ids[j]=id;positions[2*j]=x;positions[2*j+1]=y
                     }
-                    segments.add(Segment(font,stable,ids,positions,x0,x1,sp.run.style))
                 }
                 if(glyphCount==0 || covered.any { !it } ||
                     !listOf(left,right,top,bottom).all { it.isFinite() && kotlin.math.abs(it)<32768f })
@@ -298,7 +374,9 @@ internal object PdfContextualFreeText {
                     fail("Contextual FreeText ink or line spacing exceeds the visible box")
                 if(lineHeight>height-usedHeight) fail("Contextual FreeText exceeds visible height")
                 pixels+=count;usedHeight+=lineHeight
-                result.add(Line(pieces,paragraph,segments,x0,y0,w,h,lineHeight))
+                val lineStyle=if(line.align==3) paragraph.copy(align=
+                    if(rtl && (!justified || chunks.size==1)) 2 else 0) else paragraph
+                result.add(Line(pieces,lineStyle,segments,x0,y0,w,h,lineHeight))
             }
             if(usedHeight>height || result.size>MAX_LINES) fail("Contextual FreeText exceeds visible height")
         }
