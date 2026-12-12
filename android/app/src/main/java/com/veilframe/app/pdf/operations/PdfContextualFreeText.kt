@@ -287,8 +287,7 @@ internal object PdfContextualFreeText {
         }
         val bold="Bold" in name || "Bo" in name || "BI" in name || "BO" in name
         val italic="Italic" in name || "Oblique" in name || "It" in name || "Ob" in name || "BI" in name || "BO" in name
-        val style=(if(bold) Typeface.BOLD else 0) or (if(italic) Typeface.ITALIC else 0)
-        return Typeface.create(family,style)
+        return createStyledTypeface(family, bold, italic)
     }
     private fun mirrorAscii(text: String): String {
         val sb=StringBuilder(text.length)
@@ -431,8 +430,7 @@ internal object PdfContextualFreeText {
             if(layoutWidth<4) fail("Contextual FreeText justification box too narrow")
             val layout=StaticLayout.Builder.obtain(attributed,0,attributed.length,base,layoutWidth)
                 .setTextDirection(dir).setIncludePad(false)
-                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE).build()
+                .applyDeterministicWrapping().build()
             if(layout.lineCount !in 1..MAX_LINES || layout.lineCount>MAX_LINES-result.size)
                 fail("Contextual FreeText line budget exceeded")
             for(i in 0 until layout.lineCount) {

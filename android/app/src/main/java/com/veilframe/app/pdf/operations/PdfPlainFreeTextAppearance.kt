@@ -263,14 +263,9 @@ internal object PdfPlainFreeTextAppearance {
         var top=startTop
         val measuredByParagraph=plan.measured.indices.groupBy { plan.measured[it].paragraphIndex }
         for(paragraphIndex in plan.logicalLines.indices) {
-            for(line in plan.shapedByParagraph[paragraphIndex].orEmpty()) {
-                val x=boxX+when(line.style.align) {
-                    1 -> (boxW-line.width)/2
-                    2 -> boxW-padding-line.width
-                    else -> padding
-                }
-                line.draw(document,cs,x,top-(line.advanceHeight-line.pixelsHigh/4f)/2)
-                top-=line.advanceHeight
+            val shapedLines=plan.shapedByParagraph[paragraphIndex].orEmpty()
+            if(shapedLines.isNotEmpty() && android.os.Build.VERSION.SDK_INT>=31) {
+                top=paintShapedParagraph(document,cs,shapedLines,boxX,boxW,padding,top)
             }
             for(i in measuredByParagraph[paragraphIndex].orEmpty()) {
                 val m=plan.measured[i]
@@ -443,5 +438,28 @@ internal object PdfPlainFreeTextAppearance {
             paintTextLayout(document,cs,plan,boxX,boxW,padding,boxY+boxH-padding)
         }
         annotation.appearance=PDAppearanceDictionary().apply { setNormalAppearance(appearance) }
+    }
+
+    @androidx.annotation.RequiresApi(31)
+    private fun paintShapedParagraph(
+        document: PDDocument,
+        cs: PDAppearanceContentStream,
+        lines: List<PdfContextualFreeText.Line>,
+        boxX: Float,
+        boxW: Float,
+        padding: Float,
+        startTop: Float
+    ): Float {
+        var top=startTop
+        for(line in lines) {
+            val x=boxX+when(line.style.align) {
+                1 -> (boxW-line.width)/2
+                2 -> boxW-padding-line.width
+                else -> padding
+            }
+            line.draw(document,cs,x,top-(line.advanceHeight-line.pixelsHigh/4f)/2)
+            top-=line.advanceHeight
+        }
+        return top
     }
 }

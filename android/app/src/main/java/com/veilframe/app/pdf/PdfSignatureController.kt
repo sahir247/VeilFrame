@@ -152,20 +152,28 @@ class PdfSignatureController(
         binding.progressPdfPreview.visibility = View.GONE
         binding.ivPdfPreview.setImageDrawable(null)
         taskTracker.launch(Dispatchers.IO) {
-            val bytes = try {
-                activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            } catch (e: Exception) {
-                null
-            }
-
+            val readResult = PdfFileExport.readUriBytesBounded(activity, uri)
             val fileName = queryDisplayName(uri) ?: "signed_document.pdf"
 
             withContext(Dispatchers.Main) {
-                if (bytes == null || bytes.isEmpty()) {
-                    Toast.makeText(activity, "Failed to read PDF file.", Toast.LENGTH_SHORT).show()
-                    return@withContext
+                when (readResult) {
+                    is PdfFileExport.BoundedBytesResult.TooLarge -> {
+                        val limitMb = readResult.limitBytes / (1024 * 1024)
+                        Toast.makeText(activity, "PDF exceeds ${limitMb} MB inspection limit.", Toast.LENGTH_LONG).show()
+                        return@withContext
+                    }
+                    is PdfFileExport.BoundedBytesResult.Failed -> {
+                        Toast.makeText(activity, "Failed to read PDF file.", Toast.LENGTH_SHORT).show()
+                        return@withContext
+                    }
+                    is PdfFileExport.BoundedBytesResult.Success -> {
+                        if (readResult.bytes.isEmpty()) {
+                            Toast.makeText(activity, "Selected PDF file is empty.", Toast.LENGTH_SHORT).show()
+                            return@withContext
+                        }
+                        loadPdfBytes(readResult.bytes, fileName)
+                    }
                 }
-                loadPdfBytes(bytes, fileName)
             }
         }
     }

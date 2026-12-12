@@ -91,8 +91,7 @@ internal class OfficeShapedText(context: Context, private val pdf: PDDocument) :
         }
         val builder = StaticLayout.Builder.obtain(text,0,text.length,paint,(width*scale).toInt())
             .setAlignment(align).setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
-            .setIncludePad(true).setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+            .setIncludePad(true).applyDeterministicWrapping()
         if (android.os.Build.VERSION.SDK_INT>=28) builder.setUseLineSpacingFromFallbacks(true)
         val layout = builder.build()
         if (layout.lineCount !in 1..4096 || layout.height<=0)
@@ -192,4 +191,35 @@ internal fun needsOfficeShaping(text: String): Boolean = text.codePoints().anyMa
             Character.UnicodeScript.MYANMAR,Character.UnicodeScript.KHMER,
             Character.UnicodeScript.HAN,Character.UnicodeScript.HANGUL,
             Character.UnicodeScript.HIRAGANA,Character.UnicodeScript.KATAKANA)
+}
+
+internal fun createStyledTypeface(family: Typeface?, bold: Boolean, italic: Boolean): Typeface = when {
+    bold && italic -> Typeface.create(family, Typeface.BOLD_ITALIC)
+    bold -> Typeface.create(family, Typeface.BOLD)
+    italic -> Typeface.create(family, Typeface.ITALIC)
+    else -> Typeface.create(family, Typeface.NORMAL)
+}
+
+internal fun createStyledTypeface(familyName: String?, bold: Boolean, italic: Boolean): Typeface = when {
+    bold && italic -> Typeface.create(familyName, Typeface.BOLD_ITALIC)
+    bold -> Typeface.create(familyName, Typeface.BOLD)
+    italic -> Typeface.create(familyName, Typeface.ITALIC)
+    else -> Typeface.create(familyName, Typeface.NORMAL)
+}
+
+internal fun StaticLayout.Builder.applyDeterministicWrapping(justify: Boolean = false): StaticLayout.Builder {
+    setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE)
+        if (justify) setJustificationMode(android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD)
+    } else {
+        applyLegacyWrappingConstants(justify)
+    }
+    return this
+}
+
+@android.annotation.SuppressLint("WrongConstant")
+private fun StaticLayout.Builder.applyLegacyWrappingConstants(justify: Boolean) {
+    setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+    if (justify) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
 }

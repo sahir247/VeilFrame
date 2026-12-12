@@ -62,6 +62,11 @@ internal object StreamingJpeg {
         } finally { closeVerifier(handle) }
     }
 
+    internal fun setNonBlocking(pfd: android.os.ParcelFileDescriptor) {
+        requireCodec()
+        setFdNonBlocking(pfd.fd)
+    }
+
     private external fun openEncoder(path: String, width: Int, height: Int, quality: Int): Long
     private external fun writeRow(handle: Long, rgb: ByteArray)
     private external fun finishEncoder(handle: Long)
@@ -70,4 +75,5 @@ internal object StreamingJpeg {
     private external fun verifyRows(handle: Long, rows: Int)
     private external fun finishVerifier(handle: Long)
     private external fun closeVerifier(handle: Long)
+    private external fun setFdNonBlocking(fd: Int)
 }

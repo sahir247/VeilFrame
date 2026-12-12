@@ -16,6 +16,8 @@ import java.io.IOException
  */
 internal class SearchableOcrFonts(private val context: Context, private val document: PDDocument,
     private val discoverFonts: ()->List<File> = ::discoverOcrSystemFonts) : AutoCloseable {
+    // Assets live in res/font for XML and ResourcesCompat lookup, while PDFBox embeds their raw TTF stream directly.
+    @android.annotation.SuppressLint("ResourceType")
     private val candidates = listOf<() -> PDType0Font>(
         { context.assets.open("fonts/Helvetica-Regular.ttf").use { PDType0Font.load(document,it) } },
         { context.assets.open("fonts/ocr/NotoSans-Regular.ttf").use { PDType0Font.load(document,it) } },

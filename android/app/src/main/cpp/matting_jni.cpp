@@ -367,11 +367,17 @@ Java_com_veilframe_app_cv_segmentation_ncnn_NcnnMattingNative_nativeProcess(
         if (!argbField) return nullptr;
 
         jobject argbConfig = env->GetStaticObjectField(configClass, argbField);
+        if (env->ExceptionCheck() || !argbConfig) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            LOGE("Failed to resolve Bitmap.Config.ARGB_8888");
+            return nullptr;
+        }
         jobject maskBitmap = env->CallStaticObjectMethod(
             bitmapClass, createBitmapMethod,
             src_w, src_h, argbConfig
         );
-        if (!maskBitmap) {
+        if (env->ExceptionCheck() || !maskBitmap) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
             LOGE("Failed to allocate mask bitmap");
             return nullptr;
         }
@@ -558,9 +564,15 @@ Java_com_veilframe_app_cv_segmentation_ncnn_NcnnMattingNative_nativeProcessLegac
         if (!argb8888Field) return nullptr;
 
         jobject configObj = env->GetStaticObjectField(configClass, argb8888Field);
+        if (env->ExceptionCheck() || !configObj) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            LOGE("Failed to resolve legacy Bitmap.Config.ARGB_8888");
+            return nullptr;
+        }
 
         jobject maskBitmap = env->CallStaticObjectMethod(bitmapClass, createBitmap, src_w, src_h, configObj);
-        if (!maskBitmap) {
+        if (env->ExceptionCheck() || !maskBitmap) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
             LOGE("Failed to allocate legacy mask bitmap");
             return nullptr;
         }

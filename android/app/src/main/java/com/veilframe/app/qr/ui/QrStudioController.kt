@@ -200,19 +200,7 @@ class QrStudioController(
                 }
             }
 
-            val bmp = try {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, options)
-                    val sampleSize = calculateInSampleSize(options, 512, 512)
-                    ctx.contentResolver.openInputStream(uri)?.use { s2 ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(s2, null, decodeOpts)
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
+            val bmp = decodeSampledBitmapFromUri(ctx, uri, 512, 512)
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     lastAnimatedLogoUri = null
@@ -226,20 +214,7 @@ class QrStudioController(
 
     fun handleBackdropSelected(uri: Uri) {
         activity.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = activity
-            val bmp = try {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, options)
-                    val sampleSize = calculateInSampleSize(options, 1024, 1024)
-                    ctx.contentResolver.openInputStream(uri)?.use { s2 ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(s2, null, decodeOpts)
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
+            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     vm.updateBackdropImage(bmp)
@@ -276,19 +251,7 @@ class QrStudioController(
                 }
             }
 
-            val bmp = try {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, options)
-                    val sampleSize = calculateInSampleSize(options, 1024, 1024)
-                    ctx.contentResolver.openInputStream(uri)?.use { s2 ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(s2, null, decodeOpts)
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
+            val bmp = decodeSampledBitmapFromUri(ctx, uri, 1024, 1024)
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     lastAnimatedSourceUri = null
@@ -302,20 +265,7 @@ class QrStudioController(
 
     fun handleBgImageSelected(uri: Uri) {
         activity.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = activity
-            val bmp = try {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, options)
-                    val sampleSize = calculateInSampleSize(options, 1024, 1024)
-                    ctx.contentResolver.openInputStream(uri)?.use { s2 ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(s2, null, decodeOpts)
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
+            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     vm.updateBackgroundImage(bmp)
@@ -328,20 +278,7 @@ class QrStudioController(
 
     fun handleResampleBackdropSelected(uri: Uri) {
         activity.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = activity
-            val bmp = try {
-                ctx.contentResolver.openInputStream(uri)?.use { stream ->
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeStream(stream, null, options)
-                    val sampleSize = calculateInSampleSize(options, 1024, 1024)
-                    ctx.contentResolver.openInputStream(uri)?.use { s2 ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(s2, null, decodeOpts)
-                    }
-                }
-            } catch (_: Exception) {
-                null
-            }
+            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
             withContext(Dispatchers.Main) {
                 if (bmp != null) {
                     vm.updateResampleBackdropImage(bmp)
@@ -365,14 +302,35 @@ class QrStudioController(
         return inSampleSize
     }
 
+    private fun decodeSampledBitmapFromUri(
+        context: Context,
+        uri: Uri,
+        reqWidth: Int,
+        reqHeight: Int
+    ): Bitmap? {
+        return try {
+            val cr = context.contentResolver
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            cr.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return null
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds, reqWidth, reqHeight)
+            }
+            cr.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("QrStudioController", "Failed to decode sampled bitmap for $uri", e)
+            null
+        }
+    }
+
     private fun decodeGalleryUri(context: Context, uri: Uri): String? {
-        val cr = context.contentResolver
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        val sampleSize = calculateInSampleSize(options, 1280, 1280)
-        val downsampleOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val bitmap = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, downsampleOptions) }
-            ?: return null
+        val bitmap = decodeSampledBitmapFromUri(context, uri, 1280, 1280) ?: return null
         return try {
             QrScanner.decode(bitmap)
         } finally {
@@ -2230,6 +2188,7 @@ class QrStudioController(
         }, ContextCompat.getMainExecutor(activity))
     }
 
+    @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     private fun bindCameraUseCases() {
         val provider = cameraProvider ?: return
         val previewView = binding.containerQrScan.findViewById<PreviewView>(R.id.qr_camera_preview)

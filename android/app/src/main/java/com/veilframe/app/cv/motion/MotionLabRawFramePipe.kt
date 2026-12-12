@@ -1,6 +1,7 @@
 package com.veilframe.app.cv.motion
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.system.ErrnoException
@@ -8,6 +9,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.ReturnCode
+import com.veilframe.app.cv.segmentation.rembg.StreamingJpeg
 import com.veilframe.app.media.executeOwnedFfmpeg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -63,8 +65,7 @@ internal object MotionLabRawFramePipe {
         ends[0].use { reader ->
             ends[1].use { writer ->
                 val fd = writer.fileDescriptor
-                Os.fcntlInt(fd, OsConstants.F_SETFL,
-                    Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK)
+                setPipeNonBlocking(writer)
                 val args = arrayOf(
                     "-nostdin", "-y", "-f", "rawvideo", "-pixel_format", "bgr24",
                     "-video_size", "${geometry.width}x${geometry.height}",
@@ -122,8 +123,7 @@ internal object MotionLabRawFramePipe {
         return ends[0].use { reader ->
             ends[1].use { writer ->
                 val fd = reader.fileDescriptor
-                Os.fcntlInt(fd, OsConstants.F_SETFL,
-                    Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK)
+                setPipeNonBlocking(reader)
                 val inspectedInput = if (expectedPresentationUs == null) inputArguments else {
                     require(expectedPresentationUs.size == expectedFrames)
                     val filters = inputArguments.indices.filter { inputArguments[it] == "-vf" }
@@ -349,6 +349,16 @@ internal object MotionLabRawFramePipe {
             destination[offset++] = pixel.toByte()
             destination[offset++] = (pixel ushr 8).toByte()
             destination[offset++] = (pixel ushr 16).toByte()
+        }
+    }
+
+    private fun setPipeNonBlocking(pfd: ParcelFileDescriptor) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val fd = pfd.fileDescriptor
+            Os.fcntlInt(fd, OsConstants.F_SETFL,
+                Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK)
+        } else {
+            StreamingJpeg.setNonBlocking(pfd)
         }
     }
 }

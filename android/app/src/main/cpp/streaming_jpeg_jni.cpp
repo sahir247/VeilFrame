@@ -1,8 +1,11 @@
 #include <jni.h>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <csetjmp>
 #include <cstdint>
+#include <cstring>
+#include <fcntl.h>
 #include <jpeglib.h>
 
 namespace {
@@ -192,4 +195,11 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(finishVerifier)(
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(closeVerifier)(JNIEnv*,jobject,jlong value) {
     freeDecoder(handle<Decoder>(value));
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(setFdNonBlocking)(JNIEnv* env, jobject, jint fd) {
+    if (fd < 0) { io(env, "Invalid pipe descriptor"); return; }
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1) {
+        io(env, std::strerror(errno));
+    }
 }
