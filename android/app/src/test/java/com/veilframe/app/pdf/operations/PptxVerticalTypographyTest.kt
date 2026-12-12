@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [33, 36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PptxVerticalTypographyTest {
     private fun inkBoundsY(bmp: Bitmap): Pair<Int, Int> {
@@ -98,6 +98,25 @@ class PptxVerticalTypographyTest {
             assertTrue("Expected visible vertical styled glyphs, bounds=$lx..$rx", rx > lx)
         } finally {
             bmp.recycle()
+        }
+
+        val mixedJustified = Bitmap.createBitmap(260, 160, Bitmap.Config.ARGB_8888)
+        try {
+            mixedJustified.eraseColor(Color.WHITE)
+            val mixedRuns = listOf(
+                PptxTextLayout.Run("縦書 Alpha ", 18f, Color.BLACK, italic = true, underline = true),
+                PptxTextLayout.Run("25", 18f, Color.RED, verticalOrientation = "combineUpright"),
+                PptxTextLayout.Run(" Beta Gamma", 18f, Color.BLACK)
+            )
+            PptxVerticalText.draw(
+                Canvas(mixedJustified),
+                listOf(PptxTextLayout.Paragraph(mixedRuns, alignment = "JUSTIFY")),
+                10f, 10f, 240f, 140f, "DISTRIBUTED", rtlColumns = true
+            )
+            val (mx1, mx2) = inkBoundsX(mixedJustified)
+            assertTrue("Expected visible mixed vertical justified ink, bounds=$mx1..$mx2", mx2 > mx1)
+        } finally {
+            mixedJustified.recycle()
         }
     }
 

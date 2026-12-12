@@ -2899,7 +2899,7 @@ class OfficeConverterFidelityTest {
     }
 
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @Config(sdk = [35])
+    @Config(sdk = [34])
     @Test fun chartDisplayUnitLabelAndStyledGridsRenderAcrossPdfAndCanvas() = runBlocking {
         val wb = """<workbook><sheets><sheet name="Units" sheetId="1"/></sheets></workbook>"""
         val sheet = """<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="d"/></worksheet>"""

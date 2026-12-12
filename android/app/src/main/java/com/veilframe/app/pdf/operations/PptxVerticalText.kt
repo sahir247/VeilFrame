@@ -101,7 +101,7 @@ internal object PptxVerticalText {
     }
 
     private fun ink(column: VerticalTextLayout,height: Float,maxSize: Float,budget: InkBudget,
-        xSlack: Int=2,ySlack: Int=2): Pair<Int,Int> {
+        xSlack: Int=2,topSlack: Int=2,bottomSlack: Int=2): Pair<Int,Int> {
         val pad=ceil(maxSize*2+8).toInt()
         val w=ceil(column.width).toInt()
         val h=ceil(height).toInt()
@@ -119,19 +119,21 @@ internal object PptxVerticalText {
             for(y in 0 until bh) {
                 bitmap.getPixels(row,0,bw,0,y,bw,1)
                 for(x in row.indices) if((row[x] ushr 24)>8) {
-                    if(x<pad-xSlack || x>=pad+w+xSlack || y<pad-ySlack || y>=pad+h+ySlack)
+                    if(x<pad-xSlack || x>=pad+w+xSlack || y<pad-topSlack || y>=pad+h+bottomSlack)
                         throw OfficeTextEncodingException("Vertical glyph ink exceeds visible column")
                     first=minOf(first,y-pad); last=maxOf(last,y-pad)
                 }
             }
             if(last<first) throw OfficeTextEncodingException("Vertical text produced no visible ink")
+            if(last+1-first>h+bottomSlack)
+                throw OfficeTextEncodingException("Vertical glyph ink exceeds visible column")
             return first to last+1
         } finally { bitmap.recycle() }
     }
 
     private fun justifySegments(section: SpannableStringBuilder,paint: TextPaint,start: Int,end: Int,
         available: Float,orientation: TextOrientation,maxSize: Float,budget: InkBudget,
-        xSlack: Int,ySlack: Int,inlineStart: Float): List<SegmentDraw>? {
+        xSlack: Int,topSlack: Int,bottomSlack: Int,inlineStart: Float): List<SegmentDraw>? {
         val wordRanges=mutableListOf<IntRange>()
         var cursor=start
         while(cursor<end) {
@@ -161,7 +163,7 @@ internal object PptxVerticalText {
         }
         val laidOut=ranges.map { range ->
             val segLayout=layout(section,paint,range.first,range.last+1,available,orientation)
-            val (segTop,segBottom)=ink(segLayout,available,maxSize,budget,xSlack,ySlack)
+            val (segTop,segBottom)=ink(segLayout,available,maxSize,budget,xSlack,topSlack,bottomSlack)
             Triple(segLayout,segTop,segBottom-segTop)
         }
         val sumInk=laidOut.sumOf { it.third }
@@ -197,7 +199,9 @@ internal object PptxVerticalText {
             val hasDecorations=p.runs.any { it.italic || it.underline || it.strike }
             val hasShift=p.runs.any { it.superscript || it.subscript }
             val xSlack=if(hasDecorations) maxOf(2,ceil(maxSize*0.45f).toInt()+4) else 2
-            val ySlack=if(hasShift) maxOf(2,ceil(maxSize*0.25f).toInt()+4) else 2
+            // Pre-API 36 fallback VerticalTextLayout may anchor tall glyphs/TateChuYoko slightly above y=0 before inkTop compensation.
+            val topSlack=maxOf(2,ceil(maxSize*0.5f).toInt()+4)
+            val bottomSlack=if(hasShift) maxOf(2,ceil(maxSize*0.25f).toInt()+4) else 2
             var start=0
             fun addBlank(first: Boolean,last: Boolean) {
                 if(columns.size>=512) throw OfficeTextEncodingException("Vertical text exceeds column budget")
@@ -248,13 +252,13 @@ internal object PptxVerticalText {
                     }
                     val softWrapped=ends[best]<section.length
                     val justifiedSegments=if(p.alignment=="JUSTIFY" && softWrapped) {
-                        justifySegments(section,paint,offset,trimEnd,available,orientation,maxSize,inkBudget,xSlack,ySlack,inlineStart)
+                        justifySegments(section,paint,offset,trimEnd,available,orientation,maxSize,inkBudget,xSlack,topSlack,bottomSlack,inlineStart)
                     } else null
                     val colWidth=if(justifiedSegments!=null) {
                         maxOf(column.width,justifiedSegments.maxOf { it.layout.width })
                     } else column.width
                     val segments=justifiedSegments ?: run {
-                        val (inkTop,inkBottom)=ink(column,available,maxSize,inkBudget,xSlack,ySlack)
+                        val (inkTop,inkBottom)=ink(column,available,maxSize,inkBudget,xSlack,topSlack,bottomSlack)
                         val spare=(available-(inkBottom-inkTop)).coerceAtLeast(0f)
                         val y=inlineStart+when(p.alignment) {
                             "CENTER" -> spare/2f

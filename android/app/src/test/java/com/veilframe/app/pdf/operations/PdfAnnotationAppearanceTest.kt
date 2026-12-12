@@ -1058,7 +1058,7 @@ class PdfAnnotationAppearanceTest {
     }
 
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    @org.robolectric.annotation.Config(sdk = [35])
+    @org.robolectric.annotation.Config(sdk = [36])
     @Test fun sameLineBase14ContextualMixedAndOverlappingCmykTransparencyGroupGenerate() {
         val context=RuntimeEnvironment.getApplication()
         PDDocument().use { doc ->

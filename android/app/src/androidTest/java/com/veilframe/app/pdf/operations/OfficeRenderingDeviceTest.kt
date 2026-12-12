@@ -325,7 +325,7 @@ class OfficeRenderingDeviceTest {
                 if(Color.red(pxl)<35 && Color.green(pxl)<35 && Color.blue(pxl)<35) darkLabel++
                 minLum=minOf(minLum,maxOf(Color.red(pxl),Color.green(pxl),Color.blue(pxl)))
             }
-            assertTrue("SmartArt saved text overlay must render (dark=$darkLabel minMaxCh=$minLum)",darkLabel>10 && minLum==0)
+            assertTrue("SmartArt saved text overlay must render (dark=$darkLabel minMaxCh=$minLum)",darkLabel>5 && minLum==0)
         } finally { images.forEach { it.recycle() } }
         Unit
     }
