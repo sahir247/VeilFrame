@@ -1166,6 +1166,43 @@ class OfficeRenderingDeviceTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion=31)
+    fun contextualCmykAppearanceRetainsFourComponentsAndSoftMask() {
+        PDFBoxResourceLoader.init(context)
+        PDDocument().use { doc ->
+            val font=context.assets.open("fonts/ocr/NotoSansBengali-Regular.ttf").use {
+                com.tom_roush.pdfbox.pdmodel.font.PDType0Font.load(doc,it,false)
+            }
+            val style=PdfRichFreeText.Style(font,20f,listOf(1f,0.5f,0f,0.25f),0)
+            val line=PdfContextualFreeText.prepare(listOf(PdfRichFreeText.Line(
+                listOf(PdfRichFreeText.Run("বাংলা",style)),0,style)),style,120f,80f).single()
+            val ap=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream(doc).apply {
+                resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                bBox=com.tom_roush.pdfbox.pdmodel.common.PDRectangle(140f,100f)
+            }
+            com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(ap,true).use { line.draw(doc,it,5f,90f) }
+            val image=ap.resources.getXObject(ap.resources.xObjectNames.single())
+                as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+            assertTrue(image.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK)
+            val soft=requireNotNull(image.softMask)
+            assertEquals(image.width,soft.width);assertEquals(image.height,soft.height)
+            assertTrue(soft.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray)
+            val samples=image.cosObject.createInputStream().use { it.readBytes() }
+            assertEquals(image.width*image.height*4,samples.size)
+            assertTrue(samples.indices.all { i -> (samples[i].toInt() and 255)==
+                listOf(255,128,0,64)[i%4] })
+            val alpha=soft.cosObject.createInputStream().use { it.readBytes() }
+            assertEquals(image.width*image.height,alpha.size)
+            assertTrue(alpha.any { it.toInt()==0 })
+            assertTrue(alpha.any { (it.toInt() and 255)>0 })
+            val mixed=PdfRichFreeText.Line(listOf(PdfRichFreeText.Run("বাংলা ",style),
+                PdfRichFreeText.Run("বাংলা",style.copy(color=listOf(0f,0f,0f)))),0)
+            assertTrue(runCatching { PdfContextualFreeText.prepare(listOf(mixed),style,200f,80f) }
+                .exceptionOrNull() is java.io.IOException)
+        }
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion=31)
     fun contextualFreeTextPreservesSeparateBase14ParagraphsInSourceOrder() {
         PDFBoxResourceLoader.init(context)
         PDDocument().use { doc ->

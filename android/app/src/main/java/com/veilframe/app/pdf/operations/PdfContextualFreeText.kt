@@ -19,6 +19,11 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK
+import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
+import java.io.ByteArrayInputStream
+import java.util.zip.DeflaterOutputStream
 import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -83,6 +88,37 @@ internal object PdfContextualFreeText {
             fail("Unsupported variable, color or non-TrueType shaping font")
     }
 
+    // Native shaping produces coverage; do not approximate DeviceCMYK
+    // inks through an RGB conversion. For a single solid ink, serialize
+    // uniform four-component samples and the antialiased alpha soft mask.
+    private fun cmykImage(document: PDDocument,bitmap: Bitmap,ink: List<Float>): PDImageXObject {
+        if(ink.size!=4 || ink.any { !it.isFinite() || it !in 0f..1f } ||
+            bitmap.width.toLong()*bitmap.height>2_000_000L) fail("Invalid contextual CMYK image")
+        val w=bitmap.width;val h=bitmap.height
+        val colors=ByteArray(w*4) { i -> (ink[i%4]*255f+0.5f).toInt().toByte() }
+        val alpha=ByteArray(w)
+        val row=IntArray(w)
+        fun compressedRows(write: (DeflaterOutputStream)->Unit): ByteArray {
+            val bytes=ByteArrayOutputStream()
+            DeflaterOutputStream(bytes).use(write)
+            return bytes.toByteArray()
+        }
+        val samples=compressedRows { out -> repeat(h) { out.write(colors) } }
+        val mask=compressedRows { out ->
+            for(y in 0 until h) {
+                bitmap.getPixels(row,0,w,0,y,w,1)
+                for(x in 0 until w) alpha[x]=(row[x] ushr 24).toByte()
+                out.write(alpha)
+            }
+        }
+        val image=PDImageXObject(document,ByteArrayInputStream(samples),COSName.FLATE_DECODE,
+            w,h,8,PDDeviceCMYK.INSTANCE)
+        val soft=PDImageXObject(document,ByteArrayInputStream(mask),COSName.FLATE_DECODE,
+            w,h,8,PDDeviceGray.INSTANCE)
+        image.cosObject.setItem(COSName.SMASK,soft)
+        return image
+    }
+
     internal data class Segment(val face: Font,val paint: TextPaint,val ids: IntArray,
         val positions: FloatArray,val startX: Float,val endX: Float,val style: PdfRichFreeText.Style)
     internal class Line internal constructor(val runs: List<PdfRichFreeText.Run>,val style: PdfRichFreeText.Style,
@@ -114,7 +150,9 @@ internal object PdfContextualFreeText {
                     }
                 }
                 if(!seen) fail("Shaped FreeText produced no visible ink")
-                val image=LosslessFactory.createFromImage(document,bitmap)
+                val cmyk=segments.first().style.color.takeIf { it.size==4 }
+                val image=if(cmyk!=null) cmykImage(document,bitmap,cmyk)
+                    else LosslessFactory.createFromImage(document,bitmap)
                 image.cosObject.setBoolean(COSName.getPDFName("VFShapedAnnotation"),true)
                 cs.drawImage(image,x,top-pixelsHigh/SCALE,width,pixelsHigh/SCALE)
                 // Logical source order, independent of visual bidi order.
@@ -144,7 +182,7 @@ internal object PdfContextualFreeText {
             p.isFakeBoldText=false;p.textSkewX=0f
             val c=style.color
             fun channel(i: Int)=(c[if(c.size==1) 0 else i]*255f+0.5f).toInt().coerceIn(0,255)
-            p.color=Color.rgb(channel(0),channel(1),channel(2))
+            p.color=if(c.size==4) Color.BLACK else Color.rgb(channel(0),channel(1),channel(2))
         }
         override fun updateDrawState(tp: TextPaint)=apply(tp)
         override fun updateMeasureState(tp: TextPaint)=apply(tp)
@@ -170,8 +208,8 @@ internal object PdfContextualFreeText {
         var fontBytes=0
         val faces=java.util.IdentityHashMap<PDType0Font,Face>()
         fun face(style: PdfRichFreeText.Style): Face {
-            if(style.color.size !in setOf(1,3) || style.color.any { !it.isFinite() || it !in 0f..1f })
-                fail("Contextual FreeText requires gray/RGB text")
+            if(style.color.size !in setOf(1,3,4) || style.color.any { !it.isFinite() || it !in 0f..1f })
+                fail("Invalid contextual FreeText ink")
             val pdfFont=style.font as? PDType0Font ?: fail("Contextual FreeText needs author-embedded fonts")
             return faces[pdfFont] ?: run {
                 if(faces.size>=8) fail("Contextual FreeText font count exceeds budget")
@@ -239,6 +277,9 @@ internal object PdfContextualFreeText {
                     if(hi<=lo) null else sp.run.copy(text=value.substring(lo,hi))
                 }
                 pieces.forEach { PdfRichFreeText.width(it) }
+                val inks=pieces.map { it.style.color }.distinct()
+                if(inks.any { it.size==4 } && inks.size!=1)
+                    fail("Mixed CMYK/other ink on a contextual line is not supported")
                 val justified=line.align==3 && i<layout.lineCount-1
                 val covered=BooleanArray(to-from)
                 // Justify only ordinary inter-word spaces in a single bidi
