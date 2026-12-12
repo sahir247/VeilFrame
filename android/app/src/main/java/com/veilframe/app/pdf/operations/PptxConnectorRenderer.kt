@@ -79,10 +79,14 @@ internal object PptxConnectorRenderer {
         if(selected==null || selected.localName !in setOf("solidFill","gradFill"))
             throw IOException("Unsupported or unresolved connector stroke")
         val spec=PptxStrokeStyle.parse(direct ?: requireNotNull(inherited),scale,defaultWidth,true,inherited)
-        val placeholder=ref?.let { readColor(it,theme) }
+        val placeholder by lazy { ref?.let { readColor(it,theme) } }
         val resolveTheme: (String)->Int?={ key -> if(key=="phClr") placeholder else theme(key) }
         if(selected.localName=="gradFill") {
-            val gradient=PptxTablePaint.parse(selected,resolveTheme,placeholder) as? PptxTablePaint.Fill.Linear
+            val usesPlaceholder=PptxTableStyle.children(PptxTableStyle.one(selected,"gsLst")
+                ?: throw IOException("Missing connector gradient stops")).any { stop ->
+                PptxTableStyle.children(stop).any { it.localName=="schemeClr" && attr(it,"val")=="phClr" }
+            }
+            val gradient=PptxTablePaint.parse(selected,resolveTheme,if(usesPlaceholder) placeholder else null) as? PptxTablePaint.Fill.Linear
                 ?: throw IOException("Unsupported non-linear connector gradient")
             return Resolved(spec,0xff000000.toInt(),gradient)
         }

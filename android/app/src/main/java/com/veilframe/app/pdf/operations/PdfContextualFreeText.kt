@@ -20,7 +20,6 @@ import com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray
 import java.io.ByteArrayInputStream
 import java.util.zip.DeflaterOutputStream
@@ -111,8 +110,15 @@ internal object PdfContextualFreeText {
                 out.write(alpha)
             }
         }
-        val image=PDImageXObject(document,ByteArrayInputStream(samples),COSName.FLATE_DECODE,
-            w,h,8,PDDeviceCMYK.INSTANCE)
+        // The pinned Android artifact does not expose PDDeviceCMYK as a
+        // compile-time type. Set the PDF image dictionary directly before
+        // resource registration; never label four samples as DeviceRGB.
+        val image=PDImageXObject(document).apply {
+            width=w;height=h;bitsPerComponent=8
+            cosObject.createRawOutputStream().use { it.write(samples) }
+            cosObject.setItem(COSName.FILTER,COSName.FLATE_DECODE)
+            cosObject.setItem(COSName.COLORSPACE,COSName.getPDFName("DeviceCMYK"))
+        }
         val soft=PDImageXObject(document,ByteArrayInputStream(mask),COSName.FLATE_DECODE,
             w,h,8,PDDeviceGray.INSTANCE)
         image.cosObject.setItem(COSName.SMASK,soft)

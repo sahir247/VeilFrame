@@ -1267,7 +1267,8 @@ class OfficeRenderingDeviceTest {
             com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(ap,true).use { line.draw(doc,it,5f,90f) }
             val image=ap.resources.getXObject(ap.resources.xObjectNames.single())
                 as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
-            assertTrue(image.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK)
+            assertEquals("DeviceCMYK",image.cosObject.getNameAsString(
+                com.tom_roush.pdfbox.cos.COSName.COLORSPACE))
             val soft=requireNotNull(image.softMask)
             assertEquals(image.width,soft.width);assertEquals(image.height,soft.height)
             assertTrue(soft.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceGray)
@@ -1293,7 +1294,8 @@ class OfficeRenderingDeviceTest {
                 mixedAp.resources.getXObject(it) as com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
             }
             assertEquals(2,images.size)
-            assertEquals(1,images.count { it.colorSpace is com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceCMYK })
+            assertEquals(1,images.count { it.cosObject.getNameAsString(
+                com.tom_roush.pdfbox.cos.COSName.COLORSPACE)=="DeviceCMYK" })
         }
     }
 
