@@ -13,6 +13,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.veilframe.app.MainActivity
+import com.veilframe.app.R
+import com.veilframe.app.ui.motion.ExpressiveMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -118,25 +120,76 @@ class PredictiveBackDeviceTest {
 
             // Skip system bar insets rows at very top/bottom when checking app workspace content
             val testRows = listOf(viewportH / 3, viewportH / 2, (viewportH * 2) / 3)
+            val reducedMotion = ExpressiveMotion.isReducedMotion(mainAct)
 
             // 1. Capture untouched PDF Studio foreground frame baseline
             val pdfBaseline = captureWindowBitmap(mainAct, viewportW, viewportH)
             saveDebugScreenshot(mainAct, "pb_device_pdf_baseline.png", pdfBaseline)
 
+            fun buildManualRenderSession(edge: BackEdge): Pair<BackSession, Map<View, ViewVisualSnapshot>> {
+                val nav = mainAct.navigationController
+                val pdfView = nav.getActiveViewForScreen(ScreenState.PDF_STUDIO)!!
+                val toolsView = nav.getActiveViewForScreen(ScreenState.TOOLS)!!
+                val appBar = mainAct.findViewById<View>(R.id.appBarLayout)
+                val toolbarHome = mainAct.findViewById<View>(R.id.toolbarHome)
+                val navBar = if (mainAct.resources.configuration.smallestScreenWidthDp >= 600) {
+                    mainAct.findViewById<View>(R.id.navigationRail)
+                } else {
+                    mainAct.findViewById<View>(R.id.bottomNavigation)
+                }
+                val chrome = ChromeSurfaceBinding(
+                    stationaryDestinationChrome = listOfNotNull(navBar, toolbarHome, appBar)
+                )
+                val tracked = listOfNotNull(pdfView, toolsView, appBar, toolbarHome, navBar).distinct()
+                val snapshots = tracked.associateWith(ViewVisualSnapshot::capture)
+                val session = BackSession(
+                    id = 99L,
+                    generation = 99L,
+                    action = BackAction.WorkspacePop(ScreenState.TOOLS),
+                    sourceScreen = ScreenState.PDF_STUDIO,
+                    destinationScreen = ScreenState.TOOLS,
+                    outgoingSurface = pdfView,
+                    destinationSurface = toolsView,
+                    chrome = chrome,
+                    edge = edge,
+                    viewportWidth = viewportW.toFloat(),
+                    viewportHeight = viewportH.toFloat(),
+                    stackVersion = 1L,
+                    isEdgeRevealSupported = true,
+                    snapshots = snapshots,
+                    state = TransitionState.PREVIEWING
+                )
+                WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
+                return session to snapshots
+            }
+
             // 2. Drive LEFT edge 50% predictive back on hardware RenderNode
             var leftDisplacement = 0f
+            var manualSnapshots: Map<View, ViewVisualSnapshot>? = null
             scenario.onActivity { activity ->
                 val nav = activity.navigationController
                 nav.backCallback.handleOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
-                nav.backCallback.handleOnBackProgressed(BackEventCompat(0f, 0f, 0.50f, BackEventCompat.EDGE_LEFT))
-                val session = nav.getActiveBackSession()!!
-                leftDisplacement = session.displacement
-                assertTrue("Expected positive displacement on hardware", leftDisplacement > 20f)
-                assertEquals(1f, session.outgoingSurface.scaleX, 0.001f)
-                assertEquals(1f, session.outgoingSurface.scaleY, 0.001f)
-                assertEquals(1f, session.outgoingSurface.alpha, 0.001f)
-                assertEquals(0f, session.destinationSurface.translationX, 0.01f)
-                assertEquals(1f, session.destinationSurface.alpha, 0.001f)
+                val startedSession = nav.getActiveBackSession()!!
+                if (reducedMotion) {
+                    assertFalse(
+                        "Reduced motion (CI disable-animations) must disable progressive slide preview",
+                        startedSession.isEdgeRevealSupported
+                    )
+                    nav.backCallback.handleOnBackCancelled()
+                    val (manualSession, snaps) = buildManualRenderSession(BackEdge.LEFT)
+                    manualSnapshots = snaps
+                    leftDisplacement = WorkspaceSurfaceRenderer.computeDisplacement(0.50f, viewportW.toFloat())
+                    WorkspaceSurfaceRenderer.renderDisplacement(manualSession, leftDisplacement, pdfBaseline.let { mainAct.findViewById(R.id.rootCoordinator) })
+                } else {
+                    nav.backCallback.handleOnBackProgressed(BackEventCompat(0f, 0f, 0.50f, BackEventCompat.EDGE_LEFT))
+                    leftDisplacement = startedSession.displacement
+                    assertTrue("Expected positive displacement on hardware", leftDisplacement > 20f)
+                    assertEquals(1f, startedSession.outgoingSurface.scaleX, 0.001f)
+                    assertEquals(1f, startedSession.outgoingSurface.scaleY, 0.001f)
+                    assertEquals(1f, startedSession.outgoingSurface.alpha, 0.001f)
+                    assertEquals(0f, startedSession.destinationSurface.translationX, 0.01f)
+                    assertEquals(1f, startedSession.destinationSurface.alpha, 0.001f)
+                }
             }
             waitFrames(mainAct, frames = 4)
 
@@ -191,10 +244,14 @@ class PredictiveBackDeviceTest {
 
             // 3. Cancel gesture and verify exact return to PDF Studio baseline
             scenario.onActivity { activity ->
-                activity.navigationController.backCallback.handleOnBackCancelled()
+                if (reducedMotion) {
+                    manualSnapshots?.values?.forEach { it.restore() }
+                    manualSnapshots = null
+                } else {
+                    activity.navigationController.backCallback.handleOnBackCancelled()
+                }
             }
-            // Allow 200ms cancel animator + frames to complete
-            Thread.sleep(320)
+            if (!reducedMotion) Thread.sleep(320)
             waitFrames(mainAct, frames = 4)
 
             scenario.onActivity { activity ->
@@ -212,14 +269,25 @@ class PredictiveBackDeviceTest {
             var rightDisplacement = 0f
             scenario.onActivity { activity ->
                 val nav = activity.navigationController
-                nav.backCallback.handleOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_RIGHT))
-                nav.backCallback.handleOnBackProgressed(BackEventCompat(0f, 0f, 0.50f, BackEventCompat.EDGE_RIGHT))
-                val session = nav.getActiveBackSession()!!
-                rightDisplacement = session.displacement
-                val toolsView = nav.getActiveViewForScreen(ScreenState.TOOLS)!!
-                assertEquals(-rightDisplacement, session.outgoingSurface.translationX, 0.01f)
-                val expectedClipLeft = viewportW - ceil(rightDisplacement.toDouble()).toInt()
-                assertEquals(expectedClipLeft, toolsView.clipBounds!!.left)
+                if (reducedMotion) {
+                    val (manualSession, snaps) = buildManualRenderSession(BackEdge.RIGHT)
+                    manualSnapshots = snaps
+                    rightDisplacement = WorkspaceSurfaceRenderer.computeDisplacement(0.50f, viewportW.toFloat())
+                    WorkspaceSurfaceRenderer.renderDisplacement(manualSession, rightDisplacement, mainAct.findViewById(R.id.rootCoordinator))
+                    val toolsView = nav.getActiveViewForScreen(ScreenState.TOOLS)!!
+                    assertEquals(-rightDisplacement, manualSession.outgoingSurface.translationX, 0.01f)
+                    val expectedClipLeft = viewportW - ceil(rightDisplacement.toDouble()).toInt()
+                    assertEquals(expectedClipLeft, toolsView.clipBounds!!.left)
+                } else {
+                    nav.backCallback.handleOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_RIGHT))
+                    nav.backCallback.handleOnBackProgressed(BackEventCompat(0f, 0f, 0.50f, BackEventCompat.EDGE_RIGHT))
+                    val session = nav.getActiveBackSession()!!
+                    rightDisplacement = session.displacement
+                    val toolsView = nav.getActiveViewForScreen(ScreenState.TOOLS)!!
+                    assertEquals(-rightDisplacement, session.outgoingSurface.translationX, 0.01f)
+                    val expectedClipLeft = viewportW - ceil(rightDisplacement.toDouble()).toInt()
+                    assertEquals(expectedClipLeft, toolsView.clipBounds!!.left)
+                }
             }
             waitFrames(mainAct, frames = 4)
             val rightMidBitmap = captureWindowBitmap(mainAct, viewportW, viewportH)
@@ -253,9 +321,14 @@ class PredictiveBackDeviceTest {
 
             // Commit from right-swipe preview and verify clean transition to TOOLS -> HOME
             scenario.onActivity { activity ->
+                if (reducedMotion) {
+                    manualSnapshots?.values?.forEach { it.restore() }
+                    manualSnapshots = null
+                    activity.navigationController.backCallback.handleOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_RIGHT))
+                }
                 activity.navigationController.backCallback.handleOnBackPressed()
             }
-            Thread.sleep(360)
+            if (!reducedMotion) Thread.sleep(360)
             waitFrames(mainAct, frames = 4)
 
             scenario.onActivity { activity ->
