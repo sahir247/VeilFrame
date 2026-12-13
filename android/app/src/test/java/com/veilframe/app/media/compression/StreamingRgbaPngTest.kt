@@ -1,5 +1,7 @@
-package com.veilframe.app.cv.segmentation.rembg
+package com.veilframe.app.media.compression
 
+import com.veilframe.app.cv.segmentation.rembg.RembgAlphaMatte
+import com.veilframe.app.media.transform.ExifRasterGeometry
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.ByteArrayOutputStream

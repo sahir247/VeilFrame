@@ -106,12 +106,14 @@ class ImageStudioController(
 
     // On-device AI PII Detection Engine (UltraFace & YOLOv8 NCNN)
     private var piiEngine: PiiNcnnEngine? = null
-    private val piiEngineLock=Any()
-    @Volatile private var released=false
-    private var piiReviewGeneration=0L
+    private val piiEngineLock = Any()
+
+    @Volatile
+    private var released = false
+    private var piiReviewGeneration = 0L
 
     private fun getOrInitPiiEngine(): PiiNcnnEngine? = synchronized(piiEngineLock) {
-        if(released) return@synchronized null
+        if (released) return@synchronized null
         try {
             if (piiEngine == null) {
                 piiEngine = PiiNcnnEngine(activity)
@@ -179,6 +181,17 @@ class ImageStudioController(
                     R.id.chipImgTiff -> "TIFF"
                     R.id.chipImgGif -> "GIF"
                     else -> "JPG"
+                }
+                val chosenFormat = com.veilframe.app.media.compression.ImageFormatEncoder.Format.fromString(outputConfig.format)
+                val hasLargeSource = selectedMediaList.any { item ->
+                    ImagePreviewEngine.requiresStripExport(item.origWidth, item.origHeight)
+                }
+                if (hasLargeSource && !com.veilframe.app.media.compression.LargeImageStripExporter.supportsDirectStreamingFormat(chosenFormat)) {
+                    Toast.makeText(
+                        activity,
+                        "Large >heap photo loaded: full-res streaming supports JPEG, PNG, or BMP. For ${outputConfig.format}, apply Resize/Crop under heap limit.",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
                 refreshPreview()
             }
@@ -280,15 +293,20 @@ class ImageStudioController(
                         val f = lastResultFile
                         if (f != null && f.exists()) onExportFileRequest(f)
                     }
+
                     FloatingActionState.EMPTY -> {
                         onPickImageRequest()
                     }
+
                     else -> handleExecute()
                 }
             },
             onSecondaryClick = {
                 val f = lastResultFile
-                if (f != null && f.exists()) onShareFileRequest(f, com.veilframe.app.storage.SafStorageManager.getExportMimeType(f))
+                if (f != null && f.exists()) onShareFileRequest(
+                    f,
+                    com.veilframe.app.storage.SafStorageManager.getExportMimeType(f)
+                )
             },
             onCancelClick = {
                 cancelProcessing()
@@ -302,7 +320,10 @@ class ImageStudioController(
         }
         binding.btnImgShareResult.setOnClickListener {
             val f = lastResultFile
-            if (f != null && f.exists()) onShareFileRequest(f, com.veilframe.app.storage.SafStorageManager.getExportMimeType(f))
+            if (f != null && f.exists()) onShareFileRequest(
+                f,
+                com.veilframe.app.storage.SafStorageManager.getExportMimeType(f)
+            )
         }
 
         // Attach Material 3 Expressive tactile bounce to interactive controls
@@ -384,89 +405,94 @@ class ImageStudioController(
         binding.tvImgProgressStatus.text = "Loading ${uris.size} image(s)..."
 
         scope.launch(Dispatchers.IO) {
-            val newItems=mutableListOf<StudioImageItem>()
-            var adopted=false
-            val cc=kotlin.coroutines.coroutineContext
+            val newItems = mutableListOf<StudioImageItem>()
+            var adopted = false
+            val cc = kotlin.coroutines.coroutineContext
             try {
-            for(uri in uris) {
-                cc.ensureActive()
-                if(currentToken!=loadToken.get() || released) break
-                var staged: File?=null
-                var preview: Bitmap?=null
-                try {
-                    val displayName=getDisplayName(uri)
-                    val cacheFile=ImageStudioInputStager.stage(activity.cacheDir,displayName,
-                        { activity.contentResolver.openInputStream(uri) }) { cc.ensureActive() }
-                    staged=cacheFile
-                    val info = ImagePreviewEngine.probeInfo(cacheFile)
-                        ?: throw java.io.IOException("Cannot determine source dimensions")
-                    val decoded = ImagePreviewEngine.decodePreviewBitmap(cacheFile, maxDim = 1280)
-                        ?: throw java.io.IOException("Cannot decode image preview")
-                    preview = decoded
+                for (uri in uris) {
                     cc.ensureActive()
-                    newItems.add(StudioImageItem(uri, cacheFile, displayName, cacheFile.length(),
-                        info.displayWidth, info.displayHeight, decoded))
-                    staged=null
-                    preview=null
-                } catch(cancelled: CancellationException) {
-                    throw cancelled
-                } catch(e: Exception) {
-                    Log.e("VeilFrame.ImageStudio","Failed loading image",e)
-                } finally {
-                    preview?.recycle()
-                    staged?.delete()
-                }
-            }
-
-            withContext(Dispatchers.Main) {
-                if(currentToken!=loadToken.get() || released || activity.isDestroyed || activity.isFinishing)
-                    return@withContext
-                binding.layoutImgProgress.visibility=View.GONE
-
-                if (newItems.isEmpty()) {
-                    if (!isAppend && selectedMediaList.isEmpty()) {
-                        Toast.makeText(activity, "Failed to load image preview(s)", Toast.LENGTH_SHORT).show()
+                    if (currentToken != loadToken.get() || released) break
+                    var staged: File? = null
+                    var preview: Bitmap? = null
+                    try {
+                        val displayName = getDisplayName(uri)
+                        val cacheFile = ImageStudioInputStager.stage(
+                            activity.cacheDir, displayName,
+                            { activity.contentResolver.openInputStream(uri) }) { cc.ensureActive() }
+                        staged = cacheFile
+                        val info = ImagePreviewEngine.probeInfo(cacheFile)
+                            ?: throw java.io.IOException("Cannot determine source dimensions")
+                        val decoded = ImagePreviewEngine.decodePreviewBitmap(cacheFile, maxDim = 1280)
+                            ?: throw java.io.IOException("Cannot decode image preview")
+                        preview = decoded
+                        cc.ensureActive()
+                        newItems.add(
+                            StudioImageItem(
+                                uri, cacheFile, displayName, cacheFile.length(),
+                                info.displayWidth, info.displayHeight, decoded
+                            )
+                        )
+                        staged = null
+                        preview = null
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        Log.e("VeilFrame.ImageStudio", "Failed loading image", e)
+                    } finally {
+                        preview?.recycle()
+                        staged?.delete()
                     }
-                    return@withContext
                 }
 
-                val previousSize = selectedMediaList.size
-                selectedMediaList.addAll(newItems)
-                adopted=true
+                withContext(Dispatchers.Main) {
+                    if (currentToken != loadToken.get() || released || activity.isDestroyed || activity.isFinishing)
+                        return@withContext
+                    binding.layoutImgProgress.visibility = View.GONE
 
-                binding.layoutImgEmptyState.visibility = View.GONE
-                binding.layoutImgSelectedState.visibility = View.VISIBLE
-                binding.btnImgClearAll.isEnabled = true
-                binding.toolCrop.isEnabled = true
-                binding.toolCrop.alpha = 1.0f
-                binding.toolResize.isEnabled = true
-                binding.toolResize.alpha = 1.0f
-                binding.toolRotate.isEnabled = true
-                binding.toolRotate.alpha = 1.0f
-                binding.toolColorFilter.isEnabled = true
-                binding.toolColorFilter.alpha = 1.0f
-                binding.toolExif.isEnabled = true
-                binding.toolExif.alpha = 1.0f
-                binding.toolText.isEnabled = true
-                binding.toolText.alpha = 1.0f
-                binding.toolBlur.isEnabled = true
-                binding.toolBlur.alpha = 1.0f
-                binding.toolPiiRedact.isEnabled = true
-                binding.toolPiiRedact.alpha = 1.0f
-                binding.btnImgExecute.isEnabled = true
-                binding.btnImgExecute.alpha = 1.0f
-                binding.btnFloatingExecute.isEnabled = true
-                binding.btnFloatingExecute.alpha = 1.0f
+                    if (newItems.isEmpty()) {
+                        if (!isAppend && selectedMediaList.isEmpty()) {
+                            Toast.makeText(activity, "Failed to load image preview(s)", Toast.LENGTH_SHORT).show()
+                        }
+                        return@withContext
+                    }
 
-                if (!isAppend || previousSize == 0) {
-                    selectMediaIndexInternal(0,persistCurrent=false)
-                } else {
-                    selectMediaIndex(previousSize)
+                    val previousSize = selectedMediaList.size
+                    selectedMediaList.addAll(newItems)
+                    adopted = true
+
+                    binding.layoutImgEmptyState.visibility = View.GONE
+                    binding.layoutImgSelectedState.visibility = View.VISIBLE
+                    binding.btnImgClearAll.isEnabled = true
+                    binding.toolCrop.isEnabled = true
+                    binding.toolCrop.alpha = 1.0f
+                    binding.toolResize.isEnabled = true
+                    binding.toolResize.alpha = 1.0f
+                    binding.toolRotate.isEnabled = true
+                    binding.toolRotate.alpha = 1.0f
+                    binding.toolColorFilter.isEnabled = true
+                    binding.toolColorFilter.alpha = 1.0f
+                    binding.toolExif.isEnabled = true
+                    binding.toolExif.alpha = 1.0f
+                    binding.toolText.isEnabled = true
+                    binding.toolText.alpha = 1.0f
+                    binding.toolBlur.isEnabled = true
+                    binding.toolBlur.alpha = 1.0f
+                    binding.toolPiiRedact.isEnabled = true
+                    binding.toolPiiRedact.alpha = 1.0f
+                    binding.btnImgExecute.isEnabled = true
+                    binding.btnImgExecute.alpha = 1.0f
+                    binding.btnFloatingExecute.isEnabled = true
+                    binding.btnFloatingExecute.alpha = 1.0f
+
+                    if (!isAppend || previousSize == 0) {
+                        selectMediaIndexInternal(0, persistCurrent = false)
+                    } else {
+                        selectMediaIndex(previousSize)
+                    }
+                    binding.btnImgExecute.text = "Compress"
                 }
-                binding.btnImgExecute.text = "Compress"
-            }
             } finally {
-                if(!adopted) newItems.forEach { item ->
+                if (!adopted) newItems.forEach { item ->
                     item.previewBitmap?.recycle()
                     item.file.delete()
                 }
@@ -474,12 +500,12 @@ class ImageStudioController(
         }
     }
 
-    fun selectMediaIndex(index: Int) = selectMediaIndexInternal(index,persistCurrent=true)
+    fun selectMediaIndex(index: Int) = selectMediaIndexInternal(index, persistCurrent = true)
 
-    private fun selectMediaIndexInternal(index: Int,persistCurrent: Boolean) {
-        if(released || index !in selectedMediaList.indices) return
+    private fun selectMediaIndexInternal(index: Int, persistCurrent: Boolean) {
+        if (released || index !in selectedMediaList.indices) return
         estimateJob?.cancel()
-        estimateJob=null
+        estimateJob = null
         activeGeneration++
         piiJob?.cancel()
         piiJob = null
@@ -495,7 +521,7 @@ class ImageStudioController(
 
         // The draft belongs to the previous selection, not the slot that
         // happens to occupy its index after removal or initial import.
-        ImageStudioBatchEditContract.persistDraft(currentItem?.editState,editState,persistCurrent)
+        ImageStudioBatchEditContract.persistDraft(currentItem?.editState, editState, persistCurrent)
 
         currentMediaIndex = index
         val item = selectedMediaList[index]
@@ -570,16 +596,16 @@ class ImageStudioController(
 
     fun removeCurrentItem() {
         if (selectedMediaList.isEmpty()) return
-        val item=selectedMediaList.removeAt(currentMediaIndex)
+        val item = selectedMediaList.removeAt(currentMediaIndex)
         // Detach all view borrowers before retiring the removed preview.
         binding.imgFileThumb.setImageDrawable(null)
         binding.imgBeforePreview.setImageDrawable(null)
         binding.layoutImgThumbStrip.removeAllViews()
-        previewSourceBitmap=null
-        if(selectedMediaList.isEmpty()) clear()
+        previewSourceBitmap = null
+        if (selectedMediaList.isEmpty()) clear()
         else {
-            currentMediaIndex=currentMediaIndex.coerceAtMost(selectedMediaList.lastIndex)
-            selectMediaIndexInternal(currentMediaIndex,persistCurrent=false)
+            currentMediaIndex = currentMediaIndex.coerceAtMost(selectedMediaList.lastIndex)
+            selectMediaIndexInternal(currentMediaIndex, persistCurrent = false)
         }
         item.previewBitmap?.recycle()
     }
@@ -637,37 +663,42 @@ class ImageStudioController(
             binding.tvImgQualityValue.text = "Passport Photo"
             binding.tvImgAfterSize.text = "~${formatBytes(fallbackBytes)} ($targetW × $targetH px • JPG)"
             estimateJob?.cancel()
-            val bmp=previewSourceBitmap?.copy(Bitmap.Config.ARGB_8888,false)
-            if(bmp!=null) {
-                val generation=activeGeneration
-                val selected=currentItem
-                val config=outputConfig.copy()
-                val sourceBytes=originalBytes
-                val job=scope.launch(Dispatchers.Default) {
+            val bmp = previewSourceBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+            if (bmp != null) {
+                val generation = activeGeneration
+                val selected = currentItem
+                val config = outputConfig.copy()
+                val sourceBytes = originalBytes
+                val job = scope.launch(Dispatchers.Default) {
                     kotlinx.coroutines.delay(100)
-                    val probeBytes=ImageCompressionEngine.probeEncodeBytes(bmp,config)
-                    if(probeBytes>0) withContext(Dispatchers.Main) {
-                        if(released || generation!=activeGeneration || currentItem!==selected ||
-                            !editState.cropAspect.contains("Passport",ignoreCase=true) || outputConfig!=config)
+                    val probeBytes = ImageCompressionEngine.probeEncodeBytes(bmp, config)
+                    if (probeBytes > 0) withContext(Dispatchers.Main) {
+                        if (released || generation != activeGeneration || currentItem !== selected ||
+                            !editState.cropAspect.contains("Passport", ignoreCase = true) || outputConfig != config
+                        )
                             return@withContext
-                        binding.tvImgAfterSize.text="~${formatBytes(probeBytes)} ($targetW × $targetH px • JPG)"
-                        val ratio=if(sourceBytes>0) (100.0-probeBytes.toDouble()/sourceBytes*100.0).toInt().coerceIn(0,99) else 0
-                        binding.tvImgComparisonRatio.text="Total: ${formatBytes(sourceBytes)} → ~${formatBytes(probeBytes)} (-$ratio%)"
+                        binding.tvImgAfterSize.text = "~${formatBytes(probeBytes)} ($targetW × $targetH px • JPG)"
+                        val ratio = if (sourceBytes > 0) (100.0 - probeBytes.toDouble() / sourceBytes * 100.0).toInt()
+                            .coerceIn(0, 99) else 0
+                        binding.tvImgComparisonRatio.text =
+                            "Total: ${formatBytes(sourceBytes)} → ~${formatBytes(probeBytes)} (-$ratio%)"
                     }
                 }
                 job.invokeOnCompletion { bmp.recycle() }
-                estimateJob=job
+                estimateJob = job
             }
         } else if (outputConfig.compressionMode == "target_size") {
             val targetKb = outputConfig.targetSizeKb ?: 250
             val targetBytes = targetKb.toLong() * 1024L
             binding.tvImgQualityLabel.text = "Target Ceiling:"
             binding.tvImgQualityValue.text = "$targetKb KB"
-            binding.tvImgAfterSize.text = "~${formatBytes(targetBytes)} ($targetW × $targetH px • ${outputConfig.format})"
+            binding.tvImgAfterSize.text =
+                "~${formatBytes(targetBytes)} ($targetW × $targetH px • ${outputConfig.format})"
             val ratio = if (originalBytes > 0) {
                 (100.0 - (targetBytes.toDouble() / originalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
             } else 0
-            binding.tvImgComparisonRatio.text = "Total: ${formatBytes(originalBytes)} → ~${formatBytes(targetBytes)} (-$ratio%)"
+            binding.tvImgComparisonRatio.text =
+                "Total: ${formatBytes(originalBytes)} → ~${formatBytes(targetBytes)} (-$ratio%)"
         } else if (isPng) {
             binding.tvImgQualityLabel.text = "Compression:"
             binding.tvImgQualityValue.text = "Deflate (Lossless)"
@@ -690,7 +721,8 @@ class ImageStudioController(
             val ratio = if (originalBytes > 0) {
                 (100.0 - (estBytes.toDouble() / originalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
             } else 0
-            binding.tvImgComparisonRatio.text = "Total: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} (-$ratio%)"
+            binding.tvImgComparisonRatio.text =
+                "Total: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} (-$ratio%)"
         }
 
         updateEditSummary()
@@ -714,8 +746,10 @@ class ImageStudioController(
 
             if (editState.flipH || editState.flipV) {
                 binding.tvImgSummaryRotate.visibility = View.VISIBLE
-                val flipStr = if (editState.flipH && editState.flipV) "Flip H+V" else if (editState.flipH) "Flip Horizontal" else "Flip Vertical"
-                val rotStr = if (editState.rotationAngle != 0f) "Rotate ${editState.rotationAngle.toInt()}° • $flipStr" else flipStr
+                val flipStr =
+                    if (editState.flipH && editState.flipV) "Flip H+V" else if (editState.flipH) "Flip Horizontal" else "Flip Vertical"
+                val rotStr =
+                    if (editState.rotationAngle != 0f) "Rotate ${editState.rotationAngle.toInt()}° • $flipStr" else flipStr
                 binding.tvImgSummaryRotate.text = rotStr
             } else if (editState.rotationAngle != 0f) {
                 binding.tvImgSummaryRotate.visibility = View.VISIBLE
@@ -753,14 +787,16 @@ class ImageStudioController(
                     editState.exifDateTime.isNotEmpty() || editState.exifGps.isNotEmpty()
             if (hasExifEdits) {
                 binding.tvImgSummaryExif.visibility = View.VISIBLE
-                binding.tvImgSummaryExif.text = if (editState.stripExif) "• EXIF: Privacy Scrubbed (Clean)" else "• EXIF: Custom Metadata"
+                binding.tvImgSummaryExif.text =
+                    if (editState.stripExif) "• EXIF: Privacy Scrubbed (Clean)" else "• EXIF: Custom Metadata"
             } else {
                 binding.tvImgSummaryExif.visibility = View.GONE
             }
 
             if (editState.piiDetections.isNotEmpty()) {
                 binding.tvImgSummaryPii.visibility = View.VISIBLE
-                binding.tvImgSummaryPii.text = "• AI Redact: ${editState.piiDetections.size} PII targets (${editState.piiRedactionStyle.label})"
+                binding.tvImgSummaryPii.text =
+                    "• AI Redact: ${editState.piiDetections.size} PII targets (${editState.piiRedactionStyle.label})"
             } else {
                 binding.tvImgSummaryPii.visibility = View.GONE
             }
@@ -768,7 +804,8 @@ class ImageStudioController(
             if (editState.blurScope != ImageBlurScope.NONE) {
                 binding.tvImgSummaryBlur.visibility = View.VISIBLE
                 val brushInfo = if (editState.blurScope == ImageBlurScope.BRUSH) " (Custom Painted Mask)" else ""
-                binding.tvImgSummaryBlur.text = "• Blur: ${editState.blurScope.label} • ${editState.blurType.label} (r=${editState.blurRadius})$brushInfo"
+                binding.tvImgSummaryBlur.text =
+                    "• Blur: ${editState.blurScope.label} • ${editState.blurType.label} (r=${editState.blurRadius})$brushInfo"
             } else {
                 binding.tvImgSummaryBlur.visibility = View.GONE
             }
@@ -808,8 +845,8 @@ class ImageStudioController(
             return
         }
 
-        if(released) return
-        val scanId=++piiReviewGeneration
+        if (released) return
+        val scanId = ++piiReviewGeneration
         val progressDialog = M3ExpressiveProgressDialog(activity)
         progressDialog.show(
             title = "AI PII Redaction Scan",
@@ -817,7 +854,7 @@ class ImageStudioController(
             isIndeterminate = true,
             cancelable = true,
             onCancel = {
-                if(piiReviewGeneration==scanId) {
+                if (piiReviewGeneration == scanId) {
                     piiReviewGeneration++
                     piiJob?.cancel()
                     piiJob = null
@@ -827,7 +864,7 @@ class ImageStudioController(
 
         val gen = activeGeneration
         fun current() = !released && !activity.isDestroyed && !activity.isFinishing &&
-            activeGeneration==gen && piiReviewGeneration==scanId && currentItem===item
+                activeGeneration == gen && piiReviewGeneration == scanId && currentItem === item
         piiJob?.cancel()
         piiJob = scope.launch(Dispatchers.Default) {
             try {
@@ -861,15 +898,15 @@ class ImageStudioController(
                         val remainder = if (failedCount > 4) " and ${failedCount - 4} more" else ""
                         val message = if (detections.isEmpty()) {
                             "No identifiers were confirmed, but $failedCount detector/tile " +
-                                "passes failed ($failedExamples$remainder). This is NOT a " +
-                                "clean scan. Existing redactions remain unchanged. " +
-                                "Retry or inspect the image manually."
+                                    "passes failed ($failedExamples$remainder). This is NOT a " +
+                                    "clean scan. Existing redactions remain unchanged. " +
+                                    "Retry or inspect the image manually."
                         } else {
                             "${detections.size} possible identifiers were found, but " +
-                                "$failedCount detector/tile passes failed " +
-                                "($failedExamples$remainder). Unscanned areas may still " +
-                                "contain private details. Review these boxes and inspect " +
-                                "the entire image before exporting."
+                                    "$failedCount detector/tile passes failed " +
+                                    "($failedExamples$remainder). Unscanned areas may still " +
+                                    "contain private details. Review these boxes and inspect " +
+                                    "the entire image before exporting."
                         }
                         val warning = MaterialAlertDialogBuilder(activity)
                             .setTitle("PII scan incomplete")
@@ -888,16 +925,18 @@ class ImageStudioController(
 
                     if (detections.isEmpty()) {
                         val partialPrefix = summary.coverageNote?.let { "$it " } ?: ""
-                        Toast.makeText(activity,
+                        Toast.makeText(
+                            activity,
                             "${partialPrefix}No additional PII targets detected; existing redactions preserved. Inspect the image before export.",
-                            Toast.LENGTH_LONG).show()
+                            Toast.LENGTH_LONG
+                        ).show()
                         return@withContext
                     }
 
                     showPiiRedactionSelectionDialog(detections, item, summary.coverageNote, ::current)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                withContext(kotlinx.coroutines.NonCancellable+Dispatchers.Main) { progressDialog.dismiss() }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) { progressDialog.dismiss() }
                 throw e
             } catch (e: Exception) {
                 Log.e("VeilFrame.ImageStudio", "PII detection failed: ${e.message}", e)
@@ -914,11 +953,12 @@ class ImageStudioController(
         detections: List<PiiDetection>,
         item: StudioImageItem,
         coverageNote: String? = null,
-        isCurrent: ()->Boolean
+        isCurrent: () -> Boolean
     ) {
-        if(!isCurrent()) return
+        if (!isCurrent()) return
         val items = detections.mapIndexed { idx, det ->
-            val subtext = "Confidence: ${(det.score * 100).toInt()}% • Box: [${det.rect.left.toInt()}, ${det.rect.top.toInt()}, ${det.rect.right.toInt()}, ${det.rect.bottom.toInt()}]"
+            val subtext =
+                "Confidence: ${(det.score * 100).toInt()}% • Box: [${det.rect.left.toInt()}, ${det.rect.top.toInt()}, ${det.rect.right.toInt()}, ${det.rect.bottom.toInt()}]"
             PiiRedactableItem(
                 id = "pii_$idx",
                 piiClass = det.piiClass,
@@ -944,7 +984,7 @@ class ImageStudioController(
             initialStyle = editState.piiRedactionStyle,
             hasActiveRedactions = editState.piiDetections.isNotEmpty(),
             onApply = { chosenIds, chosenStyle ->
-                if(!isCurrent()) return@showItemSelectionDialog
+                if (!isCurrent()) return@showItemSelectionDialog
                 val selectedDetections = detections.filterIndexed { idx, _ -> "pii_$idx" in chosenIds }
                 if (selectedDetections.isEmpty()) {
                     Toast.makeText(activity, "No targets selected for redaction", Toast.LENGTH_SHORT).show()
@@ -957,7 +997,7 @@ class ImageStudioController(
 
                 // The preview may be cropped, rotated or filtered. It cannot
                 // certify final exported pixels using untransformed source boxes.
-                val statusSuffix=if(chosenStyle.isForensicLayerC)
+                val statusSuffix = if (chosenStyle.isForensicLayerC)
                     "Solid redaction applied; inspect the exported image. Detection is not a privacy guarantee."
                 else "Visual obfuscation (${chosenStyle.label}); original details may remain recoverable."
                 Toast.makeText(
@@ -969,7 +1009,7 @@ class ImageStudioController(
                 // Do not persist or log sensitive recognition labels.
             },
             onClear = {
-                if(!isCurrent()) return@showItemSelectionDialog
+                if (!isCurrent()) return@showItemSelectionDialog
                 editState.piiDetections = emptyList()
                 refreshPreview()
                 Toast.makeText(activity, "AI PII redactions cleared", Toast.LENGTH_SHORT).show()
@@ -980,19 +1020,19 @@ class ImageStudioController(
     fun release() {
         loadToken.incrementAndGet()
         estimateJob?.cancel()
-        estimateJob=null
+        estimateJob = null
         piiJob?.cancel()
         piiJob = null
         compressionJob?.cancel()
         compressionJob = null
-        released=true
+        released = true
         piiReviewGeneration++
-        val retired=synchronized(piiEngineLock) { piiEngine.also { piiEngine=null } }
+        val retired = synchronized(piiEngineLock) { piiEngine.also { piiEngine = null } }
         // Native close may wait for in-flight inference. Do not block UI teardown.
-        if(retired!=null) {
+        if (retired != null) {
             kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                 runCatching { retired.close() }.onFailure {
-                    Log.w("VeilFrame.ImageStudio","Error closing PII engine",it)
+                    Log.w("VeilFrame.ImageStudio", "Error closing PII engine", it)
                 }
             }
         }
@@ -1018,8 +1058,8 @@ class ImageStudioController(
                 .setTitle("Export individual image edits")
                 .setMessage(
                     "Every image will use its own saved crop, rotation, filter, blur and PII redactions. " +
-                        "Edits on the currently selected image are NOT copied to other images. " +
-                        "Review and scan each image separately before exporting sensitive photos."
+                            "Edits on the currently selected image are NOT copied to other images. " +
+                            "Review and scan each image separately before exporting sensitive photos."
                 )
                 .setNegativeButton("Review images", null)
                 .setPositiveButton("Export per-image edits") { _, _ ->
@@ -1202,16 +1242,23 @@ class ImageStudioController(
                             "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
                         else "${formatBytes(resultArtifact.length())} (ZIP • $total images; last image preview)"
                         val ratio = if (totalOriginalBytes > 0) {
-                            (100.0 - (totalCompressedBytes.toDouble() / totalOriginalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
+                            (100.0 - (totalCompressedBytes.toDouble() / totalOriginalBytes.toDouble() * 100.0)).toInt()
+                                .coerceIn(0, 99)
                         } else 0
-                        binding.tvImgComparisonRatio.text = "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} (-$ratio%)"
+                        binding.tvImgComparisonRatio.text =
+                            "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} (-$ratio%)"
                         binding.tvImgActualStats.visibility = View.VISIBLE
-                        binding.tvImgActualStats.text = "Processed $successCount of $total images • Exported $exportedCount • Saved $ratio%" +
-                            if (total > 1) " • Save/Share: all images in ZIP" else ""
+                        binding.tvImgActualStats.text =
+                            "Processed $successCount of $total images • Exported $exportedCount • Saved $ratio%" +
+                                    if (total > 1) " • Save/Share: all images in ZIP" else ""
                         binding.layoutImgResultActions.visibility = View.VISIBLE
 
                         val destMsg = if (destUri != null) "\nSaved to: $destName" else ""
-                        Toast.makeText(activity, "Successfully compressed $successCount image(s)! (-$ratio%)$destMsg", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            activity,
+                            "Successfully compressed $successCount image(s)! (-$ratio%)$destMsg",
+                            Toast.LENGTH_SHORT
+                        ).show()
                         ExpressiveMotion.playJellyBounce(binding.btnImgExecute)
                         ExpressiveMotion.playJellyBounce(binding.btnFloatingExecute)
 
@@ -1224,7 +1271,8 @@ class ImageStudioController(
                             floatingDockController.onSaved()
                         }
                     } else {
-                        Toast.makeText(activity, "Compression failed to produce valid outputs", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Compression failed to produce valid outputs", Toast.LENGTH_LONG)
+                            .show()
                         floatingDockController.transitionTo(FloatingActionState.READY, actionTitle = "Compress")
                     }
                 }
@@ -1232,21 +1280,25 @@ class ImageStudioController(
                 throw e
             } catch (e: Exception) {
                 val failedCleanup = if (!committed) rollback() else 0
-                val cleanupNotice = if (failedCleanup > 0) " Destination refused cleanup of $failedCleanup file(s)." else ""
+                val cleanupNotice =
+                    if (failedCleanup > 0) " Destination refused cleanup of $failedCleanup file(s)." else ""
                 Log.e("VeilFrame.ImageStudioController", "Compression failure: ${e.message}$cleanupNotice", e)
                 withContext(Dispatchers.Main) {
                     if (generation != activeGeneration) return@withContext
                     binding.layoutImgProgress.visibility = View.GONE
                     binding.btnImgExecute.text = "Compress"
-                    Toast.makeText(activity, "Image compression error: ${e.message}$cleanupNotice", Toast.LENGTH_LONG).show()
+                    Toast.makeText(activity, "Image compression error: ${e.message}$cleanupNotice", Toast.LENGTH_LONG)
+                        .show()
                     syncFloatingDockState()
                 }
             } finally {
                 resultPreview?.recycle()
                 if (!committed) {
                     val failedCleanup = rollback()
-                    if (failedCleanup > 0) Log.e("VeilFrame.ImageStudioController",
-                        "Destination refused rollback of $failedCleanup newly created file(s)")
+                    if (failedCleanup > 0) Log.e(
+                        "VeilFrame.ImageStudioController",
+                        "Destination refused rollback of $failedCleanup newly created file(s)"
+                    )
                     outDir?.deleteRecursively()
                 }
                 // deepCopy() created separate owned mask bitmaps for export; do not
@@ -1264,7 +1316,7 @@ class ImageStudioController(
         piiReviewGeneration++
         loadToken.incrementAndGet()
         estimateJob?.cancel()
-        estimateJob=null
+        estimateJob = null
         binding.imgAfterPreview.setImageDrawable(null)
         binding.imgFileThumb.setImageDrawable(null)
         binding.imgBeforePreview.setImageDrawable(null)
@@ -1332,16 +1384,21 @@ class ImageStudioController(
                 val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
                 if (cursor.moveToFirst() && sizeIndex != -1) cursor.getLong(sizeIndex) else 0L
             } ?: 0L
-        } catch (_: Exception) { 0L }
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     private fun getDisplayName(uri: Uri): String {
         return try {
-            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (cursor.moveToFirst() && nameIndex != -1) cursor.getString(nameIndex) else "image.jpg"
-            } ?: "image.jpg"
-        } catch (_: Exception) { "image.jpg" }
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && nameIndex != -1) cursor.getString(nameIndex) else "image.jpg"
+                } ?: "image.jpg"
+        } catch (_: Exception) {
+            "image.jpg"
+        }
     }
 
     private fun formatBytes(bytes: Long): String {

@@ -1,5 +1,6 @@
 package com.veilframe.app.cv.segmentation.rembg
 
+import com.veilframe.app.media.compression.StreamingRgbaPng
 import com.veilframe.app.media.refine.CutoutStroke
 
 import android.graphics.Bitmap

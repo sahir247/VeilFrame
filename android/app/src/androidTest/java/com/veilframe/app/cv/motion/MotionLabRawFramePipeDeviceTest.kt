@@ -502,7 +502,14 @@ class MotionLabRawFramePipeDeviceTest {
                 )
                 val encVfr = requireNotNull(MotionLabHardwareEncoder.tryOpen(rawH264Vfr, planGeo, vfrTiming))
                 try {
-                    repeat(vfrTiming.expectedOutputFrames) {
+                    for (idx in 0 until vfrTiming.expectedOutputFrames) {
+                        val v = ((idx * 35 + 25) % 230).toByte()
+                        rgbBuf.clear()
+                        for (i in 0 until frameBytes step 3) {
+                            rgbBuf.put(v)
+                            rgbBuf.put(((idx * 50 + 40) % 230).toByte())
+                            rgbBuf.put(30.toByte())
+                        }
                         rgbBuf.rewind()
                         encVfr.writeDirectBuffer(rgbBuf, isBgr = false)
                     }
@@ -522,6 +529,60 @@ class MotionLabRawFramePipeDeviceTest {
                         "expectedDur=${vfrTiming.preservedDurationUs} actualDur=${inspectedVfr.durationUs}"
                 )
                 MotionLabVfrMux.verify(inspectedVfr.presentationUs, inspectedVfr.durationUs, vfrTiming)
+
+                // Independent FFmpeg/libavformat verification of packet PTS & frame count (separate from MediaExtractor)
+                val probeSession = com.arthenica.ffmpegkit.FFprobeKit.executeWithArguments(
+                    arrayOf(
+                        "-v", "error",
+                        "-select_streams", "v:0",
+                        "-show_entries", "packet=pts_time,dts_time,duration_time",
+                        "-of", "csv=p=0",
+                        stageOutVfr.absolutePath
+                    )
+                )
+                assertTrue(
+                    "FFprobe independent check must succeed: ${probeSession.failStackTrace} ${probeSession.allLogsAsString}",
+                    com.arthenica.ffmpegkit.ReturnCode.isSuccess(probeSession.returnCode)
+                )
+                val ffprobePtsUs = probeSession.output.orEmpty()
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .map { line ->
+                        val ptsSec = line.substringBefore(',').toDouble()
+                        kotlin.math.round(ptsSec * 1_000_000.0).toLong()
+                    }
+                    .toList()
+                assertEquals(
+                    "Independent FFprobe packet count must match expected output frames",
+                    vfrTiming.expectedOutputFrames,
+                    ffprobePtsUs.size
+                )
+                vfrTiming.preservedPresentationUs.zip(ffprobePtsUs).forEach { (expUs, gotUs) ->
+                    assertTrue(
+                        "Independent FFprobe PTS $gotUs us drifted from expected $expUs us",
+                        kotlin.math.abs(gotUs - expUs) <= 1L
+                    )
+                }
+                // Independent decoded frame sequence via FFmpeg showinfo (verifies no dropped/duplicate B-reorder frames)
+                val showInfoSession = com.arthenica.ffmpegkit.FFmpegKit.executeWithArguments(
+                    arrayOf("-v", "info", "-i", stageOutVfr.absolutePath, "-vf", "showinfo", "-f", "null", "-")
+                )
+                assertTrue(
+                    "FFmpeg independent decode must succeed",
+                    com.arthenica.ffmpegkit.ReturnCode.isSuccess(showInfoSession.returnCode)
+                )
+                val decodedFramePtsTimes = Regex("""pts_time:([0-9.]+)""")
+                    .findAll(showInfoSession.allLogsAsString)
+                    .map { kotlin.math.round(it.groupValues[1].toDouble() * 1_000_000.0).toLong() }
+                    .toList()
+                assertEquals(vfrTiming.expectedOutputFrames, decodedFramePtsTimes.size)
+                vfrTiming.preservedPresentationUs.zip(decodedFramePtsTimes).forEach { (expUs, decUs) ->
+                    assertTrue(
+                        "Independent FFmpeg decoded frame PTS $decUs us drifted from $expUs us",
+                        kotlin.math.abs(decUs - expUs) <= 10L
+                    )
+                }
 
                 // 2. CFR 60fps contract verification
                 val cfrTiming = MotionLabTimingContract.plan(

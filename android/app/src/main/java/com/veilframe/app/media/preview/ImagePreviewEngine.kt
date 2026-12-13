@@ -172,6 +172,11 @@ object ImagePreviewEngine {
         return (maxMem * 0.45).toLong().coerceAtLeast(48L * 1024 * 1024)
     }
 
+    internal fun requiresStripExport(width: Int, height: Int): Boolean {
+        if (width <= 0 || height <= 0) return false
+        return width.toLong() * height.toLong() * 4L > safeHeapBudgetBytes()
+    }
+
     fun renderPreview(
         previewSource: Bitmap?,
         state: ImageEditState,

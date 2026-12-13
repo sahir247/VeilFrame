@@ -1,4 +1,4 @@
-package com.veilframe.app.cv.segmentation.rembg
+package com.veilframe.app.media.compression
 
 import java.io.DataInputStream
 import java.io.IOException

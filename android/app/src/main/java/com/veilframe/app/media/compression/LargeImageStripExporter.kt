@@ -13,9 +13,6 @@ import android.graphics.RectF
 import android.util.Log
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withSave
-import com.veilframe.app.cv.segmentation.rembg.StreamingJpeg
-import com.veilframe.app.cv.segmentation.rembg.StreamingPngVerifier
-import com.veilframe.app.cv.segmentation.rembg.StreamingRgbaPng
 import com.veilframe.app.media.CompressionResult
 import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageEditState
@@ -47,6 +44,11 @@ object LargeImageStripExporter {
     private const val TAG = "VeilFrame.StripExport"
     private const val STRIP_PIXELS = 512 * 1024
     private const val TILE_WIDTH = 1024
+
+    internal fun supportsDirectStreamingFormat(format: ImageFormatEncoder.Format): Boolean =
+        format == ImageFormatEncoder.Format.JPEG ||
+            format == ImageFormatEncoder.Format.PNG ||
+            format == ImageFormatEncoder.Format.BMP
 
     internal data class ExportGeometry(
         val displayWidth: Int,
@@ -199,12 +201,7 @@ object LargeImageStripExporter {
 
             // Full/large output exceeds heap: must stream row-by-row to StreamingJpeg, StreamingRgbaPng, or BMP.
             val targetFormat = geometryPlan.outputFormat
-            if (targetFormat !in setOf(
-                    ImageFormatEncoder.Format.JPEG,
-                    ImageFormatEncoder.Format.PNG,
-                    ImageFormatEncoder.Format.BMP
-                )
-            ) {
+            if (!supportsDirectStreamingFormat(targetFormat)) {
                 return CompressionResult(
                     false,
                     outFile.absolutePath,

@@ -9,7 +9,7 @@ import android.system.Os
 import android.system.OsConstants
 import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.ReturnCode
-import com.veilframe.app.cv.segmentation.rembg.StreamingJpeg
+import com.veilframe.app.media.compression.StreamingJpeg
 import com.veilframe.app.media.executeOwnedFfmpeg
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async

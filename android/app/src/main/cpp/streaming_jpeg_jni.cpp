@@ -79,7 +79,7 @@ FILE* openPath(JNIEnv* env, jstring path, const char* mode) {
 }
 }
 
-#define JNI_METHOD(name) Java_com_veilframe_app_cv_segmentation_rembg_StreamingJpeg_##name
+#define JNI_METHOD(name) Java_com_veilframe_app_media_compression_StreamingJpeg_##name
 
 extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(openEncoder)(
     JNIEnv* env, jobject, jstring path, jint w, jint h, jint quality) {

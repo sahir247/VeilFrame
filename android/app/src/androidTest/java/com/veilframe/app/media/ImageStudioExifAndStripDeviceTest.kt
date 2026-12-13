@@ -213,7 +213,7 @@ class ImageStudioExifAndStripDeviceTest {
             val rowWhite = IntArray(rawW) { whiteRgb }
             val rowRedTopLeft = rowWhite.copyOf().apply { fill(redRgb, 0, 800) }
             val rowBlueBottomLeft = rowWhite.copyOf().apply { fill(blueRgb, 0, 800) }
-            com.veilframe.app.cv.segmentation.rembg.StreamingJpeg.write(cam48Mp, rawW, rawH, 85) { y, dst ->
+            com.veilframe.app.media.compression.StreamingJpeg.write(cam48Mp, rawW, rawH, 85) { y, dst ->
                 when {
                     y < 800 -> rowRedTopLeft.copyInto(dst)
                     y >= rawH - 800 -> rowBlueBottomLeft.copyInto(dst)
