@@ -99,7 +99,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_select_password_protected_pdf"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="18sp"
                             android:textStyle="bold" />
 
@@ -111,7 +111,7 @@
                             android:gravity="center"
                             android:lineSpacingExtra="2dp"
                             android:text="@string/ui_enter_the_password_once_to_completely_stri"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -162,7 +162,7 @@
                                     android:ellipsize="middle"
                                     android:singleLine="true"
                                     android:text="@string/ui_decrypted_document_pdf"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="14sp"
                                     android:textStyle="bold" />
 
@@ -171,7 +171,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_lbl_1_page"
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
 
@@ -238,7 +238,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_pdf_decrypted_unlocked"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
 
@@ -249,7 +249,7 @@
                                     android:layout_marginTop="2dp"
                                     android:lineSpacingExtra="2dp"
                                     android:text="@string/ui_all_encryption_and_password_restrictions_p"
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
                         </LinearLayout>
@@ -280,7 +280,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/ui_protection_removed_permissions_full_access"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp" />
 
                             <TextView
@@ -289,7 +289,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:text="@string/ui_size"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -321,7 +321,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="14dp"
                             android:text="@string/ui_save_or_share_the_completely_decrypted_pdf"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
                         <com.google.android.material.button.MaterialButton

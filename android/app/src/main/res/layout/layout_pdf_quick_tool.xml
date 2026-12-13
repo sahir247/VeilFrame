@@ -91,7 +91,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="@string/ui_select_document"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -102,7 +102,7 @@
                             android:layout_marginTop="4dp"
                             android:gravity="center"
                             android:text="@string/ui_tap_to_browse_local_device_storage"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -135,7 +135,7 @@
                                 android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:ellipsize="middle"
                                 android:singleLine="true" />
 
@@ -145,7 +145,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_lbl_10_pages_1_8_mb"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 
@@ -181,7 +181,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_selected_files_0"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -190,7 +190,7 @@
                             android:id="@+id/chipMergeReverse"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="48dp"
                             android:text="@string/ui_reverse"
                             android:textSize="11sp"
                             android:layout_marginEnd="4dp" />
@@ -199,7 +199,7 @@
                             android:id="@+id/chipMergeSortName"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="48dp"
                             android:text="@string/ui_a_z"
                             android:textSize="11sp"
                             android:layout_marginEnd="4dp" />
@@ -208,7 +208,7 @@
                             android:id="@+id/chipMergeClear"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
+                            android:layout_height="48dp"
                             android:text="@string/ui_clear"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -218,7 +218,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_touch_drag_the_handle_or_hold_any_card_to"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp"
                         android:layout_marginBottom="8dp" />
 
@@ -275,7 +275,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_drag_cards_to_interleave_in_custom_order_e"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp"
                             android:layout_marginBottom="8dp" />
 
@@ -349,7 +349,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_split_method"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -419,7 +419,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_document_pages_preview"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -431,7 +431,7 @@
                             android:text="@string/ui_all_pages_will_be_split"
                             android:textSize="12sp"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_primary" />
+                            android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
 
                     <!-- Fast Selection Buttons Row -->
@@ -447,7 +447,7 @@
                             android:id="@+id/btnSplitSelectAll"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -458,7 +458,7 @@
                             android:id="@+id/btnSplitOdd"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -469,7 +469,7 @@
                             android:id="@+id/btnSplitEven"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -480,7 +480,7 @@
                             android:id="@+id/btnSplitInvert"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -491,7 +491,7 @@
                             android:id="@+id/btnSplitDeselectAll"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:textSize="11sp"
                             android:text="@string/ui_clear"
@@ -521,7 +521,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_compression_engine"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -557,7 +557,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="12dp"
                         android:text="@string/ui_optimizes_eligible_images_retains_page_dra"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <LinearLayout
@@ -570,7 +570,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_quality_target_profile"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
@@ -627,7 +627,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_document_permissions"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -676,7 +676,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_rotation_angle"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -736,7 +736,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_page_previews_selection"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -748,7 +748,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_drag_cards_to_reorder_e_g_3_4_2_1_5_tap_to"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:visibility="gone"
                         android:layout_marginBottom="8dp" />
@@ -813,7 +813,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_touch_drag_the_handle_or_hold_any_card_to_2"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -930,7 +930,7 @@
                             android:id="@+id/btnDeleteOdd"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -941,7 +941,7 @@
                             android:id="@+id/btnDeleteEven"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -952,7 +952,7 @@
                             android:id="@+id/btnDeleteAll"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -963,7 +963,7 @@
                             android:id="@+id/btnDeleteClear"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:textSize="11sp"
                             android:text="@string/ui_clear"
@@ -1053,7 +1053,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_draw_signature"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1098,7 +1098,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_ink_colour"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1168,7 +1168,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_stroke_thickness"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1179,7 +1179,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/ui_medium_4_0_dp"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1205,7 +1205,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_opacity_2"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1216,7 +1216,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/ui_lbl_100"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1243,7 +1243,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_signature_size"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1254,7 +1254,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/ui_lbl_100"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1273,7 +1273,7 @@
                         android:layout_height="wrap_content"
                         android:text="@string/ui_use_drag_bar_or_pinch_to_zoom_on_the_pdf_p"
                         android:textSize="11sp"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:layout_marginBottom="12dp" />
 
                     <!-- Target Page Selection -->
@@ -1281,7 +1281,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_target_page"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1378,7 +1378,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="@string/ui_signature_placement_touch_drag"
-                                    android:textColor="@color/vf_secondary"
+                                    android:textColor="?attr/colorSecondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold"
                                     android:letterSpacing="0.08" />
@@ -1397,7 +1397,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_drag_signature_to_position_pinch_to_resize"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp"
                                 android:layout_marginBottom="8dp" />
 
@@ -1517,7 +1517,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
                         android:text="@string/ui_removes_explicit_pdf_info_xmp_and_private"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -1573,7 +1573,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_document_preview"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1607,7 +1607,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_page_1_visual_preview"
-                                android:textColor="@color/vf_secondary"
+                                android:textColor="?attr/colorSecondary"
                                 android:textSize="11sp"
                                 android:textStyle="bold"
                                 android:letterSpacing="0.08" />
@@ -1617,7 +1617,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_a4_document"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -1674,7 +1674,7 @@
                             android:layout_height="wrap_content"
                             android:maxLines="15"
                             android:ellipsize="end"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:lineSpacingExtra="3dp"
                             android:fontFamily="sans-serif"

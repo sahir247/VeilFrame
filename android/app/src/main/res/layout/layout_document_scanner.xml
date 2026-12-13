@@ -108,7 +108,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="@string/ui_no_document_pages"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
@@ -118,7 +118,7 @@
                     android:layout_marginTop="8dp"
                     android:gravity="center"
                     android:text="@string/ui_capture_with_live_camera_edge_detection_or"
-                    android:textColor="@color/vf_text_secondary"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="13sp" />
 
                 <LinearLayout
@@ -197,7 +197,7 @@
                             android:paddingTop="5dp"
                             android:paddingBottom="5dp"
                             android:text="@string/ui_page_1_of_1"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:textStyle="bold" />
                     </FrameLayout>
@@ -869,7 +869,7 @@
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ui_lbl_0_5x"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:clickable="true"
@@ -881,7 +881,7 @@
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ui_lbl_1x"
-                android:textColor="@color/vf_primary"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:clickable="true"
@@ -893,7 +893,7 @@
                 android:layout_height="48dp"
                 android:gravity="center"
                 android:text="@string/ui_lbl_2x"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:clickable="true"

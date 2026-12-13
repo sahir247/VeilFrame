@@ -212,7 +212,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="@string/ui_lbl_45"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
@@ -222,7 +222,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/ui_removing_background"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:gravity="center" />
                 </LinearLayout>
@@ -272,8 +272,8 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnBgModelInfo"
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
                                 android:contentDescription="@string/ui_model_information"
                                 app:icon="@drawable/ic_info"
                                 app:iconSize="18dp"
@@ -384,7 +384,7 @@
                                 android:ellipsize="end"
                                 android:includeFontPadding="false"
                                 android:text="@string/ui_hybrid_smart_auto"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
 
@@ -450,7 +450,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_trim_transparent_borders"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp"
                                     android:textStyle="bold" />
 
@@ -458,7 +458,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_crops_empty_margin_space_around_cutout"
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="11sp" />
                             </LinearLayout>
 
@@ -576,10 +576,10 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBgChangeImage"
                     style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:minWidth="40dp"
-                    android:minHeight="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
@@ -606,7 +606,7 @@
                         android:id="@+id/btnBgExecuteRemoval"
                         style="@style/Widget.VeilFrame.Button.Primary"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:includeFontPadding="false"
@@ -618,7 +618,7 @@
                         android:id="@+id/btnBgRefineBrush"
                         style="@style/Widget.VeilFrame.Button.Action"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="4dp"
                         android:insetLeft="0dp"
@@ -640,7 +640,7 @@
                         android:id="@+id/btnBgSavePng"
                         style="@style/Widget.VeilFrame.Button.Primary"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:layout_marginStart="4dp"
                         android:insetLeft="0dp"
@@ -662,10 +662,10 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBgMoreOptions"
                     style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:minWidth="40dp"
-                    android:minHeight="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
@@ -753,10 +753,10 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineUndo"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
@@ -769,10 +769,10 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineRedo"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
@@ -786,10 +786,10 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineResetZoom"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
@@ -831,7 +831,7 @@
                         android:layout_width="48dp"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_lbl_30_px"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:gravity="end" />
                 </LinearLayout>

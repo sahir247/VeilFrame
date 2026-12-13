@@ -237,8 +237,8 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnHomeIntakeClear"
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                                android:layout_width="32dp"
-                                android:layout_height="32dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
                                 android:minWidth="0dp"
                                 android:minHeight="0dp"
                                 android:insetTop="0dp"

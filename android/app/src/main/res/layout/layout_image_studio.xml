@@ -43,7 +43,7 @@
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/ui_navigation_menu"
                 app:icon="@drawable/ic_menu"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -58,7 +58,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_image_studio"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="17sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.04" />
@@ -105,7 +105,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_clear_all"
-                        android:textColor="@color/vf_text_muted"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -154,7 +154,7 @@
                         android:singleLine="true"
                         android:ellipsize="end"
                         app:icon="@drawable/ic_file_pick"
-                        app:iconTint="@color/vf_primary" />
+                        app:iconTint="?attr/colorPrimary" />
                 </LinearLayout>
 
                 <!-- Selected State (File items list) -->
@@ -192,7 +192,7 @@
                             android:singleLine="true"
                             android:ellipsize="end"
                             app:icon="@drawable/ic_add"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             app:iconSize="14dp" />
                     </LinearLayout>
 
@@ -218,7 +218,7 @@
                             android:layout_height="wrap_content"
                             android:contentDescription="@string/ui_previous_image"
                             app:icon="@drawable/ic_arrow_back"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             android:enabled="false" />
 
                         <TextView
@@ -228,7 +228,7 @@
                             android:layout_weight="1"
                             android:gravity="center"
                             android:text="@string/ui_lbl_1_1_2"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:textStyle="bold" />
 
@@ -239,7 +239,7 @@
                             android:layout_height="wrap_content"
                             android:contentDescription="@string/ui_next_image"
                             app:icon="@drawable/ic_arrow_forward"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             android:enabled="false" />
                     </LinearLayout>
 
@@ -297,7 +297,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_image_jpg"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
                                     android:maxLines="1"
@@ -362,12 +362,12 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_reset"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         app:icon="@drawable/ic_reset"
-                        app:iconTint="@color/vf_text_secondary"
+                        app:iconTint="?attr/colorOnSurfaceVariant"
                         app:iconSize="14dp" />
                 </LinearLayout>
 
@@ -411,7 +411,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_crop"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -434,7 +434,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_resize"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -456,7 +456,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_rotate"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
                 </LinearLayout>
 
@@ -486,7 +486,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_color_filter"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -509,7 +509,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_exif"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -531,7 +531,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_text"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
                 </LinearLayout>
 
@@ -561,7 +561,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_blur"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -583,7 +583,7 @@
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_visibility"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
                 </LinearLayout>
 
@@ -619,7 +619,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_before_2"
-                            android:textColor="@color/vf_text_muted"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:layout_marginBottom="4dp" />
@@ -642,7 +642,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_lbl_0_b"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:layout_marginTop="4dp" />
                     </LinearLayout>
@@ -660,7 +660,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_after"
-                            android:textColor="@color/vf_text_muted"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:layout_marginBottom="4dp" />
@@ -693,7 +693,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text=""
-                            android:textColor="@color/vf_primary"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:layout_marginTop="2dp"
@@ -735,7 +735,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_reset_all_edits"
-                        android:textColor="@color/vf_secondary"
+                        android:textColor="?attr/colorSecondary"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end" />
@@ -759,7 +759,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_no_edits_applied"
-                    android:textColor="@color/vf_text_secondary"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp"
                     android:visibility="visible" />
 
@@ -776,7 +776,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
                         android:text="@string/ui_crop_free"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -785,7 +785,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
                         android:text="@string/ui_resize_100"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -794,7 +794,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
                         android:text="@string/ui_rotate_0"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -803,7 +803,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
                         android:text="@string/ui_filter_default"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -811,7 +811,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_exif_original"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -820,7 +820,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/ui_pii_solid_redaction"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:visibility="gone" />
 
@@ -830,7 +830,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/ui_blur_none"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
@@ -874,7 +874,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_format"
-                    android:textColor="@color/vf_text_muted"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -957,7 +957,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_compression_goal"
-                    android:textColor="@color/vf_text_muted"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1005,7 +1005,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_quality_2"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
@@ -1015,7 +1015,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:text="@string/ui_lbl_85"
-                            android:textColor="@color/vf_primary"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1051,7 +1051,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_target_size"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold" />
 
@@ -1061,7 +1061,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:text="@string/ui_lbl_250_kb"
-                            android:textColor="@color/vf_primary"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
                     </LinearLayout>
@@ -1133,7 +1133,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_destination_folder"
-                    android:textColor="@color/vf_text_muted"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1172,7 +1172,7 @@
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="8dp"
                             android:text="@string/ui_pictures_veilframe"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:maxLines="1"
                             android:ellipsize="middle" />
@@ -1183,7 +1183,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_change"
-                            android:textColor="@color/vf_primary"
+                            android:textColor="?attr/colorPrimary"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -1248,7 +1248,7 @@
                 android:gravity="center"
                 android:layout_marginTop="6dp"
                 android:text="@string/ui_processing_image"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -1274,7 +1274,7 @@
                 android:singleLine="true"
                 android:ellipsize="end"
                 app:icon="@drawable/ic_action_save"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnImgShareResult"
@@ -1288,7 +1288,7 @@
                 android:singleLine="true"
                 android:ellipsize="end"
                 app:icon="@drawable/ic_action_share"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
         </LinearLayout>
 
     </LinearLayout>
@@ -1334,7 +1334,7 @@
                 android:layout_marginStart="8dp"
                 android:text="@string/ui_share"
                 app:icon="@drawable/ic_action_share"
-                app:iconTint="@color/vf_primary"
+                app:iconTint="?attr/colorPrimary"
                 app:iconSize="18dp"
                 android:visibility="gone" />
         </LinearLayout>

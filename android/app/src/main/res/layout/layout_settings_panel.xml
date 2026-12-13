@@ -753,7 +753,7 @@
                         android:id="@+id/btnSettingsCheckUpdates"
                         style="@style/Widget.VeilFrame.Button.Utility"
                         android:layout_width="0dp"
-                        android:layout_height="36dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:layout_marginStart="6dp"
                         android:paddingTop="0dp"
