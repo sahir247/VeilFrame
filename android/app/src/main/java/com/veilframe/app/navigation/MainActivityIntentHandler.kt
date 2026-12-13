@@ -17,6 +17,10 @@ object MainActivityIntentHandler {
         if (intent == null) return
         val dest = intent.getStringExtra("extra_navigate_destination")
         if (!dest.isNullOrEmpty()) {
+            if (!InternalNavigationToken.matches(intent)) {
+                android.util.Log.w("VeilFrame.Intent", "Ignored untrusted extra_navigate_destination '$dest'")
+                return
+            }
             when (dest) {
                 "IMAGE_UPSCALER" -> activity.navigationController.showImageUpscalerScreen()
                 "MOTION_LAB" -> {

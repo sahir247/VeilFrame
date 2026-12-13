@@ -65,8 +65,11 @@ class MarkdownWebViewClient(
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
         val url = request.url.toString()
+        if (url == "https://appassets.androidplatform.net/assets/markdown/viewer.html") {
+            return false // Allow internal navigation ONLY to the bundled viewer host HTML
+        }
         if (url.startsWith("https://appassets.androidplatform.net/")) {
-            return false // Allow internal navigation within bundled viewer
+            return true // Block top-frame navigation into virtual resource endpoints (e.g. local SVGs)
         }
         // Route external links to device browser
         return MarkdownSecurityPolicy.handleExternalLink(context, url)
@@ -74,8 +77,11 @@ class MarkdownWebViewClient(
 
     @Deprecated("Deprecated in Java")
     override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
-        if (url.startsWith("https://appassets.androidplatform.net/")) {
+        if (url == "https://appassets.androidplatform.net/assets/markdown/viewer.html") {
             return false
+        }
+        if (url.startsWith("https://appassets.androidplatform.net/")) {
+            return true
         }
         return MarkdownSecurityPolicy.handleExternalLink(context, url)
     }

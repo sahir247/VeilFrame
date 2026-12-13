@@ -69,4 +69,56 @@ class MarkdownSecurityPolicyTest {
         val noImages = "# Pure text document\nNo images here."
         assertFalse(MarkdownSecurityPolicy.hasRemoteImageResources(noImages))
     }
+
+    @Test
+    fun `strips entity-encoded javascript URIs, SVG, MathML, style, and obfuscated event handlers`() {
+        val payloads = listOf(
+            """[click](jav&#97;script:alert(1))""",
+            """[click](&#x6a;av&#x09;ascript:alert(1))""",
+            """<a href="jav&#97;script:alert(1)">x</a>""",
+            """<img src="x" &#x6f;nerror="alert(1)" />""",
+            """<svg onload="alert(1)"><animate onbegin="alert(1)"/></svg>""",
+            """<math><mi href="javascript:alert(1)">x</mi></math>""",
+            """<style>body{background:url(javascript:alert(1))}</style>"""
+        )
+        for (payload in payloads) {
+            val out = MarkdownSecurityPolicy.sanitizeMarkdown(payload)
+            assertFalse("Must strip javascript protocol from: $out", out.contains("javascript:", ignoreCase = true))
+            assertFalse("Must strip onerror handler from: $out", out.contains("onerror", ignoreCase = true))
+            assertFalse("Must strip <svg from: $out", out.contains("<svg", ignoreCase = true))
+            assertFalse("Must strip <math from: $out", out.contains("<math", ignoreCase = true))
+            assertFalse("Must strip <style from: $out", out.contains("<style", ignoreCase = true))
+        }
+    }
+
+    @Test
+    fun `preserves benign prose parentheses and validates markdown URL safety`() {
+        val prose = "Read the docs (JavaScript: optional engine notes) for details."
+        assertEquals(prose, MarkdownSecurityPolicy.sanitizeMarkdown(prose))
+        assertTrue(MarkdownSecurityPolicy.isSafeMarkdownUrl("https://example.com/a(b).png"))
+        assertTrue(MarkdownSecurityPolicy.isSafeMarkdownUrl("#heading-1"))
+        assertTrue(MarkdownSecurityPolicy.isSafeMarkdownUrl("data:image/png;base64,iVBORw0KGgo="))
+        assertFalse(MarkdownSecurityPolicy.isSafeMarkdownUrl("data:image/svg+xml;base64,PHN2Zz4="))
+        assertFalse(MarkdownSecurityPolicy.isSafeMarkdownUrl("assets/diagram.svg"))
+        assertFalse(MarkdownSecurityPolicy.isSafeMarkdownUrl("jav&#97;script:alert(1)"))
+    }
+
+    @Test
+    fun `viewer assets enforce strict CSP, pre-KaTeX DOM sanitization, and SVG nav lock`() {
+        fun readAsset(rel: String): String {
+            val f1 = java.io.File("src/main/$rel")
+            val f2 = java.io.File("android/app/src/main/$rel")
+            return (if (f1.exists()) f1 else f2).readText()
+        }
+        val html = readAsset("assets/markdown/viewer.html")
+        assertTrue(html.contains("Content-Security-Policy"))
+        assertTrue(html.contains("script-src https://appassets.androidplatform.net"))
+        assertFalse(html.contains("script-src[^;]*'unsafe-inline'".toRegex()))
+
+        val js = readAsset("assets/markdown/viewer.js")
+        assertTrue(js.contains("trust: false"))
+        assertFalse(js.contains("trust: true"))
+        assertTrue(js.contains("let html = sanitizeHtml(rawHtml);"))
+        assertTrue(js.contains("sanitizeSvgFragment(res.svg)"))
+    }
 }

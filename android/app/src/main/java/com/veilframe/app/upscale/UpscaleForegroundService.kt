@@ -115,22 +115,26 @@ class UpscaleForegroundService : Service() {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "AI upscale"
                 startAsForeground(label, -1)
             }
+
             ACTION_PROGRESS -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "AI upscale"
                 val pct = intent.getIntExtra(EXTRA_PERCENT, -1)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.notify(NOTIFICATION_ID, buildNotification(label, pct))
             }
+
             ACTION_CANCEL -> {
                 cancelHook?.invoke()
                 stopSelfSafely(removeNotification = true)
             }
+
             ACTION_COMPLETE -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Image ready"
                 val resultPath = intent.getStringExtra(EXTRA_RESULT_PATH)
                 showCompletionNotification(label, resultPath)
                 stopSelfSafely(removeNotification = false)
             }
+
             else -> stopSelfSafely()
         }
         // Do NOT resurrect: a killed upscale is surfaced honestly, not re-run
@@ -230,7 +234,7 @@ class UpscaleForegroundService : Service() {
     }
 
     private fun showCompletionNotification(label: String, resultPath: String?) {
-        val openIntent = Intent(this, com.veilframe.app.MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "IMAGE_UPSCALER")
             if (resultPath != null) putExtra("extra_media_path", resultPath)

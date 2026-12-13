@@ -163,7 +163,7 @@ class MotionLabForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "MOTION_LAB")
         }
@@ -196,7 +196,7 @@ class MotionLabForegroundService : Service() {
     }
 
     private fun showCompletionNotification(label: String, resultPath: String?) {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "MOTION_LAB")
             if (resultPath != null) putExtra("extra_media_path", resultPath)

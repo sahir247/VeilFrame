@@ -28,7 +28,6 @@ class MarkdownResourceResolver(private val context: Context?) {
         "webp" to "image/webp",
         "gif" to "image/gif",
         "bmp" to "image/bmp",
-        "svg" to "image/svg+xml",
         "heic" to "image/heic",
         "heif" to "image/heif",
         "avif" to "image/avif"

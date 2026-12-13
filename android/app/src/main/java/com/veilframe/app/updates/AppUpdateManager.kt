@@ -58,8 +58,28 @@ class AppUpdateManager(
         private const val PREFS_NAME = "veilframe_prefs"
         // VeilFrame official production APK release signing certificate fingerprint (SHA-256)
         const val PINNED_PRODUCTION_CERT_SHA256 = "76b85fb2b3341846bcaba14183ef8490785be4401f1243319f04f0d11530cea3"
-        // Embedded Base64 Ed25519 public key for verifying update.json release manifests
+        // Embedded Base64 Ed25519 SPKI public key placeholder; verified fail-closed until
+        // replaced with the owner's Curve25519 production release signing identity.
         const val EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="
+
+        /**
+         * Validates that [publicKeyX509] is a mathematically valid on-curve Ed25519 SPKI public key.
+         */
+        fun isValidEd25519PublicKey(publicKeyX509: ByteArray): Boolean {
+            if (publicKeyX509.size < 44) return false
+            return try {
+                val parsed = org.bouncycastle.crypto.util.PublicKeyFactory.createKey(publicKeyX509)
+                parsed is org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isEmbeddedSigningKeyProvisioned(): Boolean = try {
+            isValidEd25519PublicKey(decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY))
+        } catch (_: Exception) {
+            false
+        }
 
         fun sanitizeApkFilename(rawName: String): String {
             val clean = File(rawName).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -233,6 +253,10 @@ class AppUpdateManager(
                 val sigBytes = decodeBase64(signatureBase64)
                 if (sigBytes.isEmpty()) {
                     onLog?.invoke("[SEC] Update manifest signature is empty or unparsable.")
+                    return false
+                }
+                if (!isValidEd25519PublicKey(publicKeyX509)) {
+                    onLog?.invoke("[SEC] Embedded manifest Ed25519 public key failed curve validation; rejecting signed manifest fail-closed.")
                     return false
                 }
                 val valid = verifyEd25519Bytes(

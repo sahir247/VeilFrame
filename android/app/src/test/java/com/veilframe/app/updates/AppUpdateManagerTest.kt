@@ -210,7 +210,21 @@ class AppUpdateManagerTest {
 
         // Invalid/non-curve or mismatched SPKI key must return false cleanly without throwing
         val embeddedPubBytes = java.util.Base64.getDecoder().decode(AppUpdateManager.EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
+        assertFalse("Off-curve placeholder key must be rejected explicitly", AppUpdateManager.isValidEd25519PublicKey(embeddedPubBytes))
+        assertFalse("Unprovisioned placeholder key must not report provisioned", AppUpdateManager.isEmbeddedSigningKeyProvisioned())
+        assertTrue("Generated Curve25519 SPKI key must pass curve validation", AppUpdateManager.isValidEd25519PublicKey(spkiBytes))
         assertFalse(AppUpdateManager.verifyEd25519Bytes(embeddedPubBytes, canonical, sig, allowPlatformJca = false))
         assertFalse(AppUpdateManager.verifyEd25519Bytes(byteArrayOf(1, 2, 3), canonical, sig, allowPlatformJca = false))
+
+        val secLogs = mutableListOf<String>()
+        assertFalse(
+            AppUpdateManager.verifyManifestSignatureWithKey(
+                manifestJson = signedManifest,
+                publicKeyX509 = embeddedPubBytes,
+                allowPlatformJca = false,
+                onLog = { secLogs.add(it) }
+            )
+        )
+        assertTrue("Must log explicit curve validation failure", secLogs.any { it.contains("failed curve validation") })
     }
 }

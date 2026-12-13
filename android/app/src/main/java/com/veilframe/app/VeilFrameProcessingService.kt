@@ -110,7 +110,8 @@ class VeilFrameProcessingService : Service() {
                 if (jobId != null) return
                 try {
                     context.stopService(Intent(context, VeilFrameProcessingService::class.java))
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
                 return
             }
 
@@ -125,11 +126,17 @@ class VeilFrameProcessingService : Service() {
             } catch (_: Exception) {
                 try {
                     context.stopService(Intent(context, VeilFrameProcessingService::class.java))
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
             }
         }
 
-        fun startVideoCleaning(context: Context, inputPath: String, outputPath: String, jobId: UUID = UUID.randomUUID()) {
+        fun startVideoCleaning(
+            context: Context,
+            inputPath: String,
+            outputPath: String,
+            jobId: UUID = UUID.randomUUID()
+        ) {
             val intent = Intent(context, VeilFrameProcessingService::class.java).apply {
                 action = ACTION_PROCESS_VIDEO
                 putExtra(EXTRA_INPUT_PATH, inputPath)
@@ -371,10 +378,12 @@ class VeilFrameProcessingService : Service() {
                         val isTarget60fps = intent.getBooleanExtra(EXTRA_MOTION_TARGET_60FPS, true)
                         executeMotionLab(jobId, inputUri, inputPath, outputPath, method, multiplier, isTarget60fps)
                     }
+
                     ACTION_PROCESS_STABILIZATION -> {
                         val margin = intent.getIntExtra(EXTRA_STABILIZATION_MARGIN, 5)
                         executeVideoStabilization(jobId, inputUri, inputPath, outputPath, margin)
                     }
+
                     else -> {
                         executeVideoCleaning(jobId, inputUri, inputPath, outputUri, outputPath)
                     }
@@ -395,10 +404,12 @@ class VeilFrameProcessingService : Service() {
                 }
                 jobCallback?.onFailed(jobId, e.message ?: "Processing failed")
             } finally {
-                val wasSuccess = synchronized(this@VeilFrameProcessingService) { activeJob?.state == JobState.COMPLETED }
+                val wasSuccess =
+                    synchronized(this@VeilFrameProcessingService) { activeJob?.state == JobState.COMPLETED }
                 try {
                     stopForeground(if (wasSuccess) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
-                } catch (_: Exception) {}
+                } catch (_: Exception) {
+                }
                 stopSelf()
             }
         }
@@ -462,7 +473,10 @@ class VeilFrameProcessingService : Service() {
                 if (fallbackWarning != null) {
                     showCompletionNotification("Metadata-only fallback", fallbackWarning)
                 } else {
-                    showCompletionNotification("Video Transcode Finished", "Processed video ready; camera PRNU removal is not independently verified")
+                    showCompletionNotification(
+                        "Video Transcode Finished",
+                        "Processed video ready; camera PRNU removal is not independently verified"
+                    )
                 }
             } else {
                 jobCallback?.onFailed(jobId, result.errorMessage ?: "Native media backend cleaning failed")
@@ -501,6 +515,7 @@ class VeilFrameProcessingService : Service() {
                 inputUri.scheme != "content" && inputPath.isNotEmpty() -> {
                     File(if (inputPath.startsWith("file://")) inputPath.removePrefix("file://") else inputPath)
                 }
+
                 else -> null
             }?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
 
@@ -536,17 +551,18 @@ class VeilFrameProcessingService : Service() {
             }
             // Audit source packet presentation timestamps before extracting any frames.
             // Resample to the requested CFR grid or preserve VFR interval subdivisions.
-            val sourceTimeline=MotionLabTrackInspection.read(inFile)
-            val sourceVideoPts=sourceTimeline.presentationUs
-            val sourceFirstUs=sourceVideoPts.minOrNull() ?: error("No source video timestamps")
-            val exactVideoDuration=sourceTimeline.durationUs
+            val sourceTimeline = MotionLabTrackInspection.read(inFile)
+            val sourceVideoPts = sourceTimeline.presentationUs
+            val sourceFirstUs = sourceVideoPts.minOrNull() ?: error("No source video timestamps")
+            val exactVideoDuration = sourceTimeline.durationUs
             // The container may include edit-list lead-in or longer audio.
-            val videoDurationMs=exactVideoDuration?.let {
-                require(it in 1..MotionLabTimingContract.MAX_DURATION_MS*1000L) { "Video track exceeds timing budget" }
-                (it+999)/1000L
+            val videoDurationMs = exactVideoDuration?.let {
+                require(it in 1..MotionLabTimingContract.MAX_DURATION_MS * 1000L) { "Video track exceeds timing budget" }
+                (it + 999) / 1000L
             } ?: durationMs
-            if(!isTarget60fps && exactVideoDuration==null &&
-                (sourceFirstUs!=0L || sourceTimeline.audioTracks!=0))
+            if (!isTarget60fps && exactVideoDuration == null &&
+                (sourceFirstUs != 0L || sourceTimeline.audioTracks != 0)
+            )
                 error("Cadence preservation requires an exact video-track duration for this source")
             val timing = MotionLabTimingContract.plan(
                 presentationUs = sourceVideoPts,
@@ -555,11 +571,13 @@ class VeilFrameProcessingService : Service() {
                 requestedMultiplier = multiplier,
                 videoDurationUs = exactVideoDuration
             )
-            val plannedDurationMs=kotlin.math.ceil(MotionLabVfrMux.durationSeconds(timing)*1000).toLong()
-            val sourceAudioTracks=MotionLabAudioInspection.read(inFile,sourceFirstUs,plannedDurationMs*1000L)
-            check(sourceAudioTracks.size==sourceTimeline.audioTracks) { "Audio track inspection disagrees" }
-            check(sourceAudioTracks.all { it.span.lastPtsUs>=sourceFirstUs &&
-                it.span.firstPtsUs-sourceFirstUs<plannedDurationMs*1000L }) {
+            val plannedDurationMs = kotlin.math.ceil(MotionLabVfrMux.durationSeconds(timing) * 1000).toLong()
+            val sourceAudioTracks = MotionLabAudioInspection.read(inFile, sourceFirstUs, plannedDurationMs * 1000L)
+            check(sourceAudioTracks.size == sourceTimeline.audioTracks) { "Audio track inspection disagrees" }
+            check(sourceAudioTracks.all {
+                it.span.lastPtsUs >= sourceFirstUs &&
+                        it.span.firstPtsUs - sourceFirstUs < plannedDurationMs * 1000L
+            }) {
                 "Source audio does not overlap the selected video timeline"
             }
 
@@ -586,7 +604,11 @@ class VeilFrameProcessingService : Service() {
                     val attemptGpu = !RifeNcnnNative.isEmulator()
                     val requiredPadding = rifeManager.requiredPadding
                     fun initializeRife(gpu: Boolean): Boolean = try {
-                        RifeNcnnNative.nativeInit(rifeManager.modelDir.absolutePath, useGpu = gpu, padding = requiredPadding)
+                        RifeNcnnNative.nativeInit(
+                            rifeManager.modelDir.absolutePath,
+                            useGpu = gpu,
+                            padding = requiredPadding
+                        )
                     } catch (failure: Exception) {
                         Log.w(TAG, "RIFE initialization failed (GPU=$gpu)", failure)
                         false
@@ -596,9 +618,13 @@ class VeilFrameProcessingService : Service() {
                     }
                     // JNI reports failed initialization as false as well as throwing.
                     // CPU must be attempted before falling back to a different algorithm.
-                    useRife = com.veilframe.app.cv.motion.MotionLabBackendSelection.initialize(attemptGpu, ::initializeRife)
+                    useRife =
+                        com.veilframe.app.cv.motion.MotionLabBackendSelection.initialize(attemptGpu, ::initializeRife)
                 } else {
-                    Log.w(TAG, "RIFE model ${selectedModel.id} unavailable or failed cryptographic checksum; falling back to optical flow")
+                    Log.w(
+                        TAG,
+                        "RIFE model ${selectedModel.id} unavailable or failed cryptographic checksum; falling back to optical flow"
+                    )
                     jobCallback?.onProgress(jobId, 18, "RIFE model unverified; using optical flow fallback…")
                     useRife = false
                 }
@@ -719,21 +745,30 @@ class VeilFrameProcessingService : Service() {
                                             writeRgbBuf(requireNotNull(outBuf))
                                             interpolatedSuccessfully = true
                                         } else {
-                                            Log.w(TAG, "RIFE buffer returned false for frame $i (t=$t); attempting optical flow fallback")
+                                            Log.w(
+                                                TAG,
+                                                "RIFE buffer returned false for frame $i (t=$t); attempting optical flow fallback"
+                                            )
                                         }
                                     }
 
                                     if (!interpolatedSuccessfully) {
-                                        val matA = prevMat ?: fallbackA ?: directRgbToBgrMat(requireNotNull(prevBuf)).also { fallbackA = it }
-                                        val matB = curMat ?: fallbackB ?: directRgbToBgrMat(requireNotNull(curBuf)).also { fallbackB = it }
+                                        val matA = prevMat ?: fallbackA
+                                        ?: directRgbToBgrMat(requireNotNull(prevBuf)).also { fallbackA = it }
+                                        val matB = curMat ?: fallbackB
+                                        ?: directRgbToBgrMat(requireNotNull(curBuf)).also { fallbackB = it }
                                         if (matA.empty() || matB.empty()) {
                                             throw IllegalStateException("Optical-flow fallback input unavailable for frame ${i + 1}")
                                         }
                                         val result = try {
-                                            val flows = pairFlows ?: flowEstimator.estimate(matA, matB).also { pairFlows = it }
+                                            val flows =
+                                                pairFlows ?: flowEstimator.estimate(matA, matB).also { pairFlows = it }
                                             FrameSynthesizer.synthesizeWithFlows(matA, matB, t, flows, synthOptions)
                                         } catch (e: Exception) {
-                                            throw IllegalStateException("Both RIFE and optical flow failed at frame ${i + 1} (t=$t)", e)
+                                            throw IllegalStateException(
+                                                "Both RIFE and optical flow failed at frame ${i + 1} (t=$t)",
+                                                e
+                                            )
                                         }
                                         try {
                                             writeBgrMat(result.frame)
@@ -765,7 +800,8 @@ class VeilFrameProcessingService : Service() {
                             }
 
                             MotionLabDiskBudget.requireHeadroom(workDir)
-                            val synthPct = 25 + ((i.toFloat() / timing.sourceFrames.toFloat()) * 60f).toInt().coerceIn(0, 60)
+                            val synthPct =
+                                25 + ((i.toFloat() / timing.sourceFrames.toFloat()) * 60f).toInt().coerceIn(0, 60)
                             updateNotificationProgress("Synthesizing frames ($synthPct%)", synthPct)
                             jobCallback?.onProgress(jobId, synthPct, "Synthesizing frames ($synthPct%)")
                         }
@@ -858,7 +894,10 @@ class VeilFrameProcessingService : Service() {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (hwError: Throwable) {
-                    Log.w(TAG, "Hardware MediaCodec Motion Lab path skipped/failed (${hwError.message}); running libx264 pipeline")
+                    Log.w(
+                        TAG,
+                        "Hardware MediaCodec Motion Lab path skipped/failed (${hwError.message}); running libx264 pipeline"
+                    )
                     opticalFlowFallbackFrames = 0
                     usedHardwareEncoder = false
                     stage.delete()
@@ -885,8 +924,11 @@ class VeilFrameProcessingService : Service() {
                         MotionLabDiskBudget.requireHeadroom(workDir)
                         MotionLabDiskBudget.requireHeadroom(destinationDirectory)
                     }) {
-                        executeOwnedFfmpeg(MotionLabVfrMux.audioRemuxArguments(
-                            videoOnly.absolutePath, inFile.absolutePath, stage.absolutePath, sourceFirstUs, timing))
+                        executeOwnedFfmpeg(
+                            MotionLabVfrMux.audioRemuxArguments(
+                                videoOnly.absolutePath, inFile.absolutePath, stage.absolutePath, sourceFirstUs, timing
+                            )
+                        )
                     }
                     check(ReturnCode.isSuccess(mux.returnCode) && stage.isFile && stage.length() > 0L) {
                         "Motion Lab audio remux failed"
@@ -895,10 +937,10 @@ class VeilFrameProcessingService : Service() {
             }
             // Inspect the actual serialized MP4, not just a successful FFmpeg exit.
             // This also detects output-timeline truncation or extra CFR frames.
-            val published=MotionLabTrackInspection.read(stage,timing.expectedOutputFrames)
-            val publishedPts=published.presentationUs
-            MotionLabVfrMux.verify(publishedPts,published.durationUs,timing)
-            check(published.audioTracks==sourceTimeline.audioTracks) { "Motion output audio track count changed" }
+            val published = MotionLabTrackInspection.read(stage, timing.expectedOutputFrames)
+            val publishedPts = published.presentationUs
+            MotionLabVfrMux.verify(publishedPts, published.durationUs, timing)
+            check(published.audioTracks == sourceTimeline.audioTracks) { "Motion output audio track count changed" }
             val outputRetriever = MediaMetadataRetriever()
             val outputDurationMs = try {
                 java.io.FileInputStream(stage).use { outputRetriever.setDataSource(it.fd) }
@@ -914,7 +956,11 @@ class VeilFrameProcessingService : Service() {
             // audio stream was dropped or shifted during stream-copy remuxing.
             MotionLabAudioTimeline.verifyTracks(
                 source = sourceAudioTracks,
-                output = MotionLabAudioInspection.read(stage,publishedPts.minOrNull() ?: 0L,plannedDurationMs*1000L),
+                output = MotionLabAudioInspection.read(
+                    stage,
+                    publishedPts.minOrNull() ?: 0L,
+                    plannedDurationMs * 1000L
+                ),
                 sourceVideoFirstUs = sourceFirstUs,
                 outputVideoFirstUs = publishedPts.minOrNull() ?: 0L,
                 durationMs = plannedDurationMs
@@ -925,8 +971,10 @@ class VeilFrameProcessingService : Service() {
                 if (activeJob?.id != jobId || activeJob?.state != JobState.RUNNING) {
                     throw CancellationException("Motion Lab operation no longer owns publication")
                 }
-                java.nio.file.Files.move(stage.toPath(), destFile.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                java.nio.file.Files.move(
+                    stage.toPath(), destFile.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
                 stagedOutput = null
                 activeJob = activeJob?.copy(state = JobState.COMPLETED, progressPercent = 100)
             }
@@ -936,8 +984,10 @@ class VeilFrameProcessingService : Service() {
             val completion = when {
                 methodStr.equals("RIFE", ignoreCase = true) && !useRife ->
                     "Complete: optical flow used because RIFE was unavailable$scaleNotice"
+
                 opticalFlowFallbackFrames > 0 ->
                     "Complete: $opticalFlowFallbackFrames RIFE frames recovered with optical flow$scaleNotice"
+
                 useRife -> "Complete: RIFE interpolation succeeded$scaleNotice"
                 else -> "Complete: optical-flow interpolation succeeded$scaleNotice"
             }
@@ -957,12 +1007,16 @@ class VeilFrameProcessingService : Service() {
             val format = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
                 .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
                 ?: error("Input has no video track")
-            fun optionalInt(key: String, default: Int) = if (format.containsKey(key)) format.getInteger(key) else default
+
+            fun optionalInt(key: String, default: Int) =
+                if (format.containsKey(key)) format.getInteger(key) else default
             return com.veilframe.app.cv.motion.MotionLabSourceGeometry(
                 format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT),
-                optionalInt("rotation-degrees", 0), optionalInt("sar-width",1), optionalInt("sar-height",1)
+                optionalInt("rotation-degrees", 0), optionalInt("sar-width", 1), optionalInt("sar-height", 1)
             )
-        } finally { extractor.release() }
+        } finally {
+            extractor.release()
+        }
     }
 
     private suspend fun executeVideoStabilization(
@@ -1024,7 +1078,8 @@ class VeilFrameProcessingService : Service() {
                 )
             )
 
-            val ok = ReturnCode.isSuccess(session.returnCode) && File(effectiveOutPath).exists() && File(effectiveOutPath).length() > 0L
+            val ok =
+                ReturnCode.isSuccess(session.returnCode) && File(effectiveOutPath).exists() && File(effectiveOutPath).length() > 0L
             if (!ok) {
                 throw IllegalStateException("Video stabilization failed (rc=${session.returnCode})")
             }
@@ -1051,7 +1106,8 @@ class VeilFrameProcessingService : Service() {
         currentExecutionJob?.cancel()
         synchronized(this) {
             if (activeJob?.state == JobState.RUNNING) {
-                activeJob = activeJob?.copy(state = JobState.FAILED, errorMessage = "Processing timed out by Android system")
+                activeJob =
+                    activeJob?.copy(state = JobState.FAILED, errorMessage = "Processing timed out by Android system")
             }
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -1105,7 +1161,7 @@ class VeilFrameProcessingService : Service() {
             JobType.VIDEO_COMPRESSION, JobType.WHATSAPP_STATUS, JobType.METADATA_STRIP, JobType.VIDEO_STABILIZATION -> "VIDEO_STUDIO"
             else -> null
         }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (dest != null) {
                 putExtra("extra_navigate_destination", dest)
@@ -1143,7 +1199,7 @@ class VeilFrameProcessingService : Service() {
             JobType.VIDEO_COMPRESSION, JobType.WHATSAPP_STATUS, JobType.METADATA_STRIP, JobType.VIDEO_STABILIZATION -> "VIDEO_STUDIO"
             else -> null
         }
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (dest != null) {
                 putExtra("extra_navigate_destination", dest)
