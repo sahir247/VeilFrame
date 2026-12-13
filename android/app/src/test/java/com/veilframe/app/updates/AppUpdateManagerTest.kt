@@ -166,6 +166,16 @@ class AppUpdateManagerTest {
     }
 
     @Test
+    fun testShouldAcceptManifestSignatureStatus_RequiresValidSignature() {
+        assertTrue(AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Valid))
+        assertFalse(
+            "Unsigned production manifest metadata must not be trusted",
+            AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Absent)
+        )
+        assertFalse(AppUpdateManager.shouldAcceptManifestSignatureStatus(AppUpdateManager.ManifestSignatureStatus.Invalid))
+    }
+
+    @Test
     fun testAppUpdateDownloadService_BackgroundPromotionConstants() {
         assertEquals("com.veilframe.action.PROMOTE_UPDATE_TO_BACKGROUND", AppUpdateDownloadService.ACTION_PROMOTE_TO_BACKGROUND)
         assertEquals("extra_run_in_background", AppUpdateDownloadService.EXTRA_RUN_IN_BACKGROUND)

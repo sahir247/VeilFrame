@@ -189,7 +189,7 @@ class AppUpdateManager(
         fun checkManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): ManifestSignatureStatus {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
-                onLog?.invoke("[SEC] Update manifest has no digital signature; relying on APK signature pinning and SHA-256.")
+                onLog?.invoke("[SEC] Update manifest is missing an Ed25519 digital signature.")
                 return ManifestSignatureStatus.Absent
             }
             return if (verifyManifestSignature(manifestJson, onLog)) {
@@ -198,6 +198,9 @@ class AppUpdateManager(
                 ManifestSignatureStatus.Invalid
             }
         }
+
+        internal fun shouldAcceptManifestSignatureStatus(status: ManifestSignatureStatus): Boolean =
+            status is ManifestSignatureStatus.Valid
 
         /**
          * Verifies an Ed25519 signature over [message] using [publicKeyX509] SPKI bytes
@@ -432,12 +435,15 @@ class AppUpdateManager(
                             val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
                             val manifestJson = JSONObject(jsonStr)
                             val sigStatus = checkManifestSignature(manifestJson, onLog)
-                            if (sigStatus is ManifestSignatureStatus.Invalid) {
-                                onLog("[SEC] CRITICAL: Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering.")
-                            } else {
-                                if (sigStatus is ManifestSignatureStatus.Valid) {
-                                    onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
+                            if (!shouldAcceptManifestSignatureStatus(sigStatus)) {
+                                val reason = if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                    "Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering."
+                                } else {
+                                    "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
                                 }
+                                onLog("[SEC] CRITICAL: $reason")
+                            } else {
+                                onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
                                 remoteVersionCode = manifestJson.optLong("versionCode", 0L)
                                 remoteVersionName = manifestJson.optString("versionName", "").trim()
                                 remoteTagName = manifestJson.optString("tag", if (remoteVersionName.isNotEmpty()) "v$remoteVersionName" else "").trim()
