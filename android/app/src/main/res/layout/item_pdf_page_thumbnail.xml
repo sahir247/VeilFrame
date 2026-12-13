@@ -133,8 +133,7 @@
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:textColor="@color/vf_text_primary"
-                android:ellipsize="end"
-                android:singleLine="true" />
+                android:breakStrategy="high_quality" />
 
             <ImageView
                 android:id="@+id/ivDragHandle"

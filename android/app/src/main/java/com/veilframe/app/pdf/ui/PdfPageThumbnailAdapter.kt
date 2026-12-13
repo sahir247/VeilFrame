@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.veilframe.app.R
 import com.veilframe.app.databinding.ItemPdfPageThumbnailBinding
@@ -34,6 +35,7 @@ class PdfPageThumbnailAdapter(
 
     private companion object {
         const val ORDER_LABEL_PAYLOAD = "order_label_only"
+        const val PAGE_STATE_PAYLOAD = "page_state_only"
     }
     private val selectedPages = mutableSetOf<Int>()
     private val deletedPages = mutableSetOf<Int>()
@@ -44,14 +46,17 @@ class PdfPageThumbnailAdapter(
 
     var isDeleteMode: Boolean = false
         set(value) {
+            if (field == value) return
             field = value
-            notifyDataSetChanged()
+            notifyItemRangeChanged(0, itemCount, PAGE_STATE_PAYLOAD)
         }
 
     var isReorderMode: Boolean = false
         set(value) {
+            if (field == value) return
             field = value
-            notifyDataSetChanged()
+            notifyItemRangeChanged(0, itemCount, PAGE_STATE_PAYLOAD)
+            notifyItemRangeChanged(0, itemCount, ORDER_LABEL_PAYLOAD)
         }
 
     var onStartDragListener: ((RecyclerView.ViewHolder) -> Unit)? = null
@@ -67,7 +72,7 @@ class PdfPageThumbnailAdapter(
         deletedPages.clear()
         pageRotations.clear()
         notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
+        onPageSelectionChanged(selectedPages.toSet())
         onPageOrderChanged?.invoke(pageOrder.toList())
     }
 
@@ -126,83 +131,32 @@ class PdfPageThumbnailAdapter(
         onPageOrderChanged?.invoke(pageOrder.toList())
     }
 
-    fun selectAll() {
-        if (totalPages <= 0) return
-        selectedPages.clear()
-        for (i in 1..totalPages) selectedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
-    }
-
-    fun deselectAll() {
-        selectedPages.clear()
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
-    }
-
-    fun invertSelection() {
-        if (totalPages <= 0) return
-        val newSet = mutableSetOf<Int>()
-        for (i in 1..totalPages) {
-            if (i !in selectedPages) newSet.add(i)
+    private fun replaceMarks(target: MutableSet<Int>, next: Set<Int>) {
+        val changed = changedPdfPageRanges(pageOrder, target, next)
+        target.clear()
+        target.addAll(next)
+        changed.forEach { range ->
+            notifyItemRangeChanged(range.first, range.last - range.first + 1, PAGE_STATE_PAYLOAD)
         }
-        selectedPages.clear()
-        selectedPages.addAll(newSet)
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
+        onPageSelectionChanged(target.toSet())
     }
 
-    fun selectPages(pages: Set<Int>) {
-        selectedPages.clear()
-        selectedPages.addAll(pages.filter { it in 1..totalPages })
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
-    }
+    fun selectAll() = replaceMarks(selectedPages, (1..totalPages).toSet())
+    fun deselectAll() = replaceMarks(selectedPages, emptySet())
+    fun invertSelection() = replaceMarks(selectedPages, (1..totalPages).filterNot { it in selectedPages }.toSet())
+    fun selectPages(pages: Set<Int>) = replaceMarks(selectedPages, pages.filter { it in 1..totalPages }.toSet())
+    fun selectOdd() = replaceMarks(selectedPages, (1..totalPages step 2).toSet())
+    fun selectEven() = replaceMarks(selectedPages, (2..totalPages step 2).toSet())
+    fun markOddForDeletion() = replaceMarks(deletedPages, (1..totalPages step 2).toSet())
+    fun markEvenForDeletion() = replaceMarks(deletedPages, (2..totalPages step 2).toSet())
+    fun clearDeletionMarks() = replaceMarks(deletedPages, emptySet())
+    fun markAllForDeletion() = replaceMarks(deletedPages, (1..totalPages).toSet())
 
-    fun selectOdd() {
-        if (totalPages <= 0) return
-        selectedPages.clear()
-        for (i in 1..totalPages step 2) selectedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
-    }
-
-    fun selectEven() {
-        if (totalPages <= 0) return
-        selectedPages.clear()
-        for (i in 2..totalPages step 2) selectedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(selectedPages)
-    }
-
-    fun markOddForDeletion() {
-        if (totalPages <= 0) return
-        deletedPages.clear()
-        for (i in 1..totalPages step 2) deletedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(deletedPages)
-    }
-
-    fun markEvenForDeletion() {
-        if (totalPages <= 0) return
-        deletedPages.clear()
-        for (i in 2..totalPages step 2) deletedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(deletedPages)
-    }
-
-    fun clearDeletionMarks() {
-        deletedPages.clear()
-        notifyDataSetChanged()
-        onPageSelectionChanged(deletedPages)
-    }
-
-    fun markAllForDeletion() {
-        if (totalPages <= 0) return
-        deletedPages.clear()
-        for (i in 1..totalPages) deletedPages.add(i)
-        notifyDataSetChanged()
-        onPageSelectionChanged(deletedPages)
+    private fun togglePageMark(page: Int, position: Int) {
+        val target = if (isDeleteMode) deletedPages else selectedPages
+        if (!target.add(page)) target.remove(page)
+        notifyItemChanged(position, PAGE_STATE_PAYLOAD)
+        onPageSelectionChanged(target.toSet())
     }
 
     fun getSelectedPages(): Set<Int> = selectedPages.toSet()
@@ -224,8 +178,9 @@ class PdfPageThumbnailAdapter(
     override fun onBindViewHolder(
         holder: ThumbnailViewHolder, position: Int, payloads: MutableList<Any>
     ) {
-        if (payloads.isNotEmpty() && payloads.all { it == ORDER_LABEL_PAYLOAD }) {
-            holder.updateOrderLabel(pageOrder[position], position)
+        if (payloads.isNotEmpty() && payloads.all { it == ORDER_LABEL_PAYLOAD || it == PAGE_STATE_PAYLOAD }) {
+            if (ORDER_LABEL_PAYLOAD in payloads) holder.updateOrderLabel(pageOrder[position], position)
+            if (PAGE_STATE_PAYLOAD in payloads) holder.updatePageState(pageOrder[position])
         } else super.onBindViewHolder(holder, position, payloads)
     }
 
@@ -237,6 +192,8 @@ class PdfPageThumbnailAdapter(
 
         private var boundUri: Uri? = null
         private var boundPageNumber: Int = RecyclerView.NO_POSITION
+        private var earlierAction = View.NO_ID
+        private var laterAction = View.NO_ID
 
         fun updateOrderLabel(pageNumber: Int, position: Int) {
             val currentPos = position
@@ -255,7 +212,34 @@ class PdfPageThumbnailAdapter(
             } else {
                 binding.tvSequenceBadge.visibility = View.GONE
             }
+            updateReorderActions(position)
+        }
 
+        private fun updateReorderActions(position: Int) {
+            val card = binding.cardPageThumbnail
+            if (earlierAction != View.NO_ID) ViewCompat.removeAccessibilityAction(card, earlierAction)
+            if (laterAction != View.NO_ID) ViewCompat.removeAccessibilityAction(card, laterAction)
+            earlierAction = View.NO_ID
+            laterAction = View.NO_ID
+            if (!isReorderMode || position !in pageOrder.indices) return
+            if (position > 0) {
+                earlierAction = ViewCompat.addAccessibilityAction(card, context.getString(R.string.pdf_page_move_earlier)) { _, _ ->
+                    moveAccessible(-1)
+                }
+            }
+            if (position < pageOrder.lastIndex) {
+                laterAction = ViewCompat.addAccessibilityAction(card, context.getString(R.string.pdf_page_move_later)) { _, _ ->
+                    moveAccessible(1)
+                }
+            }
+        }
+
+        private fun moveAccessible(delta: Int): Boolean {
+            val current = bindingAdapterPosition
+            if (!isReorderMode || current !in pageOrder.indices ||
+                pageOrder[current] != boundPageNumber || current + delta !in pageOrder.indices) return false
+            moveItem(current, current + delta)
+            return true
         }
 
         fun bind(pageNumber: Int, position: Int) {
@@ -272,11 +256,52 @@ class PdfPageThumbnailAdapter(
 
             updateOrderLabel(pageNumber, position)
 
-            val isSelected = pageNumber in selectedPages
+            updatePageState(pageNumber)
+
+            // Fullscreen preview button
+            binding.btnPageFullscreen.setOnClickListener {
+                onPagePreviewRequested?.invoke(pageNumber)
+            }
+
+            binding.cardPageThumbnail.setOnClickListener {
+                val current = bindingAdapterPosition
+                if (current !in pageOrder.indices || pageOrder[current] != pageNumber) return@setOnClickListener
+                if (isReorderMode) onPagePreviewRequested?.invoke(pageNumber)
+                else togglePageMark(pageNumber, current)
+            }
+
+            binding.cbPageSelected.setOnClickListener {
+                val current = bindingAdapterPosition
+                if (!isReorderMode && current in pageOrder.indices && pageOrder[current] == pageNumber) {
+                    togglePageMark(pageNumber, current)
+                }
+            }
+
+            // Asynchronously load thumbnail bitmap
+            binding.pbThumbLoading.visibility = View.VISIBLE
+            binding.ivPageThumbnail.setImageDrawable(null)
+
+            renderJob = scope.launch(Dispatchers.IO) {
+                val bmp = thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1)
+                withContext(Dispatchers.Main) {
+                    if (boundUri != uri || boundPageNumber != pageNumber || pdfUri != uri ||
+                        pageOrder.getOrNull(bindingAdapterPosition) != pageNumber) return@withContext
+                    binding.pbThumbLoading.visibility = View.GONE
+                    if (bmp != null) {
+                        binding.ivPageThumbnail.setImageBitmap(bmp)
+                    } else {
+                        binding.ivPageThumbnail.setImageResource(R.drawable.ic_pdf_file)
+                    }
+                }
+            }
+        }
+
+        fun updatePageState(pageNumber: Int) {
+            val isSelected = pageNumber in selectedPages && !isDeleteMode && !isReorderMode
             val isDeleted = pageNumber in deletedPages
             val rotation = pageRotations[pageNumber] ?: 0
 
-            binding.cbPageSelected.isChecked = isSelected
+            binding.cbPageSelected.isChecked = if (isDeleteMode) isDeleted else isSelected
 
             if (isReorderMode) {
                 binding.cbPageSelected.visibility = View.GONE
@@ -318,68 +343,11 @@ class PdfPageThumbnailAdapter(
             } else {
                 binding.tvRotationBadge.visibility = View.GONE
             }
-
-            // Fullscreen preview button
-            binding.btnPageFullscreen.setOnClickListener {
-                onPagePreviewRequested?.invoke(pageNumber)
-            }
-
-            // Card click listener
-            binding.cardPageThumbnail.setOnClickListener {
-                if (isDeleteMode) {
-                    if (pageNumber in deletedPages) {
-                        deletedPages.remove(pageNumber)
-                    } else {
-                        deletedPages.add(pageNumber)
-                    }
-                    val current = bindingAdapterPosition
-                    if (current != RecyclerView.NO_POSITION) notifyItemChanged(current)
-                } else if (isReorderMode) {
-                    onPagePreviewRequested?.invoke(pageNumber)
-                } else {
-                    if (pageNumber in selectedPages) {
-                        selectedPages.remove(pageNumber)
-                    } else {
-                        selectedPages.add(pageNumber)
-                    }
-                    val current = bindingAdapterPosition
-                    if (current != RecyclerView.NO_POSITION) notifyItemChanged(current)
-                    onPageSelectionChanged(selectedPages)
-                }
-            }
-
-            // Checkbox click listener
-            binding.cbPageSelected.setOnClickListener {
-                if (pageNumber in selectedPages) {
-                    selectedPages.remove(pageNumber)
-                } else {
-                    selectedPages.add(pageNumber)
-                }
-                val current = bindingAdapterPosition
-                if (current != RecyclerView.NO_POSITION) notifyItemChanged(current)
-                onPageSelectionChanged(selectedPages)
-            }
-
-            // Asynchronously load thumbnail bitmap
-            binding.pbThumbLoading.visibility = View.VISIBLE
-            binding.ivPageThumbnail.setImageDrawable(null)
-
-            renderJob = scope.launch(Dispatchers.IO) {
-                val bmp = thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1)
-                withContext(Dispatchers.Main) {
-                    if (boundUri != uri || boundPageNumber != pageNumber ||
-                        bindingAdapterPosition == RecyclerView.NO_POSITION) return@withContext
-                    binding.pbThumbLoading.visibility = View.GONE
-                    if (bmp != null) {
-                        binding.ivPageThumbnail.setImageBitmap(bmp)
-                    } else {
-                        binding.ivPageThumbnail.setImageResource(R.drawable.ic_pdf_file)
-                    }
-                }
-            }
         }
 
         fun cancelRender() {
+            updateReorderActions(RecyclerView.NO_POSITION)
+
             renderJob?.cancel()
             renderJob = null
             boundUri = null
@@ -391,4 +359,20 @@ class PdfPageThumbnailAdapter(
         holder.cancelRender()
         super.onViewRecycled(holder)
     }
+}
+
+/** Contiguous adapter positions whose page membership changed; follows current reorder. */
+internal fun changedPdfPageRanges(order: List<Int>, before: Set<Int>, after: Set<Int>): List<IntRange> {
+    val ranges = mutableListOf<IntRange>()
+    var start = -1
+    order.forEachIndexed { index, page ->
+        val changed = (page in before) != (page in after)
+        if (changed && start < 0) start = index
+        if (!changed && start >= 0) {
+            ranges.add(start until index)
+            start = -1
+        }
+    }
+    if (start >= 0) ranges.add(start until order.size)
+    return ranges
 }

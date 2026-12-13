@@ -2419,9 +2419,9 @@ Baseline `cc2e4f6965453e6a280ae5e81ef39412dd91843c`. Separate UI findings supple
 | UI-08 | P1 | Needs device evidence | Rail may cover full-width content; reserve usable width; verify bounds and RTL. |
 | UI-09 | P1 | Open | Insets ownership fragmented; eliminate duplicate padding and toolbar overlap; verify status/nav/cutout/IME, both nav modes. |
 | UI-10 | P1 | Open | Fixed preview dimensions; constrain by available space/aspect ratio, maintain editor usability. |
-| UI-11 | P2 | Open | Single-line truncation; verify large font and long translations, preserve important operation names. |
+| UI-11 | P2 | Partial | Single-line truncation; verify large font and long translations, preserve important operation names. |
 | UI-12 | P1 | Open | 32–44dp controls; verify effective >=48dp targets including delegate regions and nonoverlap. |
-| UI-13 | P1 | Needs device evidence | Gesture-heavy tools need accessible alternative actions, TalkBack, Switch Access, keyboard. |
+| UI-13 | P1 | Partial | Gesture-heavy tools need accessible alternative actions, TalkBack, Switch Access, keyboard. |
 | UI-14 | P2 | Open | Remaining constructed UI strings, locale-aware format/plurals. |
 | UI-15 | P1 | Open | Global touch listener replacement / missing explicit Chip exclusion; opt-in or non-invasive binding. |
 | UI-16 | P1 | Open | Competing springs on same properties; retarget single owner per axis, cancel on detach. |
@@ -2433,7 +2433,7 @@ Baseline `cc2e4f6965453e6a280ae5e81ef39412dd91843c`. Separate UI findings supple
 | UI-22 | P1 | Open | MediaStore DATA/path dependence; URI/provider metadata with scoped-storage evidence. |
 | UI-23 | P1 | Open | Search bypasses category while headers retain category restriction; consistent intersection or explicit all-search state. |
 | UI-24 | P2 | Open | Repetitive catalogue card XML; reusable data-driven components, preserve routes and accessibility. |
-| UI-25 | P2 | Open | Full PDF adapter refreshes; targeted payloads/diff updates and large-document scroll/reorder tests. |
+| UI-25 | P2 | Partial | Full PDF adapter refreshes; targeted payloads/diff updates and large-document scroll/reorder tests. |
 
 ### Reference contracts and execution order
 
@@ -2477,3 +2477,9 @@ References: https://developer.android.com/develop/ui/views/touch-and-input/gestu
 - Verification: exact previous batch-2 CI had not completed before superseding commits; its Android job was cancelled, and OpenCV artifact upload was interrupted. No local Android compilation/device execution in this connector session. Tests are added, not asserted passing. Keep draft, do not weaken tests. Next prioritize responsive previews and typography/accessibility, action-dock interaction ownership, catalogue data model, PDF adapter payloads, state restoration and exact-head CI.
 
 References: https://developer.android.com/develop/ui/views/layout/recyclerview ; https://developer.android.com/reference/androidx/recyclerview/widget/ListAdapter ; https://developer.android.com/training/data-storage/shared/media ; https://developer.android.com/develop/ui/views/layout/build-responsive-navigation ; https://developer.android.com/develop/ui/views/layout/use-window-size-classes .
+
+### Phase 28 batch 4 — PDF page state and accessible reorder (scoped)
+
+- UI-25: use contiguous page-membership payload ranges for bulk selection/deletion and state-only payloads for individual changes/mode switches; existing order-label payloads can merge with state payloads. Full document replacement and arbitrary order presets retain full refresh. Single deletion now publishes a snapshot through the existing selection callback; delete-mode checkbox reflects deletion. Late thumbnail results check current document and adapter page identity.
+- UI-13: add localized accessibility actions to move a PDF page earlier/later without dragging; remove stale actions on recycling and check live position before moving. UI-11: PDF page labels wrap instead of forcing a single line. Device TalkBack, Switch Access, keyboard, large-font and translated layout acceptance are still outstanding.
+- Added pure membership-range regressions (including reordered and 10,000-page inputs). No local Gradle/device run available; CI and device evidence pending. UI-13/11/25 remain partial; UI-10/17/18/24 remain open. No OCR, native processing, release or merge changes.
