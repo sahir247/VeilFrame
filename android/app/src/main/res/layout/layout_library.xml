@@ -26,7 +26,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_library_exports"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/ui_processed_media_scanned_documents_and_gene"
-            android:textColor="@color/vf_text_secondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp" />
 
         <!-- Filter Chips -->
@@ -128,7 +128,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_private_local_storage"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -164,7 +164,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:text="@string/ui_no_exports_yet"
-                android:textColor="@color/vf_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -176,7 +176,7 @@
                 android:paddingStart="32dp"
                 android:paddingEnd="32dp"
                 android:text="@string/ui_processed_images_trimmed_videos_scanned_do"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
@@ -187,7 +187,7 @@
                 android:layout_marginTop="20dp"
                 android:text="@string/ui_explore_tools"
                 app:icon="@drawable/ic_nav_tools"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
         </LinearLayout>
 
         <!-- Active Document Sessions Section -->
@@ -203,7 +203,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_active_sessions"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:letterSpacing="0.06" />

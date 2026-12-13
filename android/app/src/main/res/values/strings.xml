@@ -1546,4 +1546,5 @@
     <string name="ui_motion_ready">Ready</string>
     <string name="ui_motion_download_needed">Download Needed</string>
     <string name="ui_motion_model_details_fmt">%1$s • %2$dpx padding • %3$s • %4$s</string>
+    <string name="library_delete_export_failed">Could not delete the export. Check file access and retry.</string>
 </resources>

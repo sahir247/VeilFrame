@@ -131,7 +131,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_organize_pages"
-                    android:textColor="@color/vf_secondary"
+                    android:textColor="?attr/colorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.08"
@@ -182,7 +182,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -193,7 +193,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -234,7 +234,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -245,7 +245,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -296,7 +296,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -307,7 +307,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -348,7 +348,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -359,7 +359,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -410,7 +410,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -421,7 +421,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -462,7 +462,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -473,7 +473,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -485,7 +485,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_convert_ocr_2"
-                    android:textColor="@color/vf_secondary"
+                    android:textColor="?attr/colorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.08"
@@ -536,7 +536,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -547,7 +547,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -588,7 +588,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -599,7 +599,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -650,7 +650,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -661,7 +661,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -702,7 +702,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -713,7 +713,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -764,7 +764,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -775,7 +775,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -816,7 +816,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -827,7 +827,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -839,7 +839,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_security_privacy"
-                    android:textColor="@color/vf_secondary"
+                    android:textColor="?attr/colorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.08"
@@ -890,7 +890,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -901,7 +901,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -942,7 +942,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -953,7 +953,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1004,7 +1004,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1015,7 +1015,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1056,7 +1056,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1067,7 +1067,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1118,7 +1118,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1129,7 +1129,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1170,7 +1170,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1181,7 +1181,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1193,7 +1193,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_publishing_forms"
-                    android:textColor="@color/vf_secondary"
+                    android:textColor="?attr/colorSecondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.08"
@@ -1244,7 +1244,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1255,7 +1255,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1296,7 +1296,7 @@
                                 android:textSize="14sp"
                                 android:maxLines="1"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:layout_marginTop="8dp" />
 
                             <TextView
@@ -1307,7 +1307,7 @@
                                 android:lines="2"
                                 android:maxLines="2"
                                 android:ellipsize="end"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -1354,14 +1354,14 @@
                                 android:text="@string/ui_verify_pdf"
                                 android:textStyle="bold"
                                 android:textSize="15sp"
-                                android:textColor="@color/vf_text_primary" />
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_inspect_digital_signatures_and_certificate"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 

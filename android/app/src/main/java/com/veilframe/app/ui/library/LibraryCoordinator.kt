@@ -112,12 +112,10 @@ class LibraryCoordinator(
             val savedSessions = DocumentSession.listSavedSessions(activity)
             val filteredItems = when (checkedFilterId) {
                 R.id.chipLibraryImages -> allItems.filter { item ->
-                    val ext = item.file.extension.lowercase()
-                    ext in listOf("jpg", "jpeg", "png", "webp", "bmp")
+                    safStorageManager.getExportMimeType(item.file).startsWith("image/")
                 }
                 R.id.chipLibraryVideos -> allItems.filter { item ->
-                    val ext = item.file.extension.lowercase()
-                    ext in listOf("mp4", "mkv", "webm", "mov", "avi")
+                    safStorageManager.getExportMimeType(item.file).startsWith("video/")
                 }
                 R.id.chipLibraryDocs -> allItems.filter { item ->
                     val ext = item.file.extension.lowercase()
@@ -363,17 +361,28 @@ class LibraryCoordinator(
                                     .setTitle("Delete File")
                                     .setMessage("Delete \"${file.name}\" permanently? This action cannot be undone.")
                                     .setPositiveButton("Delete") { _, _ ->
-                                        scope.launch(Dispatchers.IO) {
-                                            try {
-                                                if (item.contentUri != null) {
-                                                    activity.contentResolver.delete(item.contentUri, null, null)
+                                        refreshGeneration.incrementAndGet()
+                                        scope.launch(Dispatchers.Main) {
+                                            val deleted = withContext(Dispatchers.IO) {
+                                                try {
+                                                    // The content provider is authoritative for its URI.
+                                                    // Never bypass a provider denial using a raw path.
+                                                    if (item.contentUri != null) {
+                                                        activity.contentResolver.delete(item.contentUri, null, null) > 0
+                                                    } else {
+                                                        file.delete() && !file.exists()
+                                                    }
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (e: Exception) {
+                                                    android.util.Log.w("VeilFrame.Library", "Delete failed: ${e.message}")
+                                                    false
                                                 }
-                                                if (file.exists()) {
-                                                    file.delete()
-                                                }
-                                            } catch (e: Exception) {
-                                                android.util.Log.w("VeilFrame.Library", "Delete failed: ${e.message}")
                                             }
+                                            if (activity.isFinishing || activity.isDestroyed) return@launch
+                                            if (!deleted) android.widget.Toast.makeText(
+                                                activity, R.string.library_delete_export_failed, android.widget.Toast.LENGTH_LONG
+                                            ).show()
                                             refresh()
                                         }
                                     }
