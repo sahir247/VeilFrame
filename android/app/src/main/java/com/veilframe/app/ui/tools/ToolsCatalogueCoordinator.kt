@@ -42,8 +42,6 @@ class ToolsCatalogueCoordinator(
     }
 
     fun init() {
-        binding.tvToolsSubtitle.text = "Offline privacy, media, and document utilities"
-
         // Ensure accessibility: assign authoritative TalkBack label to each card from WorkspaceRoute
         cards.forEach { (route, card) ->
             card.contentDescription = "${route.title}, ${route.status.label}. ${route.description}"
@@ -51,6 +49,7 @@ class ToolsCatalogueCoordinator(
 
         setupClickListeners()
         setupFilters()
+        applyFilter()
     }
 
     private fun setupClickListeners() {

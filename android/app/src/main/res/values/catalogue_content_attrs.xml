@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="CatalogueCardContent">
+        <attr name="vfCatalogueIcon" format="reference" />
+        <attr name="vfCatalogueTitle" format="reference|string" />
+        <attr name="vfCatalogueDescription" format="reference|string" />
+        <attr name="vfCatalogueCompact" format="boolean" />
+    </declare-styleable>
+</resources>

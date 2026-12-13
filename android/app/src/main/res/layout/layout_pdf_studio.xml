@@ -155,41 +155,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_add"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_merge_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_combine_multiple_pdfs"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_add"
+                            app:vfCatalogueTitle="@string/ui_merge_pdf"
+                            app:vfCatalogueDescription="@string/ui_combine_multiple_pdfs"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -201,41 +173,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_crop"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_split_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_separate_pages_or_ranges"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_crop"
+                            app:vfCatalogueTitle="@string/ui_split_pdf"
+                            app:vfCatalogueDescription="@string/ui_separate_pages_or_ranges"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -257,41 +201,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_toc"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_reorder_pages"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_rearrange_page_sequence"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_toc"
+                            app:vfCatalogueTitle="@string/ui_reorder_pages"
+                            app:vfCatalogueDescription="@string/ui_rearrange_page_sequence"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -303,41 +219,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_rotate"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_rotate_pages"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_lbl_90_180_270_modulo"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_rotate"
+                            app:vfCatalogueTitle="@string/ui_rotate_pages"
+                            app:vfCatalogueDescription="@string/ui_lbl_90_180_270_modulo"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -359,41 +247,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_delete"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_delete_pages"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_remove_unwanted_sheets"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_delete"
+                            app:vfCatalogueTitle="@string/ui_delete_pages"
+                            app:vfCatalogueDescription="@string/ui_remove_unwanted_sheets"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -405,41 +265,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_file_download"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_extract_pages"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_as_pdf_or_image_gallery"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_file_download"
+                            app:vfCatalogueTitle="@string/ui_extract_pages"
+                            app:vfCatalogueDescription="@string/ui_as_pdf_or_image_gallery"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -473,41 +305,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_compress"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_compress_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_reduce_size_retain_page_structure"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_compress"
+                            app:vfCatalogueTitle="@string/ui_compress_pdf"
+                            app:vfCatalogueDescription="@string/ui_reduce_size_retain_page_structure"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -519,41 +323,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_tab_image"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_pdf_to_image"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_webp_png_jpeg_with_dpi"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_tab_image"
+                            app:vfCatalogueTitle="@string/ui_pdf_to_image"
+                            app:vfCatalogueDescription="@string/ui_webp_png_jpeg_with_dpi"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -575,41 +351,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_pdf_file"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_image_to_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_multi_photo_document_maker"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_pdf_file"
+                            app:vfCatalogueTitle="@string/ui_image_to_pdf"
+                            app:vfCatalogueDescription="@string/ui_multi_photo_document_maker"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -621,41 +369,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_text"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_extract_text_ocr"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_in_place_google_ml_kit_ocr"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_text"
+                            app:vfCatalogueTitle="@string/ui_extract_text_ocr"
+                            app:vfCatalogueDescription="@string/ui_in_place_google_ml_kit_ocr"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -677,41 +397,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_visibility"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_html_to_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_convert_html_code_to_pdf_document"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_visibility"
+                            app:vfCatalogueTitle="@string/ui_html_to_pdf"
+                            app:vfCatalogueDescription="@string/ui_convert_html_code_to_pdf_document"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -723,41 +415,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_tab_folder"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_doc_to_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_docx_xlsx_converter"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_tab_folder"
+                            app:vfCatalogueTitle="@string/ui_doc_to_pdf"
+                            app:vfCatalogueDescription="@string/ui_docx_xlsx_converter"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -791,41 +455,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_lock"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_lock_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_lbl_256_bit_aes_encryption"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_lock"
+                            app:vfCatalogueTitle="@string/ui_lock_pdf"
+                            app:vfCatalogueDescription="@string/ui_lbl_256_bit_aes_encryption"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -837,41 +473,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_lock_open"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_unlock_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_strip_password_security"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_lock_open"
+                            app:vfCatalogueTitle="@string/ui_unlock_pdf"
+                            app:vfCatalogueDescription="@string/ui_strip_password_security"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -893,41 +501,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_color_filter"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_watermark_studio"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_tamper_proof_mesh_live_preview"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_color_filter"
+                            app:vfCatalogueTitle="@string/ui_watermark_studio"
+                            app:vfCatalogueDescription="@string/ui_tamper_proof_mesh_live_preview"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -939,41 +519,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_sign_pdf"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_visual_signature"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_drawn_stamp_not_digital_signing"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_sign_pdf"
+                            app:vfCatalogueTitle="@string/ui_visual_signature"
+                            app:vfCatalogueDescription="@string/ui_drawn_stamp_not_digital_signing"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -995,41 +547,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_aspect_ratio"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_flatten_pdf"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_before_vs_after_live_preview"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_aspect_ratio"
+                            app:vfCatalogueTitle="@string/ui_flatten_pdf"
+                            app:vfCatalogueDescription="@string/ui_before_vs_after_live_preview"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -1041,41 +565,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_exif"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_pdf_metadata"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_view_edit_remove_pdf_tags"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_exif"
+                            app:vfCatalogueTitle="@string/ui_pdf_metadata"
+                            app:vfCatalogueDescription="@string/ui_view_edit_remove_pdf_tags"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
@@ -1109,41 +605,13 @@
                         android:layout_weight="1"
                         android:layout_marginEnd="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_print"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_print_studio"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_n_up_booklets_mini_zines"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_print"
+                            app:vfCatalogueTitle="@string/ui_print_studio"
+                            app:vfCatalogueDescription="@string/ui_n_up_booklets_mini_zines"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <com.google.android.material.card.MaterialCardView
@@ -1155,41 +623,13 @@
                         android:layout_weight="1"
                         android:layout_marginStart="5dp">
 
-                        <LinearLayout
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:orientation="vertical"
-                            android:padding="14dp">
-
-                            <ImageView
-                                android:layout_width="28dp"
-                                android:layout_height="28dp"
-                                android:src="@drawable/ic_fill_form"
-                                app:tint="?attr/colorPrimary"
-                                android:importantForAccessibility="no" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_fill_forms"
-                                android:textStyle="bold"
-                                android:textSize="14sp"
-                                android:maxLines="1"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurface"
-                                android:layout_marginTop="8dp" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_acroform_interactive_editing"
-                                android:textSize="11sp"
-                                android:lines="2"
-                                android:maxLines="2"
-                                android:ellipsize="end"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_fill_form"
+                            app:vfCatalogueTitle="@string/ui_fill_forms"
+                            app:vfCatalogueDescription="@string/ui_acroform_interactive_editing"
+                            app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
