@@ -7,6 +7,7 @@ import android.net.Uri
 import com.veilframe.app.qr.model.ImageSource
 import com.veilframe.app.qr.model.ImageSourceStyle
 import com.veilframe.app.qr.model.QrDesign
+import androidx.core.net.toUri
 
 /**
  * Authoritative loader and resolver for [ImageSource] variants.
@@ -58,7 +59,7 @@ object ImageSourceLoader {
                     BitmapFactory.decodeResource(context.resources, source.id, decodeOpts)
                 }
                 is ImageSource.Uri -> {
-                    val uri = Uri.parse(source.value)
+                    val uri = source.value.toUri()
                     val sampleSize = context.contentResolver.openInputStream(uri)?.use { stream ->
                         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeStream(stream, null, opts)

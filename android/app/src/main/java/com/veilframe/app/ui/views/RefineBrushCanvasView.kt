@@ -28,6 +28,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.createBitmap
 
 /**
  * Interactive Picsart-style Brush & Eraser Refinement Canvas:
@@ -725,7 +726,7 @@ class RefineBrushCanvasView @JvmOverloads constructor(
 
     private fun createCheckerboardShader(): Shader {
         val size = dpToPx(16f).toInt().coerceAtLeast(8)
-        val bitmap = Bitmap.createBitmap(size * 2, size * 2, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(size * 2, size * 2, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         val p1 = Paint().apply { color = 0xFF2A2A30.toInt() }
         val p2 = Paint().apply { color = 0xFF1E1E24.toInt() }

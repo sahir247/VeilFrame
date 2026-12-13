@@ -19,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.regex.Pattern
+import androidx.core.net.toUri
 
 /**
  * Native Kotlin AI Bundle Builder.
@@ -257,7 +258,7 @@ object AiBundleEngine {
                 currentCoroutineContext().ensureActive()
                 entries.add(child)
                 if (child.directory && blockedDirectory(child.path, depth, maxDepth) == null) {
-                    walk(Uri.parse(child.uri), child.path, depth + 1)
+                    walk(child.uri.toUri(), child.path, depth + 1)
                 }
             }
         }
@@ -435,7 +436,7 @@ object AiBundleEngine {
                         for (entry in candidates) {
                             currentCoroutineContext().ensureActive()
                             if (excludedIdentities.contains(entry.uri)) omit(entry.path, "alias of excluded document")
-                            else include(Uri.parse(entry.uri), entry.path, entry.size)
+                            else include(entry.uri.toUri(), entry.path, entry.size)
                         }
                     } else {
                         files = 1

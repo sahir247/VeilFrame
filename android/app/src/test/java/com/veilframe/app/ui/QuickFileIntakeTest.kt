@@ -50,9 +50,13 @@ class QuickFileIntakeTest {
         )
 
         // Verify intake picker doc button uses concise 'PDF' label to prevent text clipping
-        assertTrue("btnHomeIntakeDoc must use concise 'PDF' label",
+        val stringsFile = getFile("src/main/res/values/strings.xml")
+        assertTrue("strings.xml must exist", stringsFile.exists())
+        val stringsXml = stringsFile.readText()
+        assertTrue("btnHomeIntakeDoc must reference home_intake_doc_label string 'PDF'",
             xml.contains("android:id=\"@+id/btnHomeIntakeDoc\"") &&
-            xml.contains("android:text=\"PDF\"")
+            xml.contains("android:text=\"@string/home_intake_doc_label\"") &&
+            stringsXml.contains("<string name=\"home_intake_doc_label\">PDF</string>")
         )
     }
 
@@ -217,16 +221,19 @@ class QuickFileIntakeTest {
         val catFile = getFile("src/main/res/layout/layout_tools_catalogue.xml")
         assertTrue("Catalogue layout must exist", catFile.exists())
         val catXml = catFile.readText()
+        val stringsXml = getFile("src/main/res/values/strings.xml").readText()
 
         assertTrue("cardToolBgRemover must have BG Remover title",
             catXml.contains("android:id=\"@+id/cardToolBgRemover\"") &&
-            catXml.contains("android:text=\"BG Remover\"")
+            catXml.contains("android:text=\"@string/tool_bg_remover_title\"") &&
+            stringsXml.contains("<string name=\"tool_bg_remover_title\">BG Remover</string>")
         )
         assertTrue("cardToolBgRemover must use ic_eraser icon",
             catXml.contains("@drawable/ic_eraser")
         )
         assertTrue("QR studio must use concise generator and scanner subtext",
-            catXml.contains("Generator &amp; scanner")
+            catXml.contains("android:text=\"@string/tool_qr_studio_subtitle\"") &&
+            stringsXml.contains("<string name=\"tool_qr_studio_subtitle\">Generator &amp; scanner</string>")
         )
     }
 }

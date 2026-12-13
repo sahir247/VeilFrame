@@ -27,7 +27,7 @@
                 android:layout_width="24dp"
                 android:layout_height="24dp"
                 android:layout_marginEnd="12dp"
-                android:contentDescription="Status"
+                android:contentDescription="@string/ui_status"
                 android:src="@drawable/ic_signature_valid" />
 
             <LinearLayout
@@ -40,7 +40,7 @@
                     android:id="@+id/tvItemSignerName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Signer Name"
+                    android:text="@string/ui_signer_name"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -50,7 +50,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Valid Signature • CCA India 2022 Verified"
+                    android:text="@string/ui_valid_signature_cca_india_2022_verified"
                     android:textColor="@color/vf_text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -67,7 +67,7 @@
             android:id="@+id/tvItemDate"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Date: 2026.10.22 18:30:00 IST"
+            android:text="@string/ui_date_2026_10_22_18_30_00_ist"
             android:textColor="@color/vf_text_secondary"
             android:textSize="12sp" />
 
@@ -77,7 +77,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:layout_marginBottom="12dp"
-            android:text="Reason: Approved • Whole Document Covered"
+            android:text="@string/ui_reason_approved_whole_document_covered"
             android:textColor="@color/vf_text_muted"
             android:textSize="11sp" />
 
@@ -94,7 +94,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:text="Trust Signer"
+                android:text="@string/ui_trust_signer"
                 app:icon="@drawable/ic_check_circle" />
 
             <com.google.android.material.button.MaterialButton
@@ -102,7 +102,7 @@
                 style="@style/Widget.VeilFrame.Button.Quiet"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Certificate Details"
+                android:text="@string/ui_certificate_details"
                 app:icon="@drawable/ic_certificate" />
         </LinearLayout>
     </LinearLayout>

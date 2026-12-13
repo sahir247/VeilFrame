@@ -190,13 +190,18 @@ class WorkspaceCatalogueContractTest {
         assertTrue("layout_tools_catalogue.xml must exist", targetFile.exists())
 
         val xmlContent = targetFile.readText()
+        val stringsFile = File("src/main/res/values/strings.xml").let {
+            if (it.exists()) it else File("android/app/src/main/res/values/strings.xml")
+        }
+        val stringsXml = stringsFile.readText()
         assertTrue(
             "Catalogue subtitle must declare clean offline utilities subtext",
-            xmlContent.contains("Offline privacy, media, and document utilities")
+            xmlContent.contains("android:text=\"@string/tools_catalogue_subtitle\"") &&
+                stringsXml.contains("<string name=\"tools_catalogue_subtitle\">Offline privacy, media, and document utilities</string>")
         )
         assertFalse(
             "Catalogue subtitle must not flex engine numbers",
-            xmlContent.contains("offline engines")
+            stringsXml.contains("offline engines") || xmlContent.contains("offline engines")
         )
     }
 

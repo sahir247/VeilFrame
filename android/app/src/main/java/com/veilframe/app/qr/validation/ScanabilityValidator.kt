@@ -17,6 +17,8 @@ import com.veilframe.app.qr.model.ModuleShape
 import com.veilframe.app.qr.model.QrDesign
 import com.veilframe.app.qr.model.QrGeometry
 import com.veilframe.app.qr.model.QrMatrix
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 
 enum class RepairReason {
     RESTORE_QUIET_ZONE,
@@ -283,7 +285,7 @@ object ScanabilityValidator {
                 if (shimRes.success && shimRes.text == expectedContent) {
                     decodeResult = shimRes
                 } else if (bitmap.width > 512 || bitmap.height > 512) {
-                    val downscaled = try { Bitmap.createScaledBitmap(bitmap, 512, 512, true) } catch (_: Throwable) { null }
+                    val downscaled = try { bitmap.scale(512, 512) } catch (_: Throwable) { null }
                     if (downscaled != null) {
                         try {
                             val scaledRes = zxingHostTestShim.decode(downscaled)
@@ -482,7 +484,7 @@ object ScanabilityValidator {
                         for ((ox, oy) in sampleOffsets) {
                             val px = (cx + ox).toInt().coerceIn(0, bitmap.width - 1)
                             val py = (cy + oy).toInt().coerceIn(0, bitmap.height - 1)
-                            val lum = ImageColorAnalyzer.relativeLuminance(bitmap.getPixel(px, py))
+                            val lum = ImageColorAnalyzer.relativeLuminance(bitmap[px, py])
                             val dist = kotlin.math.abs(lum - intendedBgLum)
                             if (dist > bestDist) {
                                 bestDist = dist
@@ -493,13 +495,13 @@ object ScanabilityValidator {
                     } else {
                         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
                         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-                        lightLuminances.add(ImageColorAnalyzer.relativeLuminance(bitmap.getPixel(px, py)))
+                        lightLuminances.add(ImageColorAnalyzer.relativeLuminance(bitmap[px, py]))
                     }
                 } else {
                     for ((ox, oy) in sampleOffsets) {
                         val px = (cx + ox).toInt().coerceIn(0, bitmap.width - 1)
                         val py = (cy + oy).toInt().coerceIn(0, bitmap.height - 1)
-                        val pixel = bitmap.getPixel(px, py)
+                        val pixel = bitmap[px, py]
 
                         // Relative luminance following W3C WCAG 2.1 linearized sRGB standard (Audit C-03)
                         val lum = ImageColorAnalyzer.relativeLuminance(pixel)
@@ -573,7 +575,7 @@ object ScanabilityValidator {
         }
         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-        val pixel = bitmap.getPixel(px, py)
+        val pixel = bitmap[px, py]
         return ImageColorAnalyzer.relativeLuminance(pixel)
     }
 

@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Typeface
 import com.veilframe.app.media.ImageEditState
+import androidx.core.graphics.toColorInt
 
 /**
  * Dedicated engine for text watermark rendering.
@@ -98,23 +99,23 @@ object WatermarkEngine {
             when (clean) {
                 "white" -> Color.WHITE
                 "black" -> Color.BLACK
-                "red" -> Color.parseColor("#EF4444")
-                "yellow" -> Color.parseColor("#EAB308")
-                "blue" -> Color.parseColor("#3B82F6")
-                "green" -> Color.parseColor("#10B981")
-                "cyan" -> Color.parseColor("#06B6D4")
-                "magenta" -> Color.parseColor("#D946EF")
-                "orange" -> Color.parseColor("#F97316")
-                "gold" -> Color.parseColor("#F59E0B")
-                "emerald" -> Color.parseColor("#059669")
-                "teal" -> Color.parseColor("#14B8A6")
-                "violet" -> Color.parseColor("#8B5CF6")
-                "pink" -> Color.parseColor("#EC4899")
-                "coral" -> Color.parseColor("#F43F5E")
-                "slate" -> Color.parseColor("#64748B")
+                "red" -> "#EF4444".toColorInt()
+                "yellow" -> "#EAB308".toColorInt()
+                "blue" -> "#3B82F6".toColorInt()
+                "green" -> "#10B981".toColorInt()
+                "cyan" -> "#06B6D4".toColorInt()
+                "magenta" -> "#D946EF".toColorInt()
+                "orange" -> "#F97316".toColorInt()
+                "gold" -> "#F59E0B".toColorInt()
+                "emerald" -> "#059669".toColorInt()
+                "teal" -> "#14B8A6".toColorInt()
+                "violet" -> "#8B5CF6".toColorInt()
+                "pink" -> "#EC4899".toColorInt()
+                "coral" -> "#F43F5E".toColorInt()
+                "slate" -> "#64748B".toColorInt()
                 else -> {
                     val hex = if (colorStr.startsWith("#")) colorStr else "#$colorStr"
-                    Color.parseColor(hex)
+                    hex.toColorInt()
                 }
             }
         } catch (_: Exception) {

@@ -24,7 +24,7 @@
             android:padding="0dp"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary"
-            android:contentDescription="Close Brush Canvas" />
+            android:contentDescription="@string/ui_close_brush_canvas" />
 
         <View
             android:layout_width="0dp"
@@ -39,7 +39,7 @@
             android:padding="0dp"
             app:icon="@drawable/ic_undo"
             app:iconTint="@color/vf_text_primary"
-            android:contentDescription="Undo" />
+            android:contentDescription="@string/ui_undo" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBrushRedo"
@@ -49,14 +49,14 @@
             android:padding="0dp"
             app:icon="@drawable/ic_redo"
             app:iconTint="@color/vf_text_primary"
-            android:contentDescription="Redo" />
+            android:contentDescription="@string/ui_redo" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBrushClear"
             style="@style/Widget.VeilFrame.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Clear"
+            android:text="@string/ui_clear"
             android:textColor="?attr/colorError" />
 
         <com.google.android.material.button.MaterialButton
@@ -65,7 +65,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
-            android:text="Done" />
+            android:text="@string/ui_done" />
     </LinearLayout>
 
     <!-- Interactive Painting Canvas -->
@@ -110,7 +110,7 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Blur Brush"
+                    android:text="@string/ui_blur_brush"
                     app:icon="@drawable/ic_brush"
                     app:iconGravity="textStart" />
 
@@ -119,7 +119,7 @@
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Eraser"
+                    android:text="@string/ui_eraser"
                     app:icon="@drawable/ic_eraser"
                     app:iconGravity="textStart" />
             </com.google.android.material.button.MaterialButtonToggleGroup>
@@ -134,7 +134,7 @@
                 style="@style/Widget.VeilFrame.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Reset View" />
+                android:text="@string/ui_reset_view" />
         </LinearLayout>
 
         <!-- Brush Size Slider -->
@@ -147,7 +147,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Brush Size:"
+                android:text="@string/ui_brush_size"
                 android:textSize="12sp"
                 android:textColor="@color/vf_text_secondary"
                 android:layout_marginEnd="8dp" />

@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
 import com.veilframe.app.storage.VerifiedMediaTransfer
+import androidx.core.net.toUri
 
 /**
  * Manages Storage Access Framework (SAF) tree URIs, persistable permissions,
@@ -31,7 +32,7 @@ class SafDestinationManager(private val context: Context) {
     var videoDestinationUri: Uri?
         get() {
             val uriStr = prefs.getString(KEY_VIDEO_DEST_URI, null) ?: return null
-            return try { Uri.parse(uriStr) } catch (_: Exception) { null }
+            return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
             prefs.edit().apply {
@@ -47,7 +48,7 @@ class SafDestinationManager(private val context: Context) {
     var imageDestinationUri: Uri?
         get() {
             val uriStr = prefs.getString(KEY_IMAGE_DEST_URI, null) ?: return null
-            return try { Uri.parse(uriStr) } catch (_: Exception) { null }
+            return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
             prefs.edit().apply {

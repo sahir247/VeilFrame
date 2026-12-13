@@ -23,7 +23,7 @@
         android:id="@+id/tvPickerTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Choose Media Source"
+        android:text="@string/ui_choose_media_source"
         android:textColor="?attr/colorOnSurface"
         android:textSize="18sp"
         android:textStyle="bold"
@@ -62,14 +62,14 @@
                     android:layout_height="32dp"
                     android:src="@drawable/ic_camera"
                     app:tint="?attr/colorOnSurface"
-                    android:contentDescription="Camera" />
+                    android:contentDescription="@string/ui_camera" />
 
                 <TextView
                     android:id="@+id/tvLabelCamera"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Camera"
+                    android:text="@string/ui_camera"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -102,14 +102,14 @@
                     android:layout_height="32dp"
                     android:src="@drawable/ic_tab_image"
                     app:tint="?attr/colorOnSurface"
-                    android:contentDescription="Photos" />
+                    android:contentDescription="@string/ui_photos_2" />
 
                 <TextView
                     android:id="@+id/tvLabelPhotos"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Photos"
+                    android:text="@string/ui_photos_2"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -141,14 +141,14 @@
                     android:layout_height="32dp"
                     android:src="@drawable/ic_file_pick"
                     app:tint="?attr/colorOnSurface"
-                    android:contentDescription="Files" />
+                    android:contentDescription="@string/ui_files" />
 
                 <TextView
                     android:id="@+id/tvLabelFiles"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Files"
+                    android:text="@string/ui_files"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -162,6 +162,6 @@
         style="@style/Widget.VeilFrame.Button.Quiet"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Cancel"
+        android:text="@string/ui_cancel"
         android:textColor="?attr/colorOnSurfaceVariant" />
 </LinearLayout>

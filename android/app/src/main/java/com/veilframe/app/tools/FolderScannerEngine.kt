@@ -21,6 +21,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.regex.Pattern
+import androidx.core.text.htmlEncode
 
 /**
  * Native Kotlin Folder Scanner and Security Audit Engine.
@@ -346,8 +347,8 @@ object FolderScannerEngine {
     }
 
     private fun buildHtmlReport(r: ScanResult): String {
-        val safeRoot = TextUtils.htmlEncode(r.rootDisplayName)
-        val safeTime = TextUtils.htmlEncode(r.timestamp)
+        val safeRoot = r.rootDisplayName.htmlEncode()
+        val safeTime = r.timestamp.htmlEncode()
 
         val statusBadge = when (r.status) {
             ScanStatus.COMPLETE -> "<span style=\"color:#10B981;font-weight:bold;\">COMPLETE</span>"
@@ -356,12 +357,12 @@ object FolderScannerEngine {
         }
 
         val reasonHtml = if (!r.statusReason.isNullOrEmpty()) {
-            "<p style=\"color:#F59E0B;font-size:12px;margin:4px 0 0 0;\">Notice: ${TextUtils.htmlEncode(r.statusReason)}</p>"
+            "<p style=\"color:#F59E0B;font-size:12px;margin:4px 0 0 0;\">Notice: ${r.statusReason.htmlEncode()}</p>"
         } else ""
 
         val rows = r.files.joinToString("\n") { f ->
-            val safePath = TextUtils.htmlEncode(f.relativePath)
-            val safeHash = TextUtils.htmlEncode(f.sha256 ?: "N/A")
+            val safePath = f.relativePath.htmlEncode()
+            val safeHash = (f.sha256 ?: "N/A").htmlEncode()
             val secretsBadge = if (f.detectedSecrets.isNotEmpty()) {
                 "<span style=\"color:#EF4444;font-weight:bold;\">[ALERT] ${f.detectedSecrets.size} secret(s)</span>"
             } else {
@@ -379,10 +380,10 @@ object FolderScannerEngine {
 
         val duplicatesHtml = if (r.duplicateGroups.isNotEmpty()) {
             val dupRows = r.duplicateGroups.entries.joinToString("\n") { (hash, dups) ->
-                val filesList = dups.joinToString("<br>") { TextUtils.htmlEncode(it.relativePath) + " (" + formatBytes(it.sizeBytes) + ")" }
+                val filesList = dups.joinToString("<br>") { it.relativePath.htmlEncode() + " (" + formatBytes(it.sizeBytes) + ")" }
                 """
                 <tr>
-                    <td style="padding:8px;border-bottom:1px solid #27272A;font-family:monospace;font-size:11px;">${TextUtils.htmlEncode(hash)}</td>
+                    <td style="padding:8px;border-bottom:1px solid #27272A;font-family:monospace;font-size:11px;">${hash.htmlEncode()}</td>
                     <td style="padding:8px;border-bottom:1px solid #27272A;">$filesList</td>
                 </tr>
                 """.trimIndent()

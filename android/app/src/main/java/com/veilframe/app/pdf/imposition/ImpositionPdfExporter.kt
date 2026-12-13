@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 
 /**
  * Production-grade Imposition PDF Exporter.
@@ -49,7 +51,7 @@ object ImpositionPdfExporter {
                 val bitmapWidth = (sheet.widthPt * dpiScale).toInt()
                 val bitmapHeight = (sheet.heightPt * dpiScale).toInt()
 
-                val sheetBitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+                val sheetBitmap = createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(sheetBitmap)
                 canvas.drawColor(android.graphics.Color.WHITE) // Clean background
 
@@ -67,7 +69,7 @@ object ImpositionPdfExporter {
 
                         // Render source page to temp bitmap
                         val srcScale = 2f
-                        val pageBitmap = Bitmap.createBitmap(
+                        val pageBitmap = createBitmap(
                             (srcWidth * srcScale).toInt(),
                             (srcHeight * srcScale).toInt(),
                             Bitmap.Config.ARGB_8888
@@ -163,24 +165,24 @@ object ImpositionPdfExporter {
             val previewWidth = (sheet.widthPt * previewScale).toInt().coerceAtLeast(100)
             val previewHeight = (sheet.heightPt * previewScale).toInt().coerceAtLeast(100)
 
-            val sheetBitmap = Bitmap.createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888)
+            val sheetBitmap = createBitmap(previewWidth, previewHeight, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(sheetBitmap)
             canvas.drawColor(android.graphics.Color.WHITE)
 
             val borderPaint = Paint().apply {
-                color = android.graphics.Color.parseColor("#CFD8DC")
+                color = "#CFD8DC".toColorInt()
                 strokeWidth = 1f * previewScale
                 style = Paint.Style.STROKE
                 isAntiAlias = true
             }
 
             val placeholderPaint = Paint().apply {
-                color = android.graphics.Color.parseColor("#F5F5F5")
+                color = "#F5F5F5".toColorInt()
                 style = Paint.Style.FILL
             }
 
             val placeholderTextPaint = Paint().apply {
-                color = android.graphics.Color.parseColor("#9E9E9E")
+                color = "#9E9E9E".toColorInt()
                 textSize = 10f * previewScale
                 textAlign = Paint.Align.CENTER
                 isAntiAlias = true
@@ -214,7 +216,7 @@ object ImpositionPdfExporter {
                     val renderW = (srcWidth * renderScale).toInt().coerceAtLeast(10)
                     val renderH = (srcHeight * renderScale).toInt().coerceAtLeast(10)
 
-                    val pageBitmap = Bitmap.createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
+                    val pageBitmap = createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                     sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
                     canvas.save()
@@ -255,7 +257,7 @@ object ImpositionPdfExporter {
             }
 
             val sheetBorderPaint = Paint().apply {
-                color = android.graphics.Color.parseColor("#90A4AE")
+                color = "#90A4AE".toColorInt()
                 strokeWidth = 1.5f * previewScale
                 style = Paint.Style.STROKE
                 isAntiAlias = true
@@ -339,7 +341,7 @@ object ImpositionPdfExporter {
 
             // Draw fold / crease lines (dashed) between placements
             val foldPaint = Paint().apply {
-                color = android.graphics.Color.parseColor("#E53935")
+                color = "#E53935".toColorInt()
                 strokeWidth = 1f * dpiScale
                 style = Paint.Style.STROKE
                 pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * dpiScale, 6f * dpiScale), 0f)

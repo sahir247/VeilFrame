@@ -5,7 +5,6 @@
     android:id="@+id/layoutPdfStudioRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +20,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="PDF Studio"
+            app:title="@string/ui_pdf_studio"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Universal Offline PDF Operations"
+            app:subtitle="@string/ui_universal_offline_pdf_operations"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <!-- Reset / Search -->
@@ -34,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
-                android:contentDescription="Search PDF Tools"
+                android:contentDescription="@string/ui_search_pdf_tools"
                 app:icon="@drawable/ic_search"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -60,7 +59,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
-                    android:hint="Search PDF tools..."
+                    android:hint="@string/ui_search_pdf_tools_2"
                     app:startIconDrawable="@drawable/ic_search">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -91,35 +90,35 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="All Tools" />
+                            android:text="@string/ui_all_tools" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatOrganize"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Organize" />
+                            android:text="@string/ui_organize" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatConvert"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Convert &amp; OCR" />
+                            android:text="@string/ui_convert_ocr" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatSecurity"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Security" />
+                            android:text="@string/ui_security" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatPrint"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Print &amp; Forms" />
+                            android:text="@string/ui_print_forms" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 
@@ -128,7 +127,7 @@
                     android:id="@+id/tvSectionOrganize"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ORGANIZE &amp; PAGES"
+                    android:text="@string/ui_organize_pages"
                     android:textColor="@color/vf_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -169,12 +168,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_add"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Merge PDF"
+                                android:text="@string/ui_merge_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -185,7 +185,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Combine multiple PDFs"
+                                android:text="@string/ui_combine_multiple_pdfs"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -220,12 +220,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_crop"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Split PDF"
+                                android:text="@string/ui_split_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -236,7 +237,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Separate pages or ranges"
+                                android:text="@string/ui_separate_pages_or_ranges"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -281,12 +282,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_toc"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Reorder Pages"
+                                android:text="@string/ui_reorder_pages"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -297,7 +299,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Rearrange page sequence"
+                                android:text="@string/ui_rearrange_page_sequence"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -332,12 +334,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_rotate"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Rotate Pages"
+                                android:text="@string/ui_rotate_pages"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -348,7 +351,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="90°, 180°, 270° modulo"
+                                android:text="@string/ui_lbl_90_180_270_modulo"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -393,12 +396,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_delete"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Delete Pages"
+                                android:text="@string/ui_delete_pages"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -409,7 +413,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Remove unwanted sheets"
+                                android:text="@string/ui_remove_unwanted_sheets"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -444,12 +448,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_file_download"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Extract Pages"
+                                android:text="@string/ui_extract_pages"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -460,7 +465,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="As PDF or image gallery"
+                                android:text="@string/ui_as_pdf_or_image_gallery"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -476,7 +481,7 @@
                     android:id="@+id/tvSectionConvert"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CONVERT &amp; OCR"
+                    android:text="@string/ui_convert_ocr_2"
                     android:textColor="@color/vf_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -517,12 +522,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_compress"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Compress PDF"
+                                android:text="@string/ui_compress_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -533,7 +539,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Reduce size; retain page structure"
+                                android:text="@string/ui_reduce_size_retain_page_structure"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -568,12 +574,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_tab_image"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="PDF to Image"
+                                android:text="@string/ui_pdf_to_image"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -584,7 +591,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="WebP, PNG, JPEG with DPI"
+                                android:text="@string/ui_webp_png_jpeg_with_dpi"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -629,12 +636,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_pdf_file"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Image to PDF"
+                                android:text="@string/ui_image_to_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -645,7 +653,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Multi-photo document maker"
+                                android:text="@string/ui_multi_photo_document_maker"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -680,12 +688,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_text"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Extract Text &amp; OCR"
+                                android:text="@string/ui_extract_text_ocr"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -696,7 +705,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="In-place Google ML Kit OCR"
+                                android:text="@string/ui_in_place_google_ml_kit_ocr"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -741,12 +750,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_visibility"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="HTML to PDF"
+                                android:text="@string/ui_html_to_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -757,7 +767,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Convert HTML code to PDF document"
+                                android:text="@string/ui_convert_html_code_to_pdf_document"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -792,12 +802,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_tab_folder"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="DOC to PDF"
+                                android:text="@string/ui_doc_to_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -808,7 +819,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="DOCX &amp; XLSX converter"
+                                android:text="@string/ui_docx_xlsx_converter"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -824,7 +835,7 @@
                     android:id="@+id/tvSectionSecurity"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="SECURITY &amp; PRIVACY"
+                    android:text="@string/ui_security_privacy"
                     android:textColor="@color/vf_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -865,12 +876,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_lock"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Lock PDF"
+                                android:text="@string/ui_lock_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -881,7 +893,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="256-bit AES encryption"
+                                android:text="@string/ui_lbl_256_bit_aes_encryption"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -916,12 +928,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_lock_open"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Unlock PDF"
+                                android:text="@string/ui_unlock_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -932,7 +945,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Strip password security"
+                                android:text="@string/ui_strip_password_security"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -977,12 +990,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_color_filter"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Watermark Studio"
+                                android:text="@string/ui_watermark_studio"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -993,7 +1007,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Tamper-proof mesh &amp; live preview"
+                                android:text="@string/ui_tamper_proof_mesh_live_preview"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1028,12 +1042,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_sign_pdf"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Visual Signature"
+                                android:text="@string/ui_visual_signature"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -1044,7 +1059,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Drawn stamp, not digital signing"
+                                android:text="@string/ui_drawn_stamp_not_digital_signing"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1089,12 +1104,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_aspect_ratio"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Flatten PDF"
+                                android:text="@string/ui_flatten_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -1105,7 +1121,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Before vs After live preview"
+                                android:text="@string/ui_before_vs_after_live_preview"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1140,12 +1156,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_exif"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="PDF Metadata"
+                                android:text="@string/ui_pdf_metadata"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -1156,7 +1173,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="View, edit &amp; remove PDF tags"
+                                android:text="@string/ui_view_edit_remove_pdf_tags"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1172,7 +1189,7 @@
                     android:id="@+id/tvSectionPublishing"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PUBLISHING &amp; FORMS"
+                    android:text="@string/ui_publishing_forms"
                     android:textColor="@color/vf_secondary"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -1213,12 +1230,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_print"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Print Studio"
+                                android:text="@string/ui_print_studio"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -1229,7 +1247,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="N-Up, booklets, mini-zines"
+                                android:text="@string/ui_n_up_booklets_mini_zines"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1264,12 +1282,13 @@
                                 android:layout_width="28dp"
                                 android:layout_height="28dp"
                                 android:src="@drawable/ic_fill_form"
-                                app:tint="?attr/colorPrimary" />
+                                app:tint="?attr/colorPrimary"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Fill Forms"
+                                android:text="@string/ui_fill_forms"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:maxLines="1"
@@ -1280,7 +1299,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="AcroForm interactive editing"
+                                android:text="@string/ui_acroform_interactive_editing"
                                 android:textSize="11sp"
                                 android:lines="2"
                                 android:maxLines="2"
@@ -1316,7 +1335,8 @@
                         <ImageView
                             android:layout_width="32dp"
                             android:layout_height="32dp"
-                            android:src="@drawable/ic_signature_valid" />
+                            android:src="@drawable/ic_signature_valid"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -1328,7 +1348,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Verify PDF"
+                                android:text="@string/ui_verify_pdf"
                                 android:textStyle="bold"
                                 android:textSize="15sp"
                                 android:textColor="@color/vf_text_primary" />
@@ -1336,7 +1356,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Inspect digital signatures and certificate trust"
+                                android:text="@string/ui_inspect_digital_signatures_and_certificate"
                                 android:textSize="12sp"
                                 android:textColor="@color/vf_text_secondary"
                                 android:layout_marginTop="2dp" />
@@ -1346,7 +1366,8 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@drawable/ic_arrow_forward"
-                            app:tint="@color/vf_secondary" />
+                            app:tint="@color/vf_secondary"
+                            android:importantForAccessibility="no" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 

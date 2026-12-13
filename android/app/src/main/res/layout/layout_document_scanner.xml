@@ -5,7 +5,6 @@
     android:id="@+id/layoutDocumentScannerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:visibility="gone">
 
     <!-- Normal Content Layer: Toolbar + Empty State / Page Manager -->
@@ -30,6 +29,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
+                android:paddingStart="0dp"
                 android:paddingEnd="12dp">
 
                 <LinearLayout
@@ -43,7 +43,7 @@
                         android:id="@+id/tvDocScannerTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Document Scanner"
+                        android:text="@string/ui_document_scanner"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="17sp"
                         android:textStyle="bold"
@@ -54,7 +54,7 @@
                         android:id="@+id/tvDocScannerSubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Multi-Page Intake &amp; PDF Export"
+                        android:text="@string/ui_multi_page_intake_pdf_export"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp"
                         android:maxLines="1"
@@ -69,7 +69,7 @@
                     android:minHeight="48dp"
                     android:paddingStart="12dp"
                     android:paddingEnd="12dp"
-                    android:text="Export"
+                    android:text="@string/ui_export"
                     android:textSize="12sp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
@@ -98,13 +98,13 @@
                     android:layout_height="64dp"
                     android:src="@drawable/ic_camera"
                     app:tint="@color/vf_text_secondary"
-                    android:contentDescription="No Scans" />
+                    android:contentDescription="@string/ui_no_scans" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:text="No Document Pages"
+                    android:text="@string/ui_no_document_pages"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -114,7 +114,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="Capture with live camera edge detection or import photos from storage to create multi-page documents."
+                    android:text="@string/ui_capture_with_live_camera_edge_detection_or"
                     android:textColor="@color/vf_text_secondary"
                     android:textSize="13sp" />
 
@@ -133,7 +133,7 @@
                         android:singleLine="true"
                         android:maxLines="1"
                         android:ellipsize="end"
-                        android:text="Camera"
+                        android:text="@string/ui_camera"
                         app:iconGravity="textStart"
                         app:icon="@drawable/ic_camera" />
 
@@ -146,7 +146,7 @@
                         android:singleLine="true"
                         android:maxLines="1"
                         android:ellipsize="end"
-                        android:text="Import"
+                        android:text="@string/ui_import"
                         app:iconGravity="textStart"
                         app:icon="@drawable/ic_tab_image" />
                 </LinearLayout>
@@ -180,7 +180,7 @@
                             android:scaleType="fitCenter"
                             android:clickable="true"
                             android:focusable="true"
-                            android:contentDescription="Scanned Page Preview - Tap to edit crop" />
+                            android:contentDescription="@string/ui_scanned_page_preview_tap_to_edit_crop" />
 
                         <!-- Floating Page Indicator Badge -->
                         <TextView
@@ -193,7 +193,7 @@
                             android:paddingEnd="10dp"
                             android:paddingTop="5dp"
                             android:paddingBottom="5dp"
-                            android:text="Page 1 of 1"
+                            android:text="@string/ui_page_1_of_1"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -235,7 +235,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Move Left"
+                                android:contentDescription="@string/ui_move_left"
                                 app:icon="@drawable/ic_arrow_back" />
 
                             <com.google.android.material.button.MaterialButton
@@ -243,7 +243,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Move Right"
+                                android:contentDescription="@string/ui_move_right"
                                 app:icon="@drawable/ic_arrow_forward" />
 
                             <com.google.android.material.button.MaterialButton
@@ -251,7 +251,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Rotate 90"
+                                android:contentDescription="@string/ui_rotate_90"
                                 app:icon="@drawable/ic_rotate" />
 
                             <com.google.android.material.button.MaterialButton
@@ -259,7 +259,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Adjust Crop Corners"
+                                android:contentDescription="@string/ui_adjust_crop_corners"
                                 app:icon="@drawable/ic_crop" />
 
                             <com.google.android.material.button.MaterialButton
@@ -267,7 +267,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Reset Crop"
+                                android:contentDescription="@string/ui_reset_crop"
                                 app:icon="@drawable/ic_reset" />
 
                             <com.google.android.material.button.MaterialButton
@@ -275,7 +275,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Duplicate Page"
+                                android:contentDescription="@string/ui_duplicate_page"
                                 app:icon="@drawable/ic_action_copy" />
 
                             <com.google.android.material.button.MaterialButton
@@ -283,7 +283,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Delete Page"
+                                android:contentDescription="@string/ui_delete_page"
                                 app:icon="@drawable/ic_action_clear"
                                 app:iconTint="@color/vf_accent_red" />
                         </LinearLayout>
@@ -297,7 +297,7 @@
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
                         android:layout_marginTop="14dp"
-                        android:text="Filter &amp; Palette" />
+                        android:text="@string/ui_filter_palette" />
 
                     <HorizontalScrollView
                         android:layout_width="match_parent"
@@ -320,7 +320,7 @@
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Original" />
+                                android:text="@string/ui_original" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterEnhanced"
@@ -328,63 +328,63 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Enhanced" />
+                                android:text="@string/ui_enhanced" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterBw"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="B&amp;W" />
+                                android:text="@string/ui_b_w" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterGrayscale"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Grayscale" />
+                                android:text="@string/ui_grayscale" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterReceipt"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Receipt" />
+                                android:text="@string/ui_receipt" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterIdDoc"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="ID Doc" />
+                                android:text="@string/ui_id_doc" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterSepia"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Sepia" />
+                                android:text="@string/ui_sepia" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterVintage"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Vintage" />
+                                android:text="@string/ui_vintage" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterCool"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Cool" />
+                                android:text="@string/ui_cool" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipFilterWarm"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Warm" />
+                                android:text="@string/ui_warm" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -395,7 +395,7 @@
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
                         android:layout_marginTop="8dp"
-                        android:text="Fine Tuning"
+                        android:text="@string/ui_fine_tuning"
                         android:textColor="?attr/colorPrimary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -411,7 +411,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Exposure (stops)"
+                            android:text="@string/ui_exposure_stops"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -428,7 +428,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Contrast"
+                            android:text="@string/ui_contrast"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -445,7 +445,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Saturation"
+                            android:text="@string/ui_saturation"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -462,7 +462,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Warmth / Temperature"
+                            android:text="@string/ui_warmth_temperature"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -479,7 +479,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Text Sharpness"
+                            android:text="@string/ui_text_sharpness"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -496,7 +496,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Denoise / Clean"
+                            android:text="@string/ui_denoise_clean"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -518,7 +518,7 @@
                         android:layout_marginTop="16dp"
                         android:layout_marginStart="16dp"
                         android:layout_marginEnd="16dp"
-                        android:text="Document Watermark &amp; Stamp" />
+                        android:text="@string/ui_document_watermark_stamp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -532,7 +532,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:hint="Watermark Text (e.g. CONFIDENTIAL)">
+                            android:hint="@string/ui_watermark_text_e_g_confidential">
 
                             <com.google.android.material.textfield.TextInputEditText
                                 android:id="@+id/etDocWatermarkText"
@@ -560,7 +560,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginEnd="6dp"
-                                    android:text="CONFIDENTIAL" />
+                                    android:text="@string/ui_confidential" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocWmCopy"
@@ -568,7 +568,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginEnd="6dp"
-                                    android:text="COPY" />
+                                    android:text="@string/ui_copy" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocWmDraft"
@@ -576,14 +576,14 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginEnd="6dp"
-                                    android:text="DRAFT" />
+                                    android:text="@string/ui_draft" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocWmDoNotShare"
                                     style="@style/Widget.Material3.Chip.Assist"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="DO NOT SHARE" />
+                                    android:text="@string/ui_do_not_share" />
                             </LinearLayout>
                         </HorizontalScrollView>
 
@@ -592,7 +592,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Position"
+                            android:text="@string/ui_position_2"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <HorizontalScrollView
@@ -613,35 +613,35 @@
                                     style="@style/Widget.Material3.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Bottom Right" />
+                                    android:text="@string/ui_bottom_right_2" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocPosCenter"
                                     style="@style/Widget.Material3.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Center" />
+                                    android:text="@string/ui_center" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocPosTopRight"
                                     style="@style/Widget.Material3.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Top Right" />
+                                    android:text="@string/ui_top_right_2" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocPosTopLeft"
                                     style="@style/Widget.Material3.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Top Left" />
+                                    android:text="@string/ui_top_left_2" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipDocPosBottomLeft"
                                     style="@style/Widget.Material3.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Bottom Left" />
+                                    android:text="@string/ui_bottom_left_2" />
                             </com.google.android.material.chip.ChipGroup>
                         </HorizontalScrollView>
 
@@ -650,7 +650,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Watermark Size"
+                            android:text="@string/ui_watermark_size"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -667,7 +667,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Watermark Opacity"
+                            android:text="@string/ui_watermark_opacity"
                             android:textAppearance="@style/TextAppearance.VeilFrame.Label" />
 
                         <com.google.android.material.slider.Slider
@@ -687,7 +687,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:layout_marginBottom="16dp"
-                            android:text="Reset Adjustments"
+                            android:text="@string/ui_reset_adjustments"
                             app:icon="@drawable/ic_reset" />
                     </LinearLayout>
                 </LinearLayout>
@@ -722,7 +722,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:singleLine="true"
-                    android:text="+ Camera"
+                    android:text="@string/ui_camera_2"
                     app:icon="@drawable/ic_camera"
                     app:iconSize="16dp" />
 
@@ -733,7 +733,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:singleLine="true"
-                    android:text="+ Photos"
+                    android:text="@string/ui_photos"
                     app:icon="@drawable/ic_tab_image"
                     app:iconSize="16dp" />
 
@@ -744,7 +744,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:singleLine="true"
-                    android:text="Auto Crop"
+                    android:text="@string/ui_auto_crop"
                     app:icon="@drawable/ic_crop"
                     app:iconSize="16dp" />
             </LinearLayout>
@@ -787,7 +787,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Close Camera"
+                android:contentDescription="@string/ui_close_camera"
                 app:icon="@drawable/ic_close"
                 app:iconTint="@android:color/white" />
 
@@ -805,7 +805,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
-                android:text="Align document inside frame"
+                android:text="@string/ui_align_document_inside_frame"
                 android:textColor="@android:color/white"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -821,7 +821,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="4dp"
-                android:contentDescription="Flip Camera"
+                android:contentDescription="@string/ui_flip_camera"
                 app:icon="@drawable/ic_rotate"
                 app:iconTint="@android:color/white" />
 
@@ -830,7 +830,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Toggle Flash"
+                android:contentDescription="@string/ui_toggle_flash"
                 app:icon="@drawable/ic_flash_off"
                 app:iconTint="@android:color/white" />
         </LinearLayout>
@@ -842,7 +842,7 @@
             android:layout_height="64dp"
             android:src="@drawable/ic_focus_ring"
             android:visibility="gone"
-            android:contentDescription="Focus Ring" />
+            android:contentDescription="@string/ui_focus_ring" />
 
         <!-- Floating Camera Zoom Presets Bar -->
         <LinearLayout
@@ -865,7 +865,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:gravity="center"
-                android:text="0.5x"
+                android:text="@string/ui_lbl_0_5x"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"
@@ -877,7 +877,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:gravity="center"
-                android:text="1x"
+                android:text="@string/ui_lbl_1x"
                 android:textColor="@color/vf_primary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -889,7 +889,7 @@
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:gravity="center"
-                android:text="2x"
+                android:text="@string/ui_lbl_2x"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"
@@ -912,7 +912,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Import Photos"
+                android:contentDescription="@string/ui_import_photos"
                 app:icon="@drawable/ic_tab_image"
                 app:iconTint="@android:color/white" />
 
@@ -930,7 +930,7 @@
                 app:backgroundTint="@android:color/white"
                 app:tint="@color/vf_bg_dark"
                 app:srcCompat="@drawable/ic_camera"
-                android:contentDescription="Take Scan" />
+                android:contentDescription="@string/ui_take_scan" />
 
             <View
                 android:layout_width="0dp"
@@ -948,7 +948,7 @@
                 android:insetTop="0dp"
                 android:insetRight="0dp"
                 android:insetBottom="0dp"
-                android:contentDescription="Done"
+                android:contentDescription="@string/ui_done"
                 app:icon="@drawable/ic_done"
                 app:iconGravity="textStart"
                 app:iconPadding="0dp"

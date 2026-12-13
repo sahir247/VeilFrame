@@ -8,6 +8,7 @@ import com.veilframe.app.media.ImageOutputConfig
 import com.veilframe.app.media.metadata.ImageMetadataWriter
 import java.io.File
 import java.util.Locale
+import androidx.core.graphics.scale
 
 /**
  * Dedicated compression engine for Image Studio.
@@ -81,7 +82,7 @@ object ImageCompressionEngine {
                         val newW = (processedBitmap.width * scale).toInt().coerceIn(1, processedBitmap.width)
                         val newH = (processedBitmap.height * scale).toInt().coerceIn(1, processedBitmap.height)
                         val downscaled = try {
-                            Bitmap.createScaledBitmap(processedBitmap, newW, newH, true)
+                            processedBitmap.scale(newW, newH)
                         } catch (_: Exception) { null }
 
                         if (downscaled != null) {

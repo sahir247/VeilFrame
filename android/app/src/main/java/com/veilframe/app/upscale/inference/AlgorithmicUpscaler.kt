@@ -5,6 +5,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 import kotlin.math.roundToInt
+import androidx.core.graphics.createBitmap
 
 /**
  * Built-in mathematical image scaling filters (Lanczos-3, Bicubic, Nearest).
@@ -38,7 +39,7 @@ object AlgorithmicUpscaler {
             }
         }
 
-        val result = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         result.setPixels(dstPixels, 0, targetWidth, 0, 0, targetWidth, targetHeight)
         return result
     }
@@ -228,7 +229,7 @@ object AlgorithmicUpscaler {
             return baseOffset
         }
 
-        val result = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         val tapBases = IntArray(2 * a + 1)
 
         try {

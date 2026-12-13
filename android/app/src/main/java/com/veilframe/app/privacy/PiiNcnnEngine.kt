@@ -14,6 +14,8 @@ import org.opencv.core.Point
 import org.opencv.core.Scalar
 import org.opencv.imgproc.Imgproc
 import java.io.File
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * PiiNcnnEngine — NCNN native inference engine for automated PII detection.
@@ -275,7 +277,7 @@ class PiiNcnnEngine(
                 var tinyBmp: Bitmap? = null
                 try {
                     roiBmp = Bitmap.createBitmap(mutable, left, top, blockW, blockH)
-                    tinyBmp = Bitmap.createScaledBitmap(roiBmp, targetW, targetH, true)
+                    tinyBmp = roiBmp.scale(targetW, targetH)
                     val dstRect = android.graphics.Rect(left, top, right, bottom)
                     canvas.drawBitmap(tinyBmp, null, dstRect, paint)
                 } finally {
@@ -315,8 +317,8 @@ class PiiNcnnEngine(
                 var work = Bitmap.createBitmap(mutable, left, top, blockW, blockH)
                 try {
                     repeat(blurPasses.coerceIn(1, 3)) {
-                        val down = Bitmap.createScaledBitmap(work, sampleW, sampleH, true)
-                        val up = Bitmap.createScaledBitmap(down, blockW, blockH, true)
+                        val down = work.scale(sampleW, sampleH)
+                        val up = down.scale(blockW, blockH)
                         if(down!==up && down!==work && down!==mutable && !down.isRecycled) down.recycle()
                         if(work!==up && work!==mutable && !work.isRecycled) work.recycle()
                         work = up
@@ -487,7 +489,7 @@ class PiiNcnnEngine(
     fun preprocessToBuffer(bmp: Bitmap) {
         val pixels = IntArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE)
         val targetBmp = if (bmp.width == MODEL_INPUT_SIZE && bmp.height == MODEL_INPUT_SIZE) bmp
-        else Bitmap.createScaledBitmap(bmp, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, true)
+        else bmp.scale(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
         targetBmp.getPixels(pixels, 0, MODEL_INPUT_SIZE, 0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
 
         val planeSize = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE
@@ -649,7 +651,7 @@ class PiiNcnnEngine(
         iouThreshold: Float = 0.45f
     ): List<PiiDetection> {
         if (!CvRuntime.isNativeAvailable) return emptyList()
-        val bmp = Bitmap.createBitmap(sourceMat.cols(), sourceMat.rows(), Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(sourceMat.cols(), sourceMat.rows(), Bitmap.Config.ARGB_8888)
         try {
             Utils.matToBitmap(sourceMat, bmp)
             return detect(bmp, confThreshold, iouThreshold)

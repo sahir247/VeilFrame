@@ -46,6 +46,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Collections
+import androidx.core.graphics.toColorInt
 
 /**
  * Controller managing specialized single-action quick tools in the PDF Suite:
@@ -1046,12 +1047,12 @@ class PdfQuickToolController(
         binding.chipGroupSignColor.setOnCheckedStateChangeListener { _, checkedIds ->
             when {
                 checkedIds.contains(R.id.chipSignColorBlue) -> {
-                    selectedSignColor = Color.parseColor("#1D4ED8")
+                    selectedSignColor = "#1D4ED8".toColorInt()
                     binding.viewSignaturePad.setInkColor(selectedSignColor)
                     updateMiniatureSignaturePreview()
                 }
                 checkedIds.contains(R.id.chipSignColorRed) -> {
-                    selectedSignColor = Color.parseColor("#DC2626")
+                    selectedSignColor = "#DC2626".toColorInt()
                     binding.viewSignaturePad.setInkColor(selectedSignColor)
                     updateMiniatureSignaturePreview()
                 }

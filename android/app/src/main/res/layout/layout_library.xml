@@ -5,7 +5,6 @@
     android:id="@+id/scrollLibrary"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:fillViewport="true"
     android:scrollbars="vertical"
     android:visibility="gone"
@@ -25,7 +24,7 @@
             android:id="@+id/tvLibraryTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Library &amp; Exports"
+            android:text="@string/ui_library_exports"
             android:textColor="@color/vf_text_primary"
             android:textSize="22sp"
             android:textStyle="bold" />
@@ -35,7 +34,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Processed media, scanned documents, and generated assets"
+            android:text="@string/ui_processed_media_scanned_documents_and_gene"
             android:textColor="@color/vf_text_secondary"
             android:textSize="12sp" />
 
@@ -59,35 +58,35 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="All Items" />
+                    android:text="@string/ui_all_items" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipLibraryImages"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Images" />
+                    android:text="@string/ui_images" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipLibraryVideos"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Videos" />
+                    android:text="@string/ui_videos" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipLibraryDocs"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Documents &amp; PDF" />
+                    android:text="@string/ui_documents_pdf" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipLibraryQr"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="QR Codes" />
+                    android:text="@string/ui_qr_codes" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -114,7 +113,7 @@
                     android:layout_width="24dp"
                     android:layout_height="24dp"
                     android:layout_marginEnd="12dp"
-                    android:contentDescription="Private Storage"
+                    android:contentDescription="@string/ui_private_storage"
                     android:src="@drawable/ic_check_circle"
                     app:tint="@color/vf_secondary" />
 
@@ -127,7 +126,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Private Local Storage"
+                        android:text="@string/ui_private_local_storage"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -136,7 +135,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="All exports remain on your device and are never uploaded to any server."
+                        android:text="@string/ui_all_exports_remain_on_your_device_and_are"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -155,7 +154,7 @@
             <ImageView
                 android:layout_width="56dp"
                 android:layout_height="56dp"
-                android:contentDescription="No items in library"
+                android:contentDescription="@string/ui_no_items_in_library"
                 android:src="@drawable/ic_nav_library"
                 app:tint="@color/vf_text_secondary" />
 
@@ -163,7 +162,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="No Exports Yet"
+                android:text="@string/ui_no_exports_yet"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -175,7 +174,7 @@
                 android:gravity="center"
                 android:paddingStart="32dp"
                 android:paddingEnd="32dp"
-                android:text="Processed images, trimmed videos, scanned documents, and generated QR codes will appear here."
+                android:text="@string/ui_processed_images_trimmed_videos_scanned_do"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="13sp" />
 
@@ -185,7 +184,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="Explore Tools"
+                android:text="@string/ui_explore_tools"
                 app:icon="@drawable/ic_nav_tools"
                 app:iconTint="@color/vf_primary" />
         </LinearLayout>
@@ -202,7 +201,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Active sessions"
+                android:text="@string/ui_active_sessions"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="11sp"
                 android:textStyle="bold"

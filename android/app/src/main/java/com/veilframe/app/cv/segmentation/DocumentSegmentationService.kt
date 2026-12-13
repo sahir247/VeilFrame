@@ -24,6 +24,8 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /** Continuous probability segmentation mask produced by the FairScan neural model. */
 data class DocumentSegmentation(
@@ -48,7 +50,7 @@ data class DocumentSegmentation(
     }
 
     fun toBinaryBitmap(threshold: Float = 0.5f): Bitmap {
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(width * height)
         for (i in probmap.indices) {
             val value = if (probmap[i] >= threshold) 255 else 0
@@ -276,7 +278,7 @@ class DocumentSegmentationService(
             val scaled = if (bitmap.width == INPUT_WIDTH && bitmap.height == INPUT_HEIGHT) {
                 bitmap
             } else {
-                Bitmap.createScaledBitmap(bitmap, INPUT_WIDTH, INPUT_HEIGHT, true)
+                bitmap.scale(INPUT_WIDTH, INPUT_HEIGHT)
             }
             try {
                 scaled.getPixels(inputPixels, 0, INPUT_WIDTH, 0, 0, INPUT_WIDTH, INPUT_HEIGHT)

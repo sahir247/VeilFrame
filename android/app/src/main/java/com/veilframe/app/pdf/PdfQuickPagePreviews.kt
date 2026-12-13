@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.core.graphics.drawable.toDrawable
 
 /** Main-thread request identity, independent of the current document identity. */
 internal class PdfPreviewRequestGate {
@@ -92,7 +93,7 @@ internal class PdfQuickPagePreviews(
         dialog = current
         loading.visibility = View.VISIBLE
         current.show()
-        current.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        current.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         dialogJob = scope.launch(Dispatchers.Main) {
             val bitmap = thumbnails.loadPageThumbnail(uri,pageIndex,1080,useCache = false)
             if (dialog !== current || !current.isShowing) return@launch

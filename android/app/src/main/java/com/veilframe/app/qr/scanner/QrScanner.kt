@@ -19,6 +19,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
 import java.util.concurrent.TimeUnit
+import androidx.core.graphics.scale
 
 /**
  * High-performance CameraX [ImageAnalysis.Analyzer] combining:
@@ -589,7 +590,7 @@ class QrScanner(
                 val scale = 1280f / maxOf(bitmap.width, bitmap.height)
                 val targetW = (bitmap.width * scale).toInt().coerceAtLeast(1)
                 val targetH = (bitmap.height * scale).toInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+                bitmap.scale(targetW, targetH)
             } else {
                 bitmap
             }

@@ -38,7 +38,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Navigation Menu"
+                android:contentDescription="@string/ui_navigation_menu"
                 app:icon="@drawable/ic_menu"
                 app:iconTint="@color/vf_primary" />
 
@@ -54,7 +54,7 @@
                     android:id="@+id/tvImgStudioTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Image Studio"
+                    android:text="@string/ui_image_studio"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="17sp"
                     android:textStyle="bold"
@@ -64,7 +64,7 @@
                     android:id="@+id/tvImgStudioSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Image Studio &amp; Compression"
+                    android:text="@string/ui_image_studio_compression"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -94,14 +94,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Files" />
+                        android:text="@string/ui_files" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnImgClearAll"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Clear all"
+                        android:text="@string/ui_clear_all"
                         android:textColor="@color/vf_text_muted"
                         android:maxLines="1"
                         android:singleLine="true"
@@ -139,14 +139,14 @@
                         android:src="@drawable/ic_tab_image"
                         android:layout_marginBottom="16dp"
                         app:tint="@color/vf_secondary"
-                        android:contentDescription="Select Image Placeholder" />
+                        android:contentDescription="@string/ui_select_image_placeholder" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSelectImage"
                         style="@style/Widget.VeilFrame.Button.Action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Select image to edit"
+                        android:text="@string/ui_select_image_to_edit"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -174,7 +174,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="1 item(s) selected"
+                            android:text="@string/ui_lbl_1_item_s_selected"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -184,7 +184,7 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Add more"
+                            android:text="@string/ui_add_more"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end"
@@ -213,7 +213,7 @@
                             style="@style/Widget.VeilFrame.IconButton.Toolbar"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Previous Image"
+                            android:contentDescription="@string/ui_previous_image"
                             app:icon="@drawable/ic_arrow_back"
                             app:iconTint="@color/vf_primary"
                             android:enabled="false" />
@@ -224,7 +224,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:gravity="center"
-                            android:text="1 / 1"
+                            android:text="@string/ui_lbl_1_1_2"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -234,7 +234,7 @@
                             style="@style/Widget.VeilFrame.IconButton.Toolbar"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Next Image"
+                            android:contentDescription="@string/ui_next_image"
                             app:icon="@drawable/ic_arrow_forward"
                             app:iconTint="@color/vf_primary"
                             android:enabled="false" />
@@ -279,7 +279,7 @@
                                 android:layout_height="48dp"
                                 android:scaleType="centerCrop"
                                 android:background="@color/vf_bg_dark"
-                                android:contentDescription="File Thumbnail" />
+                                android:contentDescription="@string/ui_file_thumbnail" />
 
                             <LinearLayout
                                 android:layout_width="0dp"
@@ -293,7 +293,7 @@
                                     android:id="@+id/tvImgFileName"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="image.jpg"
+                                    android:text="@string/ui_image_jpg"
                                     android:textColor="@color/vf_text_primary"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
@@ -305,7 +305,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="380.6 KB"
+                                    android:text="@string/ui_lbl_380_6_kb"
                                     android:textAppearance="?attr/textAppearanceBodySmall"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
@@ -318,7 +318,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Remove File"
+                                android:contentDescription="@string/ui_remove_file"
                                 app:icon="@drawable/ic_close" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -351,14 +351,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Live Preview" />
+                        android:text="@string/ui_live_preview" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnImgResetPreview"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Reset"
+                        android:text="@string/ui_reset"
                         android:textColor="@color/vf_text_secondary"
                         android:maxLines="1"
                         android:singleLine="true"
@@ -402,7 +402,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Crop"
+                        android:text="@string/ui_crop"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -425,7 +425,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Resize"
+                        android:text="@string/ui_resize"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -447,7 +447,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Rotate"
+                        android:text="@string/ui_rotate"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -477,7 +477,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Filter"
+                        android:text="@string/ui_filter"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -500,7 +500,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="EXIF"
+                        android:text="@string/ui_exif"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -522,7 +522,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Text"
+                        android:text="@string/ui_text"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -552,7 +552,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Blur"
+                        android:text="@string/ui_blur"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -574,7 +574,7 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="AI Redact"
+                        android:text="@string/ui_ai_redact"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -590,7 +590,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:gravity="center"
-                    android:text="Total: 0 B → 0 B"
+                    android:text="@string/ui_total_0_b_0_b"
                     android:textColor="@color/vf_accent_green"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -600,7 +600,8 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
 
                     <!-- Before Column -->
                     <LinearLayout
@@ -614,7 +615,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Before"
+                            android:text="@string/ui_before_2"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -630,14 +631,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent"
                                 android:scaleType="fitCenter"
-                                android:contentDescription="Before Preview" />
+                                android:contentDescription="@string/ui_before_preview" />
                         </FrameLayout>
 
                         <TextView
                             android:id="@+id/tvImgBeforeSize"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 B"
+                            android:text="@string/ui_lbl_0_b"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:layout_marginTop="4dp" />
@@ -655,7 +656,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="After"
+                            android:text="@string/ui_after"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -671,14 +672,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="match_parent"
                                 android:scaleType="fitCenter"
-                                android:contentDescription="After Preview" />
+                                android:contentDescription="@string/ui_after_preview" />
                         </FrameLayout>
 
                         <TextView
                             android:id="@+id/tvImgAfterSize"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="0 B (JPG)"
+                            android:text="@string/ui_lbl_0_b_jpg"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -723,14 +724,14 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Edit Summary" />
+                        android:text="@string/ui_edit_summary" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnImgResetAllEdits"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Reset all edits"
+                        android:text="@string/ui_reset_all_edits"
                         android:textColor="@color/vf_secondary"
                         android:maxLines="1"
                         android:singleLine="true"
@@ -754,7 +755,7 @@
                     android:id="@+id/tvImgSummaryEmpty"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No edits applied"
+                    android:text="@string/ui_no_edits_applied"
                     android:textColor="@color/vf_text_secondary"
                     android:textSize="12sp"
                     android:visibility="visible" />
@@ -771,7 +772,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Crop       Free"
+                        android:text="@string/ui_crop_free"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp" />
 
@@ -780,7 +781,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Resize     100%"
+                        android:text="@string/ui_resize_100"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp" />
 
@@ -789,7 +790,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Rotate     0°"
+                        android:text="@string/ui_rotate_0"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp" />
 
@@ -798,7 +799,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Filter     Default"
+                        android:text="@string/ui_filter_default"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp" />
 
@@ -806,7 +807,7 @@
                         android:id="@+id/tvImgSummaryExif"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="EXIF       Original"
+                        android:text="@string/ui_exif_original"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp" />
 
@@ -815,7 +816,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="PII        Solid Redaction"
+                        android:text="@string/ui_pii_solid_redaction"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp"
                         android:visibility="gone" />
@@ -825,7 +826,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Blur       None"
+                        android:text="@string/ui_blur_none"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="12sp"
                         android:visibility="gone" />
@@ -850,7 +851,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="20dp"
                     android:paddingBottom="8dp"
-                    android:text="Output Settings" />
+                    android:text="@string/ui_output_settings" />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.VeilFrame.Card.Section"
@@ -869,7 +870,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="FORMAT"
+                    android:text="@string/ui_format"
                     android:textColor="@color/vf_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold"
@@ -888,7 +889,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="JPG"
+                        android:text="@string/ui_jpg"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -896,63 +897,63 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PNG" />
+                        android:text="@string/ui_png" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgWebp"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="WebP" />
+                        android:text="@string/ui_webp" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgHeif"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="HEIF" />
+                        android:text="@string/ui_heif" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgHeic"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="HEIC" />
+                        android:text="@string/ui_heic" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgAvif"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="AVIF" />
+                        android:text="@string/ui_avif" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgBmp"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="BMP" />
+                        android:text="@string/ui_bmp" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgTiff"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TIFF" />
+                        android:text="@string/ui_tiff" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipImgGif"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="GIF" />
+                        android:text="@string/ui_gif" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Compression Goal Selection -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="COMPRESSION GOAL"
+                    android:text="@string/ui_compression_goal"
                     android:textColor="@color/vf_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold"
@@ -971,7 +972,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Quality (%)"
+                        android:text="@string/ui_quality"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -979,7 +980,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Target Size (KB)" />
+                        android:text="@string/ui_target_size_kb" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Quality / Compression Slider Container -->
@@ -1000,7 +1001,7 @@
                             android:id="@+id/tvImgQualityLabel"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Quality:"
+                            android:text="@string/ui_quality_2"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -1010,7 +1011,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="85%"
+                            android:text="@string/ui_lbl_85"
                             android:textColor="@color/vf_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -1046,7 +1047,7 @@
                             android:id="@+id/tvImgTargetSizeLabel"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Target Size:"
+                            android:text="@string/ui_target_size"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -1056,7 +1057,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="250 KB"
+                            android:text="@string/ui_lbl_250_kb"
                             android:textColor="@color/vf_primary"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -1080,21 +1081,21 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="50 KB" />
+                                android:text="@string/ui_lbl_50_kb" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipTarget100k"
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="100 KB" />
+                                android:text="@string/ui_lbl_100_kb" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipTarget250k"
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="250 KB"
+                                android:text="@string/ui_lbl_250_kb"
                                 android:checked="true" />
 
                             <com.google.android.material.chip.Chip
@@ -1102,14 +1103,14 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="500 KB" />
+                                android:text="@string/ui_lbl_500_kb" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipTarget1m"
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1 MB" />
+                                android:text="@string/ui_lbl_1_mb" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -1128,7 +1129,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DESTINATION FOLDER"
+                    android:text="@string/ui_destination_folder"
                     android:textColor="@color/vf_text_muted"
                     android:textSize="11sp"
                     android:textStyle="bold"
@@ -1158,7 +1159,7 @@
                             android:layout_height="20dp"
                             android:src="@drawable/ic_folder_pick"
                             app:tint="@color/vf_primary"
-                            android:contentDescription="Destination Folder" />
+                            android:contentDescription="@string/ui_destination_folder_2" />
 
                         <TextView
                             android:id="@+id/tvImgDestinationPath"
@@ -1167,7 +1168,7 @@
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="8dp"
-                            android:text="Pictures / VeilFrame"
+                            android:text="@string/ui_pictures_veilframe"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="12sp"
                             android:maxLines="1"
@@ -1178,7 +1179,7 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change"
+                            android:text="@string/ui_change"
                             android:textColor="@color/vf_primary"
                             android:maxLines="1"
                             android:singleLine="true"
@@ -1191,14 +1192,14 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Output Filename">
+                    android:hint="@string/ui_output_filename">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etImgOutputFilename"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textSize="13sp"
-                        android:text="compressed_image.jpg" />
+                        android:text="@string/ui_compressed_image_jpg" />
                 </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1214,7 +1215,7 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="12dp"
-            android:text="Select image"
+            android:text="@string/ui_select_image_2"
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
@@ -1243,7 +1244,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:layout_marginTop="6dp"
-                android:text="Processing image..."
+                android:text="@string/ui_processing_image"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -1265,7 +1266,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
-                android:text="Save"
+                android:text="@string/ui_save"
                 android:maxLines="1"
                 android:singleLine="true"
                 android:ellipsize="end"
@@ -1279,7 +1280,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
-                android:text="Share"
+                android:text="@string/ui_share"
                 android:maxLines="1"
                 android:singleLine="true"
                 android:ellipsize="end"
@@ -1318,7 +1319,7 @@
                 style="@style/Widget.VeilFrame.Button.Primary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Execute"
+                android:text="@string/ui_execute"
                 app:icon="@drawable/ic_compress"
                 app:iconSize="18dp" />
 
@@ -1328,7 +1329,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="Share"
+                android:text="@string/ui_share"
                 app:icon="@drawable/ic_action_share"
                 app:iconTint="@color/vf_primary"
                 app:iconSize="18dp"

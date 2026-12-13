@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Aspect Ratio &amp; Cropping"
+            android:text="@string/ui_aspect_ratio_cropping"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -33,7 +33,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Aspect Dialog"
+            android:contentDescription="@string/ui_close_aspect_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -56,7 +56,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Crop frame to popular social media aspect ratios without letterboxing."
+                android:text="@string/ui_crop_frame_to_popular_social_media_aspect"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -72,7 +72,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Original"
+                    android:text="@string/ui_original"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -80,49 +80,49 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="9:16 (Reel / Shorts / TikTok)" />
+                    android:text="@string/ui_lbl_9_16_reel_shorts_tiktok" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspectAutoReframe"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Smart AI Auto-Reframe…" />
+                    android:text="@string/ui_smart_ai_auto_reframe" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspect11"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="1:1 (Square Feed)" />
+                    android:text="@string/ui_lbl_1_1_square_feed" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspect169"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="16:9 (Landscape YouTube)" />
+                    android:text="@string/ui_lbl_16_9_landscape_youtube" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspect43"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="4:3 (Standard)" />
+                    android:text="@string/ui_lbl_4_3_standard" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspect34"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="3:4 (Portrait)" />
+                    android:text="@string/ui_lbl_3_4_portrait" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAspectCustom"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Custom Crop" />
+                    android:text="@string/ui_custom_crop" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Custom Crop Controls (visible when Custom Crop selected) -->
@@ -139,7 +139,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Custom Crop Margin (%)"
+                    android:text="@string/ui_custom_crop_margin"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -149,7 +149,7 @@
                     android:id="@+id/tvCustomCropValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Crop: 10% each side"
+                    android:text="@string/ui_crop_10_each_side"
                     android:textColor="@color/vf_accent_blue"
                     android:textSize="11sp"
                     android:layout_marginBottom="4dp" />
@@ -168,7 +168,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Rotation &amp; Orientation"
+                android:text="@string/ui_rotation_orientation"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold"
@@ -178,7 +178,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
-                android:text="Rotate video or mirror horizontally/vertically without quality loss."
+                android:text="@string/ui_rotate_video_or_mirror_horizontally_vertic"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -194,7 +194,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0° (Normal)"
+                    android:text="@string/ui_lbl_0_normal"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -202,21 +202,21 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="90° CW" />
+                    android:text="@string/ui_lbl_90_cw" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRotate180"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="180°" />
+                    android:text="@string/ui_lbl_180" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipRotate270"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="270° CW" />
+                    android:text="@string/ui_lbl_270_cw" />
             </com.google.android.material.chip.ChipGroup>
 
             <com.google.android.material.chip.ChipGroup
@@ -230,7 +230,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Flip Horizontal"
+                    android:text="@string/ui_flip_horizontal"
                     android:checkable="true" />
 
                 <com.google.android.material.chip.Chip
@@ -238,7 +238,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Flip Vertical"
+                    android:text="@string/ui_flip_vertical"
                     android:checkable="true" />
             </com.google.android.material.chip.ChipGroup>
         </LinearLayout>
@@ -263,7 +263,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -283,7 +283,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -297,6 +297,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

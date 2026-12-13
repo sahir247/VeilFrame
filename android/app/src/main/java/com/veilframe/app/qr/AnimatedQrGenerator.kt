@@ -21,6 +21,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Multi-frame Animated QR Code engine for VeilFrame.
@@ -407,7 +408,7 @@ object AnimatedQrGenerator {
         if (reconciled.isNotEmpty()) {
             return reconciled.map { rf ->
                 QrFrame(
-                    bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+                    bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: createBitmap(1, 1, Bitmap.Config.ARGB_8888),
                     durationMs = rf.durationMs
                 )
             }
@@ -446,7 +447,7 @@ object AnimatedQrGenerator {
 
         for (rf in reconciled) {
             val sourceFrame = QrFrame(
-                bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888),
+                bitmap = rf.imageBitmap ?: rf.logoBitmap ?: design.imageSource.bitmap ?: design.logo?.effectiveBitmap ?: createBitmap(1, 1, Bitmap.Config.ARGB_8888),
                 durationMs = rf.durationMs
             )
             val imgSource = if (rf.imageBitmap != null) {

@@ -30,6 +30,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import androidx.core.graphics.createBitmap
 
 /**
  * Full hardware-accelerated interactive canvas displaying entire multi-page PDF documents
@@ -541,7 +542,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
                     if (pageIndex !in 0 until renderer.pageCount) return@launch
                     renderer.openPage(pageIndex).use { page ->
                         val dimensions = SignatureCanvasRenderBudget.dimensions(page.width,page.height)
-                        val rendered = Bitmap.createBitmap(dimensions.first,dimensions.second,Bitmap.Config.ARGB_8888)
+                        val rendered = createBitmap(dimensions.first,dimensions.second,Bitmap.Config.ARGB_8888)
                         bitmap = rendered
                         rendered.eraseColor(Color.WHITE)
                         page.render(rendered,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

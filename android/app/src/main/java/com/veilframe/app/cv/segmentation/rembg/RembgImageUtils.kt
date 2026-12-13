@@ -6,6 +6,7 @@ import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.scale
 
 /**
  * Image decoding, EXIF orientation correction, and aspect scaling utilities
@@ -107,7 +108,7 @@ object RembgImageUtils {
         val scale = min(maxWidth.toFloat() / w, maxHeight.toFloat() / h)
         val nw = max(1, (w * scale).toInt())
         val nh = max(1, (h * scale).toInt())
-        return Bitmap.createScaledBitmap(bitmap, nw, nh, true)
+        return bitmap.scale(nw, nh)
     }
 
     private fun applyOrientation(orientation: Int, bitmap: Bitmap): Bitmap {

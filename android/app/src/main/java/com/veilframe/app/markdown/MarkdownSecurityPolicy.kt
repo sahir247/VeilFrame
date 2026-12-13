@@ -7,6 +7,7 @@ import android.net.Uri
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.core.net.toUri
 
 /**
  * Defensive security policy enforcing least-privilege for the Markdown WebView:
@@ -77,7 +78,7 @@ object MarkdownSecurityPolicy {
 
     fun handleExternalLink(context: Context, url: String): Boolean {
         try {
-            val uri = Uri.parse(url)
+            val uri = url.toUri()
             val scheme = uri.scheme?.lowercase()
             if (scheme == "http" || scheme == "https" || scheme == "mailto") {
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {

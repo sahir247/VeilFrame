@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Resize Image"
+            android:text="@string/ui_resize_image"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -34,7 +34,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Resize Dialog"
+            android:contentDescription="@string/ui_close_resize_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -65,7 +65,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Resize Preview" />
+                    android:contentDescription="@string/ui_resize_preview" />
 
                 <!-- Live Resolution and Scale Badge -->
                 <TextView
@@ -79,7 +79,7 @@
                     android:paddingEnd="8dp"
                     android:paddingTop="3dp"
                     android:paddingBottom="3dp"
-                    android:text="1920 × 1080 px (100%)"
+                    android:text="@string/ui_lbl_1920_1080_px_100"
                     android:textColor="@color/vf_accent_green"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -95,7 +95,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Scale:"
+                    android:text="@string/ui_scale"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -105,7 +105,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="100%"
+                    android:text="@string/ui_lbl_100"
                     android:textColor="@color/vf_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -127,6 +127,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
+                android:baselineAligned="false"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="12dp">
 
@@ -137,7 +138,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="6dp"
-                    android:hint="Width (px)">
+                    android:hint="@string/ui_width_px">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etResizeWidth"
@@ -154,7 +155,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="6dp"
-                    android:hint="Height (px)">
+                    android:hint="@string/ui_height_px">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etResizeHeight"
@@ -169,7 +170,7 @@
                 android:id="@+id/cbResizeKeepAspect"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Keep Aspect Ratio"
+                android:text="@string/ui_keep_aspect_ratio"
                 android:checked="true"
                 android:textColor="@color/vf_text_primary" />
         </LinearLayout>
@@ -194,7 +195,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -214,7 +215,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -228,6 +229,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

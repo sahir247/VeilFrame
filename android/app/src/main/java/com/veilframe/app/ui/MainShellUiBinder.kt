@@ -24,6 +24,7 @@ import com.veilframe.app.util.AppVersionProvider
 import com.veilframe.app.workspace.WorkspaceHost
 import java.io.File
 import kotlin.math.abs
+import androidx.core.view.isVisible
 
 /**
  * Encapsulates shell-level ViewTree setup and external sharing intents for [com.veilframe.app.MainActivity]:
@@ -171,7 +172,7 @@ object MainShellUiBinder {
                 val scrollBottom = scrollY + sv.height
                 val distanceToBottom = child.height - scrollBottom
                 val progress = (1.0f - (distanceToBottom / thresholdPx)).coerceIn(0.0f, 1.0f)
-                val targetDocked = if (binding.cardResultSummary.visibility == View.VISIBLE) {
+                val targetDocked = if (binding.cardResultSummary.isVisible) {
                     binding.btnResultSave
                 } else {
                     binding.cardPrivacySummary

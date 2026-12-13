@@ -9,6 +9,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import androidx.core.net.toUri
 
 /**
  * Dedicated WebViewClient routing bundled offline assets securely via WebViewAssetLoader
@@ -51,7 +52,7 @@ class MarkdownWebViewClient(
 
     @Deprecated("Deprecated in Java")
     override fun shouldInterceptRequest(view: WebView, url: String): WebResourceResponse? {
-        val uri = Uri.parse(url)
+        val uri = url.toUri()
         if (uri.path == "/__vf_resource__") {
             val relativePath = uri.getQueryParameter("path")
             val baseUri = uri.getQueryParameter("base")

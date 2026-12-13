@@ -25,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.toColorInt
 
 internal data class SignatureLibraryWindow(val page: Int,val pages: Int,val start: Int,val endExclusive: Int) {
     companion object {
@@ -109,7 +110,7 @@ internal class PdfQuickSignatureDialogs(
         val body = column()
         val pad = SignaturePadView(activity).apply {
             layoutParams=LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(200))
-            setBackgroundColor(Color.parseColor("#18181C"))
+            setBackgroundColor("#18181C".toColorInt())
             setInkColor(color)
             setStrokeThicknessDp(thickness)
         }

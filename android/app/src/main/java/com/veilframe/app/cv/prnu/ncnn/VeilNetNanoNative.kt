@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.core.graphics.createBitmap
 
 data class PurifyResult(
     val bitmap: Bitmap,
@@ -84,7 +85,7 @@ object VeilNetNanoNative {
             )
         }
 
-        val dst = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val dst = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val success = try {
             nativePurifyBitmap(src, dst, coreSize, halo)
         } catch (e: Throwable) {

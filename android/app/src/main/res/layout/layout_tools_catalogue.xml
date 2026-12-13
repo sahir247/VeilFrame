@@ -5,7 +5,6 @@
     android:id="@+id/scrollToolsCatalogue"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:fillViewport="true"
     android:scrollbars="vertical"
     android:visibility="gone"
@@ -25,7 +24,7 @@
             android:id="@+id/tvToolsTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Tools &amp; Workspaces"
+            android:text="@string/ui_tools_workspaces"
             android:textColor="@color/vf_text_primary"
             android:textSize="22sp"
             android:textStyle="bold" />
@@ -35,7 +34,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Offline privacy, media, and document utilities"
+            android:text="@string/tools_catalogue_subtitle"
             android:textColor="@color/vf_text_secondary"
             android:textSize="12sp" />
 
@@ -46,7 +45,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:hint="Search tools (e.g. pdf, crop, qr, metadata)"
+            android:hint="@string/ui_search_tools_e_g_pdf_crop_qr_metadata"
             app:boxCornerRadiusBottomEnd="16dp"
             app:boxCornerRadiusBottomStart="16dp"
             app:boxCornerRadiusTopEnd="16dp"
@@ -87,42 +86,42 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="All" />
+                    android:text="@string/ui_all" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCategoryCreate"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Create &amp; Edit" />
+                    android:text="@string/ui_create_edit" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCategoryPrivacy"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Privacy &amp; Redact" />
+                    android:text="@string/ui_privacy_redact" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCategoryAnalyze"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Analyze &amp; Quality" />
+                    android:text="@string/ui_analyze_quality" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCategoryDev"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Developer &amp; Forensics" />
+                    android:text="@string/ui_developer_forensics" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCategoryPdf"
                     style="@style/Widget.VeilFrame.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PDF Operations" />
+                    android:text="@string/ui_pdf_operations" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -139,7 +138,7 @@
             <ImageView
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:contentDescription="No tools found"
+                android:contentDescription="@string/ui_no_tools_found"
                 android:src="@drawable/ic_search"
                 app:tint="@color/vf_text_secondary" />
 
@@ -147,7 +146,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="No tools match your query"
+                android:text="@string/ui_no_tools_match_your_query"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -156,7 +155,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Try searching for crop, pdf, metadata, qr, upscaler, or bundle"
+                android:text="@string/ui_try_searching_for_crop_pdf_metadata_qr_ups"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -178,7 +177,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="Create &amp; edit"
+                android:text="@string/ui_create_edit_2"
                 android:textColor="@color/vf_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -223,7 +222,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Image Studio"
+                                android:contentDescription="@string/ui_image_studio"
                                 android:src="@drawable/ic_tab_image"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -232,7 +231,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Image Studio"
+                            android:text="@string/ui_image_studio"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -244,7 +243,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Crop, color &amp; compress"
+                            android:text="@string/ui_crop_color_compress"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -282,7 +281,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Video Studio"
+                                android:contentDescription="@string/ui_video_studio"
                                 android:src="@drawable/ic_tab_video"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -291,7 +290,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Video Studio"
+                            android:text="@string/ui_video_studio"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -303,7 +302,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Trim, speed &amp; compress"
+                            android:text="@string/ui_trim_speed_compress"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -351,7 +350,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="QR Studio"
+                                android:contentDescription="@string/ui_qr_studio"
                                 android:src="@drawable/ic_tool_qr"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -360,7 +359,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="QR Studio"
+                            android:text="@string/ui_qr_studio"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -372,7 +371,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Generator &amp; scanner"
+                            android:text="@string/tool_qr_studio_subtitle"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -410,7 +409,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Document Scanner"
+                                android:contentDescription="@string/ui_document_scanner"
                                 android:src="@drawable/ic_camera"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -419,7 +418,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Document Scanner"
+                            android:text="@string/ui_document_scanner"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -431,7 +430,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Scan &amp; PDF export"
+                            android:text="@string/ui_scan_pdf_export"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -479,7 +478,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="BG Remover"
+                                android:contentDescription="@string/tool_bg_remover_title"
                                 android:src="@drawable/ic_eraser"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -488,7 +487,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="BG Remover"
+                            android:text="@string/tool_bg_remover_title"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -500,7 +499,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Subject cutout"
+                            android:text="@string/ui_subject_cutout"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="1"
@@ -538,7 +537,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="AI Image Upscaler"
+                                android:contentDescription="@string/ui_ai_image_upscaler"
                                 android:src="@drawable/ic_resize"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -547,7 +546,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="AI Image Upscaler"
+                            android:text="@string/ui_ai_image_upscaler"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -559,7 +558,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="2x / 4x AI upscaler"
+                            android:text="@string/ui_lbl_2x_4x_ai_upscaler"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -577,7 +576,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="Privacy &amp; redact"
+                android:text="@string/ui_privacy_redact_2"
                 android:textColor="@color/vf_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -622,7 +621,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Image Cleaner"
+                                android:contentDescription="@string/ui_image_cleaner"
                                 android:src="@drawable/ic_shield_image"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -631,7 +630,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Image Cleaner"
+                            android:text="@string/ui_image_cleaner"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -643,7 +642,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Strip EXIF &amp; GPS"
+                            android:text="@string/ui_strip_exif_gps"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -681,7 +680,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Video Cleaner"
+                                android:contentDescription="@string/ui_video_cleaner"
                                 android:src="@drawable/ic_shield_video"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -690,7 +689,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Video Cleaner"
+                            android:text="@string/ui_video_cleaner"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -702,7 +701,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Purge container metadata"
+                            android:text="@string/ui_purge_container_metadata"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -720,7 +719,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="Analyze &amp; quality"
+                android:text="@string/ui_analyze_quality_2"
                 android:textColor="@color/vf_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -765,7 +764,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Image Quality"
+                                android:contentDescription="@string/ui_image_quality"
                                 android:src="@drawable/ic_visibility"
                                 app:tint="?attr/colorPrimary" />
 
@@ -782,9 +781,9 @@
                                 android:paddingEnd="6dp"
                                 android:paddingTop="2dp"
                                 android:paddingBottom="2dp"
-                                android:text="Beta"
+                                android:text="@string/ui_beta"
                                 android:textColor="@color/vf_accent_amber"
-                                android:textSize="10sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -792,7 +791,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Image Quality"
+                            android:text="@string/ui_image_quality"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -804,7 +803,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Sharpness &amp; noise metrics"
+                            android:text="@string/ui_sharpness_noise_metrics"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -842,7 +841,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Folder Scanner"
+                                android:contentDescription="@string/ui_folder_scanner"
                                 android:src="@drawable/ic_tab_folder"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -851,7 +850,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Folder Scanner"
+                            android:text="@string/ui_folder_scanner"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -863,7 +862,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Directory &amp; duplicate audit"
+                            android:text="@string/ui_directory_duplicate_audit"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -881,7 +880,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="Developer &amp; forensics"
+                android:text="@string/ui_developer_forensics_2"
                 android:textColor="@color/vf_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -926,7 +925,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Code Bundler"
+                                android:contentDescription="@string/ui_code_bundler"
                                 android:src="@drawable/ic_tab_bundle"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -935,7 +934,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Code Bundler"
+                            android:text="@string/ui_code_bundler"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -947,7 +946,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Package codebase archive"
+                            android:text="@string/ui_package_codebase_archive"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -985,7 +984,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Markdown Studio"
+                                android:contentDescription="@string/ui_markdown_studio"
                                 android:src="@drawable/ic_toc"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -994,7 +993,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Markdown Studio"
+                            android:text="@string/ui_markdown_studio"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1006,7 +1005,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Viewer &amp; report editor"
+                            android:text="@string/ui_viewer_report_editor"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -1054,7 +1053,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Provenance &amp; Verify"
+                                android:contentDescription="@string/ui_provenance_verify"
                                 android:src="@drawable/ic_check_circle"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1063,7 +1062,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Provenance &amp; Verify"
+                            android:text="@string/ui_provenance_verify"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1075,7 +1074,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Ed25519 signature &amp; audit"
+                            android:text="@string/ui_ed25519_signature_audit"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -1113,7 +1112,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Motion Lab"
+                                android:contentDescription="@string/ui_motion_lab"
                                 android:src="@drawable/ic_speed"
                                 app:tint="?attr/colorPrimary" />
 
@@ -1130,9 +1129,9 @@
                                 android:paddingEnd="6dp"
                                 android:paddingTop="2dp"
                                 android:paddingBottom="2dp"
-                                android:text="Alpha"
+                                android:text="@string/ui_alpha"
                                 android:textColor="@color/vf_accent_amber"
-                                android:textSize="10sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -1140,7 +1139,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Motion Lab"
+                            android:text="@string/ui_motion_lab"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1152,7 +1151,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="2x / 4x frame interpolation"
+                            android:text="@string/ui_lbl_2x_4x_frame_interpolation"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -1170,7 +1169,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="PDF operations"
+                android:text="@string/ui_pdf_operations_2"
                 android:textColor="@color/vf_secondary"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -1200,7 +1199,7 @@
                     <ImageView
                         android:layout_width="28dp"
                         android:layout_height="28dp"
-                        android:contentDescription="PDF Studio Hub"
+                        android:contentDescription="@string/ui_pdf_studio_hub"
                         android:src="@drawable/ic_pdf_file"
                         app:tint="?attr/colorPrimary" />
 
@@ -1215,7 +1214,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="PDF Studio Hub"
+                            android:text="@string/ui_pdf_studio_hub"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1227,7 +1226,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Merge, split &amp; tools"
+                            android:text="@string/ui_merge_split_tools"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -1275,7 +1274,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Verify PDF"
+                                android:contentDescription="@string/ui_verify_pdf"
                                 android:src="@drawable/ic_signature_valid"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1284,7 +1283,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Verify PDF"
+                            android:text="@string/ui_verify_pdf"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1296,7 +1295,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Signature &amp; PKIX audit"
+                            android:text="@string/ui_signature_pkix_audit"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"
@@ -1334,7 +1333,7 @@
                             <ImageView
                                 android:layout_width="24dp"
                                 android:layout_height="24dp"
-                                android:contentDescription="Unlock PDF"
+                                android:contentDescription="@string/ui_unlock_pdf"
                                 android:src="@drawable/ic_lock_open"
                                 app:tint="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1343,7 +1342,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
-                            android:text="Unlock PDF"
+                            android:text="@string/ui_unlock_pdf"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1355,7 +1354,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Remove password &amp; decrypt"
+                            android:text="@string/ui_remove_password_decrypt"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="11sp"
                             android:maxLines="2"

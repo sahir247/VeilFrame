@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Choose Upscale Model"
+            android:text="@string/ui_choose_upscale_model"
             android:textColor="@color/vf_text_primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -30,7 +30,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -57,7 +57,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:paddingVertical="8dp"
-                    android:text="Auto (Preset Recommended)\nSelects the optimal model for the current preset"
+                    android:text="@string/ui_auto_preset_recommended_nselects_the_optim"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp" />
             </RadioGroup>
@@ -68,7 +68,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Select Model" />
+                android:text="@string/ui_select_model" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>

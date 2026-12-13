@@ -14,7 +14,7 @@
         android:layout_width="24dp"
         android:layout_height="24dp"
         android:layout_marginEnd="12dp"
-        android:contentDescription="Trust Anchor"
+        android:contentDescription="@string/ui_trust_anchor"
         android:src="@drawable/ic_certificate"
         app:tint="?attr/colorPrimary" />
 
@@ -28,7 +28,7 @@
             android:id="@+id/tvTrustTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Root CA Name"
+            android:text="@string/ui_root_ca_name"
             android:textColor="@color/vf_text_primary"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -41,9 +41,9 @@
             android:ellipsize="middle"
             android:fontFamily="monospace"
             android:singleLine="true"
-            android:text="SHA-256: 00:11:22:..."
+            android:text="@string/ui_sha_256_00_11_22"
             android:textColor="@color/vf_text_muted"
-            android:textSize="10sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
     <com.google.android.material.button.MaterialButton
@@ -51,7 +51,7 @@
         style="@style/Widget.VeilFrame.IconButton.Toolbar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:contentDescription="Remove Pin"
+        android:contentDescription="@string/ui_remove_pin"
         android:visibility="gone"
         app:icon="@drawable/ic_close"
         app:iconTint="@color/vf_accent_red" />

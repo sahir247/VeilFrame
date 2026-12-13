@@ -9,6 +9,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import androidx.core.graphics.createBitmap
 
 /**
  * Rasterize the recorded brush operations onto bounded neural-alpha strips.
@@ -28,7 +29,7 @@ internal class OriginalBrushReplay(
     private val bandIndex = com.veilframe.app.media.refine.BrushBandIndex(strokes, width, height)
     private val pixels = IntArray(width * bandHeight)
     private val maskRow = IntArray(width)
-    private val mask = Bitmap.createBitmap(width, bandHeight, Bitmap.Config.ARGB_8888)
+    private val mask = createBitmap(width, bandHeight, Bitmap.Config.ARGB_8888)
     private val canvas = Canvas(mask)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE

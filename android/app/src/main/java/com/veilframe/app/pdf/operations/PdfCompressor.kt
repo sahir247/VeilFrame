@@ -33,6 +33,8 @@ import java.security.MessageDigest
 import java.util.IdentityHashMap
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Defines compression levels for PDF compression.
@@ -686,7 +688,7 @@ class PdfCompressor {
             
             // Create scaled bitmap
             val scaledBitmap = if (scaleFactor < 1.0f) {
-                Bitmap.createScaledBitmap(originalImage, targetWidth, targetHeight, true)
+                originalImage.scale(targetWidth, targetHeight)
             } else {
                 originalImage
             }
@@ -823,7 +825,7 @@ class PdfCompressor {
                     targetHeight = targetHeight.coerceAtLeast(1)
 
                     // Wrap the bitmap allocation and compression cycle in a try-catch (t: Throwable)
-                    bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                    bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
 
                     // B. Canvas Initialization & Color Erase
                     bitmap.eraseColor(android.graphics.Color.WHITE)

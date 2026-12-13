@@ -21,6 +21,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Represents a signature with drawing data.
@@ -342,7 +343,7 @@ class PdfSigner(private val context: Context) {
             data.paths.any { path -> path.points.any { !it.x.isFinite() || !it.y.isFinite() } }) return null
         
         val bitmap = try {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            createBitmap(width, height, Bitmap.Config.ARGB_8888)
         } catch (e: OutOfMemoryError) {
             return null
         }

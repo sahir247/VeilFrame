@@ -10,6 +10,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Safely resolves relative image paths embedded in Markdown documents.
@@ -76,7 +77,7 @@ class MarkdownResourceResolver(private val context: Context?) {
             val mimeType = supportedImageMimes[ext] ?: return null
 
             if (baseUriString.isNullOrBlank()) return null
-            val baseUri = Uri.parse(baseUriString)
+            val baseUri = baseUriString.toUri()
 
             val stream: InputStream? = when (baseUri.scheme) {
                 "file" -> {

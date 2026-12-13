@@ -21,6 +21,7 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.animation.OvershootInterpolator
 import kotlin.math.abs
+import androidx.core.graphics.createBitmap
 
 /**
  * Interactive Before / After Split-View Comparison Slider:
@@ -352,7 +353,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
         val existing = checkerShader
         if (existing != null) return existing
         val checkSize = dpToPx(10f).toInt().coerceAtLeast(1)
-        val tileBmp = Bitmap.createBitmap(checkSize * 2, checkSize * 2, Bitmap.Config.ARGB_8888)
+        val tileBmp = createBitmap(checkSize * 2, checkSize * 2, Bitmap.Config.ARGB_8888)
         val tileCanvas = Canvas(tileBmp)
         tileCanvas.drawRect(0f, 0f, checkSize.toFloat(), checkSize.toFloat(), checkerDarkPaint)
         tileCanvas.drawRect(checkSize.toFloat(), checkSize.toFloat(), (checkSize * 2).toFloat(), (checkSize * 2).toFloat(), checkerDarkPaint)

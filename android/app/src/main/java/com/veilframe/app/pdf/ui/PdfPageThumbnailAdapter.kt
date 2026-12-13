@@ -281,6 +281,7 @@ class PdfPageThumbnailAdapter(
             if (isReorderMode) {
                 binding.cbPageSelected.visibility = View.GONE
                 binding.ivDragHandle.visibility = View.VISIBLE
+                @Suppress("ClickableViewAccessibility")
                 binding.ivDragHandle.setOnTouchListener { v, event ->
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> onStartDragListener?.invoke(this)
@@ -292,6 +293,7 @@ class PdfPageThumbnailAdapter(
             } else {
                 binding.cbPageSelected.visibility = View.VISIBLE
                 binding.ivDragHandle.visibility = View.GONE
+                @Suppress("ClickableViewAccessibility")
                 binding.ivDragHandle.setOnTouchListener(null)
                 binding.cardPageThumbnail.setOnLongClickListener(null)
             }

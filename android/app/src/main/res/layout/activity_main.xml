@@ -43,7 +43,7 @@
                         android:layout_height="32dp"
                         android:layout_marginEnd="12dp"
                         android:src="@drawable/ic_veilframe_brand"
-                        android:contentDescription="VeilFrame Brand Logo" />
+                        android:contentDescription="@string/ui_veilframe_brand_logo" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -54,7 +54,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="VeilFrame"
+                            android:text="@string/app_name"
                             android:textAppearance="?attr/textAppearanceTitleMediumEmphasized"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -62,7 +62,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:visibility="gone"
-                            android:text="Privacy Forensics &amp; AI Bundler"
+                            android:text="@string/ui_privacy_forensics_ai_bundler"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
@@ -75,7 +75,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
-                        android:contentDescription="Appearance and Customization Settings"
+                        android:contentDescription="@string/ui_appearance_and_customization_settings"
                         app:icon="@drawable/ic_settings"
                         app:iconTint="?attr/colorOnSurface" />
                 </LinearLayout>
@@ -107,7 +107,7 @@
                         android:ellipsize="end"
                         android:singleLine="true"
                         android:maxLines="1"
-                        android:contentDescription="Back to Home Dashboard"
+                        android:contentDescription="@string/ui_back_to_home_dashboard"
                         app:icon="@drawable/ic_arrow_back"
                         app:iconTint="?attr/colorOnSurface" />
 
@@ -122,7 +122,7 @@
                             android:id="@+id/tvToolTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="AI Bundle"
+                            android:text="@string/ui_ai_bundle"
                             android:textAppearance="?attr/textAppearanceTitleLargeEmphasized"
                             android:textColor="?attr/colorOnSurface" />
 
@@ -130,7 +130,7 @@
                             android:id="@+id/tvToolSubtitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Package source code for LLM analysis"
+                            android:text="@string/ui_package_source_code_for_llm_analysis"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:maxLines="1"
@@ -146,7 +146,7 @@
                         android:paddingEnd="10dp"
                         android:paddingTop="4dp"
                         android:paddingBottom="4dp"
-                        android:text="READY"
+                        android:text="@string/ui_ready"
                         android:textColor="@color/vf_accent_green"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -158,7 +158,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
-                        android:contentDescription="Appearance and Customization Settings"
+                        android:contentDescription="@string/ui_appearance_and_customization_settings"
                         app:icon="@drawable/ic_settings"
                         app:iconTint="?attr/colorOnSurface" />
                 </LinearLayout>
@@ -395,7 +395,7 @@
                 android:singleLine="true"
                 android:includeFontPadding="true"
                 app:iconGravity="textStart"
-                android:text="Execute"
+                android:text="@string/ui_execute"
                 app:icon="@drawable/ic_action_play"
                 app:iconSize="18dp" />
 
@@ -411,7 +411,7 @@
                 android:singleLine="true"
                 android:includeFontPadding="true"
                 app:iconGravity="textStart"
-                android:text="Save"
+                android:text="@string/ui_save"
                 app:icon="@drawable/ic_action_save"
                 app:iconTint="?attr/colorPrimary"
                 app:iconSize="18dp"
@@ -429,7 +429,7 @@
                 android:singleLine="true"
                 android:includeFontPadding="true"
                 app:iconGravity="textStart"
-                android:text="Share"
+                android:text="@string/ui_share"
                 app:icon="@drawable/ic_action_share"
                 app:iconTint="?attr/colorPrimary"
                 app:iconSize="18dp"

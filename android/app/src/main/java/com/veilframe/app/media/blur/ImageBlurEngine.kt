@@ -22,6 +22,8 @@ import org.opencv.imgproc.Imgproc
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Universal on-device Image Blur Engine providing Gaussian, Box, Mosaic/Pixelate,
@@ -53,7 +55,7 @@ object ImageBlurEngine {
                 Utils.bitmapToMat(src, mat)
                 val kSize = (radius * 2 + 1).toDouble()
                 Imgproc.GaussianBlur(mat, mat, Size(kSize, kSize), 0.0)
-                val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
+                val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
                 return out
             } catch (_: Exception) {
@@ -73,7 +75,7 @@ object ImageBlurEngine {
                 Utils.bitmapToMat(src, mat)
                 val kSize = (radius * 2 + 1).toDouble()
                 Imgproc.boxFilter(mat, mat, -1, Size(kSize, kSize))
-                val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
+                val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
                 return out
             } catch (_: Exception) {
@@ -89,8 +91,8 @@ object ImageBlurEngine {
         val factor = max(4, radius)
         val smallW = max(2, src.width / factor)
         val smallH = max(2, src.height / factor)
-        val scaledDown = Bitmap.createScaledBitmap(src, smallW, smallH, false)
-        val result = Bitmap.createScaledBitmap(scaledDown, src.width, src.height, false)
+        val scaledDown = src.scale(smallW, smallH, false)
+        val result = scaledDown.scale(src.width, src.height, false)
         if (scaledDown != src) scaledDown.recycle()
         return result
     }
@@ -116,7 +118,7 @@ object ImageBlurEngine {
             }
         }
 
-        val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val outBmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         outBmp.setPixels(outPixels, 0, w, 0, 0, w, h)
         // Light smoothing pass to blend glass facets; recycle intermediate bitmap once copied.
         val blurred = applyBoxBlur(outBmp, max(1, radius / 8))
@@ -140,7 +142,7 @@ object ImageBlurEngine {
                     kernel.put(mid, i, floatArrayOf(1.0f / size))
                 }
                 Imgproc.filter2D(mat, mat, -1, kernel)
-                val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
+                val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
                 return out
             } catch (_: Exception) {
@@ -179,7 +181,7 @@ object ImageBlurEngine {
                     }
                 }
                 Imgproc.filter2D(mat, mat, -1, kernel)
-                val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
+                val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
                 return out
             } catch (_: Exception) {
@@ -192,7 +194,7 @@ object ImageBlurEngine {
     }
 
     fun applySolidBlackout(src: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(0xFF0F0F12.toInt())
         return out
@@ -216,7 +218,7 @@ object ImageBlurEngine {
                 Imgproc.bilateralFilter(rgb, filtered, d, sigmaColor, sigmaSpace)
                 outMat = Mat()
                 Imgproc.cvtColor(filtered, outMat, Imgproc.COLOR_RGB2RGBA)
-                val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
+                val out = createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(outMat, out)
                 return out
             } catch (_: Exception) {
@@ -234,7 +236,7 @@ object ImageBlurEngine {
         val blurred = applyGaussianBlur(src, (radius / 3).coerceAtLeast(2))
         val w = src.width
         val h = src.height
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h, Bitmap.Config.ARGB_8888)
 
         val srcPixels = IntArray(w * h)
         blurred.getPixels(srcPixels, 0, w, 0, 0, w, h)
@@ -260,7 +262,7 @@ object ImageBlurEngine {
     fun applyZoomBlur(src: Bitmap, radius: Int): Bitmap {
         val w = src.width
         val h = src.height
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawBitmap(src, 0f, 0f, null)
 
@@ -290,7 +292,7 @@ object ImageBlurEngine {
     private fun applyFullResolutionColors(source: Bitmap, alphaSource: Bitmap): Bitmap {
         val w = source.width
         val h = source.height
-        val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val stripeRows = 256
         val rgb = IntArray(w * stripeRows)
         val alpha = IntArray(w * stripeRows)
@@ -353,7 +355,7 @@ object ImageBlurEngine {
             } else 1.0f
 
             val processBmp = if (scale < 1.0f) {
-                Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true)
+                src.scale((src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1))
             } else src
 
             val maskBitmap = try {
@@ -366,7 +368,7 @@ object ImageBlurEngine {
             if (maskBitmap == null) return null
 
             val scaledMask = if (maskBitmap.width != src.width || maskBitmap.height != src.height) {
-                val scaled = Bitmap.createScaledBitmap(maskBitmap, src.width, src.height, true)
+                val scaled = maskBitmap.scale(src.width, src.height)
                 maskBitmap.recycle()
                 scaled
             } else {
@@ -391,7 +393,7 @@ object ImageBlurEngine {
         if (subjectOrMask == null) {
             return blurredBg
         }
-        val result = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
 
         // 1. Draw blurred background
@@ -399,7 +401,7 @@ object ImageBlurEngine {
 
         // 2. Draw sharp subject cutout on top
         val scaled = if (subjectOrMask.width != src.width || subjectOrMask.height != src.height) {
-            Bitmap.createScaledBitmap(subjectOrMask, src.width, src.height, true)
+            subjectOrMask.scale(src.width, src.height)
         } else subjectOrMask
 
         canvas.drawBitmap(scaled, 0f, 0f, null)
@@ -414,19 +416,19 @@ object ImageBlurEngine {
      */
     fun applyBrushMaskBlur(src: Bitmap, blurType: ImageBlurType, radius: Int, brushMask: Bitmap): Bitmap {
         val blurred = applyBlur(src, blurType, radius)
-        val result = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
 
         // 1. Draw original base
         canvas.drawBitmap(src, 0f, 0f, null)
 
         // 2. Prepare blurred layer masked by brush mask
-        val maskedBlurred = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val maskedBlurred = createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val blurCanvas = Canvas(maskedBlurred)
         blurCanvas.drawBitmap(blurred, 0f, 0f, null)
 
         val scaledMask = if (brushMask.width != src.width || brushMask.height != src.height) {
-            Bitmap.createScaledBitmap(brushMask, src.width, src.height, true)
+            brushMask.scale(src.width, src.height)
         } else brushMask
 
         val cutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -576,7 +578,7 @@ object ImageBlurEngine {
             }
         }
 
-        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pix, 0, w, 0, 0, w, h)
         return out
     }

@@ -62,7 +62,6 @@
     <!-- Console / Telemetry -->
     <color name="vf_console_bg">#141418</color>
     <color name="vf_console_text">#D4D4D8</color>
-    <color name="ic_launcher_background">#121214</color>
 
     <!-- Brand Emblem Vectors -->
     <color name="vf_brand_shield">#E4E4E7</color>

@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import com.veilframe.app.qr.error.QrError
 import com.veilframe.app.qr.model.QrOutputFormat
 import com.veilframe.app.qr.model.QrOutputResult
+import androidx.core.graphics.createBitmap
 
 /**
  * Typed result of a QR code generation operation.
@@ -799,7 +800,7 @@ object QrGenerator {
         }
 
         val bitmap = try {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            createBitmap(width, height, Bitmap.Config.ARGB_8888)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) throw t
             return BitmapRenderResult.Failure(

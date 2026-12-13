@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="AI Model Manager"
+            android:text="@string/ui_ai_model_manager"
             android:textColor="@color/vf_text_primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -30,7 +30,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Model Manager"
+            android:contentDescription="@string/ui_close_model_manager"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -68,7 +68,7 @@
                     android:id="@+id/tvModelStorageSummary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Models Storage: 0 MB used"
+                    android:text="@string/ui_models_storage_0_mb_used"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold"
@@ -78,7 +78,7 @@
                     android:id="@+id/tvModelCountSummary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="0 NCNN Models Installed"
+                    android:text="@string/ui_lbl_0_ncnn_models_installed"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -89,7 +89,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="Import Custom NCNN Model (.zip / .param)"
+                    android:text="@string/ui_import_custom_ncnn_model_zip_param"
                     android:textColor="@color/vf_accent_blue"
                     app:icon="@drawable/ic_file_pick"
                     app:iconTint="@color/vf_accent_blue" />
@@ -101,7 +101,7 @@
                 style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Downloadable NCNN Models"
+                android:text="@string/ui_downloadable_ncnn_models"
                 android:layout_marginBottom="10dp" />
 
             <!-- DYNAMIC NCNN MODELS CONTAINER -->
@@ -116,7 +116,7 @@
                 style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Built-in Mathematical Models"
+                android:text="@string/ui_built_in_mathematical_models"
                 android:layout_marginTop="10dp"
                 android:layout_marginBottom="8dp" />
 
@@ -137,7 +137,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Lanczos (3-lobe), Bicubic, Nearest Neighbor"
+                        android:text="@string/ui_lanczos_3_lobe_bicubic_nearest_neighbor"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold"
@@ -146,7 +146,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Built-in • 0 MB download • High-speed algorithmic scaling"
+                        android:text="@string/ui_built_in_0_mb_download_high_speed_algorith"
                         android:textColor="@color/vf_accent_green"
                         android:textSize="11sp" />
                 </LinearLayout>
@@ -157,7 +157,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:text="Models run 100% locally. Zero telemetry or cloud transmission."
+                android:text="@string/ui_models_run_100_locally_zero_telemetry_or_c"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp" />
         </LinearLayout>

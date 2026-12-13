@@ -5,7 +5,6 @@
     android:id="@+id/layoutPdfUnlockRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +20,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="Unlock PDF"
+            app:title="@string/ui_unlock_pdf"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Remove Password Protection Offline"
+            app:subtitle="@string/ui_remove_password_protection_offline"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <!-- All PDF Tools Hub -->
@@ -34,7 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginEnd="4dp"
-                android:contentDescription="All PDF Tools"
+                android:contentDescription="@string/ui_all_pdf_tools"
                 app:icon="@drawable/ic_toc"
                 app:iconTint="?attr/colorOnSurface" />
 
@@ -47,7 +46,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close PDF"
+                android:contentDescription="@string/ui_close_pdf"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -89,14 +88,14 @@
                             android:layout_width="56dp"
                             android:layout_height="56dp"
                             android:layout_marginBottom="16dp"
-                            android:contentDescription="Encrypted PDF"
+                            android:contentDescription="@string/ui_encrypted_pdf"
                             android:src="@drawable/ic_lock"
                             app:tint="?attr/colorPrimary" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Select Password-Protected PDF"
+                            android:text="@string/ui_select_password_protected_pdf"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="18sp"
                             android:textStyle="bold" />
@@ -108,7 +107,7 @@
                             android:layout_marginBottom="20dp"
                             android:gravity="center"
                             android:lineSpacingExtra="2dp"
-                            android:text="Enter the password once to completely strip security restrictions and export an unencrypted PDF copy."
+                            android:text="@string/ui_enter_the_password_once_to_completely_stri"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="13sp" />
 
@@ -117,7 +116,7 @@
                             style="@style/Widget.VeilFrame.Button.Primary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Choose Encrypted PDF"
+                            android:text="@string/ui_choose_encrypted_pdf"
                             app:icon="@drawable/ic_folder_open" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -159,7 +158,7 @@
                                     android:layout_weight="1"
                                     android:ellipsize="middle"
                                     android:singleLine="true"
-                                    android:text="decrypted_document.pdf"
+                                    android:text="@string/ui_decrypted_document_pdf"
                                     android:textColor="@color/vf_text_primary"
                                     android:textSize="14sp"
                                     android:textStyle="bold" />
@@ -168,7 +167,7 @@
                                     android:id="@+id/tvPdfUnlockPageCount"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1 page"
+                                    android:text="@string/ui_lbl_1_page"
                                     android:textColor="@color/vf_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -183,7 +182,7 @@
                                     android:id="@+id/ivPdfUnlockPreview"
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
-                                    android:contentDescription="Decrypted PDF Preview"
+                                    android:contentDescription="@string/ui_decrypted_pdf_preview"
                                     android:scaleType="fitCenter" />
 
                                 <com.google.android.material.progressindicator.CircularProgressIndicator
@@ -221,7 +220,7 @@
                                 android:layout_width="40dp"
                                 android:layout_height="40dp"
                                 android:layout_marginEnd="16dp"
-                                android:contentDescription="Unlocked"
+                                android:contentDescription="@string/ui_unlocked"
                                 android:src="@drawable/ic_lock_open"
                                 app:tint="?attr/colorPrimary" />
 
@@ -235,7 +234,7 @@
                                     android:id="@+id/tvUnlockedTitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="PDF Decrypted &amp; Unlocked"
+                                    android:text="@string/ui_pdf_decrypted_unlocked"
                                     android:textColor="@color/vf_text_primary"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
@@ -246,7 +245,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:lineSpacingExtra="2dp"
-                                    android:text="All encryption and password restrictions permanently removed."
+                                    android:text="@string/ui_all_encryption_and_password_restrictions_p"
                                     android:textColor="@color/vf_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -270,14 +269,14 @@
                                 style="@style/Widget.VeilFrame.SectionHeading"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Security Status" />
+                                android:text="@string/ui_security_status" />
 
                             <TextView
                                 android:id="@+id/tvUnlockSecurityDetails"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Protection: Removed • Permissions: Full Access"
+                                android:text="@string/ui_protection_removed_permissions_full_access"
                                 android:textColor="@color/vf_text_primary"
                                 android:textSize="13sp" />
 
@@ -286,7 +285,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Size: ..."
+                                android:text="@string/ui_size"
                                 android:textColor="@color/vf_text_secondary"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -299,7 +298,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:layout_marginBottom="8dp"
-                        android:text="Document Export" />
+                        android:text="@string/ui_document_export" />
 
                     <com.google.android.material.card.MaterialCardView
                         style="@style/Widget.VeilFrame.Card.Featured"
@@ -318,7 +317,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="14dp"
-                            android:text="Save or share the completely decrypted PDF document."
+                            android:text="@string/ui_save_or_share_the_completely_decrypted_pdf"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
 
@@ -328,7 +327,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:text="Save Unlocked PDF"
+                            android:text="@string/ui_save_unlocked_pdf"
                             app:icon="@drawable/ic_action_save" />
 
                         <LinearLayout
@@ -343,7 +342,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginEnd="6dp"
-                                android:text="Share PDF"
+                                android:text="@string/ui_share_pdf"
                                 app:icon="@drawable/ic_action_share" />
 
                             <com.google.android.material.button.MaterialButton
@@ -353,7 +352,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginStart="6dp"
-                                android:text="Print"
+                                android:text="@string/ui_print"
                                 app:icon="@drawable/ic_print" />
                         </LinearLayout>
                         </LinearLayout>

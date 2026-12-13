@@ -7,6 +7,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.veilframe.app.databinding.LayoutPdfStudioBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
 import java.util.Locale
+import androidx.core.view.isVisible
 
 /**
  * Controller orchestrating the universal PDF Studio Hub, handling category filtering,
@@ -94,7 +95,7 @@ class PdfStudioController(
         }
         binding.btnPdfStudioSearch.setOnClickListener {
             val til = binding.tilPdfStudioSearch
-            if (til.visibility == View.VISIBLE) {
+            if (til.isVisible) {
                 til.visibility = View.GONE
                 binding.etPdfStudioSearch.setText("")
             } else {
@@ -166,16 +167,16 @@ class PdfStudioController(
         }
 
         // Section header visibility
-        val hasOrganize = toolCards.any { it.category == "organize" && it.card.visibility == View.VISIBLE }
+        val hasOrganize = toolCards.any { it.category == "organize" && it.card.isVisible }
         binding.tvSectionOrganize.visibility = if (hasOrganize) View.VISIBLE else View.GONE
 
-        val hasConvert = toolCards.any { it.category == "convert" && it.card.visibility == View.VISIBLE }
+        val hasConvert = toolCards.any { it.category == "convert" && it.card.isVisible }
         binding.tvSectionConvert.visibility = if (hasConvert) View.VISIBLE else View.GONE
 
-        val hasSecurity = toolCards.any { it.category == "security" && it.card.visibility == View.VISIBLE }
+        val hasSecurity = toolCards.any { it.category == "security" && it.card.isVisible }
         binding.tvSectionSecurity.visibility = if (hasSecurity) View.VISIBLE else View.GONE
 
-        val hasPrint = toolCards.any { it.category == "print" && it.card.visibility == View.VISIBLE }
+        val hasPrint = toolCards.any { it.category == "print" && it.card.isVisible }
         binding.tvSectionPublishing.visibility = if (hasPrint) View.VISIBLE else View.GONE
     }
 }

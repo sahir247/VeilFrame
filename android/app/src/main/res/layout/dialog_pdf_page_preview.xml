@@ -24,7 +24,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Page 1 Preview"
+                android:text="@string/ui_page_1_preview"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -36,7 +36,7 @@
                 android:layout_height="40dp"
                 app:icon="@drawable/ic_close"
                 app:iconTint="#FFFFFF"
-                android:contentDescription="Close Preview" />
+                android:contentDescription="@string/ui_close_preview" />
         </LinearLayout>
 
         <!-- Preview Image Container -->
@@ -64,7 +64,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:scaleType="fitCenter"
-                        android:contentDescription="Full Page Render" />
+                        android:contentDescription="@string/ui_full_page_render" />
 
                     <ProgressBar
                         android:id="@+id/pbPreviewLoading"

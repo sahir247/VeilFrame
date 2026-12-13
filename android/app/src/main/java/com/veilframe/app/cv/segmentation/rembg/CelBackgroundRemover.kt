@@ -6,6 +6,7 @@ import com.veilframe.app.cv.segmentation.ncnn.NcnnMattingNative
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.createBitmap
 
 /**
  * NCNN-powered neural background removal pipeline:
@@ -204,7 +205,7 @@ class CelBackgroundRemover(
             val h = source.height
             val mw = alphaSource.width
             val mh = alphaSource.height
-            val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val output = createBitmap(w, h, Bitmap.Config.ARGB_8888)
             // Half-pixel bilinear resampling, with only three scanlines and bounded x lookup.
             val rgb = IntArray(w)
             val upper = IntArray(mw)

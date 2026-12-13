@@ -18,6 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
+import androidx.core.view.isVisible
 
 /**
  * Coordinates instance state persistence, configuration-change restoration,
@@ -137,7 +138,7 @@ object MainActivityStateCoordinator {
     ) {
         outState.putBoolean(
             KEY_SETTINGS_OPEN,
-            binding.containerSettings.visibility == View.VISIBLE || pendingSeamlessSettingsRestore
+            binding.containerSettings.isVisible || pendingSeamlessSettingsRestore
         )
         outState.putInt(
             KEY_SETTINGS_SCROLL_Y,

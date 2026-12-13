@@ -19,6 +19,8 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Interactive 60 FPS Canvas View for manual selective photo blurring with Brush & Eraser modes.
@@ -156,12 +158,12 @@ class BlurBrushCanvasView @JvmOverloads constructor(
 
         val w = source.width
         val h = source.height
-        val mask = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val mask = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         maskCanvas = Canvas(mask)
 
         if (initialMask != null) {
             val scaled = if (initialMask.width != w || initialMask.height != h) {
-                Bitmap.createScaledBitmap(initialMask, w, h, true)
+                initialMask.scale(w, h)
             } else initialMask
             maskCanvas?.drawBitmap(scaled, 0f, 0f, null)
             if (scaled != initialMask) scaled.recycle()

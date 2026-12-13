@@ -20,6 +20,7 @@ import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import androidx.core.graphics.createBitmap
 
 /**
  * ColorOS Lift & Shift Neural Plugin for VeilFrame.
@@ -334,7 +335,7 @@ object ColorOsMattingPlugin {
 
             onProgress(RembgProgress(90, "Compositing cutout…"))
             ensureActive()
-            val mask = Bitmap.createBitmap(TENSOR_WIDTH, TENSOR_HEIGHT, Bitmap.Config.ARGB_8888)
+            val mask = createBitmap(TENSOR_WIDTH, TENSOR_HEIGHT, Bitmap.Config.ARGB_8888)
             alphaBitmap = mask
             val maskRow = IntArray(TENSOR_WIDTH)
             for (y in 0 until TENSOR_HEIGHT) {

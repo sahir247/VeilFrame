@@ -33,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.toColorInt
 
 /**
  * Isolated dialog controller for Image Studio editing tools.
@@ -495,23 +496,23 @@ class ImageStudioDialogController(
                 val c = when (colorStr.trim().lowercase()) {
                     "white" -> android.graphics.Color.WHITE
                     "black" -> android.graphics.Color.BLACK
-                    "red" -> android.graphics.Color.parseColor("#EF4444")
-                    "yellow" -> android.graphics.Color.parseColor("#EAB308")
-                    "blue" -> android.graphics.Color.parseColor("#3B82F6")
-                    "green" -> android.graphics.Color.parseColor("#10B981")
-                    "cyan" -> android.graphics.Color.parseColor("#06B6D4")
-                    "magenta" -> android.graphics.Color.parseColor("#D946EF")
-                    "orange" -> android.graphics.Color.parseColor("#F97316")
-                    "gold" -> android.graphics.Color.parseColor("#F59E0B")
-                    "emerald" -> android.graphics.Color.parseColor("#059669")
-                    "teal" -> android.graphics.Color.parseColor("#14B8A6")
-                    "violet" -> android.graphics.Color.parseColor("#8B5CF6")
-                    "pink" -> android.graphics.Color.parseColor("#EC4899")
-                    "coral" -> android.graphics.Color.parseColor("#F43F5E")
-                    "slate" -> android.graphics.Color.parseColor("#64748B")
+                    "red" -> "#EF4444".toColorInt()
+                    "yellow" -> "#EAB308".toColorInt()
+                    "blue" -> "#3B82F6".toColorInt()
+                    "green" -> "#10B981".toColorInt()
+                    "cyan" -> "#06B6D4".toColorInt()
+                    "magenta" -> "#D946EF".toColorInt()
+                    "orange" -> "#F97316".toColorInt()
+                    "gold" -> "#F59E0B".toColorInt()
+                    "emerald" -> "#059669".toColorInt()
+                    "teal" -> "#14B8A6".toColorInt()
+                    "violet" -> "#8B5CF6".toColorInt()
+                    "pink" -> "#EC4899".toColorInt()
+                    "coral" -> "#F43F5E".toColorInt()
+                    "slate" -> "#64748B".toColorInt()
                     else -> {
                         val hex = if (colorStr.startsWith("#")) colorStr else "#$colorStr"
-                        android.graphics.Color.parseColor(hex)
+                        hex.toColorInt()
                     }
                 }
                 dialogBinding.viewWatermarkColorSwatch.setBackgroundColor(c)
@@ -663,7 +664,7 @@ class ImageStudioDialogController(
                 if (hex.isNotEmpty() && (hex.length == 7 || hex.length == 9 || (hex.length == 6 && !hex.startsWith("#")))) {
                     val fullHex = if (hex.startsWith("#")) hex else "#$hex"
                     try {
-                        android.graphics.Color.parseColor(fullHex)
+                        fullHex.toColorInt()
                         draftColor = fullHex
                         dialogBinding.chipGroupWatermarkColor.clearCheck()
                         updateSwatch(fullHex)
@@ -939,6 +940,7 @@ class ImageStudioDialogController(
             blurRenderer?.request(draft)
         }
 
+        @Suppress("ClickableViewAccessibility")
         dialogBinding.imgBlurPreview.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {

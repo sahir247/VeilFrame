@@ -18,6 +18,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import androidx.core.graphics.createBitmap
 
 /** Backpressured sequential raw-frame transport; no per-video raster spool. */
 internal object SequentialVideoFrameDecoder {
@@ -153,7 +154,7 @@ internal object SequentialVideoFrameDecoder {
             val contract = FramePacketContract(width, height)
             val bytes = ByteArray(width * height * 3)
             val pixels = IntArray(width * height)
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             try {
                 var count = 0
                 var previous: Long? = null

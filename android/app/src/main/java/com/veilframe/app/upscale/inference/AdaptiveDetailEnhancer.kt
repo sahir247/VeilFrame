@@ -2,6 +2,7 @@ package com.veilframe.app.upscale.inference
 
 import android.graphics.Bitmap
 import kotlin.math.abs
+import androidx.core.graphics.createBitmap
 
 /**
  * Local 3x3 high-frequency enhancement. The output is synthesized micro-contrast,
@@ -40,7 +41,7 @@ object AdaptiveDetailEnhancer {
     internal fun enhanceScanlines(source: Bitmap, strength: Float, checkpoint: (() -> Unit)? = null): Bitmap {
         val w = source.width
         val h = source.height
-        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val result = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val pixels = Array(3) { IntArray(w) }
         val lum = Array(3) { FloatArray(w) }
         val blur = Array(3) { FloatArray(w) }

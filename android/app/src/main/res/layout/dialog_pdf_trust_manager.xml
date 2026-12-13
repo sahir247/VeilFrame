@@ -22,7 +22,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginEnd="12dp"
-            android:contentDescription="Trust Store"
+            android:contentDescription="@string/ui_trust_store"
             android:src="@drawable/ic_certificate"
             app:tint="?attr/colorPrimary" />
 
@@ -35,7 +35,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Trusted Certificate Store"
+                android:text="@string/ui_trusted_certificate_store"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -43,7 +43,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="PKI Trust Anchors &amp; User Pins"
+                android:text="@string/ui_pki_trust_anchors_user_pins"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -53,7 +53,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -73,7 +73,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="BUNDLED ROOT AUTHORITIES"
+                android:text="@string/ui_bundled_root_authorities"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -83,7 +83,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="8dp"
-                android:text="Pre-bundled root certificates for Controller of Certifying Authorities (CCA India 2014, 2015-SPL, 2022) and nCode Solutions intermediates."
+                android:text="@string/ui_pre_bundled_root_certificates_for_controll"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -99,7 +99,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="USER TRUSTED CERTIFICATES &amp; PINS"
+                android:text="@string/ui_user_trusted_certificates_pins"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -116,7 +116,7 @@
                     android:id="@+id/tvEmptyUserPins"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="No user-trusted signer certificates pinned yet."
+                    android:text="@string/ui_no_user_trusted_signer_certificates_pinned"
                     android:textColor="@color/vf_text_secondary"
                     android:textSize="12sp"
                     android:textStyle="italic" />
@@ -128,7 +128,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="Import Root CA (.pem, .crt)"
+                android:text="@string/ui_import_root_ca_pem_crt"
                 app:icon="@drawable/ic_folder_open" />
 
             <com.google.android.material.button.MaterialButton
@@ -136,7 +136,7 @@
                 style="@style/Widget.VeilFrame.Button.Quiet"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Close"
+                android:text="@string/ui_close"
                 android:textColor="@color/vf_text_secondary" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

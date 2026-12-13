@@ -13,6 +13,7 @@ import com.veilframe.app.databinding.*
 import com.veilframe.app.ui.motion.NavigationMotionController
 import com.veilframe.app.workspace.SecondaryWorkspace
 import com.veilframe.app.workspace.WorkspaceHost
+import androidx.core.view.isVisible
 
 /**
  * Controller orchestrating top-level screen navigation, view visibility toggles,
@@ -160,7 +161,7 @@ class MainNavigationController(
         }
 
         override fun handleOnBackPressed() {
-            if (binding.containerSettings.visibility == View.VISIBLE) {
+            if (binding.containerSettings.isVisible) {
                 predictiveBack.resetSettingsPreviewPosition()
                 pendingPopStart = null
                 (activity as? MainActivity)?.closeSettingsOverlay() ?: NavigationMotionController.closeSettings(
@@ -185,7 +186,7 @@ class MainNavigationController(
     }
 
     fun updateBackCallbackState() {
-        val isSettingsOpen = binding.containerSettings.visibility == View.VISIBLE
+        val isSettingsOpen = binding.containerSettings.isVisible
         val isToolHandlingBack = (activity as? MainActivity)?.canHandleInnerToolBack() == true
         val isNotHomeScreen = currentScreen != ScreenState.HOME
         val hasBackStack = screenBackStack.isNotEmpty()
@@ -579,7 +580,7 @@ class MainNavigationController(
             activeExceptTarget = null,
             shouldAnimateExit = { _, outgoing, popStart ->
                 outgoing != null &&
-                    outgoing.visibility == View.VISIBLE &&
+                    outgoing.isVisible &&
                     !isRestoringState &&
                     (popStart != null ||
                         (outgoing != binding.layoutToolsCatalogue.scrollToolsCatalogue &&
@@ -603,7 +604,7 @@ class MainNavigationController(
             shouldAnimateExit = { closing, outgoing, popStart ->
                 val returningFromTool = (isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.LIBRARY) || popStart != null
                 returningFromTool && outgoing != null && outgoing !== toolsView &&
-                    outgoing.visibility == View.VISIBLE && !isRestoringState
+                    outgoing.isVisible && !isRestoringState
             }
         )
     }
@@ -618,7 +619,7 @@ class MainNavigationController(
             shouldAnimateExit = { closing, outgoing, popStart ->
                 val returningFromTool = (isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.TOOLS) || popStart != null
                 returningFromTool && outgoing != null && outgoing !== libraryView &&
-                    outgoing.visibility == View.VISIBLE && !isRestoringState
+                    outgoing.isVisible && !isRestoringState
             },
             afterNavigate = { onLibraryScreenEntered?.invoke() }
         )
@@ -640,7 +641,7 @@ class MainNavigationController(
             binding.appBarLayout.visibility = View.GONE
         }
 
-        if (fromView !== targetView && fromView.visibility == View.VISIBLE && !isRestoringState) {
+        if (fromView !== targetView && fromView.isVisible && !isRestoringState) {
             if (isNavigatingBack) {
                 hideAllToolViewsExcept(targetView, preserveView = fromView)
                 onPrepare()

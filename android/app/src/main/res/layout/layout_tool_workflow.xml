@@ -37,7 +37,7 @@
                         android:id="@+id/tvToolHeroEyebrow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="PRIVATE WORKSPACE"
+                        android:text="@string/ui_private_workspace"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
                         android:textColor="?attr/colorPrimary"
                         android:letterSpacing="0.08" />
@@ -69,7 +69,7 @@
                                 android:id="@+id/tvToolHeroTitle"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="AI Bundler"
+                                android:text="@string/ui_ai_bundler"
                                 android:textAppearance="?attr/textAppearanceTitleLargeEmphasized"
                                 android:textColor="?attr/colorOnSurface" />
 
@@ -78,7 +78,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Prepare a local workspace for review"
+                                android:text="@string/ui_prepare_a_local_workspace_for_review"
                                 android:textAppearance="?attr/textAppearanceBodyMedium"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -110,7 +110,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Target Selection" />
+                            android:text="@string/ui_target_selection" />
                     </LinearLayout>
 
                     <com.google.android.material.card.MaterialCardView
@@ -141,14 +141,14 @@
                             android:layout_width="40dp"
                             android:layout_height="40dp"
                             android:src="@drawable/ic_folder_pick"
-                            android:contentDescription="Select Target Icon"
+                            android:contentDescription="@string/ui_select_target_icon"
                             app:tint="?attr/colorPrimary" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="SELECT TARGET"
+                            android:text="@string/ui_select_target"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -159,7 +159,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="3dp"
                             android:layout_marginBottom="14dp"
-                            android:text="Select a single file or project directory to begin"
+                            android:text="@string/ui_select_a_single_file_or_project_directory"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp"
                             android:gravity="center" />
@@ -179,7 +179,7 @@
                                 android:layout_marginEnd="4dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="8dp"
-                                android:text="Select Folder"
+                                android:text="@string/ui_select_folder"
                                 android:textColor="?attr/colorPrimary"
                                 android:maxLines="1"
                                 android:singleLine="true"
@@ -199,7 +199,7 @@
                                 android:layout_marginStart="4dp"
                                 android:paddingStart="8dp"
                                 android:paddingEnd="8dp"
-                                android:text="Select File"
+                                android:text="@string/ui_select_file"
                                 android:textColor="?attr/colorPrimary"
                                 android:maxLines="1"
                                 android:singleLine="true"
@@ -230,7 +230,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="TARGET READY"
+                                android:text="@string/ui_target_ready"
                                 android:textColor="@color/vf_accent_green"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
@@ -244,7 +244,7 @@
                                 android:paddingEnd="8dp"
                                 android:paddingTop="2dp"
                                 android:paddingBottom="2dp"
-                                android:text="READY"
+                                android:text="@string/ui_ready"
                                 android:textColor="@color/vf_accent_green"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -263,7 +263,7 @@
                                 android:id="@+id/tvSelectedPath"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:text="No file or folder selected"
+                                android:text="@string/ui_no_file_or_folder_selected"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:fontFamily="monospace"
@@ -275,7 +275,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Select a target below to begin processing"
+                                android:text="@string/ui_select_a_target_below_to_begin_processing"
                                 android:textColor="@color/vf_accent_green"
                                 android:textSize="13sp" />
                         </LinearLayout>
@@ -294,7 +294,7 @@
                                 android:minHeight="48dp"
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
-                                android:text="Change"
+                                android:text="@string/ui_change"
                                 android:textColor="?attr/colorPrimary"
                                 android:maxLines="1"
                                 android:singleLine="true"
@@ -313,7 +313,7 @@
                                 android:minHeight="48dp"
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
-                                android:text="Clear"
+                                android:text="@string/ui_clear"
                                 android:textColor="@color/vf_accent_red"
                                 android:maxLines="1"
                                 android:singleLine="true"
@@ -344,7 +344,7 @@
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="20dp"
                         android:paddingBottom="10dp"
-                        android:text="Tool Configuration" />
+                        android:text="@string/ui_tool_configuration" />
 
                     <com.google.android.material.card.MaterialCardView
                         style="@style/Widget.VeilFrame.Card.Section"
@@ -380,7 +380,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Compression Intensity"
+                                android:text="@string/ui_compression_intensity"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
@@ -394,7 +394,7 @@
                                 android:paddingEnd="8dp"
                                 android:paddingTop="2dp"
                                 android:paddingBottom="2dp"
-                                android:text="95%"
+                                android:text="@string/ui_lbl_95"
                                 android:textColor="?attr/colorPrimary"
                                 android:textSize="13sp"
                                 android:fontFamily="monospace"
@@ -416,7 +416,7 @@
                         android:id="@+id/tvPrimaryOptionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Primary Option"
+                        android:text="@string/ui_primary_option"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -427,7 +427,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:layout_marginBottom="6dp"
-                        android:text="Configure primary parameters for this tool."
+                        android:text="@string/ui_configure_primary_parameters_for_this_tool"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
 
@@ -445,7 +445,7 @@
                         android:id="@+id/tvFormatOptionTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Output Format"
+                        android:text="@string/ui_output_format"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -456,7 +456,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
                         android:layout_marginBottom="6dp"
-                        android:text="Select the format for the generated artifact."
+                        android:text="@string/ui_select_the_format_for_the_generated_artifa"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
 
@@ -494,7 +494,7 @@
                                     android:id="@+id/tvSwitch1Title"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Option 1"
+                                    android:text="@string/ui_option_1"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp" />
 
@@ -502,7 +502,7 @@
                                     android:id="@+id/tvSwitch1Desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Description 1"
+                                    android:text="@string/ui_description_1"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -532,7 +532,7 @@
                                     android:id="@+id/tvSwitch2Title"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Option 2"
+                                    android:text="@string/ui_option_2"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp" />
 
@@ -540,7 +540,7 @@
                                     android:id="@+id/tvSwitch2Desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Description 2"
+                                    android:text="@string/ui_description_2"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -570,7 +570,7 @@
                                     android:id="@+id/tvSwitch3Title"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Option 3"
+                                    android:text="@string/ui_option_3"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp" />
 
@@ -578,7 +578,7 @@
                                     android:id="@+id/tvSwitch3Desc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Description 3"
+                                    android:text="@string/ui_description_3"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -617,7 +617,7 @@
                                     android:id="@+id/tvBundleDepthTitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Full Directory Depth"
+                                    android:text="@string/ui_full_directory_depth"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp" />
 
@@ -625,7 +625,7 @@
                                     android:id="@+id/tvBundleDepthDesc"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Traverse all subdirectories recursively"
+                                    android:text="@string/ui_traverse_all_subdirectories_recursively"
                                     android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="13sp" />
                             </LinearLayout>
@@ -652,7 +652,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Custom Depth Limit"
+                                android:text="@string/ui_custom_depth_limit"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="13sp" />
 
@@ -667,7 +667,7 @@
                                 android:insetRight="0dp"
                                 android:insetBottom="0dp"
                                 android:padding="0dp"
-                                android:text="−"
+                                android:text="@string/ui_symbol_2"
                                 android:textSize="18sp"
                                 app:cornerRadius="8dp" />
 
@@ -678,7 +678,7 @@
                                 android:gravity="center"
                                 android:enabled="false"
                                 android:inputType="number"
-                                android:text="3"
+                                android:text="@string/ui_lbl_3"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:textStyle="bold"
@@ -695,7 +695,7 @@
                                 android:insetRight="0dp"
                                 android:insetBottom="0dp"
                                 android:padding="0dp"
-                                android:text="+"
+                                android:text="@string/ui_symbol_3"
                                 android:textSize="18sp"
                                 app:cornerRadius="8dp" />
                         </LinearLayout>
@@ -725,7 +725,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Privacy Impact Summary" />
+                            android:text="@string/ui_privacy_impact_summary" />
 
                         <TextView
                             android:id="@+id/tvPrivacyProfileBadge"
@@ -736,7 +736,7 @@
                             android:paddingEnd="8dp"
                             android:paddingTop="2dp"
                             android:paddingBottom="2dp"
-                            android:text="HIGH PROTECTION"
+                            android:text="@string/ui_high_protection"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -759,7 +759,7 @@
                             android:id="@+id/tvPrivacyImpact1"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="• Camera EXIF, GPS coordinates &amp; serials stripped"
+                            android:text="@string/ui_camera_exif_gps_coordinates_serials_stripp"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp"
                             android:layout_marginBottom="4dp" />
@@ -768,7 +768,7 @@
                             android:id="@+id/tvPrivacyImpact2"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="• Bitstream repacked &amp; sensor PRNU noise mitigated"
+                            android:text="@string/ui_bitstream_repacked_sensor_prnu_noise_mitig"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp"
                             android:layout_marginBottom="4dp" />
@@ -777,7 +777,7 @@
                             android:id="@+id/tvPrivacyImpact3"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="• 100% on-device execution (zero cloud telemetry)"
+                            android:text="@string/ui_lbl_100_on_device_execution_zero_cloud_tel"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -806,7 +806,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Execution Monitor" />
+                            android:text="@string/ui_execution_monitor" />
 
                         <TextView
                             android:id="@+id/tvPhaseBadge"
@@ -817,7 +817,7 @@
                             android:paddingEnd="8dp"
                             android:paddingTop="3dp"
                             android:paddingBottom="3dp"
-                            android:text="IDLE"
+                            android:text="@string/ui_idle"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp"
                             android:textStyle="bold" />
@@ -863,7 +863,7 @@
                             android:layout_weight="1"
                             android:maxLines="2"
                             android:ellipsize="middle"
-                            android:text="Ready for execution."
+                            android:text="@string/ui_ready_for_execution"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -886,7 +886,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="18dp"
-                        android:text="View Technical Logs"
+                        android:text="@string/ui_view_technical_logs"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         app:icon="@drawable/ic_expand_more"
                         app:iconSize="16dp"
@@ -911,7 +911,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="RAW CONSOLE TELEMETRY"
+                                android:text="@string/ui_raw_console_telemetry"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="13sp"
                                 android:fontFamily="monospace" />
@@ -924,7 +924,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Copy Logs"
+                                android:contentDescription="@string/ui_copy_logs"
                                 app:icon="@drawable/ic_action_copy" />
 
                             <com.google.android.material.button.MaterialButton
@@ -935,7 +935,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Clear Logs"
+                                android:contentDescription="@string/ui_clear_logs"
                                 app:icon="@drawable/ic_action_clear" />
 
                             <com.google.android.material.button.MaterialButton
@@ -946,7 +946,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Toggle Log Height"
+                                android:contentDescription="@string/ui_toggle_log_height"
                                 app:icon="@drawable/ic_action_expand" />
                         </LinearLayout>
 
@@ -964,7 +964,7 @@
                                 android:layout_height="wrap_content"
                                 android:fontFamily="monospace"
                                 android:lineSpacingExtra="2dp"
-                                android:text="[SYS] Initializing VeilFrame forensic core...\n[SYS] Ready for execution."
+                                android:text="@string/ui_sys_initializing_veilframe_forensic_core_n"
                                 android:textColor="@color/vf_console_text"
                                 android:textSize="13sp" />
                         </androidx.core.widget.NestedScrollView>
@@ -1001,13 +1001,13 @@
                             android:layout_height="18dp"
                             android:src="@drawable/ic_check_circle"
                             app:tint="@color/vf_accent_green"
-                            android:contentDescription="Complete Icon" />
+                            android:contentDescription="@string/ui_complete_icon" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
-                            android:text="TASK COMPLETE"
+                            android:text="@string/ui_task_complete"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="13sp"
                             android:textStyle="bold"
@@ -1018,7 +1018,7 @@
                         android:id="@+id/tvResultTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Artifact Generated"
+                        android:text="@string/ui_artifact_generated"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:textStyle="bold"
@@ -1032,7 +1032,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:layout_marginBottom="8dp"
-                        android:text="Output ready in local cache"
+                        android:text="@string/ui_output_ready_in_local_cache"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -1042,7 +1042,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:text="Preview Markdown"
+                        android:text="@string/ui_preview_markdown"
                         android:textColor="?attr/colorPrimary"
                         android:visibility="gone"
                         app:icon="@drawable/ic_visibility"
@@ -1064,7 +1064,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginEnd="4dp"
-                            android:text="Save As..."
+                            android:text="@string/ui_save_as_2"
                             app:icon="@drawable/ic_action_save"
                             app:iconTint="?attr/colorPrimary"
                             app:iconSize="14dp" />
@@ -1079,7 +1079,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:layout_marginStart="4dp"
-                            android:text="Share File"
+                            android:text="@string/ui_share_file"
                             app:icon="@drawable/ic_action_share"
                             app:iconTint="?attr/colorPrimary"
                             app:iconSize="14dp" />

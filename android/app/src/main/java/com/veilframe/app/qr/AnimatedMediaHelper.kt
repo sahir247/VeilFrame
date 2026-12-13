@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import androidx.core.graphics.scale
 
 /**
  * Robust extractor for animated media (GIFs, WebP animations, MP4/MOV videos)
@@ -170,7 +171,7 @@ object AnimatedMediaHelper {
                         val timeUs = i * stepMs * 1000L
                         val frameBmp = retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                         if (frameBmp != null) {
-                            val scaled = Bitmap.createScaledBitmap(frameBmp, 512, 512, true)
+                            val scaled = frameBmp.scale(512, 512)
                             resultFrames.add(QrFrame(scaled, stepMs.toInt()))
                         }
                     }

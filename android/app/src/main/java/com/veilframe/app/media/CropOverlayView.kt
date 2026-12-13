@@ -9,6 +9,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import androidx.core.graphics.toColorInt
 
 /**
  * Interactive touch-enabled Crop Overlay View for VeilFrame Mobile Image Studio.
@@ -62,18 +63,18 @@ class CropOverlayView @JvmOverloads constructor(
 
     // Rendering paints
     private val dimPaint = Paint().apply {
-        color = Color.parseColor("#99000000")
+        color = "#99000000".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6366F1") // vf_primary accent
+        color = "#6366F1".toColorInt() // vf_primary accent
         style = Paint.Style.STROKE
         strokeWidth = 2f * density
     }
 
     private val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#55FFFFFF")
+        color = "#55FFFFFF".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 1f * density
     }
@@ -84,7 +85,7 @@ class CropOverlayView @JvmOverloads constructor(
     }
 
     private val handleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6366F1")
+        color = "#6366F1".toColorInt()
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
     }

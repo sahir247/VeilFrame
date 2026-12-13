@@ -6,6 +6,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
+import androidx.core.graphics.createBitmap
 
 /**
  * QrRecoveryEngine — staged decode escalation for artistic VeilFrame QR.
@@ -73,7 +74,7 @@ object QrRecoveryEngine {
         }
         val opaqueBmp = if (bitmap.hasAlpha() || bitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
             try {
-                val copy = android.graphics.Bitmap.createBitmap(
+                val copy = createBitmap(
                     bitmap.width,
                     bitmap.height,
                     android.graphics.Bitmap.Config.ARGB_8888

@@ -147,6 +147,7 @@ class PdfMergeFileListAdapter(
             binding.tvMergeFileMeta.text = "Loading..."
 
             // Touch handle starts drag immediately
+            @Suppress("ClickableViewAccessibility")
             binding.btnMergeDragHandle.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> onStartDrag?.invoke(this)

@@ -6,7 +6,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="?android:attr/colorBackground"
     android:visibility="gone">
 
     <!-- Top Navigation Toolbar -->
@@ -26,7 +25,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Back"
+            android:contentDescription="@string/ui_back"
             app:icon="@drawable/ic_arrow_back"
             app:iconTint="@color/vf_text_primary" />
 
@@ -37,7 +36,7 @@
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:layout_marginEnd="4dp"
-            android:text="README.md"
+            android:text="@string/ui_readme_md"
             android:textColor="@color/vf_text_primary"
             android:textSize="16sp"
             android:textStyle="bold"
@@ -49,7 +48,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Table of Contents"
+            android:contentDescription="@string/ui_table_of_contents"
             app:icon="@drawable/ic_toc"
             app:iconTint="@color/vf_text_secondary" />
 
@@ -58,7 +57,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Find in document"
+            android:contentDescription="@string/ui_find_in_document"
             app:icon="@drawable/ic_search"
             app:iconTint="@color/vf_text_secondary" />
 
@@ -67,7 +66,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="More options"
+            android:contentDescription="@string/ui_more_options_2"
             app:icon="@drawable/ic_menu"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -104,7 +103,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 app:iconPadding="6dp"
-                android:text="Preview"
+                android:text="@string/ui_preview"
                 android:textSize="12sp"
                 android:textColor="@color/selector_md_toggle_content"
                 app:icon="@drawable/ic_visibility"
@@ -125,7 +124,7 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 app:iconPadding="6dp"
-                android:text="Write"
+                android:text="@string/ui_write"
                 android:textSize="12sp"
                 android:textColor="@color/selector_md_toggle_content"
                 app:icon="@drawable/ic_edit"
@@ -154,7 +153,7 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:textSize="12sp"
-            android:text="Save As"
+            android:text="@string/ui_save_as"
             app:icon="@drawable/ic_action_save"
             app:iconSize="14dp"
             android:visibility="visible" />
@@ -179,7 +178,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@null"
-            android:hint="Find in page..."
+            android:hint="@string/ui_find_in_page"
             android:textColor="@color/vf_text_primary"
             android:textColorHint="@color/vf_text_muted"
             android:textSize="13sp"
@@ -203,7 +202,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Previous match"
+            android:contentDescription="@string/ui_previous_match"
             app:icon="@drawable/ic_expand_less"
             app:iconTint="@color/vf_text_secondary" />
 
@@ -212,7 +211,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Next match"
+            android:contentDescription="@string/ui_next_match"
             app:icon="@drawable/ic_expand_more"
             app:iconTint="@color/vf_text_secondary" />
 
@@ -221,7 +220,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close search"
+            android:contentDescription="@string/ui_close_search"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -267,7 +266,7 @@
                 android:padding="16dp"
                 android:background="@null"
                 android:fontFamily="monospace"
-                android:hint="Type or paste Markdown here..."
+                android:hint="@string/ui_type_or_paste_markdown_here"
                 android:textColor="@color/vf_text_primary"
                 android:textColorHint="@color/vf_text_muted"
                 android:textSize="14sp"
@@ -293,13 +292,13 @@
                 android:layout_height="48dp"
                 android:src="@drawable/ic_close"
                 app:tint="@color/vf_accent_red"
-                android:contentDescription="Error" />
+                android:contentDescription="@string/ui_error" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="Unable to render Markdown"
+                android:text="@string/ui_unable_to_render_markdown"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="17sp"
                 android:textStyle="bold" />
@@ -309,7 +308,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="The document engine encountered an unexpected rendering error."
+                android:text="@string/ui_the_document_engine_encountered_an_unexpec"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="13sp"
                 android:gravity="center" />
@@ -325,7 +324,7 @@
                     style="@style/Widget.VeilFrame.Button.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Retry"
+                    android:text="@string/ui_retry"
                     app:icon="@drawable/ic_reset"
                     app:iconSize="16dp" />
 
@@ -335,7 +334,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
-                    android:text="Open in Editor"
+                    android:text="@string/ui_open_in_editor"
                     app:icon="@drawable/ic_edit"
                     app:iconSize="16dp" />
             </LinearLayout>

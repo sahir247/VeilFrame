@@ -12,6 +12,8 @@ import com.veilframe.app.media.CropSpec
 import com.veilframe.app.media.ImageEditState
 import com.veilframe.app.media.watermark.WatermarkEngine
 import com.veilframe.app.privacy.PiiNcnnEngine
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Authoritative non-destructive image transformation engine.
@@ -260,7 +262,7 @@ object ImageTransformEngine {
             }
             if (targetWidth != result.width || targetHeight != result.height) {
                 try {
-                    adopt(Bitmap.createScaledBitmap(result, targetWidth, targetHeight, true))
+                    adopt(result.scale(targetWidth, targetHeight))
                 } catch (t: Throwable) {
                     if (useFullRes) throw IllegalStateException("Export resizing failed; refusing wrong dimensions", t)
                     Log.w(TAG, "Preview resizing failed: ${t.message}", t)
@@ -270,7 +272,7 @@ object ImageTransformEngine {
             // 4. Background Fill (for alpha transparency)
             if (state.bgType != "Transparent") {
                 try {
-                    val bgBmp = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
+                    val bgBmp = createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
                     val canvas = Canvas(bgBmp)
                     val bgPaint = Paint().apply {
                         color = if (state.bgType.contains("White", ignoreCase = true)) Color.WHITE else Color.BLACK
@@ -294,7 +296,7 @@ object ImageTransformEngine {
                         throw IllegalArgumentException("Unsupported export color filter: ${state.filter}")
                     }
                     if (colorMatrix != null) {
-                        val filteredBmp = Bitmap.createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
+                        val filteredBmp = createBitmap(result.width, result.height, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(filteredBmp)
                         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                             colorFilter = ColorMatrixColorFilter(colorMatrix)

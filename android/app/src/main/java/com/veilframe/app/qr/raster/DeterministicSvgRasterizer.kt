@@ -21,6 +21,8 @@ import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 
 /**
  * Deterministic SVG rasterizer for differential Canvas vs. SVG verification (AUDIT C-04 / P1.4).
@@ -60,7 +62,7 @@ object DeterministicSvgRasterizer {
     )
 
     fun rasterize(svgString: String, targetWidth: Int, targetHeight: Int): Bitmap {
-        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val factory = DocumentBuilderFactory.newInstance()
@@ -691,7 +693,7 @@ object DeterministicSvgRasterizer {
         elementsById: Map<String, Element>
     ): Bitmap? {
         val maskBmp = try {
-            Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+            createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
         } catch (_: Throwable) {
             return null
         }
@@ -962,16 +964,16 @@ object DeterministicSvgRasterizer {
                                     append(c)
                                 }
                             }
-                            Color.parseColor("#$expanded")
+                            "#$expanded".toColorInt()
                         }
                         4 -> {
                             val r = "${hex[0]}${hex[0]}"
                             val g = "${hex[1]}${hex[1]}"
                             val b = "${hex[2]}${hex[2]}"
                             val a = "${hex[3]}${hex[3]}"
-                            Color.parseColor("#$a$r$g$b")
+                            "#$a$r$g$b".toColorInt()
                         }
-                        else -> Color.parseColor(trimmed)
+                        else -> trimmed.toColorInt()
                     }
                 }
                 lower.startsWith("rgba(") && lower.endsWith(")") -> {
@@ -1002,7 +1004,7 @@ object DeterministicSvgRasterizer {
                 lower == "blue" -> Color.BLUE
                 lower == "gray" || lower == "grey" -> Color.GRAY
                 lower == "transparent" -> Color.TRANSPARENT
-                else -> Color.parseColor(trimmed)
+                else -> trimmed.toColorInt()
             }
         } catch (_: Exception) {
             null

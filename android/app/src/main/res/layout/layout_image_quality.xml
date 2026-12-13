@@ -5,7 +5,6 @@
     android:id="@+id/layoutImageQualityRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:visibility="gone">
 
     <LinearLayout
@@ -28,6 +27,7 @@
                 android:layout_height="match_parent"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
+                android:paddingStart="0dp"
                 android:paddingEnd="12dp">
 
                 <LinearLayout
@@ -41,7 +41,7 @@
                         android:id="@+id/tvQualityTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Image Quality"
+                        android:text="@string/ui_image_quality"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="17sp"
                         android:textStyle="bold"
@@ -52,7 +52,7 @@
                         android:id="@+id/tvQualitySubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Clarity, Noise &amp; Exposure Analysis"
+                        android:text="@string/ui_clarity_noise_exposure_analysis"
                         android:textColor="@color/vf_text_secondary"
                         android:textSize="11sp"
                         android:maxLines="1"
@@ -64,7 +64,7 @@
                     style="@style/Widget.VeilFrame.Button.Action"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Share Report"
+                    android:text="@string/ui_share_report"
                     app:icon="@drawable/ic_action_share"
                     app:iconSize="18dp" />
             </LinearLayout>
@@ -99,7 +99,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:scaleType="centerCrop"
-                            android:contentDescription="Inspected Image Preview" />
+                            android:contentDescription="@string/ui_inspected_image_preview" />
 
                         <LinearLayout
                             android:id="@+id/containerQualityEmpty"
@@ -113,13 +113,13 @@
                                 android:layout_height="48dp"
                                 android:src="@drawable/ic_visibility"
                                 app:tint="@color/vf_text_secondary"
-                                android:contentDescription="Select" />
+                                android:contentDescription="@string/ui_select" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="12dp"
-                                android:text="Select an image to evaluate"
+                                android:text="@string/ui_select_an_image_to_evaluate"
                                 android:textColor="@color/vf_text_secondary"
                                 android:textSize="13sp" />
                         </LinearLayout>
@@ -157,7 +157,7 @@
                                 android:id="@+id/tvQualityScoreValue"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="88"
+                                android:text="@string/ui_lbl_88"
                                 android:textColor="@color/vf_primary"
                                 android:textSize="36sp"
                                 android:textStyle="bold" />
@@ -173,7 +173,7 @@
                                     android:id="@+id/tvQualityScoreLabel"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Good Quality"
+                                    android:text="@string/ui_good_quality"
                                     android:textColor="@color/vf_text_primary"
                                     android:textSize="16sp"
                                     android:textStyle="bold" />
@@ -182,7 +182,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="Balanced sharpness, exposure, and low sensor noise"
+                                    android:text="@string/ui_balanced_sharpness_exposure_and_low_sensor"
                                     android:textColor="@color/vf_text_secondary"
                                     android:textSize="12sp" />
                             </LinearLayout>
@@ -193,7 +193,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DIAGNOSTIC METRICS"
+                        android:text="@string/ui_diagnostic_metrics"
                         android:textColor="@color/vf_secondary"
                         android:textSize="12sp"
                         android:textStyle="bold"
@@ -205,7 +205,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:padding="8dp"
-                        android:text="Sharpness (Laplacian Var): --"
+                        android:text="@string/ui_sharpness_laplacian_var"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp" />
 
@@ -214,7 +214,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:padding="8dp"
-                        android:text="Sensor Noise (Sigma): --"
+                        android:text="@string/ui_sensor_noise_sigma"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp" />
 
@@ -223,7 +223,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:padding="8dp"
-                        android:text="Exposure &amp; Dynamic Range: --"
+                        android:text="@string/ui_exposure_dynamic_range"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -258,7 +258,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:text="Select Image"
+                    android:text="@string/ui_select_image"
                     app:icon="@drawable/ic_tab_image"
                     app:iconSize="18dp" />
 
@@ -267,7 +267,7 @@
                     style="@style/Widget.VeilFrame.Button.Primary"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Evaluate Quality"
+                    android:text="@string/ui_evaluate_quality"
                     app:icon="@drawable/ic_visibility"
                     app:iconSize="18dp" />
             </LinearLayout>

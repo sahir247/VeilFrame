@@ -5,6 +5,7 @@ import android.graphics.Rect
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.createBitmap
 
 /**
  * Cel-Android MaskPostprocessor:
@@ -38,7 +39,7 @@ object MaskPostprocessor {
         }
         val range = max(maxVal - minVal, 1e-6f)
 
-        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val stripe = IntArray(source.width * STRIPE_ROWS)
 
         var y = 0
@@ -118,7 +119,7 @@ object MaskPostprocessor {
         if (radius <= 0) return bitmap
         val w = bitmap.width
         val h = bitmap.height
-        val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val stripeOut = IntArray(w * STRIPE_ROWS)
 
         try {
@@ -165,7 +166,7 @@ object MaskPostprocessor {
         if (radius <= 0) return bitmap
         val w = bitmap.width
         val h = bitmap.height
-        val output = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val output = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val stripeOut = IntArray(w * STRIPE_ROWS)
 
         try {

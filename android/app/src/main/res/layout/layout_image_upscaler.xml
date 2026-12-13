@@ -6,7 +6,6 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true"
-    android:background="?android:attr/colorBackground"
     android:clipToPadding="false"
     android:paddingBottom="32dp"
     android:visibility="gone">
@@ -35,7 +34,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Navigate Back"
+                android:contentDescription="@string/ui_navigate_back"
                 app:icon="@drawable/ic_arrow_back"
                 app:iconTint="@color/vf_primary" />
 
@@ -50,7 +49,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Image Upscaler"
+                    android:text="@string/ui_image_upscaler"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="17sp"
                     android:textStyle="bold"
@@ -59,7 +58,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AI Super-Resolution &amp; Tiled Inference"
+                    android:text="@string/ui_ai_super_resolution_tiled_inference"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -69,7 +68,7 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Model Manager"
+                android:contentDescription="@string/ui_model_manager"
                 app:icon="@drawable/ic_system_update"
                 app:iconTint="@color/vf_primary" />
         </LinearLayout>
@@ -100,12 +99,12 @@
                     android:src="@drawable/ic_resize"
                     app:tint="@color/vf_primary"
                     android:layout_marginBottom="12dp"
-                    android:contentDescription="Select Image Icon" />
+                    android:contentDescription="@string/ui_select_image_icon" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Select an Image to Upscale"
+                    android:text="@string/ui_select_an_image_to_upscale"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="16sp"
                     android:textStyle="bold"
@@ -114,7 +113,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Supports JPEG, PNG, WebP, BMP, and TIFF"
+                    android:text="@string/ui_supports_jpeg_png_webp_bmp_and_tiff"
                     android:textColor="@color/vf_text_secondary"
                     android:textSize="12sp"
                     android:layout_marginBottom="16dp" />
@@ -129,7 +128,7 @@
                     android:ellipsize="end"
                     android:includeFontPadding="true"
                     app:iconGravity="textStart"
-                    android:text="Choose Image"
+                    android:text="@string/ui_choose_image"
                     app:icon="@drawable/ic_add" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -169,7 +168,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:scaleType="fitCenter"
-                            android:contentDescription="Upscaler Live Preview" />
+                            android:contentDescription="@string/ui_upscaler_live_preview" />
 
                         <TextView
                             android:id="@+id/tvUpscalerBadge"
@@ -182,7 +181,7 @@
                             android:paddingEnd="8dp"
                             android:paddingTop="3dp"
                             android:paddingBottom="3dp"
-                            android:text="ORIGINAL"
+                            android:text="@string/ui_original_2"
                             android:textColor="@color/vf_accent_blue"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -201,7 +200,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="photo.jpg • 1920×1080 • 2.4 MB"
+                            android:text="@string/ui_photo_jpg_1920_1080_2_4_mb"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
 
@@ -210,7 +209,7 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change"
+                            android:text="@string/ui_change"
                             android:textColor="@color/vf_primary" />
                     </LinearLayout>
                 </LinearLayout>
@@ -223,7 +222,7 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="20dp"
                 android:paddingBottom="8dp"
-                android:text="Scale Factor" />
+                android:text="@string/ui_scale_factor" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardUpscalerScale"
@@ -254,7 +253,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="2× Scale"
+                            android:text="@string/ui_lbl_2_scale"
                             android:checked="true" />
 
                         <com.google.android.material.button.MaterialButton
@@ -263,7 +262,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="3× Scale" />
+                            android:text="@string/ui_lbl_3_scale" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnScale4x"
@@ -271,14 +270,14 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="4× Scale" />
+                            android:text="@string/ui_lbl_4_scale" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <TextView
                         android:id="@+id/tvUpscalerTargetDimensions"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Output: 3840 × 2160 (~8.3 MP)"
+                        android:text="@string/ui_output_3840_2160_8_3_mp"
                         android:textColor="@color/vf_accent_blue"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -292,7 +291,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:text="UPSCALE"
+                android:text="@string/ui_upscale"
                 app:icon="@drawable/ic_resize"
                 android:layout_marginBottom="16dp" />
 
@@ -319,7 +318,7 @@
                         android:id="@+id/tvUpscalerProgressStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Processing tiles..."
+                        android:text="@string/ui_processing_tiles"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold"
@@ -349,7 +348,7 @@
                     android:id="@+id/tvUpscalerResultDetails"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Upscale complete • Lossless PNG"
+                    android:text="@string/ui_upscale_complete_lossless_png"
                     android:textColor="@color/vf_accent_green"
                     android:textSize="12sp"
                     android:textStyle="bold"
@@ -367,7 +366,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginEnd="8dp"
-                        android:text="Save"
+                        android:text="@string/ui_save"
                         app:icon="@drawable/ic_action_save" />
 
                     <com.google.android.material.button.MaterialButton
@@ -376,7 +375,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Share"
+                        android:text="@string/ui_share"
                         app:icon="@drawable/ic_action_share"
                         app:iconTint="@color/vf_text_primary" />
                 </LinearLayout>
@@ -412,7 +411,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Advanced Settings &amp; Model"
+                                android:text="@string/ui_advanced_settings_model"
                                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                                 android:textColor="?attr/colorOnSurface" />
 
@@ -420,7 +419,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Presets, custom AI models, and diagnostics"
+                                android:text="@string/ui_presets_custom_ai_models_and_diagnostics"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
                         </LinearLayout>
@@ -431,7 +430,7 @@
                             android:layout_height="20dp"
                             android:src="@drawable/ic_expand_more"
                             app:tint="@color/vf_secondary"
-                            android:contentDescription="Expand Advanced Settings" />
+                            android:contentDescription="@string/ui_expand_advanced_settings" />
                     </LinearLayout>
 
                     <LinearLayout
@@ -459,7 +458,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="PRESET"
+                            android:text="@string/ui_preset"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -485,7 +484,7 @@
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Photo"
+                                    android:text="@string/ui_photo"
                                     android:checked="true" />
 
                                 <com.google.android.material.chip.Chip
@@ -493,42 +492,42 @@
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Photo (HQ)" />
+                                    android:text="@string/ui_photo_hq" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipPresetAnime"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Anime" />
+                                    android:text="@string/ui_anime" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipPresetIllustration"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Illustration" />
+                                    android:text="@string/ui_illustration" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipPresetFast"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Fast" />
+                                    android:text="@string/ui_fast" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipPresetStandard"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Standard (Lanczos)" />
+                                    android:text="@string/ui_standard_lanczos" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chipPresetCustom"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Custom" />
+                                    android:text="@string/ui_custom" />
                             </com.google.android.material.chip.ChipGroup>
                         </HorizontalScrollView>
 
@@ -536,7 +535,7 @@
                             android:id="@+id/tvUpscalerPresetDesc"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Balanced natural photographic upscaling preserving real textures."
+                            android:text="@string/ui_balanced_natural_photographic_upscaling_pr"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp"
                             android:layout_marginBottom="16dp" />
@@ -553,7 +552,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="AI MODEL"
+                                android:text="@string/ui_ai_model"
                                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -562,7 +561,7 @@
                                 style="@style/Widget.VeilFrame.Button.Quiet"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Change Model"
+                                android:text="@string/ui_change_model"
                                 android:textColor="@color/vf_primary" />
                         </LinearLayout>
 
@@ -570,7 +569,7 @@
                             android:id="@+id/tvUpscalerModelName"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Real-ESRGAN AnimeVideoV3 2× (NCNN)"
+                            android:text="@string/ui_real_esrgan_animevideov3_2_ncnn"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold"
@@ -580,7 +579,7 @@
                             android:id="@+id/tvUpscalerModelStatus"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="• Installed"
+                            android:text="@string/ui_installed"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="12sp"
                             android:textStyle="bold"
@@ -610,7 +609,7 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="Performance Diagnostics"
+                                        android:text="@string/ui_performance_diagnostics"
                                         android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -620,7 +619,7 @@
                                         android:layout_height="20dp"
                                         android:src="@drawable/ic_expand_more"
                                         app:tint="@color/vf_secondary"
-                                        android:contentDescription="Expand Diagnostics" />
+                                        android:contentDescription="@string/ui_expand_diagnostics" />
                                 </LinearLayout>
 
                                 <LinearLayout
@@ -635,7 +634,7 @@
                                         android:id="@+id/tvDiagHardware"
                                         android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        android:text="Hardware: Probing..."
+                                        android:text="@string/ui_hardware_probing"
                                         android:textColor="@color/vf_text_secondary"
                                         android:textSize="11sp"
                                         android:fontFamily="monospace"
@@ -645,7 +644,7 @@
                                         android:id="@+id/tvDiagBackend"
                                         android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        android:text="Active Backend: Auto"
+                                        android:text="@string/ui_active_backend_auto"
                                         android:textColor="@color/vf_text_secondary"
                                         android:textSize="11sp"
                                         android:fontFamily="monospace"
@@ -655,7 +654,7 @@
                                         android:id="@+id/tvDiagExecutionProfile"
                                         android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        android:text="Profile: 1 worker • 384px tiles"
+                                        android:text="@string/ui_profile_1_worker_384px_tiles"
                                         android:textColor="@color/vf_text_secondary"
                                         android:textSize="11sp"
                                         android:fontFamily="monospace"
@@ -665,7 +664,7 @@
                                         android:id="@+id/tvDiagThroughput"
                                         android:layout_width="match_parent"
                                         android:layout_height="wrap_content"
-                                        android:text="Throughput: Measuring..."
+                                        android:text="@string/ui_throughput_measuring"
                                         android:textColor="@color/vf_accent_blue"
                                         android:textSize="11sp"
                                         android:fontFamily="monospace"
@@ -677,7 +676,7 @@
                                         style="@style/Widget.VeilFrame.Button.Utility"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Run Calibration Benchmark"
+                                        android:text="@string/ui_run_calibration_benchmark"
                                         android:textColor="@color/vf_primary" />
                                 </LinearLayout>
                         </LinearLayout>
@@ -691,7 +690,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
-                android:text="Processing 100% offline. Models run entirely on this device."
+                android:text="@string/ui_processing_100_offline_models_run_entirely"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp" />
         </LinearLayout>

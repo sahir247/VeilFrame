@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.min
 import kotlin.math.roundToInt
+import androidx.core.graphics.createBitmap
 
 /** Bounds thumbnails to a predictable pixel envelope while preserving page aspect ratio. */
 internal object PdfThumbnailSizing {
@@ -112,7 +113,7 @@ class PdfThumbnailLoader(context: Context) {
             val dimensions = PdfThumbnailSizing.calculate(
                 page.width, page.height, targetWidth, maxHeight
             ) ?: return null
-            bitmap = Bitmap.createBitmap(dimensions.first, dimensions.second, Bitmap.Config.ARGB_8888)
+            bitmap = createBitmap(dimensions.first, dimensions.second, Bitmap.Config.ARGB_8888)
             Canvas(bitmap).drawColor(Color.WHITE)
             page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             if (key != null) {

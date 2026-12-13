@@ -14,6 +14,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.Closeable
 import java.util.UUID
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /** Keep replaced files readable if writing/encoding fails or the process dies. */
 private inline fun writeSessionFileAtomically(file: File, writer: (FileOutputStream) -> Unit) {
@@ -190,7 +192,7 @@ data class ScannedPage(
         val scale = (maxThumbDim.toFloat() / resultBmp.width.coerceAtLeast(resultBmp.height)).coerceAtMost(1f)
         val thumbW = (resultBmp.width * scale).toInt().coerceAtLeast(1)
         val thumbH = (resultBmp.height * scale).toInt().coerceAtLeast(1)
-        thumbnailBitmapCache = Bitmap.createScaledBitmap(resultBmp, thumbW, thumbH, true)
+        thumbnailBitmapCache = resultBmp.scale(thumbW, thumbH)
     }
 
     fun render(
@@ -292,7 +294,7 @@ data class ScannedPage(
 
             // 5. Warmth / Temperature Adjustment
             if (warmth != 0.0) {
-                val wBmp = Bitmap.createBitmap(resultBmp.width, resultBmp.height, Bitmap.Config.ARGB_8888)
+                val wBmp = createBitmap(resultBmp.width, resultBmp.height, Bitmap.Config.ARGB_8888)
                 try {
                     val canvas = android.graphics.Canvas(wBmp)
                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
@@ -317,7 +319,7 @@ data class ScannedPage(
 
             // 6. Color Filter Presets (Sepia, Vintage, Cool, Warm)
             if (filterPreset != "None" && filterPreset != "Default") {
-                val fBmp = Bitmap.createBitmap(resultBmp.width, resultBmp.height, Bitmap.Config.ARGB_8888)
+                val fBmp = createBitmap(resultBmp.width, resultBmp.height, Bitmap.Config.ARGB_8888)
                 try {
                     val canvas = android.graphics.Canvas(fBmp)
                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)

@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.Window
 import com.veilframe.app.databinding.DialogM3ExpressiveProgressBinding
+import androidx.core.graphics.drawable.toDrawable
 
 /**
  * Material 3 Expressive circular progress dialog featuring a prominent animated
@@ -69,7 +70,7 @@ class M3ExpressiveProgressDialog(private val context: Context) {
                 this@M3ExpressiveProgressDialog.dialog = null
                 this@M3ExpressiveProgressDialog.binding = null
             }
-            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             // Fix dialog width so it stays completely steady without layout jitter
             val dm = context.resources.displayMetrics
             val dialogWidth = (dm.widthPixels * 0.85f).toInt().coerceAtMost((340 * dm.density).toInt())

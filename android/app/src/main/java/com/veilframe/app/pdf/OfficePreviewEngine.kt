@@ -20,6 +20,8 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument
 import org.apache.poi.xslf.usermodel.XMLSlideShow
 import org.apache.poi.xslf.usermodel.XSLFTextShape
 import java.io.File
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 
 /** UI-independent, bounded content inspection. This is not Office page-layout rendering. */
 internal object OfficePreviewEngine {
@@ -141,7 +143,7 @@ internal object OfficePreviewEngine {
         return try {
             val width = 720
             val height = if (docType == "PPTX") 480 else 1018
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             allocated = bitmap
             val canvas = Canvas(bitmap)
 
@@ -149,7 +151,7 @@ internal object OfficePreviewEngine {
             canvas.drawColor(Color.WHITE)
 
             val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E5E7EB")
+                color = "#E5E7EB".toColorInt()
                 style = Paint.Style.STROKE
                 strokeWidth = 2f
             }
@@ -163,19 +165,19 @@ internal object OfficePreviewEngine {
             // 1. Doc Type Badge (Top Right)
             val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = when (docType) {
-                    "DOCX" -> Color.parseColor("#EFF6FF")
-                    "XLSX" -> Color.parseColor("#ECFDF5")
-                    "PPTX" -> Color.parseColor("#FFF7ED")
-                    else -> Color.parseColor("#F3F4F6")
+                    "DOCX" -> "#EFF6FF".toColorInt()
+                    "XLSX" -> "#ECFDF5".toColorInt()
+                    "PPTX" -> "#FFF7ED".toColorInt()
+                    else -> "#F3F4F6".toColorInt()
                 }
                 style = Paint.Style.FILL
             }
             val badgeTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = when (docType) {
-                    "DOCX" -> Color.parseColor("#1D4ED8")
-                    "XLSX" -> Color.parseColor("#047857")
-                    "PPTX" -> Color.parseColor("#C2410C")
-                    else -> Color.parseColor("#4B5563")
+                    "DOCX" -> "#1D4ED8".toColorInt()
+                    "XLSX" -> "#047857".toColorInt()
+                    "PPTX" -> "#C2410C".toColorInt()
+                    else -> "#4B5563".toColorInt()
                 }
                 textSize = 22f
                 isFakeBoldText = true
@@ -188,7 +190,7 @@ internal object OfficePreviewEngine {
 
             // 2. Document Title
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#111827")
+                color = "#111827".toColorInt()
                 textSize = 28f
                 isFakeBoldText = true
             }
@@ -198,7 +200,7 @@ internal object OfficePreviewEngine {
 
             // Divider
             val dividerPaint = Paint().apply {
-                color = Color.parseColor("#F3F4F6")
+                color = "#F3F4F6".toColorInt()
                 strokeWidth = 2f
             }
             canvas.drawLine(marginX, currentY, width - marginX, currentY, dividerPaint)
@@ -209,11 +211,11 @@ internal object OfficePreviewEngine {
                 "XLSX" -> {
                     val grid = sheetGrid ?: emptyList()
                     val cellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#1F2937")
+                        color = "#1F2937".toColorInt()
                         textSize = 18f
                     }
                     val headerCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#374151")
+                        color = "#374151".toColorInt()
                         textSize = 18f
                         isFakeBoldText = true
                     }
@@ -224,7 +226,7 @@ internal object OfficePreviewEngine {
                     for (c in 0 until 4) {
                         val x = marginX + c * colWidth
                         val headerRect = RectF(x, currentY, x + colWidth, currentY + rowHeight)
-                        canvas.drawRect(headerRect, Paint().apply { color = Color.parseColor("#F9FAFB") })
+                        canvas.drawRect(headerRect, Paint().apply { color = "#F9FAFB".toColorInt() })
                         canvas.drawRect(headerRect, borderPaint)
                         canvas.drawText(colHeaders[c], x + colWidth / 2f - 6f, currentY + 24f, headerCellPaint)
                     }
@@ -250,7 +252,7 @@ internal object OfficePreviewEngine {
                     val slideTexts = slideElements ?: emptyList()
                     val slideTitle = slideTexts.firstOrNull() ?: "Presentation Slide"
                     val slideTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#0F172A")
+                        color = "#0F172A".toColorInt()
                         textSize = 32f
                         isFakeBoldText = true
                     }
@@ -258,11 +260,11 @@ internal object OfficePreviewEngine {
                     currentY += 60f
 
                     val bulletPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#2563EB")
+                        color = "#2563EB".toColorInt()
                         style = Paint.Style.FILL
                     }
                     val bulletTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#334155")
+                        color = "#334155".toColorInt()
                         textSize = 20f
                     }
 
@@ -275,12 +277,12 @@ internal object OfficePreviewEngine {
                 }
                 else -> {
                     val bodyTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#374151")
+                        color = "#374151".toColorInt()
                         textSize = 20f
                         letterSpacing = 0.01f
                     }
                     val headingTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = Color.parseColor("#111827")
+                        color = "#111827".toColorInt()
                         textSize = 24f
                         isFakeBoldText = true
                     }
@@ -320,7 +322,7 @@ internal object OfficePreviewEngine {
                         val tableH = minOf(90f, maxBodyY - tableY)
                         val tableRect = RectF(marginX, tableY, marginX + tableW, tableY + tableH)
 
-                        val tableFill = Paint().apply { color = Color.parseColor("#F9FAFB") }
+                        val tableFill = Paint().apply { color = "#F9FAFB".toColorInt() }
                         canvas.drawRect(tableRect, tableFill)
                         canvas.drawRect(tableRect, borderPaint)
 
@@ -328,7 +330,7 @@ internal object OfficePreviewEngine {
                         canvas.drawLine(marginX + tableW / 2f, tableY, marginX + tableW / 2f, tableY + tableH, borderPaint)
 
                         val tableLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = Color.parseColor("#6B7280")
+                            color = "#6B7280".toColorInt()
                             textSize = 16f
                             isFakeBoldText = true
                         }
@@ -339,7 +341,7 @@ internal object OfficePreviewEngine {
 
             // 4. Subtle Page 1 Footer
             val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#9CA3AF")
+                color = "#9CA3AF".toColorInt()
                 textSize = 16f
             }
             val footerText = "— Schematic content sample —"

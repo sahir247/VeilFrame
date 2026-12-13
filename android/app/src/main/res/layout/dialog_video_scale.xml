@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Video Resolution &amp; Scaling"
+            android:text="@string/ui_video_resolution_scaling"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -33,7 +33,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Scale Dialog"
+            android:contentDescription="@string/ui_close_scale_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -56,7 +56,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Downscale high-resolution videos to dramatically reduce file size."
+                android:text="@string/ui_downscale_high_resolution_videos_to_dramat"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -64,7 +64,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="STANDARD RESOLUTION PRESETS"
+                android:text="@string/ui_standard_resolution_presets"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -80,7 +80,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Original (No scaling)"
+                    android:text="@string/ui_original_no_scaling"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -88,28 +88,28 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="1080p (Full HD)" />
+                    android:text="@string/ui_lbl_1080p_full_hd" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipScale720p"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="720p (HD)" />
+                    android:text="@string/ui_lbl_720p_hd" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipScale480p"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="480p (SD Compact)" />
+                    android:text="@string/ui_lbl_480p_sd_compact" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipScale360p"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="360p (Ultra Small)" />
+                    android:text="@string/ui_lbl_360p_ultra_small" />
             </com.google.android.material.chip.ChipGroup>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -133,7 +133,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -153,7 +153,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -167,6 +167,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

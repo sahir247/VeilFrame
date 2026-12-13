@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Target Size &amp; Compression"
+            android:text="@string/ui_target_size_compression"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -33,7 +33,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Target Size Dialog"
+            android:contentDescription="@string/ui_close_target_size_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -56,7 +56,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Automatically calculates exact 2-pass bitrate to fit messaging platform limits."
+                android:text="@string/ui_automatically_calculates_exact_2_pass_bitr"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -64,7 +64,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="PLATFORM SIZE LIMITS"
+                android:text="@string/ui_platform_size_limits"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -81,7 +81,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Auto (Balanced CRF 28)"
+                    android:text="@string/ui_auto_balanced_crf_28"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -89,70 +89,70 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="WhatsApp Status" />
+                    android:text="@string/ui_whatsapp_status" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetInstagram"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Instagram Story" />
+                    android:text="@string/ui_instagram_story" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetTikTok"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="TikTok (72 MB)" />
+                    android:text="@string/ui_tiktok_72_mb" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetYouTubeShorts"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="YouTube Shorts" />
+                    android:text="@string/ui_youtube_shorts" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetTwitter"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Twitter / X" />
+                    android:text="@string/ui_twitter_x" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetTelegram"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Telegram HD" />
+                    android:text="@string/ui_telegram_hd" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetDiscord"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Discord (25 MB)" />
+                    android:text="@string/ui_discord_25_mb" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetNitro"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Discord Nitro (50 MB)" />
+                    android:text="@string/ui_discord_nitro_50_mb" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetEmail"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Email Attachment (8 MB)" />
+                    android:text="@string/ui_email_attachment_8_mb" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPresetWeb"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Web Stream (10 MB)" />
+                    android:text="@string/ui_web_stream_10_mb" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Video Codecs -->
@@ -160,7 +160,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="VIDEO CODEC"
+                android:text="@string/ui_video_codec"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -176,7 +176,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="H.264 (Universal)"
+                    android:text="@string/ui_h_264_universal"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -184,21 +184,21 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="H.265 / HEVC" />
+                    android:text="@string/ui_h_265_hevc" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCodecVp9"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="VP9" />
+                    android:text="@string/ui_vp9" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipCodecCopy"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Copy Stream" />
+                    android:text="@string/ui_copy_stream" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Container Format -->
@@ -206,7 +206,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="OUTPUT CONTAINER"
+                android:text="@string/ui_output_container"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -222,7 +222,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="MP4"
+                    android:text="@string/ui_mp4"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -230,35 +230,35 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="MOV" />
+                    android:text="@string/ui_mov" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipContainerMkv"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="MKV" />
+                    android:text="@string/ui_mkv" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipContainerWebm"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="WebM" />
+                    android:text="@string/ui_webm" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipContainerAvi"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AVI" />
+                    android:text="@string/ui_avi" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipContainerGif"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="GIF" />
+                    android:text="@string/ui_gif" />
             </com.google.android.material.chip.ChipGroup>
 
             <LinearLayout
@@ -277,7 +277,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Constant Rate Factor (CRF):"
+                        android:text="@string/ui_constant_rate_factor_crf"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -287,7 +287,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="28"
+                        android:text="@string/ui_lbl_28"
                         android:textColor="@color/vf_primary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -307,7 +307,7 @@
                     android:id="@+id/tvCrfHelp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Lower CRF = Higher Quality / Larger File. Higher CRF = High Compression."
+                    android:text="@string/ui_lower_crf_higher_quality_larger_file_highe"
                     android:textColor="@color/vf_text_muted"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -333,7 +333,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -353,7 +353,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -367,6 +367,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

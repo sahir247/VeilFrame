@@ -7,6 +7,7 @@ import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutToolsCatalogueBinding
 import com.veilframe.app.navigation.WorkspaceCategory
 import com.veilframe.app.navigation.WorkspaceRoute
+import androidx.core.view.isVisible
 
 /**
  * Coordinates search filtering, category filtering, accessibility labeling,
@@ -119,7 +120,7 @@ class ToolsCatalogueCoordinator(
         )
 
         allRows.forEach { (row, rowCards) ->
-            row.visibility = if (rowCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            row.visibility = if (rowCards.any { it.isVisible }) View.VISIBLE else View.GONE
         }
 
         // Collapse category headers when category is filtered out or empty
@@ -130,19 +131,19 @@ class ToolsCatalogueCoordinator(
         val pdfCards = listOf(binding.cardToolPdfStudio, binding.cardToolPdfSignature, binding.cardToolPdfUnlock)
 
         binding.headerCategoryCreateEdit.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.CREATE_EDIT) && createCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.CREATE_EDIT) && createCards.any { it.isVisible }) View.VISIBLE else View.GONE
 
         binding.headerCategoryPrivacy.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PRIVACY) && privacyCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PRIVACY) && privacyCards.any { it.isVisible }) View.VISIBLE else View.GONE
 
         binding.headerCategoryAnalyze.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.ANALYZE) && analyzeCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.ANALYZE) && analyzeCards.any { it.isVisible }) View.VISIBLE else View.GONE
 
         binding.headerCategoryDeveloper.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.DEVELOPER) && devCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.DEVELOPER) && devCards.any { it.isVisible }) View.VISIBLE else View.GONE
 
         binding.headerCategoryPdfOperations.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PDF_OPERATIONS) && pdfCards.any { it.visibility == View.VISIBLE }) View.VISIBLE else View.GONE
+            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PDF_OPERATIONS) && pdfCards.any { it.isVisible }) View.VISIBLE else View.GONE
 
         binding.containerEmptySearch.visibility =
             if (visibleCount == 0) View.VISIBLE else View.GONE

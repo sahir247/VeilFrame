@@ -22,7 +22,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="AI Model Manager"
+            android:text="@string/ui_ai_model_manager"
             android:textColor="@color/vf_text_primary"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -32,7 +32,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Model Manager"
+            android:contentDescription="@string/ui_close_model_manager"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -70,7 +70,7 @@
                         android:id="@+id/tvModelStorageSummary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Models Storage: 0 MB used"
+                        android:text="@string/ui_models_storage_0_mb_used"
                         android:textColor="@color/vf_text_primary"
                         android:textSize="13sp"
                         android:textStyle="bold"
@@ -80,7 +80,7 @@
                         android:id="@+id/tvModelCountSummary"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="0 of 3 AI Models Installed"
+                        android:text="@string/ui_lbl_0_of_3_ai_models_installed"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -91,7 +91,7 @@
                 style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Downloadable AI Models"
+                android:text="@string/ui_downloadable_ai_models"
                 android:layout_marginBottom="8dp" />
 
             <!-- MODEL 1: BiRefNet Lite (Recommended) -->
@@ -130,7 +130,7 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="U^2-Net-P"
+                                    android:text="@string/ui_u_2_net_p"
                                     android:textColor="@color/vf_text_primary"
                                     android:textSize="14sp"
                                     android:textStyle="bold" />
@@ -144,9 +144,9 @@
                                     android:paddingEnd="6dp"
                                     android:paddingTop="2dp"
                                     android:paddingBottom="2dp"
-                                    android:text="Bundled"
+                                    android:text="@string/ui_bundled"
                                     android:textColor="@color/vf_accent_green"
-                                    android:textSize="10sp"
+                                    android:textSize="11sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
 
@@ -154,7 +154,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="2.3 MB • Instant offline portrait &amp; object matting"
+                                android:text="@string/ui_lbl_2_3_mb_instant_offline_portrait_object"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -163,7 +163,7 @@
                             android:id="@+id/tvModelStatusBiRefNet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Not Installed"
+                            android:text="@string/ui_not_installed"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -193,7 +193,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Cancel"
+                            android:text="@string/ui_cancel"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -203,7 +203,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Select"
+                            android:text="@string/ui_select"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -212,7 +212,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Redownload"
+                            android:text="@string/ui_redownload"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -220,7 +220,7 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Delete"
+                            android:text="@string/ui_delete"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -229,7 +229,7 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Download (~197 MB)"
+                            android:text="@string/ui_download_197_mb"
                             android:textColor="@color/vf_primary"
                             app:icon="@drawable/ic_system_update"
                             app:iconTint="@color/vf_primary" />
@@ -267,7 +267,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="MODNet (HD Matting)"
+                                android:text="@string/ui_modnet_hd_matting"
                                 android:textColor="@color/vf_text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -276,7 +276,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="~13.5 MB • High-definition human portrait &amp; fine-hair matting"
+                                android:text="@string/ui_lbl_13_5_mb_high_definition_human_portrait"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -285,7 +285,7 @@
                             android:id="@+id/tvModelStatusIsNet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Not Installed"
+                            android:text="@string/ui_not_installed"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -315,7 +315,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Cancel"
+                            android:text="@string/ui_cancel"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -325,7 +325,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Select"
+                            android:text="@string/ui_select"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -334,7 +334,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Redownload"
+                            android:text="@string/ui_redownload"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -342,7 +342,7 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Delete"
+                            android:text="@string/ui_delete"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -351,7 +351,7 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Download (~13.5 MB)"
+                            android:text="@string/ui_download_13_5_mb"
                             android:textColor="@color/vf_primary"
                             app:icon="@drawable/ic_system_update"
                             app:iconTint="@color/vf_primary" />
@@ -390,7 +390,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Lift &amp; Shift (ColorOS)"
+                                android:text="@string/ui_lift_shift_coloros"
                                 android:textColor="@color/vf_text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -399,7 +399,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="8.4 MB • Snapdragon 8 Gen 5 neural subject separation"
+                                android:text="@string/ui_lbl_8_4_mb_snapdragon_8_gen_5_neural_subje"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -408,7 +408,7 @@
                             android:id="@+id/tvModelStatusU2Net"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Not Installed"
+                            android:text="@string/ui_not_installed"
                             android:textColor="@color/vf_text_muted"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -438,7 +438,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Cancel"
+                            android:text="@string/ui_cancel"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -448,7 +448,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Select"
+                            android:text="@string/ui_select"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -457,7 +457,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:text="Redownload"
+                            android:text="@string/ui_redownload"
                             android:visibility="gone" />
 
                         <com.google.android.material.button.MaterialButton
@@ -465,7 +465,7 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Delete"
+                            android:text="@string/ui_delete"
                             android:textColor="@color/vf_accent_red"
                             android:visibility="gone" />
 
@@ -474,7 +474,7 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Download (8.4 MB)"
+                            android:text="@string/ui_download_8_4_mb"
                             android:textColor="@color/vf_primary"
                             app:icon="@drawable/ic_system_update"
                             app:iconTint="@color/vf_primary" />

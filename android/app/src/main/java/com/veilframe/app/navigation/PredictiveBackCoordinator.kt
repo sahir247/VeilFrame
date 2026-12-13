@@ -10,6 +10,7 @@ import com.veilframe.app.MainActivity
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.ui.motion.ExpressiveMotion
 import com.veilframe.app.ui.motion.NavigationMotionController
+import androidx.core.view.isVisible
 
 /**
  * Stateful handler for Android predictive back gesture visuals (settings sheet,
@@ -50,7 +51,7 @@ internal class PredictiveBackCoordinator(
         val edgeSign = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
         lastSwipeEdgeSign = edgeSign
 
-        if (binding.containerSettings.visibility == View.VISIBLE) {
+        if (binding.containerSettings.isVisible) {
             isPredictiveForSettings = true
             isPredictiveForInnerTool = false
             isPredictiveForWorkspace = false
@@ -71,7 +72,7 @@ internal class PredictiveBackCoordinator(
 
         isPredictiveForSettings = false
         isPredictiveForInnerTool = false
-        if (activeView != null && activeView.visibility == View.VISIBLE) {
+        if (activeView != null && activeView.isVisible) {
             isPredictiveForWorkspace = true
             activeTargetView = activeView
 
