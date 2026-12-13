@@ -10,6 +10,7 @@ import androidx.core.net.toUri
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.document.DocumentSession
 import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.navigation.NavigationHistory
 import com.veilframe.app.pdf.PdfQuickToolController
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.tools.ToolMode
@@ -28,6 +29,7 @@ object MainActivityStateCoordinator {
 
     private const val KEY_SCREEN_STATE = "key_screen_state"
     private const val KEY_PREVIOUS_SCREEN_STATE = "key_previous_screen_state"
+    private const val KEY_NAVIGATION_HISTORY = "key_navigation_history"
     private const val KEY_TOOL_MODE = "key_tool_mode"
     private const val KEY_SELECTED_FILE_URI = "key_selected_file_uri"
     private const val KEY_IS_FOLDER_SELECTED = "key_is_folder_selected"
@@ -147,6 +149,7 @@ object MainActivityStateCoordinator {
         )
         outState.putString(KEY_SCREEN_STATE, activity.navigationController.currentScreen.name)
         outState.putString(KEY_PREVIOUS_SCREEN_STATE, activity.navigationController.previousScreen.name)
+        outState.putStringArrayList(KEY_NAVIGATION_HISTORY, activity.navigationController.saveHistory().encode())
         outState.putString(KEY_TOOL_MODE, activity.toolSessionManager.currentToolMode.name)
 
         val toolState = activity.toolSessionManager.currentState
@@ -272,6 +275,9 @@ object MainActivityStateCoordinator {
             }
 
             restoreScreenNavigation(activity, savedInstanceState, targetScreen, toolMode, registry)
+            // Rebuild the screen first; route entry can mutate the stack as a side effect.
+            // Then install the original validated logical history, not synthetic entry history.
+            NavigationHistory.decode(savedInstanceState.getStringArrayList(KEY_NAVIGATION_HISTORY))?.let(nav::restoreHistory)
 
             if (savedInstanceState.getBoolean(KEY_SETTINGS_OPEN, false) || pendingSeamlessSettingsRestore) {
                 val scrollY = if (pendingSeamlessSettingsRestore) {

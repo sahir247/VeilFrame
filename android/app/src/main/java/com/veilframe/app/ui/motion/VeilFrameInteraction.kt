@@ -25,8 +25,9 @@ object VeilFrameInteraction {
      */
     fun bindWorkspace(root: View) {
         when (root) {
+            is Chip -> Unit
             is MaterialCardView -> {
-                ExpressiveMotion.applyCardSpringMotion(root)
+                if (root.isClickable) ExpressiveMotion.applyCardSpringMotion(root)
             }
             // Chips deliberately EXCLUDED from scale-bounce: they are dense,
             // high-frequency controls with their own library ripple + expressive

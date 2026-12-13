@@ -101,7 +101,7 @@ class ToolsCatalogueCoordinator(
         var visibleCount = 0
         cards.forEach { (route, card) ->
             val matchesQuery = route in matchingRoutes
-            val matchesCat = (query.isNotEmpty() || selectedCategory == null || route.category == selectedCategory)
+            val matchesCat = selectedCategory == null || route.category == selectedCategory
             val visible = matchesQuery && matchesCat
             card.visibility = if (visible) View.VISIBLE else View.GONE
             if (visible) visibleCount++

@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.SeekBar
@@ -17,6 +18,7 @@ import kotlin.math.abs
 
 /** Root-tab gesture, independent of the system edge back gesture and tool navigation stack. */
 internal class RootTabSwipeCoordinator(context: Context) {
+    private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val density = context.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val commitDistance = maxOf(72f * density, slop * 4f)
@@ -57,6 +59,7 @@ internal class RootTabSwipeCoordinator(context: Context) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 reset()
+                if (accessibility?.isTouchExplorationEnabled == true) return false
                 if (content == null || !content.isShown || screen !in setOf(ScreenState.HOME, ScreenState.TOOLS)) return false
                 val x = event.rawX
                 val y = event.rawY

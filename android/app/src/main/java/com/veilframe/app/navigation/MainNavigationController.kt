@@ -109,6 +109,19 @@ class MainNavigationController(
 
     internal fun getBackStackForTesting(): List<ScreenState> = screenBackStack.toList()
 
+    internal fun saveHistory(): NavigationHistory = NavigationHistory(currentScreen, previousScreen, workspaceOriginScreen, screenBackStack.toList())
+
+    /** Restore only history: workspace activation has already reconstructed the visible destination. */
+    internal fun restoreHistory(history: NavigationHistory) {
+        if (history.current != currentScreen || !history.isValid()) return
+        screenBackStack.clear()
+        screenBackStack.addAll(history.stack)
+        previousScreen = history.previous
+        workspaceOriginScreen = history.origin
+        stackVersion++
+        updateBackCallbackState()
+    }
+
     private fun getRootOrWorkspaceView(screen: ScreenState): View = when (screen) {
         ScreenState.HOME -> binding.scrollHome
         else -> getActiveViewForScreen(screen) ?: binding.scrollHome
@@ -552,14 +565,14 @@ class MainNavigationController(
     }
 
     private fun activeNavBar(): NavigationBarView =
-        if (activity.resources.configuration.smallestScreenWidthDp >= 600) {
+        if (activity.resources.configuration.screenWidthDp >= 600) {
             binding.navigationRail
         } else {
             binding.bottomNavigation
         }
 
     private fun setAdaptiveNavigationVisibility(visible: Boolean) {
-        val isExpanded = activity.resources.configuration.smallestScreenWidthDp >= 600
+        val isExpanded = activity.resources.configuration.screenWidthDp >= 600
         if (!visible) {
             binding.bottomNavigation.visibility = View.GONE
             binding.navigationRail.visibility = View.GONE
@@ -744,7 +757,6 @@ class MainNavigationController(
             activeExceptTarget = toolsView,
             beforeNavigate = {
                 (activity as? MainActivity)?.clearHomeFileIntake()
-                toolsView.scrollTo(0, 0)
             },
             shouldAnimateExit = { closing, outgoing ->
                 val returningFromTool = isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.LIBRARY

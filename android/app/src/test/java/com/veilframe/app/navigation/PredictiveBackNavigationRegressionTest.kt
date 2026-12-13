@@ -102,6 +102,18 @@ class PredictiveBackNavigationRegressionTest {
         )
     }
 
+    @Test
+    fun savedNavigationHistoryRestoresNestedBackChain() {
+        navController.showPdfStudioScreen()
+        val history = NavigationHistory(ScreenState.PDF_STUDIO, ScreenState.TOOLS,
+            ScreenState.TOOLS, listOf(ScreenState.TOOLS))
+        navController.restoreHistory(NavigationHistory.decode(history.encode())!!)
+        assertEquals(history, navController.saveHistory())
+        navController.navigateBackFromWorkspace()
+        assertEquals(ScreenState.TOOLS, navController.currentScreen)
+        assertTrue(navController.getBackStackForTesting().isEmpty())
+    }
+
     private fun backEvent(progress: Float, edge: Int): BackEventCompat =
         BackEventCompat(0f, 0f, progress, edge)
 

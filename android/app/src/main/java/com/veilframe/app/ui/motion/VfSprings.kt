@@ -156,12 +156,20 @@ object VfSprings {
      */
     private fun springScaleTo(view: View, target: Float, spatial: SpringSpec) {
         if (isReducedMotion(view.context)) {
+            stopProperty(view, DynamicAnimation.SCALE_X)
+            stopProperty(view, DynamicAnimation.SCALE_Y)
             view.scaleX = target
             view.scaleY = target
             return
         }
         fun axis(property: DynamicAnimation.ViewProperty) {
-            track(view, SpringAnimation(view, property).setSpring(spatial.create(target))).start()
+            val existing = springs(view)[property]
+            if (existing != null && existing.isRunning && existing.spring.dampingRatio == spatial.dampingRatio &&
+                existing.spring.stiffness == spatial.stiffness) {
+                existing.animateToFinalPosition(target)
+            } else {
+                track(view, property, SpringAnimation(view, property).setSpring(spatial.create(target))).start()
+            }
         }
 
         axis(DynamicAnimation.SCALE_X)
@@ -174,16 +182,29 @@ object VfSprings {
     // ------------------------------------------------------------------
 
     @Suppress("UNCHECKED_CAST")
-    private fun animList(view: View): MutableList<SpringAnimation> =
-        (view.getTag(com.veilframe.app.R.id.vf_tag_spring_anims) as? MutableList<SpringAnimation>)
-            ?: mutableListOf<SpringAnimation>().also {
-                view.setTag(com.veilframe.app.R.id.vf_tag_spring_anims, it)
+    private fun springs(view: View): MutableMap<DynamicAnimation.ViewProperty, SpringAnimation> =
+        (view.getTag(com.veilframe.app.R.id.vf_tag_spring_anims) as? MutableMap<DynamicAnimation.ViewProperty, SpringAnimation>)
+            ?: mutableMapOf<DynamicAnimation.ViewProperty, SpringAnimation>().also { map ->
+                view.setTag(com.veilframe.app.R.id.vf_tag_spring_anims, map)
+                view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) = Unit
+                    override fun onViewDetachedFromWindow(v: View) {
+                        val owned = map.toMap()
+                        map.clear()
+                        owned.values.forEach { if (it.isRunning) it.cancel() }
+                        if (DynamicAnimation.SCALE_X in owned) v.scaleX = 1f
+                        if (DynamicAnimation.SCALE_Y in owned) v.scaleY = 1f
+                    }
+                })
             }
 
-    private fun track(view: View, animation: SpringAnimation): SpringAnimation {
-        val list = animList(view)
-        list.removeAll { !it.isRunning }
-        list.add(animation)
+    private fun stopProperty(view: View, property: DynamicAnimation.ViewProperty) {
+        springs(view).remove(property)?.let { if (it.isRunning) it.cancel() }
+    }
+
+    private fun track(view: View, property: DynamicAnimation.ViewProperty, animation: SpringAnimation): SpringAnimation {
+        stopProperty(view, property)
+        springs(view)[property] = animation
         return animation
     }
 
@@ -197,6 +218,8 @@ object VfSprings {
         if (!view.isAttachedToWindow || !view.isShown) {
             onComplete?.invoke(); return
         }
+        stopProperty(view, DynamicAnimation.SCALE_X)
+        stopProperty(view, DynamicAnimation.SCALE_Y)
         if (isReducedMotion(view.context)) {
             view.scaleX = 1f; view.scaleY = 1f
             onComplete?.invoke(); return
@@ -210,11 +233,11 @@ object VfSprings {
             pending--
             if (pending == 0) onComplete?.invoke()
         }
-        track(view, SpringAnimation(view, DynamicAnimation.SCALE_X)
+        track(view, DynamicAnimation.SCALE_X, SpringAnimation(view, DynamicAnimation.SCALE_X)
             .setSpring(jelly.create(1f))
             .addEndListener { _, _, _, _ -> finished() })
             .start()
-        track(view, SpringAnimation(view, DynamicAnimation.SCALE_Y)
+        track(view, DynamicAnimation.SCALE_Y, SpringAnimation(view, DynamicAnimation.SCALE_Y)
             .setSpring(jelly.create(1f))
             .addEndListener { _, _, _, _ -> finished() })
             .start()
@@ -226,11 +249,12 @@ object VfSprings {
 
     fun springTranslationY(view: View, targetY: Float, fullScreen: Boolean = false) {
         if (isReducedMotion(view.context)) {
+            stopProperty(view, DynamicAnimation.TRANSLATION_Y)
             view.translationY = targetY
             return
         }
         val spec = if (fullScreen) slowSpatial(view.context) else defaultSpatial(view.context)
-        track(view, SpringAnimation(view, DynamicAnimation.TRANSLATION_Y)
+        track(view, DynamicAnimation.TRANSLATION_Y, SpringAnimation(view, DynamicAnimation.TRANSLATION_Y)
             .setSpring(spec.create(targetY)))
             .start()
     }
@@ -256,9 +280,9 @@ object VfSprings {
                     }
                     val spatial = fastSpatial(child.context)
                     val effects = fastEffects(child.context)
-                    track(child, SpringAnimation(child, DynamicAnimation.TRANSLATION_Y)
+                    track(child, DynamicAnimation.TRANSLATION_Y, SpringAnimation(child, DynamicAnimation.TRANSLATION_Y)
                         .setSpring(spatial.create(0f))).start()
-                    track(child, SpringAnimation(child, DynamicAnimation.ALPHA)
+                    track(child, DynamicAnimation.ALPHA, SpringAnimation(child, DynamicAnimation.ALPHA)
                         .setSpring(effects.create(1f))).start()
                 }
             }
@@ -295,8 +319,9 @@ object VfSprings {
             view.removeCallbacks(it)
             view.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
         }
-        animList(view).forEach { runCatching { if (it.isRunning) it.cancel() } }
-        animList(view).clear()
+        val owned = springs(view).values.toList()
+        springs(view).clear()
+        owned.forEach { if (it.isRunning) it.cancel() }
         view.animate().cancel()
         view.scaleX = 1f
         view.scaleY = 1f
