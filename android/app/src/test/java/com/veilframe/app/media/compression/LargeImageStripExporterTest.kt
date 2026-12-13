@@ -132,6 +132,25 @@ class LargeImageStripExporterTest {
             assertEquals(120, reopenedPng.height)
             assertEquals(Color.BLUE, reopenedPng.getPixel(45, 15))
             reopenedPng.recycle()
+
+            val outTiff = File(ctx.cacheDir, "strip_out_direct.tiff")
+            try {
+                assertTrue(LargeImageStripExporter.supportsDirectStreamingFormat(ImageFormatEncoder.Format.TIFF))
+                val resTiff = LargeImageStripExporter.export(
+                    srcFile = src,
+                    outFile = outTiff,
+                    editState = ImageEditState(rotationAngle = 90f, watermarkText = "VF"),
+                    outputConfig = ImageOutputConfig(format = "TIFF"),
+                    expectedWidth = 120,
+                    expectedHeight = 60,
+                    forceStreamed = true
+                )
+                assertTrue("Expected TIFF export success, got ${resTiff.error}", resTiff.success)
+                assertTrue(ImageContainerContract.matches(outTiff, ImageFormatEncoder.Format.TIFF))
+                StreamingTiff.verify(outTiff, 60, 120, expectedAlpha = true)
+            } finally {
+                outTiff.delete()
+            }
         } finally {
             src.delete()
             outBmp.delete()

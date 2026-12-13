@@ -182,14 +182,18 @@ class ImageStudioController(
                     R.id.chipImgGif -> "GIF"
                     else -> "JPG"
                 }
-                val chosenFormat = com.veilframe.app.media.compression.ImageFormatEncoder.Format.fromString(outputConfig.format)
+                val chosenFormat =
+                    com.veilframe.app.media.compression.ImageFormatEncoder.Format.fromString(outputConfig.format)
                 val hasLargeSource = selectedMediaList.any { item ->
                     ImagePreviewEngine.requiresStripExport(item.origWidth, item.origHeight)
                 }
-                if (hasLargeSource && !com.veilframe.app.media.compression.LargeImageStripExporter.supportsDirectStreamingFormat(chosenFormat)) {
+                if (hasLargeSource && !com.veilframe.app.media.compression.LargeImageStripExporter.supportsDirectStreamingFormat(
+                        chosenFormat
+                    )
+                ) {
                     Toast.makeText(
                         activity,
-                        "Large >heap photo loaded: full-res streaming supports JPEG, PNG, or BMP. For ${outputConfig.format}, apply Resize/Crop under heap limit.",
+                        "Large >heap photo loaded: full-res streaming supports JPEG, PNG, BMP, or TIFF. For ${outputConfig.format}, apply Resize/Crop under heap limit.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -540,6 +544,7 @@ class ImageStudioController(
         binding.etImgOutputFilename.setText("compressed_${baseName}.${outputConfig.format.lowercase(Locale.US)}")
 
         updateNavigationUi()
+        updateLargePhotoFormatConstraints()
         refreshPreview()
         syncFloatingDockState()
     }
@@ -726,6 +731,47 @@ class ImageStudioController(
         }
 
         updateEditSummary()
+        updateLargePhotoFormatConstraints()
+    }
+
+    private fun updateLargePhotoFormatConstraints() {
+        val heapBudget = ImagePreviewEngine.safeHeapBudgetBytes()
+        val requiresStreamOnly = selectedMediaList.indices.any { idx ->
+            val item = selectedMediaList[idx]
+            val stateForItem = if (idx == currentMediaIndex) editState else item.editState
+            val plan = ImageTransformEngine.calculateTransformPlan(
+                item.origWidth, item.origHeight, stateForItem, outputConfig
+            )
+            plan.targetWidth.toLong() * plan.targetHeight.toLong() * 4L > heapBudget
+        }
+        val nonStreamChips = listOf(
+            binding.chipImgWebp,
+            binding.chipImgHeif,
+            binding.chipImgHeic,
+            binding.chipImgAvif,
+            binding.chipImgGif
+        )
+        nonStreamChips.forEach { chip ->
+            chip.isEnabled = !requiresStreamOnly
+            chip.alpha = if (requiresStreamOnly) 0.45f else 1.0f
+        }
+        if (requiresStreamOnly) {
+            val currentFmt = com.veilframe.app.media.compression.ImageFormatEncoder.Format.fromString(outputConfig.format)
+            if (!LargeImageStripExporter.supportsDirectStreamingFormat(currentFmt)) {
+                val previousFormat = outputConfig.format
+                outputConfig.format = "JPG"
+                binding.chipImgJpg.isChecked = true
+                currentItem?.let { item ->
+                    val baseName = item.displayName.substringBeforeLast('.')
+                    binding.etImgOutputFilename.setText("compressed_${baseName}.jpg")
+                }
+                Toast.makeText(
+                    activity,
+                    "Large >heap photo: switched from $previousFormat to JPG (full-res streaming supports JPG, PNG, BMP, TIFF; resize under heap limit to use $previousFormat).",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private fun updateEditSummary() {
@@ -1358,6 +1404,16 @@ class ImageStudioController(
         binding.toolBlur.alpha = 0.5f
         binding.toolPiiRedact.isEnabled = false
         binding.toolPiiRedact.alpha = 0.5f
+        listOf(
+            binding.chipImgWebp,
+            binding.chipImgHeif,
+            binding.chipImgHeic,
+            binding.chipImgAvif,
+            binding.chipImgGif
+        ).forEach { chip ->
+            chip.isEnabled = true
+            chip.alpha = 1.0f
+        }
         binding.tvImgSummaryPii.visibility = View.GONE
         binding.tvImgSummaryBlur.visibility = View.GONE
 
@@ -1375,6 +1431,7 @@ class ImageStudioController(
         binding.btnFloatingExecute.alpha = 0.5f
         editState.reset()
         updateEditSummary()
+        updateLargePhotoFormatConstraints()
     }
 
     // Helpers

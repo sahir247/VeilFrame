@@ -16,7 +16,7 @@ import java.util.Locale
  * Multi-format image encoder supporting:
  * - JPEG, PNG, WEBP (Native Android Bitmap.compress)
  * - BMP (High-performance native uncompressed 24-bit/32-bit BMP header + pixel writer)
- * - TIFF (Lossless archival TIFF via FFmpegKit)
+ * - TIFF (Lossless Deflate Baseline TIFF 6.0 via pure-Kotlin StreamingTiff)
  * - GIF (High-compatibility GIF with palette handling via FFmpegKit)
  * - HEIF / HEIC (Android API 29+ Bitmap.CompressFormat.HEIF + FFmpegKit libx265 fallback)
  * - AVIF (Modern web format via FFmpegKit / high-efficiency container)
@@ -79,19 +79,14 @@ object ImageFormatEncoder {
             }
             Format.WEBP -> {
                 FileOutputStream(outFile).use { fos ->
-                    val webpFormat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        Bitmap.CompressFormat.WEBP_LOSSY
-                    } else {
-                        Bitmap.CompressFormat.WEBP
-                    }
-                    bitmap.compress(webpFormat, clampedQuality, fos)
+                    bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, clampedQuality, fos)
                 }
             }
             Format.BMP -> {
                 encodeBmp(bitmap, outFile)
             }
             Format.TIFF -> {
-                encodeViaFFmpeg(bitmap, outFile, arrayOf("-c:v", "tiff"))
+                encodeTiff(bitmap, outFile)
             }
             Format.GIF -> {
                 encodeGifViaFFmpeg(bitmap, outFile)
@@ -102,6 +97,28 @@ object ImageFormatEncoder {
             Format.AVIF -> {
                 encodeAvif(bitmap, outFile, clampedQuality)
             }
+        }
+    }
+
+    fun encodeTiff(bitmap: Bitmap, outFile: File): Boolean {
+        val pixels = IntArray(bitmap.width)
+        return try {
+            val includeAlpha = bitmap.hasAlpha()
+            StreamingTiff.write(
+                outFile = outFile,
+                width = bitmap.width,
+                height = bitmap.height,
+                includeAlpha = includeAlpha
+            ) { y, dstRow ->
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+                pixels.copyInto(dstRow)
+            }
+            StreamingTiff.verify(outFile, bitmap.width, bitmap.height, includeAlpha)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Streaming TIFF encoding failed: ${e.message}", e)
+            outFile.delete()
+            false
         }
     }
 
@@ -193,19 +210,17 @@ object ImageFormatEncoder {
     }
 
     private fun encodeHeif(bitmap: Bitmap, outFile: File, quality: Int): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val heicFormat = runCatching { Bitmap.CompressFormat.valueOf("HEIC") }.getOrNull()
-                if (heicFormat != null) {
-                    FileOutputStream(outFile).use { fos ->
-                        if (bitmap.compress(heicFormat, quality, fos) && outFile.length() > 0) {
-                            return true
-                        }
+        try {
+            val heicFormat = runCatching { Bitmap.CompressFormat.valueOf("HEIC") }.getOrNull()
+            if (heicFormat != null) {
+                FileOutputStream(outFile).use { fos ->
+                    if (bitmap.compress(heicFormat, quality, fos) && outFile.length() > 0) {
+                        return true
                     }
                 }
-            } catch (e: Exception) {
-                Log.d(TAG, "Native HEIC compression not available on device: ${e.message}. Using FFmpeg fallback.")
             }
+        } catch (e: Exception) {
+            Log.d(TAG, "Native HEIC compression not available on device: ${e.message}. Using FFmpeg fallback.")
         }
 
         // Fallback: FFmpegKit x265 encoder

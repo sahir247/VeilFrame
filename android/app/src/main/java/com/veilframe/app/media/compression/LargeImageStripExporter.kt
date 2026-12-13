@@ -37,7 +37,7 @@ import kotlin.math.roundToInt
  * heap bitmap without triggering downsampling. Never substitutes a low-res preview:
  * decodes exact 1:1 source regions via BitmapRegionDecoder + EXIF geometry, applies
  * non-destructive transforms per strip/tile in bounded ~4-8 MiB memory, and streams
- * directly to JPEG (libjpeg-turbo), PNG, or BMP — or into a downscaled target bitmap
+ * directly to JPEG (libjpeg-turbo), PNG, BMP, or TIFF — or into a downscaled target bitmap
  * when output resize/crop fits comfortably in heap.
  */
 object LargeImageStripExporter {
@@ -48,7 +48,8 @@ object LargeImageStripExporter {
     internal fun supportsDirectStreamingFormat(format: ImageFormatEncoder.Format): Boolean =
         format == ImageFormatEncoder.Format.JPEG ||
             format == ImageFormatEncoder.Format.PNG ||
-            format == ImageFormatEncoder.Format.BMP
+            format == ImageFormatEncoder.Format.BMP ||
+            format == ImageFormatEncoder.Format.TIFF
 
     internal data class ExportGeometry(
         val displayWidth: Int,
@@ -206,7 +207,7 @@ object LargeImageStripExporter {
                     false,
                     outFile.absolutePath,
                     0L,
-                    error = "Export size ${geometryPlan.outWidth}×${geometryPlan.outHeight} exceeds device heap for ${targetFormat.displayName}. Choose JPEG, PNG, or BMP, or downscale first."
+                    error = "Export size ${geometryPlan.outWidth}×${geometryPlan.outHeight} exceeds device heap for ${targetFormat.displayName}. Choose JPEG, PNG, BMP, or TIFF, or downscale first."
                 )
             }
 
@@ -347,6 +348,26 @@ object LargeImageStripExporter {
                     check(ImageFormatEncoder.writeBmpStream(stage, outW, outH, checkpoint, ::provideOpaqueRgbRow)) {
                         "Streaming BMP encoding failed"
                     }
+                }
+                ImageFormatEncoder.Format.TIFF -> {
+                    val includeAlpha = state.bgType == "Transparent"
+                    val rowProvider = if (includeAlpha) ::provideRgbaRow else ::provideOpaqueRgbRow
+                    StreamingTiff.write(
+                        outFile = stage,
+                        width = outW,
+                        height = outH,
+                        includeAlpha = includeAlpha,
+                        checkpoint = checkpoint,
+                        readRow = rowProvider
+                    )
+                    checkpoint()
+                    StreamingTiff.verify(
+                        file = stage,
+                        expectedWidth = outW,
+                        expectedHeight = outH,
+                        expectedAlpha = includeAlpha,
+                        checkpoint = checkpoint
+                    )
                 }
                 else -> error("Unsupported streaming format $targetFormat")
             }
