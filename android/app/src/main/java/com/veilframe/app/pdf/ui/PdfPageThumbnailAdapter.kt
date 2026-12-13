@@ -6,7 +6,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat
+import com.google.android.material.color.MaterialColors
 import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.veilframe.app.R
@@ -146,6 +146,7 @@ class PdfPageThumbnailAdapter(
     fun selectEven() = replaceMarks(selectedPages, (2..totalPages step 2).toSet())
     fun markOddForDeletion() = replaceMarks(deletedPages, (1..totalPages step 2).toSet())
     fun markEvenForDeletion() = replaceMarks(deletedPages, (2..totalPages step 2).toSet())
+    internal fun restoreDeletionMarks(pages: Set<Int>) = replaceMarks(deletedPages, pages.filter { it in 1..totalPages }.toSet())
     fun clearDeletionMarks() = replaceMarks(deletedPages, emptySet())
     fun markAllForDeletion() = replaceMarks(deletedPages, (1..totalPages).toSet())
 
@@ -257,7 +258,9 @@ class PdfPageThumbnailAdapter(
 
             // Fullscreen preview button
             binding.btnPageFullscreen.setOnClickListener {
-                onPagePreviewRequested?.invoke(pageNumber)
+                if (pdfUri == uri && pageOrder.getOrNull(bindingAdapterPosition) == pageNumber) {
+                    onPagePreviewRequested?.invoke(pageNumber)
+                }
             }
 
             binding.cardPageThumbnail.setOnClickListener {
@@ -323,11 +326,11 @@ class PdfPageThumbnailAdapter(
             val strokeDp = context.resources.displayMetrics.density
             if (isSelected) {
                 binding.cardPageThumbnail.strokeWidth = (2f * strokeDp).toInt()
-                binding.cardPageThumbnail.strokeColor = ContextCompat.getColor(context, R.color.vf_primary)
-                binding.cardPageThumbnail.setCardBackgroundColor(ContextCompat.getColor(context, R.color.vf_container_high))
+                binding.cardPageThumbnail.strokeColor = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorPrimary)
+                binding.cardPageThumbnail.setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainerHigh))
             } else {
                 binding.cardPageThumbnail.strokeWidth = 0
-                binding.cardPageThumbnail.setCardBackgroundColor(ContextCompat.getColor(context, R.color.vf_container))
+                binding.cardPageThumbnail.setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainerLow))
             }
 
             // Deleted overlay

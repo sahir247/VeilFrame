@@ -84,6 +84,19 @@ class PdfQuickToolController(
     private var activeMode: QuickMode = QuickMode.MERGE
     val currentMode: QuickMode get() = activeMode
     internal fun snapshotSourceUris(): List<Uri> = selectedUris.toList()
+    internal fun snapshotPageDraft(): PdfPageDraft? {
+        if (!isSourceReady || primaryDocPages !in 1..10_000) return null
+        val pages = when (activeMode) {
+            QuickMode.SPLIT -> splitThumbnailAdapter?.getSelectedPages()?.sorted()
+            QuickMode.REORDER -> rotateThumbnailAdapter?.getPageOrder()
+            QuickMode.DELETE -> rotateThumbnailAdapter?.getDeletedPages()?.sorted()
+            QuickMode.ROTATE -> rotateThumbnailAdapter?.getSelectedPages()?.sorted()
+            else -> null
+        } ?: return null
+        return PdfPageDraft(primaryDocPages, pages)
+    }
+
+    internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
     private val selectedUris = mutableListOf<Uri>()
     private var primaryDocName: String = "document.pdf"
     private var primaryDocPages: Int = 1
@@ -822,7 +835,9 @@ class PdfQuickToolController(
         }
     }
 
-    fun handleFilesSelected(uris: List<Uri>) {
+    fun handleFilesSelected(uris: List<Uri>) = handleFilesSelectedInternal(uris, null)
+
+    private fun handleFilesSelectedInternal(uris: List<Uri>, draft: PdfPageDraft?) {
         if (uris.isEmpty()) return
         formEditor.dismiss()
         pagePreviews.invalidate()
@@ -895,6 +910,22 @@ class PdfQuickToolController(
                                 QuickMode.REORDER, QuickMode.ROTATE, QuickMode.DELETE ->
                                     rotateThumbnailAdapter?.setDocument(uri, pageCount, emptySet())
                                 else -> Unit
+                            }
+                            if (draft != null) {
+                                if (!draft.matches(pageCount, activeMode == QuickMode.REORDER)) {
+                                    isSourceReady = false
+                                    binding.btnQuickToolExecute.isEnabled = false
+                                    binding.tvQuickToolDocMeta.setText(R.string.pdf_restore_review_required)
+                                    Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
+                                    return@withContext
+                                }
+                                when (activeMode) {
+                                    QuickMode.SPLIT -> splitThumbnailAdapter?.selectPages(draft.pages.toSet())
+                                    QuickMode.REORDER -> rotateThumbnailAdapter?.setPageOrder(draft.pages)
+                                    QuickMode.DELETE -> rotateThumbnailAdapter?.restoreDeletionMarks(draft.pages.toSet())
+                                    QuickMode.ROTATE -> rotateThumbnailAdapter?.selectPages(draft.pages.toSet())
+                                    else -> Unit
+                                }
                             }
                             if (activeMode == QuickMode.SIGN) {
                                 binding.viewSignaturePad.isDrawingEnabled = true

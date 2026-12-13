@@ -115,7 +115,9 @@ class PdfMergePageAdapter(
             binding.tvMergePageDocLabel.text = context.getString(R.string.pdf_merge_page_label, docName, pageNum)
 
             binding.btnMergePageFullscreen.setOnClickListener {
-                onPagePreviewRequested?.invoke(item.sourceItem.uri, item.sourcePageIndex)
+                if (items.getOrNull(bindingAdapterPosition) == item) {
+                    onPagePreviewRequested?.invoke(item.sourceItem.uri, item.sourcePageIndex)
+                }
             }
 
             binding.pbMergePageLoading.visibility = View.VISIBLE

@@ -12,6 +12,7 @@ import com.veilframe.app.document.DocumentSession
 import com.veilframe.app.navigation.ScreenState
 import com.veilframe.app.navigation.NavigationHistory
 import com.veilframe.app.pdf.PdfQuickToolController
+import com.veilframe.app.pdf.PdfPageDraft
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.tools.ToolMode
 import com.veilframe.app.workspace.MainWorkspaceRegistry
@@ -45,6 +46,8 @@ object MainActivityStateCoordinator {
     private const val KEY_MARKDOWN_FILE_PATH = "key_markdown_file_path"
     private const val KEY_PDF_QUICK_MODE = "key_pdf_quick_mode"
     private const val KEY_PDF_QUICK_SOURCES = "key_pdf_quick_sources"
+    private const val KEY_PDF_PAGE_COUNT = "key_pdf_page_count"
+    private const val KEY_PDF_PAGE_DRAFT = "key_pdf_page_draft"
     private const val KEY_SETTINGS_OPEN = "key_settings_open"
     private const val KEY_SETTINGS_SCROLL_Y = "key_settings_scroll_y"
 
@@ -207,6 +210,10 @@ object MainActivityStateCoordinator {
                 val sources = quick.snapshotSourceUris().map { it.toString() }
                 if (sources.size <= 64 && sources.all { it.length <= 2048 }) {
                     outState.putStringArrayList(KEY_PDF_QUICK_SOURCES, ArrayList(sources))
+                    quick.snapshotPageDraft()?.let { draft ->
+                        outState.putInt(KEY_PDF_PAGE_COUNT, draft.count)
+                        outState.putIntArray(KEY_PDF_PAGE_DRAFT, draft.pages.toIntArray())
+                    }
                 }
             }
         }
@@ -350,7 +357,14 @@ object MainActivityStateCoordinator {
                     val uris = sources.map { it.toUri() }
                     if (uris.all { it.scheme == "content" } && activity.pdfSuiteCoordinator.isQuickToolControllerInitialized) {
                         val persisted = activity.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
-                        if (uris.all { it in persisted }) activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(uris)
+                        if (uris.all { it in persisted }) {
+                            val draft = savedInstanceState.getIntArray(KEY_PDF_PAGE_DRAFT)?.let { pages ->
+                                PdfPageDraft(savedInstanceState.getInt(KEY_PDF_PAGE_COUNT), pages.toList())
+                            }
+                            activity.pdfSuiteCoordinator.quickToolController.restoreSources(uris, draft)
+                        } else {
+                            android.widget.Toast.makeText(activity, R.string.pdf_restore_source_required, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
