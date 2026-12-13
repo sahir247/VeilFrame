@@ -95,7 +95,8 @@ internal object PptxSmartArtCache {
     data class Loaded(val group: XSLFGroupShape,val cachePart: PackagePart,
         val mapping: PptxShapeTransform.Affine)
     private class CachedGroup(xml: CTGroupShape,sheet: XSLFSheet): XSLFGroupShape(xml,sheet)
-    fun load(frame: Node,sheet: XSLFSheet,transform: PptxShapeTransform.Transform): Loaded {
+    fun load(frame: Node,sheet: XSLFSheet,transform: PptxShapeTransform.Transform,
+        theme: (String)->Int? = { null }): Loaded {
         val owner=sheet.packagePart
         val model=related(owner,dataRelationship(frame),r+"/diagramData",dataType)
         val data=read(model,2L*1024*1024)
@@ -111,7 +112,7 @@ internal object PptxSmartArtCache {
             val layout=diagramPart("lo","diagramLayout","diagramLayout")
             val quick=diagramPart("qs","diagramQuickStyle","diagramStyle")
             val colors=diagramPart("cs","diagramColors","diagramColors")
-            val reconstruction=PptxSmartArtLayout.reconstruct(data,layout,quick,colors,transform.bounds)
+            val reconstruction=PptxSmartArtLayout.reconstruct(data,layout,quick,colors,transform.bounds,theme)
             val normalized=normalize(reconstruction,transform.bounds)
             val group=CachedGroup(SldDocument.Factory.parse(normalized.document).sld.cSld.spTree,sheet)
             require(group.shapes.isNotEmpty())

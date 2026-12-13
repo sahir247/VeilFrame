@@ -15,7 +15,10 @@ data class XlsxCachedChart(val title: String, val kind: String, val categories: 
     val categoryBars: CategoryBars? = null,
     val chartFill: Ink? = null,
     val plotFill: Ink? = null,
-    val legend: Legend? = null) {
+    val legend: Legend? = null,
+    val titleSizePt: Float? = null,
+    val titleBold: Boolean? = null,
+    val axisTextRgb: Int? = null) {
     /** Explicit legend placement from DrawingML Chart (<c:legend>). */
     data class Legend(val position: String = "b", val overlay: Boolean = false)
     /** Saved gap and overlap for ordinary categorical bars, in percent of bar width. */

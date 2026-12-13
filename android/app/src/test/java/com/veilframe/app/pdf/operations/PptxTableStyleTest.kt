@@ -155,4 +155,23 @@ class PptxTableStyleTest {
         val local=xml("""<a:tblStyleLst xmlns:a="$a"><a:tblStyle styleId="$id" styleName="Custom"/></a:tblStyleLst>""")
         assertEquals("Custom",PptxTableStyle.attr(PptxTableStyle.select(pr,local),"styleName"))
     }
+
+    @Test fun twoStopEffectiveRenderStopsApplyGdiPlusSigmaAndGammaWhileLeavingLinearLookupUnchanged() {
+        val twoStop=listOf(PptxTablePaint.Stop(0f,0xff000000.toInt()),PptxTablePaint.Stop(1f,0xffffffff.toInt()))
+        assertEquals(0xff808080.toInt(),PptxTablePaint.colorAt(twoStop,0.5f))
+        val rendered=PptxTablePaint.effectiveRenderStops(twoStop)
+        assertTrue(rendered.size>=65)
+        val mid=rendered[rendered.size/2]
+        val redMid=(mid.color ushr 16) and 255
+        assertEquals(186,redMid)
+        val t20=PptxTablePaint.colorAt(rendered,0.2f)
+        assertTrue(((t20 ushr 16) and 255) in 85..91)
+
+        val threeStop=listOf(
+            PptxTablePaint.Stop(0f,0xff000000.toInt()),
+            PptxTablePaint.Stop(0.5f,0xff808080.toInt()),
+            PptxTablePaint.Stop(1f,0xffffffff.toInt())
+        )
+        assertEquals(threeStop,PptxTablePaint.effectiveRenderStops(threeStop))
+    }
 }

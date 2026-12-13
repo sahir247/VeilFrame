@@ -35,11 +35,16 @@ internal object PptxChartRenderer {
         val font=(9f*scale).coerceIn(7f,minOf(w,h)/8)
         val pad=maxOf(4f,font*0.5f)
         val lineH=font*1.55f
-        fun label(value: String,x: Float,y: Float,width: Float,height: Float=lineH,align: String="LEFT",bold: Boolean=false) {
+        val axisTextColor=chart.axisTextRgb?.let { it or 0xff000000.toInt() } ?: Color.BLACK
+        val titleSize=chart.titleSizePt?.let { (it*scale).coerceIn(7f,minOf(w,h)/4f) } ?: font
+        val titleLineH=if(chart.titleSizePt!=null) titleSize*1.45f else lineH
+        val titleBold=chart.titleBold ?: (chart.titleSizePt==null)
+        fun label(value: String,x: Float,y: Float,width: Float,height: Float=lineH,align: String="LEFT",
+                  bold: Boolean=false,textSize: Float=font,textColor: Int=axisTextColor) {
             if(value.isBlank()) return
             if(width<4f || height<1f) throw IOException("Slide chart label has no visible rectangle")
             PptxTextLayout.draw(canvas,listOf(PptxTextLayout.Paragraph(listOf(
-                PptxTextLayout.Run(value,font,Color.BLACK,family=chartFontFamily,bold=bold)),align)),x,y,width,height)
+                PptxTextLayout.Run(value,textSize,textColor,family=chartFontFamily,bold=bold)),align)),x,y,width,height)
         }
         fun rect(x1: Float,y1: Float,x2: Float,y2: Float,rgb: Int) {
             paint.color=rgb; paint.style=Paint.Style.FILL
@@ -144,8 +149,9 @@ internal object PptxChartRenderer {
             } else if(!transparentBackground) {
                 rect(box.left,box.top,box.right,box.bottom,Color.WHITE)
             }
-            label(chart.title,box.left+pad,box.top+pad,w-2*pad,lineH,"CENTER",true)
-            val legendTop=box.top+pad+lineH
+            val titleY=if(chart.titleSizePt!=null) box.top+pad*1.5f else box.top+pad
+            label(chart.title,box.left+pad,titleY,w-2*pad,titleLineH,"CENTER",titleBold,titleSize,Color.BLACK)
+            val legendTop=titleY+titleLineH+(if(chart.titleSizePt!=null) pad*1.5f else 0f)
             if(chart.kind=="pie") {
                 val pieWidth=w*0.55f-2*pad
                 val pieHeight=box.bottom-legendTop-2*pad
@@ -214,15 +220,20 @@ internal object PptxChartRenderer {
             val hasRightYUnit=(!horizontal && secondary?.axis?.displayUnitLabel!=null)
             val hasXUnit=(horizontal && primary?.axis?.displayUnitLabel!=null) ||
                 chart.scatterAxes?.x?.displayUnitLabel!=null
-            val leftUnitBand=if(hasLeftYUnit) lineH+pad*0.4f else 0f
+            val measurePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=font }
+            val yTickBand=if(primary!=null && !horizontal && chart.kind!="scatter") {
+                val maxTickW=primary.ticks().maxOfOrNull { measurePaint.measureText(primary.tick(it)) } ?: 0f
+                maxOf(font*2.8f,maxTickW+pad*2.5f+4f)
+            } else maxOf(font*4.2f,w*0.12f)
+            val leftUnitBand=if(hasLeftYUnit) font*1.45f+pad*0.6f else 0f
             val rightUnitBand=if(hasRightYUnit) lineH+pad*0.4f else 0f
             val xUnitBanner=if(hasXUnit) lineH+pad*0.4f else 0f
             val legendTopBand=if(legendVisible && !legendOverlay && legendPos in setOf("t","tr")) lineH+pad*0.6f else 0f
-            val legendBottomBand=if(legendVisible && !legendOverlay && legendPos=="b") lineH+pad*0.6f else 0f
+            val legendBottomBand=if(legendVisible && !legendOverlay && legendPos=="b") lineH+pad*3.3f else 0f
             val legendSideW=if(legendVisible && !legendOverlay && legendPos in setOf("l","r")) maxOf(font*7f,w*0.18f) else 0f
-            val left=box.left+leftUnitBand+maxOf(font*4.2f,w*0.12f)+(if(legendPos=="l") legendSideW else 0f)
+            val left=box.left+leftUnitBand+yTickBand+(if(legendPos=="l") legendSideW else 0f)
             val top=legendTop+pad*0.5f+legendTopBand
-            val right=box.right-(if(secondary!=null) rightUnitBand+maxOf(font*4.2f,w*0.12f) else pad+font)-(if(legendPos=="r") legendSideW else 0f)
+            val right=box.right-(if(secondary!=null) rightUnitBand+maxOf(font*4.2f,w*0.12f) else pad*1.3f+font*0.5f)-(if(legendPos=="r") legendSideW else 0f)
             val bottom=box.bottom-pad-lineH-xUnitBanner-legendBottomBand
             val pw=right-left; val ph=bottom-top
             require(pw>12f && ph>12f)
@@ -254,7 +265,6 @@ internal object PptxChartRenderer {
                         label(seriesTitle(s),x+font+pad,legendTop,legendWidth-font-2*pad)
                     }
                 } else {
-                    val measurePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=font }
                     val itemGap=pad*2f
                     val items=chart.series.mapIndexed { i, s ->
                         val title=seriesTitle(s)
@@ -263,7 +273,7 @@ internal object PptxChartRenderer {
                     }
                     val totalW=items.sumOf { it.third.toDouble() }.toFloat()+itemGap*maxOf(0,items.size-1)
                     var cursorX=box.left+maxOf(pad,(w-totalW)/2f)
-                    val ly=if(legendPos=="b") box.bottom-pad-lineH else legendTop+pad*0.2f
+                    val ly=if(legendPos=="b") box.bottom-pad*1.5f-lineH else legendTop+pad*0.2f
                     for((i,s,itemW) in items) {
                         val fallback=color(s,i)
                         val isLine=chart.kind in setOf("line","scatter") || chart.kind=="combo" && s.chartKind=="line"
@@ -293,9 +303,9 @@ internal object PptxChartRenderer {
                 leftSpec?.displayUnitLabel?.let { lbl ->
                     val saveRot=canvas.save()
                     try {
-                        canvas.translate(box.left+pad,bottom)
+                        canvas.translate(box.left+pad*2.7f,bottom)
                         canvas.rotate(-90f)
-                        label(lbl,0f,0f,ph,lineH,"RIGHT",bold=true)
+                        label(lbl,0f,0f,ph,lineH,"RIGHT",bold=false)
                     } finally {
                         canvas.restoreToCount(saveRot)
                     }
@@ -305,7 +315,7 @@ internal object PptxChartRenderer {
                     try {
                         canvas.translate(box.right-pad,top)
                         canvas.rotate(90f)
-                        label(lbl,0f,0f,ph,lineH,"LEFT",bold=true)
+                        label(lbl,0f,0f,ph,lineH,"LEFT",bold=false)
                     } finally {
                         canvas.restoreToCount(saveRot)
                     }
@@ -365,7 +375,7 @@ internal object PptxChartRenderer {
                         val y=bottom-ratio*ph
                         if(primarySpec?.majorGridlines!=false)
                             styledLine(left,y,right,y,primarySpec?.majorGridStroke,0xffd8dde2.toInt(),1f)
-                        label(v,box.left+leftUnitBand+pad,y-lineH/2,left-(box.left+leftUnitBand)-2*pad,lineH,"RIGHT")
+                        label(v,box.left+leftUnitBand+pad*0.5f,y-lineH/2,left-(box.left+leftUnitBand)-pad*1.4f,lineH,"RIGHT")
                     }
                 }
                 tickMarks(primarySpec,primaryTicks,horizontal,major=true,atFarEdge=false)

@@ -502,4 +502,24 @@ class PptxChartCacheTest {
         assertEquals(0xF8FAFC,filled.chartFill?.rgb)
         assertEquals(0xE2E8F0,filled.plotFill?.rgb)
     }
+
+    @Test fun presentationChartExtractsExplicitTitleTypographyAndThemeAxisInk() {
+        val a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        val chartXml="""<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="$a">
+            <c:chart>
+                <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="1400"/><a:t>Styled Units Chart</a:t></a:r></a:p></c:rich></c:tx></c:title>
+                <c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+                    <c:ser><c:cat><c:strLit><c:ptCount val="1"/><c:pt idx="0"><c:v>Q1</c:v></c:pt></c:strLit></c:cat>
+                        <c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>10</c:v></c:pt></c:numLit></c:val></c:ser>
+                    <c:axId val="1"/><c:axId val="2"/>
+                </c:barChart><c:catAx><c:axId val="1"/><c:scaling/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx>
+                    <c:valAx><c:axId val="2"/><c:scaling/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea>
+            </c:chart></c:chartSpace>"""
+        val chart=OpenXmlDocumentParser.readPresentationChart(
+            chartXml.byteInputStream(),mapOf("tx1" to 0x0F172A,"dk1" to 0x0F172A)
+        )
+        assertEquals(14f,chart.titleSizePt)
+        assertEquals(false,chart.titleBold)
+        assertEquals(0x0F172A,chart.axisTextRgb)
+    }
 }

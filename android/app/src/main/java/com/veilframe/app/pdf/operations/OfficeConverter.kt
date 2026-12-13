@@ -2389,7 +2389,7 @@ class OfficeConverter {
                         } else if(PptxSmartArtCache.isDiagram(s.xmlObject.domNode)) {
                             val frame=PptxShapeTransform.shape(s.xmlObject.domNode)
                                 ?: throw java.io.IOException("Missing SmartArt frame transform")
-                            val cached=PptxSmartArtCache.load(s.xmlObject.domNode,s.sheet,frame)
+                            val cached=PptxSmartArtCache.load(s.xmlObject.domNode,s.sheet,frame,themeLookup)
                             collectBitmapShapes(cached.group.shapes,false,depth+1,ancestor*cached.mapping,cached.cachePart)
                         } else {
                             allSlideShapes.add(SlideLeaf(s,ancestor,depth>0,diagramPart))

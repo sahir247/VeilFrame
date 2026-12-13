@@ -91,7 +91,20 @@ class MotionLabSequenceVerifierTest {
             repeat(4) { java.io.File(directory,"o_%05d.jpg".format(it)).writeBytes(byteArrayOf(1)) }
             val frame=java.io.File(directory,"o_00001.jpg")
             frame.delete()
-            Files.createSymbolicLink(frame.toPath(),java.io.File(directory,"o_00000.jpg").toPath())
+            try {
+                Files.createSymbolicLink(frame.toPath(),java.io.File(directory,"o_00000.jpg").toPath())
+            } catch (e: java.nio.file.FileSystemException) {
+                val isNonCiWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true) &&
+                    !System.getenv("CI").equals("true", ignoreCase = true)
+                val isPrivilegeError = e.message?.contains("privilege", ignoreCase = true) == true
+                if (isNonCiWindows && isPrivilegeError) {
+                    org.junit.Assume.assumeNoException(
+                        "Skipping symlink substitution check on unprivileged non-CI Windows host",
+                        e
+                    )
+                }
+                throw e
+            }
             assertThrows(IllegalStateException::class.java) {
                 MotionLabSequenceVerifier.verify(directory,2,2,4)
             }

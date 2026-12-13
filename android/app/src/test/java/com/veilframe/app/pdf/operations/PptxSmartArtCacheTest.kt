@@ -594,4 +594,28 @@ class PptxSmartArtCacheTest {
         assertEquals("ctr",bodyPr.getAttribute("anchor"))
         assertEquals("ctr",pPr.getAttribute("algn"))
     }
+
+    @Test fun cycleInterpolationMatchesPowerPointTriangleWaveHslOnThreeNodes() {
+        val data=xml("""<dgm:dataModel xmlns:dgm="$dgm" xmlns:a="$a"><dgm:ptLst>
+            <dgm:pt modelId="doc" type="doc"/>
+            <dgm:pt modelId="n1"><dgm:t><a:bodyPr/><a:p><a:r><a:t>One</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="n2"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Two</a:t></a:r></a:p></dgm:t></dgm:pt>
+            <dgm:pt modelId="n3"><dgm:t><a:bodyPr/><a:p><a:r><a:t>Three</a:t></a:r></a:p></dgm:t></dgm:pt>
+            </dgm:ptLst><dgm:cxnLst>
+            <dgm:cxn srcId="doc" destId="n1" srcOrd="0"/><dgm:cxn srcId="doc" destId="n2" srcOrd="1"/><dgm:cxn srcId="doc" destId="n3" srcOrd="2"/>
+            </dgm:cxnLst></dgm:dataModel>""")
+        val layout=xml("""<dgm:layoutDef xmlns:dgm="$dgm"><dgm:layoutNode name="root">
+            <dgm:alg type="lin"/><dgm:constrLst><dgm:constr type="w" for="ch" forName="node" val="10"/><dgm:constr type="h" for="ch" forName="node" val="10"/></dgm:constrLst>
+            <dgm:forEach axis="ch" ptType="node"><dgm:layoutNode name="node" styleLbl="node0"><dgm:alg type="tx"/><dgm:presOf axis="self"/><dgm:shape type="roundRect"/></dgm:layoutNode></dgm:forEach>
+            </dgm:layoutNode></dgm:layoutDef>""")
+        val quick=xml("""<dgm:styleDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node0"><dgm:style><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef></dgm:style></dgm:styleLbl></dgm:styleDef>""")
+        val colors=xml("""<dgm:colorsDef xmlns:dgm="$dgm" xmlns:a="$a"><dgm:styleLbl name="node0"><dgm:fillClrLst meth="cycle"><a:srgbClr val="2563EB"/><a:srgbClr val="EA580C"/><a:srgbClr val="16A34A"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>""")
+        val frame=PptxShapeTransform.Rect(0.0,0.0,100.0*36_000.0,40.0*36_000.0)
+        val res=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,layout,quick,colors,frame),frame)
+        val shapes=res.document.getElementsByTagNameNS(p,"sp")
+        fun fillHex(idx: Int): String=(shapes.item(idx) as org.w3c.dom.Element).getElementsByTagNameNS(a,"srgbClr").item(0).attributes.getNamedItem("val").nodeValue
+        assertEquals("2563EB",fillHex(0))
+        assertEquals("CED110",fillHex(1))
+        assertEquals("CED110",fillHex(2))
+    }
 }

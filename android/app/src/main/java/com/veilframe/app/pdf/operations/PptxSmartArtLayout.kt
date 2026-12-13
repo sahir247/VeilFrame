@@ -841,7 +841,7 @@ internal object PptxSmartArtLayout {
     }
 
     fun reconstruct(data: Document,layout: Document,quick: Document,colors: Document,
-        frame: PptxShapeTransform.Rect): Document {
+        frame: PptxShapeTransform.Rect,theme: (String)->Int? = { null }): Document {
         val dm=root(data,"dataModel")
         val lo=root(layout,"layoutDef")
         val qs=root(quick,"styleDef")
@@ -850,9 +850,9 @@ internal object PptxSmartArtLayout {
         val node=if(children(original).any { it.namespaceURI==D && it.localName=="choose" })
             selectRootBranches(original,rootChildCount(dm)) else original
         if(attr(one(node,"alg"),"type")=="hierChild")
-            return render(hierarchyItems(dm,node,frame),qs,cs)
+            return render(hierarchyItems(dm,node,frame),qs,cs,theme)
         if(attr(one(node,"alg"),"type")=="composite")
-            return render(rootCompositeItems(dm,node,frame),qs,cs)
+            return render(rootCompositeItems(dm,node,frame),qs,cs,theme)
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","forEach","varLst"))
         empty(one(node,"presOf"));empty(one(node,"shape"));empty(one(node,"varLst"))
         if(attr(one(node,"shape"),"type")!=null) fail("visible root shape")
@@ -1111,7 +1111,7 @@ internal object PptxSmartArtLayout {
             if(one(entry,"t")!=null && items.count { it.point===entry && it.paintText }!=1)
                 fail("composite text mapping is missing or ambiguous")
         }
-        return render(items,qs,cs)
+        return render(items,qs,cs,theme)
     }
 
     private fun applyFontFit(out: Document,tx: Element,box: Box,nominalPt: Double?,minPt: Double?) {
@@ -1197,8 +1197,60 @@ internal object PptxSmartArtLayout {
         }
     }
 
-    private fun render(items: List<Item>,qs: Element,cs: Element): Document {
+    private fun interpolateCycleColor(out: Document,palette: List<Element>,colorIndex: Int,
+        totalCount: Int,theme: (String)->Int?): Element {
+        if(palette.size==1 || totalCount<=1) return out.importNode(palette.first(),true) as Element
+        // PowerPoint meth="cycle" reflects 2*i/N into [0,1] (triangle wave)
+        // and interpolates unwrapped OOXML HSL across palette segments.
+        val step=2.0*colorIndex/totalCount
+        val u=(if(step>1.0) 2.0-step else step).coerceIn(0.0,1.0)
+        val pos=u*(palette.size-1)
+        val idx=pos.toInt().coerceIn(0,palette.size-2)
+        val frac=(pos-idx).coerceIn(0.0,1.0)
+        if(frac<=1e-6) return out.importNode(palette[idx],true) as Element
+        if(frac>=1.0-1e-6) return out.importNode(palette[idx+1],true) as Element
+        val c0=runCatching { PptxTableStyle.colorNode(palette[idx],theme) }.getOrNull()
+        val c1=runCatching { PptxTableStyle.colorNode(palette[idx+1],theme) }.getOrNull()
+        if(c0==null || c1==null) return out.importNode(palette[colorIndex%palette.size],true) as Element
+        fun toHsl(argb: Int): Triple<Double,Double,Double> {
+            val r=((argb ushr 16) and 255)/255.0
+            val g=((argb ushr 8) and 255)/255.0
+            val b=(argb and 255)/255.0
+            val mx=maxOf(r,g,b); val mn=minOf(r,g,b)
+            val d=mx-mn; val l=(mx+mn)/2.0
+            val s=if(d==0.0) 0.0 else d/(1.0-kotlin.math.abs(2.0*l-1.0))
+            val h=if(d==0.0) 0.0 else when(mx) {
+                r -> ((g-b)/d+6.0)%6.0
+                g -> (b-r)/d+2.0
+                else -> (r-g)/d+4.0
+            }*60.0
+            return Triple(h,s,l)
+        }
+        val (h0,s0,l0)=toHsl(c0)
+        val (h1,s1,l1)=toHsl(c1)
+        val rgb=DrawingMlColorMath.fromHsl(h0+frac*(h1-h0),(s0+frac*(s1-s0)).coerceIn(0.0,1.0),
+            (l0+frac*(l1-l0)).coerceIn(0.0,1.0))
+        val rr=(rgb[0]*255.0).roundToLong().toInt().coerceIn(0,255)
+        val gg=(rgb[1]*255.0).roundToLong().toInt().coerceIn(0,255)
+        val bb=(rgb[2]*255.0).roundToLong().toInt().coerceIn(0,255)
+        val hex=String.format(java.util.Locale.ROOT,"%02X%02X%02X",rr,gg,bb)
+        val node=out.createElementNS(A,"a:srgbClr").apply { setAttribute("val",hex) }
+        val a0=(c0 ushr 24) and 255
+        val a1=(c1 ushr 24) and 255
+        val aOut=kotlin.math.round(a0+frac*(a1-a0)).toInt().coerceIn(0,255)
+        if(aOut<255) {
+            node.appendChild(out.createElementNS(A,"a:alpha").apply {
+                setAttribute("val",kotlin.math.round(aOut/255.0*100000.0).toInt().toString())
+            })
+        }
+        return node
+    }
+
+    private fun render(items: List<Item>,qs: Element,cs: Element,theme: (String)->Int? = { null }): Document {
         require(items.size in 1..1024)
+        val cycleCountByLabel=items.groupBy { it.label }.mapValues { (_,group) ->
+            (group.maxOfOrNull { it.colorIndex } ?: 0)+1
+        }
         fun labelIn(n: Element,label: String): Element=children(n).filter {
             it.namespaceURI==D && it.localName=="styleLbl" && attr(it,"name")==label
         }.singleOrNull() ?: fail("missing or ambiguous style label "+label)
@@ -1253,15 +1305,13 @@ internal object PptxSmartArtLayout {
                 val list=one(colorLabel,listName)
                 val palette=children(list)
                 if(palette.isNotEmpty()) {
-                    // Only direct modulo cycling is admitted for multi-color
-                    // lists; span interpolation and repeat distribution remain
-                    // explicit boundaries.
-                    val chosen=if(palette.size==1) palette.single()
-                        else if(attr(list,"meth")=="cycle") palette[item.colorIndex%palette.size]
+                    val chosen=if(palette.size==1) out.importNode(palette.single(),true)
+                        else if(attr(list,"meth")=="cycle") interpolateCycleColor(
+                            out,palette,item.colorIndex,cycleCountByLabel[item.label] ?: 1,theme)
                         else fail("unsupported varying color list")
                     if(chosen.namespaceURI!=A) fail("foreign SmartArt color")
                     for(old in children(copy)) copy.removeChild(old)
-                    copy.appendChild(out.importNode(chosen,true))
+                    copy.appendChild(chosen)
                 }
                 destStyle.appendChild(copy)
             }

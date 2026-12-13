@@ -104,11 +104,61 @@ internal object PptxTablePaint {
             (cx+dx*span).toFloat(),(cy+dy*span).toFloat())
     }
 
+    // Exact 128-entry half-table from C:\Windows\System32\gdiplus.dll (@ 0x18017f110, divisor 65536).
+    private val GDIP_SIGMA_LUT_128 = intArrayOf(
+        0, 59, 120, 182, 247, 314, 383, 454, 527, 602, 680, 759, 841, 926, 1013, 1102,
+        1194, 1288, 1385, 1485, 1587, 1692, 1800, 1911, 2024, 2141, 2260, 2383, 2508, 2637, 2769, 2904,
+        3042, 3183, 3328, 3477, 3628, 3783, 3942, 4104, 4270, 4439, 4612, 4789, 4969, 5153, 5341, 5533,
+        5728, 5928, 6131, 6338, 6549, 6764, 6983, 7206, 7434, 7665, 7900, 8139, 8382, 8630, 8881, 9136,
+        9396, 9660, 9927, 10199, 10475, 10755, 11039, 11327, 11619, 11916, 12216, 12520, 12828, 13140, 13456, 13776,
+        14099, 14427, 14758, 15093, 15431, 15774, 16119, 16469, 16822, 17178, 17538, 17901, 18267, 18637, 19009, 19385,
+        19764, 20146, 20530, 20918, 21308, 21701, 22096, 22494, 22894, 23297, 23702, 24109, 24518, 24929, 25342, 25756,
+        26173, 26591, 27010, 27431, 27853, 28276, 28701, 29126, 29552, 29979, 30407, 30836, 31264, 31694, 32123, 32553
+    )
+
+    private fun gdipSigmaBell(t: Double): Double {
+        val pos = t.coerceIn(0.0, 1.0) * 255.0
+        val lo = pos.toInt().coerceIn(0, 255)
+        val hi = minOf(255, lo + 1)
+        val frac = pos - lo
+        fun entry(idx: Int): Double {
+            val raw = if (idx < 128) GDIP_SIGMA_LUT_128[idx] else 65536 - GDIP_SIGMA_LUT_128[255 - idx]
+            return raw / 65536.0
+        }
+        return entry(lo) * (1.0 - frac) + entry(hi) * frac
+    }
+
+    /** MS PowerPoint renders 2-stop DrawingML gradients through GDI+ SigmaBell(1.0) + Gamma(2.2),
+     * while 3+ stop gradients remain piecewise-linear in sRGB. */
+    internal fun effectiveRenderStops(stops: List<Stop>, samples: Int = 64): List<Stop> {
+        if (stops.size != 2 || stops[0].fraction != 0f || stops[1].fraction != 1f) return stops
+        val c0 = stops[0].color
+        val c1 = stops[1].color
+        val a0 = (c0 ushr 24) / 255.0
+        val a1 = (c1 ushr 24) / 255.0
+        val r0 = Math.pow(((c0 ushr 16) and 255) / 255.0, 2.2)
+        val g0 = Math.pow(((c0 ushr 8) and 255) / 255.0, 2.2)
+        val b0 = Math.pow((c0 and 255) / 255.0, 2.2)
+        val r1 = Math.pow(((c1 ushr 16) and 255) / 255.0, 2.2)
+        val g1 = Math.pow(((c1 ushr 8) and 255) / 255.0, 2.2)
+        val b1 = Math.pow((c1 and 255) / 255.0, 2.2)
+        return (0..samples).map { i ->
+            val t = i.toDouble() / samples
+            val w = gdipSigmaBell(t)
+            val a = kotlin.math.round((a0 * (1.0 - t) + a1 * t) * 255.0).toInt().coerceIn(0, 255)
+            val r = kotlin.math.round(Math.pow((r0 * (1.0 - w) + r1 * w).coerceIn(0.0, 1.0), 1.0 / 2.2) * 255.0).toInt().coerceIn(0, 255)
+            val g = kotlin.math.round(Math.pow((g0 * (1.0 - w) + g1 * w).coerceIn(0.0, 1.0), 1.0 / 2.2) * 255.0).toInt().coerceIn(0, 255)
+            val b = kotlin.math.round(Math.pow((b0 * (1.0 - w) + b1 * w).coerceIn(0.0, 1.0), 1.0 / 2.2) * 255.0).toInt().coerceIn(0, 255)
+            Stop(t.toFloat(), (a shl 24) or (r shl 16) or (g shl 8) or b)
+        }
+    }
+
     fun linearShader(bounds: RectF,fill: Fill.Linear,shade: String="norm"): Shader {
         val e=endpoints(bounds.left,bounds.top,bounds.width(),bounds.height(),fill.angle,fill.scaled)
+        val renderStops=effectiveRenderStops(fill.stops)
         return LinearGradient(e[0],e[1],e[2],e[3],
-            fill.stops.map { PptxCustomGeometry.shadeColor(it.color,shade) }.toIntArray(),
-            fill.stops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
+            renderStops.map { PptxCustomGeometry.shadeColor(it.color,shade) }.toIntArray(),
+            renderStops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
     }
 
     fun shadow(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): Shadow? {
@@ -239,7 +289,8 @@ internal object PptxTablePaint {
         }
         if(fill is Fill.Linear) { block(linearShader(bounds,fill,shade)); return }
         val pg=fill as Fill.PathGradient
-        val stops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
+        val baseStops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
+        val stops=effectiveRenderStops(baseStops)
         if(pg.kind=="circle") {
             if(pg.focus.left==pg.focus.right && pg.focus.top==pg.focus.bottom) {
                 val fx=pg.focus.left; val fy=pg.focus.top

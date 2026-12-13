@@ -784,6 +784,20 @@ object OpenXmlDocumentParser {
             require(str.length <= 1024) { "Chart label exceeds budget" }
             return str.takeIf { it.isNotBlank() }
         }
+        val titleNode = chart.childElements("title").singleOrNull()
+        val titleRunPr = titleNode?.let {
+            descendants(it, "rPr").firstOrNull() ?: descendants(it, "defRPr").firstOrNull()
+        }
+        val titleSizePt = titleRunPr?.getAttribute("sz")?.toIntOrNull()?.takeIf { it in 100..20000 }?.div(100f)
+        val titleBold = titleRunPr?.let { rPr ->
+            when (rPr.getAttribute("b")) {
+                "1", "true" -> true
+                "0", "false" -> false
+                "" -> if (titleSizePt != null) false else null
+                else -> null
+            }
+        }
+        val axisTextRgb = if (presentation) (theme["tx1"] ?: theme["dk1"]) else null
         fun seriesRgb(ser: Element): Int? {
             val sp = ser.childElements("spPr").singleOrNull() ?: return null
             val solid = sp.childElements("solidFill").singleOrNull()
@@ -1124,9 +1138,10 @@ object OpenXmlDocumentParser {
                     y.childElements("crossAx").singleOrNull()?.getAttribute("val")!=axisId(x)) return null
                 XlsxCachedChart.ScatterAxes(parseValueAxis(x,setOf("b")) ?: return null,parseValueAxis(y) ?: return null)
             }
-            val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart",
+            val result=XlsxCachedChart(text(titleNode) ?: "Chart",
                 "scatter", List(longest) { (it + 1).toString() }, parsedScatter, scatterStyle = style,
-                blankDisplay = blankDisplay,scatterAxes=scatterAxes,chartFill=chartFill,plotFill=plotFill,legend=chartLegend)
+                blankDisplay = blankDisplay,scatterAxes=scatterAxes,chartFill=chartFill,plotFill=plotFill,legend=chartLegend,
+                titleSizePt=titleSizePt,titleBold=titleBold,axisTextRgb=axisTextRgb)
             try { XlsxScatterGeometry.build(result) } catch (_: IllegalArgumentException) { return null }
             return result
         }
@@ -1257,9 +1272,10 @@ object OpenXmlDocumentParser {
         val dateLabels=if(dateAxis==null) labels.orEmpty() else try {
             dateAxis.serials.map { SharedChartDates.label(it,dateAxis.date1904,dateAxis.format) }
         } catch (_: IllegalArgumentException) { return null }
-        val result=XlsxCachedChart(text(chart.childElements("title").singleOrNull()) ?: "Chart", kind, dateLabels, parsed,
+        val result=XlsxCachedChart(text(titleNode) ?: "Chart", kind, dateLabels, parsed,
             grouping ?: "clustered", blankDisplay = blankDisplay,valueAxes=valueAxes,firstSliceAngle=angle,dateAxis=dateAxis,pieHolePercent=hole,categoryBars=categoryBars,
-            chartFill=chartFill,plotFill=plotFill,legend=chartLegend)
+            chartFill=chartFill,plotFill=plotFill,legend=chartLegend,
+            titleSizePt=titleSizePt,titleBold=titleBold,axisTextRgb=axisTextRgb)
         try { SharedChartDates.build(result) } catch (_: IllegalArgumentException) { return null }
         if(valueAxes.isNotEmpty()) {
             try { SharedChartValueAxes.build(result) }
