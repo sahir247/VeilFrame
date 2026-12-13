@@ -2519,3 +2519,5 @@ Inventory: UI-01/02 theme, UI-03 dynamic typography, UI-04 route arguments/recre
 
 - UI-24/11/14/03: shared resource-driven card content for 14 ordinary Tools and 20 ordinary PDF Studio cards (34 total); no fixed line limits on their labels. Preserved outer card IDs, navigation origin views, row layout, featured cards and maturity badges. PDF Studio's 21 entries own localized title, description, category, aliases and open callback; search matches localized descriptions, filtering derives from live chip state, empty grid rows collapse. Tools subtitle uses existing string resource. No runtime inflation/device acceptance claimed; featured/status content reuse and route-specific state remain outstanding.
 - No wholesale Compose migration, no native changes, no weakened tests. Exact-head CI and large-font screenshots required.
+
+Phase 30 follow-up: added two Robolectric catalogue inflation assertions for resource labels, original outer click target and multiline text. These tests have not been executed locally; exact-head CI remains required.
