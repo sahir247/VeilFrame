@@ -235,7 +235,13 @@ class MainNavigationController(
 
     internal fun getActiveBackSession(): BackSession? = predictiveBack.activeSession
 
+    internal fun resetRootTabGestures() {
+        (binding.scrollHome as? RootTabScrollView)?.resetTabGesture()
+        (binding.layoutToolsCatalogue.root as? RootTabScrollView)?.resetTabGesture()
+    }
+
     fun onDestroy() {
+        resetRootTabGestures()
         predictiveBack.onDestroy()
         NavigationMotionController.cancelActiveTransition()
     }
@@ -344,6 +350,12 @@ class MainNavigationController(
 
         configureNavigationBar(binding.bottomNavigation)
         configureNavigationBar(binding.navigationRail)
+        for (host in listOf(binding.scrollHome, binding.layoutToolsCatalogue.root)) {
+            (host as? RootTabScrollView)?.bindTabNavigation(
+                current = { currentScreen.takeIf { rootTabSwipeContent() === host } },
+                navigate = ::navigateRootTabBySwipe
+            )
+        }
     }
 
     private fun configureNavigationBar(navBar: NavigationBarView) {

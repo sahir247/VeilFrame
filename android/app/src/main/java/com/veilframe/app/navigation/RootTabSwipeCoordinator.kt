@@ -47,23 +47,21 @@ internal class RootTabSwipeCoordinator(context: Context) {
         rejected = false
     }
 
-    /** Return true only for a sequence we own; cancel the child exactly once before claiming it. */
+    /** Return true only for a sequence owned by the scoped host. ViewGroup cancels its child. */
     fun handle(
         event: MotionEvent,
-        screen: ScreenState,
-        content: View?,
-        chrome: List<View>,
-        cancelChild: () -> Unit,
+        screen: ScreenState?,
+        content: View,
         navigate: (ScreenState) -> Unit
     ): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 reset()
                 if (accessibility?.isTouchExplorationEnabled == true) return false
-                if (content == null || !content.isShown || screen !in setOf(ScreenState.HOME, ScreenState.TOOLS)) return false
+                if (!content.isShown || screen !in setOf(ScreenState.HOME, ScreenState.TOOLS)) return false
                 val x = event.rawX
                 val y = event.rawY
-                if (!contains(content, x, y) || chrome.any { contains(it, x, y) }) return false
+                if (!contains(content, x, y)) return false
                 val window = content.rootView
                 val position = IntArray(2)
                 window.getLocationOnScreen(position)
@@ -89,13 +87,12 @@ internal class RootTabSwipeCoordinator(context: Context) {
                 val start = origin ?: return false
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
-                if (screen != start || content == null || event.pointerCount != 1) rejected = true
+                if (screen != start || event.pointerCount != 1) rejected = true
                 if (!claimed && !rejected && event.actionMasked == MotionEvent.ACTION_MOVE) {
                     if (abs(dy) >= slop && abs(dy) >= abs(dx)) {
                         rejected = true
                     } else if (targetFor(start, dx, dy, slop * 2f) != null) {
                         claimed = true
-                        cancelChild()
                     }
                 }
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
