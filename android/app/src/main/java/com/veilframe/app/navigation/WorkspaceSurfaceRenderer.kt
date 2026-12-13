@@ -48,7 +48,7 @@ object WorkspaceSurfaceRenderer {
         maxRevealFraction: Float = MAX_PREVIEW_REVEAL,
         interpolator: TimeInterpolator = createDeceleratedInterpolator()
     ): Float {
-        if (viewportWidth <= 0f) return 0f
+        if (!viewportWidth.isFinite() || viewportWidth <= 0f || !rawProgress.isFinite()) return 0f
         val clamped = rawProgress.coerceIn(0f, 1f)
         val eased = interpolator.getInterpolation(clamped).coerceIn(0f, 1f)
         return (viewportWidth * maxRevealFraction * eased).coerceIn(0f, viewportWidth)
@@ -100,7 +100,7 @@ object WorkspaceSurfaceRenderer {
             out.setEmpty()
             return out
         }
-        val clamped = displacementPx.coerceIn(0f, viewportWidth.toFloat())
+        val clamped = if (displacementPx.isFinite()) displacementPx.coerceIn(0f, viewportWidth.toFloat()) else 0f
         val widthPx = ceil(clamped.toDouble()).toInt().coerceIn(0, viewportWidth)
         when (edge) {
             BackEdge.LEFT -> out.set(0, 0, widthPx, viewportHeight)
@@ -139,8 +139,8 @@ object WorkspaceSurfaceRenderer {
             var current: View? = targetView
             var reachedContainer = false
             while (current != null && current !== containerView) {
-                offsetX += current.left
                 val parent = current.parent as? View
+                offsetX += current.left - (parent?.scrollX ?: 0)
                 if (parent === containerView) {
                     reachedContainer = true
                     break
@@ -305,9 +305,9 @@ object WorkspaceSurfaceRenderer {
         distancePx: Float,
         containerView: View? = session.outgoingSurface.parent as? View
     ) {
-        val viewportW = session.viewportWidth.coerceAtLeast(1f)
-        val viewportH = session.viewportHeight.coerceAtLeast(1f)
-        val clamped = distancePx.coerceIn(0f, viewportW)
+        val viewportW = session.viewportWidth.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
+        val viewportH = session.viewportHeight.takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
+        val clamped = if (distancePx.isFinite()) distancePx.coerceIn(0f, viewportW) else 0f
         session.displacement = clamped
 
         val translation = session.edge.direction * clamped

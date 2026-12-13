@@ -45,7 +45,8 @@ internal class RootTabInsetsBinder(private val binding: ActivityMainBinding) {
         if (binding.appBarLayout.visibility == View.VISIBLE && binding.appBarLayout.height > 0) {
             appBarHeight = binding.appBarLayout.height
         }
-        val useRail = binding.root.resources.configuration.screenWidthDp >= 600
+        val useRail = AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator.width, left, right, density,
+            binding.root.resources.configuration.screenWidthDp)
         val rtl = binding.root.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val startInset = if (rtl) right else left
         val fallback = (80f * density).toInt()

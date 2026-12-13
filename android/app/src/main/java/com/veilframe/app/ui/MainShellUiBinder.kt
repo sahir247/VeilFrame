@@ -71,10 +71,13 @@ object MainShellUiBinder {
             val navBarRight = safeBars.right
 
             binding.appBarLayout.setPadding(navBarLeft, statusBarTop, navBarRight, 0)
-            binding.containerSettings.setPadding(navBarLeft, statusBarTop, navBarRight, navBarBottom)
+            binding.containerSettings.setPadding(navBarLeft, statusBarTop, navBarRight, maxOf(navBarBottom, imeBottom))
             (binding.cardCleanerActionDock.layoutParams as? ViewGroup.MarginLayoutParams)?.let { layoutParams ->
-                layoutParams.bottomMargin = navBarBottom + (16 * resources.displayMetrics.density).toInt()
-                binding.cardCleanerActionDock.layoutParams = layoutParams
+                val desired = maxOf(navBarBottom, imeBottom) + (16 * resources.displayMetrics.density).toInt()
+                if (layoutParams.bottomMargin != desired) {
+                    layoutParams.bottomMargin = desired
+                    binding.cardCleanerActionDock.layoutParams = layoutParams
+                }
             }
             // Material navigation views consume their own padding insets. Do not
             // overwrite their original padding or apply the same insets again.
@@ -103,7 +106,7 @@ object MainShellUiBinder {
                     imeBottom = imeBottom,
                     navBarLeft = navBarLeft,
                     navBarRight = navBarRight,
-                    contract = WorkspaceInsets.DEFAULT
+                    contract = WorkspaceInsets.DEFAULT.copy(padLeft = true, padRight = true)
                 )
             }
 

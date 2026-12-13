@@ -12,6 +12,7 @@ import com.veilframe.app.MainActivity
 import com.veilframe.app.R
 import com.veilframe.app.databinding.*
 import com.veilframe.app.ui.motion.NavigationMotionController
+import com.veilframe.app.ui.insets.AdaptiveNavigationPolicy
 import com.veilframe.app.workspace.SecondaryWorkspace
 import com.veilframe.app.workspace.WorkspaceHost
 
@@ -350,6 +351,7 @@ class MainNavigationController(
 
         configureNavigationBar(binding.bottomNavigation)
         configureNavigationBar(binding.navigationRail)
+        binding.rootCoordinator.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshAdaptiveChrome() }
         for (host in listOf(binding.scrollHome, binding.layoutToolsCatalogue.root)) {
             (host as? RootTabScrollView)?.bindTabNavigation(
                 current = { currentScreen.takeIf { rootTabSwipeContent() === host } },
@@ -577,24 +579,24 @@ class MainNavigationController(
     }
 
     private fun activeNavBar(): NavigationBarView =
-        if (activity.resources.configuration.screenWidthDp >= 600) {
+        if (AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)) {
             binding.navigationRail
         } else {
             binding.bottomNavigation
         }
 
-    private fun setAdaptiveNavigationVisibility(visible: Boolean) {
-        val isExpanded = activity.resources.configuration.screenWidthDp >= 600
-        if (!visible) {
-            binding.bottomNavigation.visibility = View.GONE
-            binding.navigationRail.visibility = View.GONE
-        } else if (isExpanded) {
-            binding.navigationRail.visibility = View.VISIBLE
-            binding.bottomNavigation.visibility = View.GONE
-        } else {
-            binding.navigationRail.visibility = View.GONE
-            binding.bottomNavigation.visibility = View.VISIBLE
+    private fun refreshAdaptiveChrome() {
+        if (!BackActionResolver.isRootDestination(currentScreen) || (!binding.bottomNavigation.isVisible && !binding.navigationRail.isVisible)) return
+        if (binding.navigationRail.isVisible != AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)) {
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
+            setAdaptiveNavigationVisibility(BackActionResolver.isRootDestination(currentScreen))
         }
+    }
+
+    private fun setAdaptiveNavigationVisibility(visible: Boolean) {
+        val rail = visible && AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)
+        binding.navigationRail.isVisible = rail
+        binding.bottomNavigation.isVisible = visible && !rail
     }
 
     private fun syncBottomNavSelection(itemId: Int) {

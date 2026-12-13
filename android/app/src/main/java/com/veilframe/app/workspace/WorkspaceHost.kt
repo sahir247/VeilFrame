@@ -619,7 +619,7 @@ class WorkspaceHost(
             imeBottom = cachedInsets.imeBottom,
             navBarLeft = cachedInsets.navBarLeft,
             navBarRight = cachedInsets.navBarRight,
-            contract = WorkspaceInsets.SCROLLED_APPBAR
+            contract = WorkspaceInsets.SCROLLED_APPBAR.copy(padLeft = true, padRight = true)
         )
     }
 
@@ -632,7 +632,7 @@ class WorkspaceHost(
             imeBottom = cachedInsets.imeBottom,
             navBarLeft = cachedInsets.navBarLeft,
             navBarRight = cachedInsets.navBarRight,
-            contract = WorkspaceInsets.DEFAULT
+            contract = WorkspaceInsets.DEFAULT.copy(padLeft = true, padRight = true)
         )
     }
 

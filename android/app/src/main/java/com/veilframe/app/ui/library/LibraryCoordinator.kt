@@ -20,6 +20,7 @@ import com.veilframe.app.databinding.LayoutLibraryBinding
 import com.veilframe.app.databinding.LayoutLibraryHeaderBinding
 import com.veilframe.app.document.DocumentSession
 import com.veilframe.app.storage.SafStorageManager
+import com.veilframe.app.ui.dialogs.showWithTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,6 +202,6 @@ class LibraryCoordinator(
                         else R.string.library_delete_export_failed, Toast.LENGTH_LONG).show()
                     refresh()
                 }
-            }.show()
+            }.showWithTypography()
     }
 }
