@@ -13,7 +13,6 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextShaper
-import androidx.annotation.RequiresApi
 import com.tom_roush.pdfbox.cos.COSDictionary
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -40,7 +39,6 @@ import kotlin.math.floor
 /** Full embedded static TrueType face; native shaping with no system-font
  * substitution. Only shaped line strips are rasterized (288 dpi); logical
  * source Unicode remains in the same appearance as invisible text. */
-@RequiresApi(31)
 internal object PdfContextualFreeText {
     private const val SCALE=4f
     private const val MAX_FONT_BYTES=16*1024*1024

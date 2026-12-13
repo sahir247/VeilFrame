@@ -681,9 +681,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
+        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     fun launchQrCameraPermission() {

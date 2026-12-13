@@ -18,6 +18,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.floor
 import kotlin.math.ceil
+import androidx.core.graphics.scale
 
 /**
  * Timed bounding-box entry for FFmpeg-backed video PII redaction.
@@ -129,19 +130,17 @@ object VideoPiiRedactionEngine {
             // sampled 4K/8K frame was decoded at full resolution and *then*
             // downscaled, causing repeated large native/Java bitmap allocations.
             // Preserve the source coordinate system for FFmpeg redaction.
-            val scaledBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                val (sampleWidth, sampleHeight) = VideoThumbnailPolicy.fitWithin(
-                    frameW, frameH, MAX_ANALYSIS_EDGE_PX
+            val (sampleWidth, sampleHeight) = VideoThumbnailPolicy.fitWithin(
+                frameW, frameH, MAX_ANALYSIS_EDGE_PX
+            )
+            val scaledBmp = try {
+                retriever.getScaledFrameAtTime(
+                    timestampMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST,
+                    sampleWidth, sampleHeight
                 )
-                try {
-                    retriever.getScaledFrameAtTime(
-                        timestampMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST,
-                        sampleWidth, sampleHeight
-                    )
-                } catch (_: RuntimeException) {
-                    null
-                }
-            } else null
+            } catch (_: RuntimeException) {
+                null
+            }
             val scaledCompatible = scaledBmp != null &&
                 maxOf(scaledBmp.width, scaledBmp.height) <= MAX_ANALYSIS_EDGE_PX &&
                 VideoThumbnailPolicy.matchesSourceAspect(
@@ -845,7 +844,7 @@ object VideoPiiRedactionEngine {
         val scale = maxEdge.toFloat() / longest.toFloat()
         val dstW = (w * scale).roundToInt().coerceAtLeast(2)
         val dstH = (h * scale).roundToInt().coerceAtLeast(2)
-        return Bitmap.createScaledBitmap(src, dstW, dstH, true)
+        return src.scale(dstW, dstH)
     }
 
     private fun expandRect(rect: RectF, marginRatio: Float, maxW: Float, maxH: Float): RectF {

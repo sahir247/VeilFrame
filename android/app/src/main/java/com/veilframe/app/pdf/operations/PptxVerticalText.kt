@@ -11,6 +11,7 @@ import androidx.text.vertical.TextOrientation
 import androidx.text.vertical.TextOrientationSpan
 import androidx.text.vertical.VerticalTextLayout
 import kotlin.math.ceil
+import androidx.core.graphics.createBitmap
 
 /** Real mixed-orientation vertical shaping. The AndroidX engine draws right-to-left
  * columns; lay out single columns for both directions to preserve Mongolian order
@@ -110,7 +111,7 @@ internal object PptxVerticalText {
         if(bw !in 1..8192 || bh !in 1..8192 || bw.toLong()*bh>4_000_000L)
             throw OfficeTextEncodingException("Vertical text verification exceeds pixel budget")
         budget.charge(bw.toLong()*bh)
-        val bitmap=Bitmap.createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
+        val bitmap=createBitmap(bw,bh,Bitmap.Config.ARGB_8888)
         try {
             column.draw(Canvas(bitmap),(pad+w).toFloat(),pad.toFloat())
             val row=IntArray(bw)
@@ -148,7 +149,7 @@ internal object PptxVerticalText {
             val str=section.subSequence(start,end).toString()
             val uprightOnly=str.codePoints().allMatch { cp ->
                 Character.isWhitespace(cp) ||
-                    (android.os.Build.VERSION.SDK_INT>=29 && UCharacter.getIntPropertyValue(cp,4120)==1)
+                    UCharacter.getIntPropertyValue(cp, 4120) == 1
             }
             if(!uprightOnly) return null
             val clusters=mutableListOf<IntRange>()

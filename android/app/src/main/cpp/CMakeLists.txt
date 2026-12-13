@@ -51,9 +51,14 @@ target_link_libraries(veilframe_ncnn PRIVATE
 include(ExternalProject)
 set(VF_JPEG_SOURCE "${CMAKE_CURRENT_BINARY_DIR}/jpeg-upstream")
 set(VF_JPEG_BUILD "${CMAKE_CURRENT_BINARY_DIR}/jpeg-build")
+set(VF_JPEG_GIT_CONFIG "")
+if(CMAKE_HOST_WIN32)
+    set(VF_JPEG_GIT_CONFIG GIT_CONFIG "http.sslBackend=openssl")
+endif()
 ExternalProject_Add(vf_jpeg_dependency
     GIT_REPOSITORY https://github.com/libjpeg-turbo/libjpeg-turbo.git
     GIT_TAG 7b4993786d856cbccabfc0ed2f923ba000e326cc
+    ${VF_JPEG_GIT_CONFIG}
     UPDATE_DISCONNECTED TRUE
     SOURCE_DIR "${VF_JPEG_SOURCE}"
     BINARY_DIR "${VF_JPEG_BUILD}"

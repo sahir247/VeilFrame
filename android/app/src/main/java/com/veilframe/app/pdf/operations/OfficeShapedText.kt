@@ -21,6 +21,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.state.RenderingMode
 import com.tom_roush.pdfbox.util.Matrix
 import kotlin.math.ceil
 import kotlin.math.abs
+import androidx.core.graphics.createBitmap
 
 /** Complex-script visual fallback: Android shapes full attributed paragraphs.
  * Rasterize only shaped line strips, not whole pages. Separately append and
@@ -92,7 +93,7 @@ internal class OfficeShapedText(context: Context, private val pdf: PDDocument) :
         val builder = StaticLayout.Builder.obtain(text,0,text.length,paint,(width*scale).toInt())
             .setAlignment(align).setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_LTR)
             .setIncludePad(true).applyDeterministicWrapping()
-        if (android.os.Build.VERSION.SDK_INT>=28) builder.setUseLineSpacingFromFallbacks(true)
+            .setUseLineSpacingFromFallbacks(true)
         val layout = builder.build()
         if (layout.lineCount !in 1..4096 || layout.height<=0)
             throw OfficeTextEncodingException("Shaped text exceeds layout budget")
@@ -117,7 +118,7 @@ internal class OfficeShapedText(context: Context, private val pdf: PDDocument) :
         if (height<=0 || count !in 1L..2_000_000L || pixels+count>80_000_000L)
             throw OfficeTextEncodingException("Shaped image budget exceeded")
         pixels += count
-        val bitmap = Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width,height,Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
             canvas.translate(0f,-y.toFloat())
@@ -209,17 +210,7 @@ internal fun createStyledTypeface(familyName: String?, bold: Boolean, italic: Bo
 
 internal fun StaticLayout.Builder.applyDeterministicWrapping(justify: Boolean = false): StaticLayout.Builder {
     setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-        setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE)
-        if (justify) setJustificationMode(android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD)
-    } else {
-        applyLegacyWrappingConstants(justify)
-    }
+    setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE)
+    if (justify) setJustificationMode(android.graphics.text.LineBreaker.JUSTIFICATION_MODE_INTER_WORD)
     return this
-}
-
-@android.annotation.SuppressLint("WrongConstant")
-private fun StaticLayout.Builder.applyLegacyWrappingConstants(justify: Boolean) {
-    setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-    if (justify) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
 }

@@ -44,7 +44,7 @@ object DocumentExportEngine {
     ) {
         JPEG("JPEG", "jpg", "image/jpeg", Bitmap.CompressFormat.JPEG),
         PNG("PNG", "png", "image/png", Bitmap.CompressFormat.PNG),
-        WEBP("WEBP", "webp", "image/webp", if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP)
+        WEBP("WEBP", "webp", "image/webp", Bitmap.CompressFormat.WEBP_LOSSY)
     }
 
     enum class PaperSize(val displayName: String, val widthPt: Int, val heightPt: Int) {

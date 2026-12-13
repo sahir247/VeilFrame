@@ -208,7 +208,6 @@ internal object PdfPlainFreeTextAppearance {
                 requiresContextual(line.runs.joinToString("") { it.text })
         }
         val shaped=if(contextualIndices.isNotEmpty()) {
-            if(android.os.Build.VERSION.SDK_INT<31) fail("Contextual embedded FreeText requires Android 12 or newer")
             PdfContextualFreeText.prepare(contextualIndices.map { logicalLines[it] },default,
                 maxTextWidth,maxTextHeight,contextualIndices)
         } else emptyList()
@@ -264,7 +263,7 @@ internal object PdfPlainFreeTextAppearance {
         val measuredByParagraph=plan.measured.indices.groupBy { plan.measured[it].paragraphIndex }
         for(paragraphIndex in plan.logicalLines.indices) {
             val shapedLines=plan.shapedByParagraph[paragraphIndex].orEmpty()
-            if(shapedLines.isNotEmpty() && android.os.Build.VERSION.SDK_INT>=31) {
+            if (shapedLines.isNotEmpty()) {
                 top=paintShapedParagraph(document,cs,shapedLines,boxX,boxW,padding,top)
             }
             for(i in measuredByParagraph[paragraphIndex].orEmpty()) {
@@ -440,7 +439,6 @@ internal object PdfPlainFreeTextAppearance {
         annotation.appearance=PDAppearanceDictionary().apply { setNormalAppearance(appearance) }
     }
 
-    @androidx.annotation.RequiresApi(31)
     private fun paintShapedParagraph(
         document: PDDocument,
         cs: PDAppearanceContentStream,

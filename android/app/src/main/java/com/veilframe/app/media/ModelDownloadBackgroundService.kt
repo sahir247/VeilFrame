@@ -397,11 +397,7 @@ class ModelDownloadBackgroundService : Service() {
     private fun startAsForeground(label: String, percent: Int, isIndeterminate: Boolean) {
         val notification = buildProgressNotification(label, percent, isIndeterminate)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {

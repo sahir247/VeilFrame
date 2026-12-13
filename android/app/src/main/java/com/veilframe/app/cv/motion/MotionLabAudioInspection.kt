@@ -83,11 +83,11 @@ internal object MotionLabAudioInspection {
                         -MotionLabAudioTimeline.SYNC_TOLERANCE_US..(durationUs+MotionLabAudioTimeline.SYNC_TOLERANCE_US)) {
                         check(witnesses.size<MotionLabAudioTimeline.MAX_PACKET_WITNESSES) { "AAC witness budget exceeded" }
                         val buffer=requireNotNull(packetBuffer)
-                        val expected=if(android.os.Build.VERSION.SDK_INT>=28) extractor.sampleSize else null
-                        check(expected==null || expected in 1L..buffer.capacity().toLong()) { "AAC packet exceeds verification budget" }
+                        val expected = extractor.sampleSize
+                        check(expected in 1L..buffer.capacity().toLong()) { "AAC packet exceeds verification budget" }
                         buffer.clear()
                         val size=extractor.readSampleData(buffer,0)
-                        check(size in 1..buffer.capacity() && (expected==null || size.toLong()==expected)) {
+                        check(size in 1..buffer.capacity() && size.toLong() == expected) {
                             "Unreadable or truncated AAC packet"
                         }
                         buffer.position(0);buffer.limit(size)

@@ -263,11 +263,9 @@ class MotionLabRawFramePipeDeviceTest {
 
     /** Exercise the actual provider, not just a fake stream sink. Only
      * uniquely named synthetic files created by this test are removed. */
-    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test fun galleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() =
         runBlocking<Unit> { assertGalleryPublication(image = false) }
 
-    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test fun imageGalleryPublicationVerifiesBytesAndRollsBackPendingOrJustPublishedRows() =
         runBlocking<Unit> { assertGalleryPublication(image = true) }
 

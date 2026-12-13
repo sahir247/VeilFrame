@@ -258,10 +258,8 @@ object ThemeSettingsManager {
             isAppearanceLightStatusBars = lightSurface
             isAppearanceLightNavigationBars = lightSurface
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            activity.window.isNavigationBarContrastEnforced = false
-            activity.window.isStatusBarContrastEnforced = false
-        }
+        activity.window.isNavigationBarContrastEnforced = false
+        activity.window.isStatusBarContrastEnforced = false
     }
 
     internal fun isDarkUi(context: Context): Boolean =

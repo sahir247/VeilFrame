@@ -359,11 +359,7 @@ object ImageMetadataSanitizer {
     private fun resolveCompressFormat(extension: String): Bitmap.CompressFormat {
         return when (extension.lowercase(Locale.US)) {
             "png" -> Bitmap.CompressFormat.PNG
-            "webp" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                Bitmap.CompressFormat.WEBP_LOSSY
-            } else {
-                Bitmap.CompressFormat.WEBP
-            }
+            "webp" -> Bitmap.CompressFormat.WEBP_LOSSY
             else -> Bitmap.CompressFormat.JPEG
         }
     }

@@ -77,28 +77,22 @@ internal object MotionGalleryPublisher {
 
     private fun publishMedia(resolver: ContentResolver,file: File,mime: String,image: Boolean,checkpoint: ()->Unit): Uri {
         check(file.isFile) { "Media output unavailable" }
-        val modern=Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q
         val collection=if(image) {
-            if(modern) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         } else {
-            if(modern) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
         val values=ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME,file.name)
             put(MediaStore.MediaColumns.MIME_TYPE,mime)
-            if(modern) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH,(if(image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES)+"/VeilFrame")
-                put(MediaStore.MediaColumns.IS_PENDING,1)
-            }
+            put(MediaStore.MediaColumns.RELATIVE_PATH,(if(image) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES)+"/VeilFrame")
+            put(MediaStore.MediaColumns.IS_PENDING,1)
         }
         return publish(file.length(),{ file.inputStream() },object: Sink<Uri> {
             override fun insert()=resolver.insert(collection,values)
             override fun open(target: Uri)=resolver.openOutputStream(target,"w")
             override fun reopen(target: Uri)=resolver.openInputStream(target)
             override fun commit(target: Uri): Boolean {
-                if(!modern) return true
                 val ready=ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING,0) }
                 return resolver.update(target,ready,null,null)==1
             }

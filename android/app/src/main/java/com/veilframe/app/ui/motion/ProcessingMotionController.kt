@@ -116,11 +116,7 @@ object ProcessingMotionController {
         targetView: View,
         onSettled: (() -> Unit)? = null
     ) {
-        val haptic = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.CONFIRM
-        } else {
-            HapticFeedbackConstants.KEYBOARD_TAP
-        }
+        val haptic = HapticFeedbackConstants.CONFIRM
         ExpressiveMotion.performConfirmationHaptic(targetView, haptic)
 
         targetView.animate().cancel()

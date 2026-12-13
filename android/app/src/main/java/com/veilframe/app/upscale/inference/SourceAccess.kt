@@ -96,12 +96,7 @@ class UriRegionSource(
         val stream = context.contentResolver.openInputStream(uri)
             ?: throw TileIOException("content resolver returned no stream for $uri")
         val decoder = try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                BitmapRegionDecoder.newInstance(stream)
-            } else {
-                @Suppress("DEPRECATION")
-                BitmapRegionDecoder.newInstance(stream, false)
-            }
+            BitmapRegionDecoder.newInstance(stream)
         } catch (t: Throwable) {
             runCatching { stream.close() }
             throw TileIOException("BitmapRegionDecoder failed to open $uri: ${t.message}", t)

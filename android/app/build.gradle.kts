@@ -39,7 +39,7 @@ android {
 
     defaultConfig {
         applicationId = "com.veilframe.app"
-        minSdk = 26
+        minSdk = 33
         targetSdk = 36
         versionCode = 231
         versionName = "2.3.1"

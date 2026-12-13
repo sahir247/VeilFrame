@@ -137,12 +137,7 @@ class AppUpdateDownloadService : Service() {
          */
         fun verifyApkSignatureAndIdentity(context: Context, archiveFile: File): String? {
             val pm = context.packageManager
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES
-            } else {
-                @Suppress("DEPRECATION")
-                PackageManager.GET_SIGNATURES
-            }
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES
 
             val archiveInfo = pm.getPackageArchiveInfo(archiveFile.absolutePath, flags)
                 ?: return "The downloaded file could not be parsed as a valid Android package archive."
@@ -154,24 +149,15 @@ class AppUpdateDownloadService : Service() {
             val digest = MessageDigest.getInstance("SHA-256")
             val installedCerts = mutableSetOf<String>()
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                    val signingInfo = appInfo.signingInfo
-                    if (signingInfo != null) {
-                        val sigs = if (signingInfo.hasMultipleSigners()) {
-                            signingInfo.apkContentsSigners
-                        } else {
-                            signingInfo.signingCertificateHistory
-                        }
-                        sigs?.forEach { sig ->
-                            installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                        }
+                val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                val signingInfo = appInfo.signingInfo
+                if (signingInfo != null) {
+                    val sigs = if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val appInfo = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
-                    @Suppress("DEPRECATION")
-                    appInfo.signatures?.forEach { sig ->
+                    sigs?.forEach { sig ->
                         installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                     }
                 }
@@ -181,21 +167,14 @@ class AppUpdateDownloadService : Service() {
 
             val archiveCerts = mutableSetOf<String>()
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val signingInfo = archiveInfo.signingInfo
-                    if (signingInfo != null) {
-                        val sigs = if (signingInfo.hasMultipleSigners()) {
-                            signingInfo.apkContentsSigners
-                        } else {
-                            signingInfo.signingCertificateHistory
-                        }
-                        sigs?.forEach { sig ->
-                            archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                        }
+                val signingInfo = archiveInfo.signingInfo
+                if (signingInfo != null) {
+                    val sigs = if (signingInfo.hasMultipleSigners()) {
+                        signingInfo.apkContentsSigners
+                    } else {
+                        signingInfo.signingCertificateHistory
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    archiveInfo.signatures?.forEach { sig ->
+                    sigs?.forEach { sig ->
                         archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                     }
                 }
@@ -491,11 +470,7 @@ class AppUpdateDownloadService : Service() {
     private fun startAsForeground(label: String, percent: Int, isIndeterminate: Boolean, isRepair: Boolean) {
         val notification = buildProgressNotification(label, percent, isIndeterminate, isRepair)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {

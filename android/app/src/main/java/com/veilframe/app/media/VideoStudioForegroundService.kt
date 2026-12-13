@@ -80,7 +80,8 @@ class VideoStudioForegroundService : Service() {
         fun stop(context: Context) {
             try {
                 context.stopService(Intent(context, VideoStudioForegroundService::class.java))
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -96,22 +97,26 @@ class VideoStudioForegroundService : Service() {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video Studio export"
                 startAsForeground(label, -1)
             }
+
             ACTION_PROGRESS -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video Studio export"
                 val pct = intent.getIntExtra(EXTRA_PERCENT, -1)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.notify(NOTIFICATION_ID, buildProgressNotification(label, pct))
             }
+
             ACTION_CANCEL -> {
                 cancelHook?.invoke()
                 stopSelfSafely(removeNotification = true)
             }
+
             ACTION_COMPLETE -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Video ready"
                 val resultPath = intent.getStringExtra(EXTRA_RESULT_PATH)
                 showCompletionNotification(label, resultPath)
                 stopSelfSafely(removeNotification = false)
             }
+
             else -> stopSelfSafely()
         }
         return START_NOT_STICKY
@@ -129,16 +134,15 @@ class VideoStudioForegroundService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 35) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             }
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -217,7 +221,8 @@ class VideoStudioForegroundService : Service() {
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         stopSelf()
     }
 }

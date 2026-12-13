@@ -36,6 +36,7 @@ import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Handles exporting QR codes as PNG, JPEG (with lossy compression warning),
@@ -165,66 +166,38 @@ object QrExporter {
 
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-
-                val compressed = context.contentResolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(format, quality, out)
-                } ?: false
-
-                if (!compressed) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        if (format == Bitmap.CompressFormat.PNG)
-                            QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
-                        else
-                            QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
-                    )
-                }
-
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                publishPending(context, uri, cv)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                val compressed = FileOutputStream(file).use { out -> bitmap.compress(format, quality, out) }
-                if (!compressed) {
-                    file.delete()
-                    return@withContext QrOutputResult.Failure(
-                        if (format == Bitmap.CompressFormat.PNG)
-                            QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
-                        else
-                            QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
-                    )
-                }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mime), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+
+            val compressed = context.contentResolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(format, quality, out)
+            } ?: false
+
+            if (!compressed) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    if (format == Bitmap.CompressFormat.PNG)
+                        QrError.Output.PngEncodingFailed("Bitmap compression returned false for PNG")
+                    else
+                        QrError.Output.JpegEncodingFailed("Bitmap compression returned false for JPEG")
+                )
+            }
+
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
@@ -291,52 +264,33 @@ object QrExporter {
         val name = timestampName("svg")
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, "image/svg+xml")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    out.write(svgData.toByteArray(Charsets.UTF_8))
-                }
-                cv.clear()
-                cv.put(MediaStore.Downloads.IS_PENDING, 0)
-                publishPending(context, uri, cv)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                FileOutputStream(file).use { out -> out.write(svgData.toByteArray(Charsets.UTF_8)) }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("image/svg+xml"), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, "image/svg+xml")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
+                put(MediaStore.Downloads.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                out.write(svgData.toByteArray(Charsets.UTF_8))
+            }
+            cv.clear()
+            cv.put(MediaStore.Downloads.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
@@ -555,52 +509,33 @@ object QrExporter {
         val name = timestampName(ext)
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    out.write(bytes)
-                }
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                publishPending(context, uri, cv)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                FileOutputStream(file).use { out -> out.write(bytes) }
-                android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf(mime), null)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, mime)
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                out.write(bytes)
+            }
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
@@ -760,51 +695,33 @@ object QrExporter {
 
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Video.Media.MIME_TYPE, mime)
-                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame")
-                    put(MediaStore.Video.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    videoFile.inputStream().use { input -> input.copyTo(out) }
-                }
-                cv.clear()
-                cv.put(MediaStore.Video.Media.IS_PENDING, 0)
-                publishPending(context, uri, cv)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                videoFile.copyTo(file, overwrite = true)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                put(MediaStore.Video.Media.MIME_TYPE, mime)
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/VeilFrame")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                videoFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            cv.clear()
+            cv.put(MediaStore.Video.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}
@@ -856,7 +773,7 @@ object QrExporter {
                 setScale(scale, scale)
                 postTranslate(-(page.width - side) * 0.5f * scale, -(page.height - side) * 0.5f * scale)
             }
-            rasterBmp = Bitmap.createBitmap(renderSize, renderSize, Bitmap.Config.ARGB_8888)
+            rasterBmp = createBitmap(renderSize, renderSize, Bitmap.Config.ARGB_8888)
             Canvas(rasterBmp).drawColor(Color.WHITE)
             page.render(rasterBmp, null, transform, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             val report = com.veilframe.app.qr.validation.ScanabilityValidator.validateStrict(rasterBmp, design, matrix, content)
@@ -933,53 +850,34 @@ object QrExporter {
 
                 var createdUri: Uri? = null
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        val cv = ContentValues().apply {
-                            put(MediaStore.Downloads.DISPLAY_NAME, name)
-                            put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
-                            put(MediaStore.Downloads.IS_PENDING, 1)
-                        }
-                        val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
-                            ?: return@withContext QrOutputResult.Failure(
-                                QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                            )
-                        createdUri = uri
-                        val stream = context.contentResolver.openOutputStream(uri)
-                        if (stream == null) {
-                            context.contentResolver.delete(uri, null, null)
-                            createdUri = null
-                            return@withContext QrOutputResult.Failure(
-                                QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                            )
-                        }
-                        stream.use { out ->
-                            FileInputStream(tempPdf).use { fis ->
-                                fis.copyTo(out)
-                            }
-                        }
-                        cv.clear()
-                        cv.put(MediaStore.Downloads.IS_PENDING, 0)
-                        publishPending(context, uri, cv)
-                        QrOutputResult.Success(uri)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "VeilFrame")
-                        if (!dir.exists() && !dir.mkdirs()) {
-                            return@withContext QrOutputResult.Failure(
-                                QrError.Platform.StorageFailed(dir.absolutePath)
-                            )
-                        }
-                        val file = File(dir, name)
-                        tempPdf.copyTo(file, overwrite = true)
-                        android.media.MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("application/pdf"), null)
-                        val uri = try {
-                            androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                        } catch (_: Exception) {
-                            Uri.fromFile(file)
-                        }
-                        QrOutputResult.Success(uri)
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, name)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/VeilFrame")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
                     }
+                    val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv)
+                        ?: return@withContext QrOutputResult.Failure(
+                            QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                        )
+                    createdUri = uri
+                    val stream = context.contentResolver.openOutputStream(uri)
+                    if (stream == null) {
+                        context.contentResolver.delete(uri, null, null)
+                        createdUri = null
+                        return@withContext QrOutputResult.Failure(
+                            QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                        )
+                    }
+                    stream.use { out ->
+                        FileInputStream(tempPdf).use { fis ->
+                            fis.copyTo(out)
+                        }
+                    }
+                    cv.clear()
+                    cv.put(MediaStore.Downloads.IS_PENDING, 0)
+                    publishPending(context, uri, cv)
+                    QrOutputResult.Success(uri)
                 } catch (t: Throwable) {
                     createdUri?.let { uri ->
                         try {
@@ -1028,51 +926,33 @@ object QrExporter {
         val name = timestampName("png")
         var pendingUri: Uri? = null
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val cv = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
-                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
-                    ?: return@withContext QrOutputResult.Failure(
-                        QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
-                    )
-                pendingUri = uri
-                val stream = context.contentResolver.openOutputStream(uri)
-                if (stream == null) {
-                    context.contentResolver.delete(uri, null, null)
-                    pendingUri = null
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
-                    )
-                }
-                stream.use { out ->
-                    apngFile.inputStream().use { input -> input.copyTo(out) }
-                }
-                cv.clear()
-                cv.put(MediaStore.Images.Media.IS_PENDING, 0)
-                publishPending(context, uri, cv)
-                pendingUri = null
-                QrOutputResult.Success(uri)
-            } else {
-                @Suppress("DEPRECATION")
-                val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                if (!dir.exists() && !dir.mkdirs()) {
-                    return@withContext QrOutputResult.Failure(
-                        QrError.Platform.StorageFailed(dir.absolutePath)
-                    )
-                }
-                val file = File(dir, name)
-                apngFile.copyTo(file, overwrite = true)
-                val uri = try {
-                    androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-                } catch (_: Exception) {
-                    Uri.fromFile(file)
-                }
-                QrOutputResult.Success(uri)
+            val cv = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
+            val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)
+                ?: return@withContext QrOutputResult.Failure(
+                    QrError.Platform.ExportUriUnavailable("Failed to create MediaStore entry for $name")
+                )
+            pendingUri = uri
+            val stream = context.contentResolver.openOutputStream(uri)
+            if (stream == null) {
+                context.contentResolver.delete(uri, null, null)
+                pendingUri = null
+                return@withContext QrOutputResult.Failure(
+                    QrError.Platform.StorageFailed("Failed to open output stream for MediaStore URI $uri")
+                )
+            }
+            stream.use { out ->
+                apngFile.inputStream().use { input -> input.copyTo(out) }
+            }
+            cv.clear()
+            cv.put(MediaStore.Images.Media.IS_PENDING, 0)
+            publishPending(context, uri, cv)
+            pendingUri = null
+            QrOutputResult.Success(uri)
         } catch (t: Throwable) {
             pendingUri?.let { uri ->
                 try { context.contentResolver.delete(uri, null, null) } catch (_: Throwable) {}

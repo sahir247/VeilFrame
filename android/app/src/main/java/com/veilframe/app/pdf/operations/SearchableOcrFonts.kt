@@ -174,13 +174,11 @@ internal class SearchableOcrFonts(private val context: Context, private val docu
 /** Vendor/native font discovery is optional. A broken enumeration must not
  * prevent an otherwise supported bundled or static system font export. */
 private fun discoverOcrSystemFonts(): List<File> {
-    if(Build.VERSION.SDK_INT>=29) {
-        try {
-            val files=android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { it.file }
-            if(files.isNotEmpty()) return files
-        } catch (_: RuntimeException) {
-            // Some Android implementations cannot enumerate native fonts.
-        }
+    try {
+        val files = android.graphics.fonts.SystemFonts.getAvailableFonts().mapNotNull { it.file }
+        if (files.isNotEmpty()) return files
+    } catch (_: RuntimeException) {
+        // Some Android implementations cannot enumerate native fonts.
     }
     return try { File("/system/fonts").listFiles()?.toList().orEmpty() }
     catch (_: SecurityException) { emptyList() }

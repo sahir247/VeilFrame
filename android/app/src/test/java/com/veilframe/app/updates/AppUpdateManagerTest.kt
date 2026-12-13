@@ -5,6 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -172,56 +173,73 @@ class AppUpdateManagerTest {
     }
 
     @Test
-    fun testVerifyEd25519Bytes_BouncyCastleFallbackVerifiesAndRejectsPreApi33() {
-        val kpg = org.bouncycastle.crypto.generators.Ed25519KeyPairGenerator()
-        kpg.init(org.bouncycastle.crypto.params.Ed25519KeyGenerationParameters(java.security.SecureRandom()))
-        val pair = kpg.generateKeyPair()
-        val priv = pair.private as org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
-        val pub = pair.public as org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
-        val spkiBytes = org.bouncycastle.crypto.util.SubjectPublicKeyInfoFactory.createSubjectPublicKeyInfo(pub).encoded
+    fun testVerifyEd25519Bytes_NativeApi33VerifiesProvisionedKeyAndRejectsOffCurveOrTamper() {
+        assertTrue(
+            "Embedded Ed25519 public key must be provisioned and on Curve25519",
+            AppUpdateManager.isEmbeddedSigningKeyProvisioned()
+        )
+        val embeddedPubBytes = java.util.Base64.getDecoder().decode(AppUpdateManager.EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
+        assertTrue(AppUpdateManager.isValidEd25519PublicKey(embeddedPubBytes))
 
+        // Verify the real signed android/update.json shipped in the repo
+        val updateJsonFile = listOf(
+            java.io.File("update.json"),
+            java.io.File("../update.json"),
+            java.io.File("android/update.json")
+        ).firstOrNull { it.isFile }
+        assertNotNull("android/update.json must exist", updateJsonFile)
+        val repoManifest = JSONObject(updateJsonFile!!.readText(Charsets.UTF_8))
+        assertEquals(
+            AppUpdateManager.ManifestSignatureStatus.Valid,
+            AppUpdateManager.checkManifestSignature(repoManifest)
+        )
+        val tamperedRepoManifest = JSONObject(repoManifest.toString()).apply {
+            put("sha256", "0".repeat(64))
+        }
+        assertEquals(
+            AppUpdateManager.ManifestSignatureStatus.Invalid,
+            AppUpdateManager.checkManifestSignature(tamperedRepoManifest)
+        )
+
+        // Fresh JCA Ed25519 keypair round-trip + tamper + off-curve placeholder rejection
+        val kpg = java.security.KeyPairGenerator.getInstance("Ed25519")
+        val kp = kpg.generateKeyPair()
+        val spkiBytes = kp.public.encoded
         val manifest = JSONObject().apply {
             put("versionCode", 231)
             put("versionName", "2.3.1")
             put("sha256", "a".repeat(64))
         }
         val canonical = AppUpdateManager.canonicalizeJsonForSigning(manifest)
-        val signer = org.bouncycastle.crypto.signers.Ed25519Signer()
-        signer.init(true, priv)
-        signer.update(canonical, 0, canonical.size)
-        val sig = signer.generateSignature()
+        val signer = java.security.Signature.getInstance("Ed25519").apply {
+            initSign(kp.private)
+            update(canonical)
+        }
+        val sig = signer.sign()
 
-        // Must verify cleanly when bypassing platform JCA (emulating Android API 26-32 pre-33 fallback)
-        assertTrue(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, sig, allowPlatformJca = false))
-        assertTrue(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, sig, allowPlatformJca = true))
-
-        // Tampered payload or corrupted signature must fail closed
+        assertTrue(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, sig))
         val tampered = canonical.copyOf().apply { this[2] = (this[2].toInt() xor 0x01).toByte() }
-        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, tampered, sig, allowPlatformJca = false))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, tampered, sig))
         val badSig = sig.copyOf().apply { this[0] = (this[0].toInt() xor 0xFF).toByte() }
-        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, badSig, allowPlatformJca = false))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(spkiBytes, canonical, badSig))
 
-        // End-to-end JSON manifest verification across both platform JCA (API 33+) and BouncyCastle fallback (API 26-32)
         val signedManifest = JSONObject(manifest.toString()).apply {
             put("signature", java.util.Base64.getEncoder().encodeToString(sig))
         }
-        assertTrue(AppUpdateManager.verifyManifestSignatureWithKey(signedManifest, spkiBytes, allowPlatformJca = false))
-        assertTrue(AppUpdateManager.verifyManifestSignatureWithKey(signedManifest, spkiBytes, allowPlatformJca = true))
+        assertTrue(AppUpdateManager.verifyManifestSignatureWithKey(signedManifest, spkiBytes))
 
-        // Invalid/non-curve or mismatched SPKI key must return false cleanly without throwing
-        val embeddedPubBytes = java.util.Base64.getDecoder().decode(AppUpdateManager.EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
-        assertFalse("Off-curve placeholder key must be rejected explicitly", AppUpdateManager.isValidEd25519PublicKey(embeddedPubBytes))
-        assertFalse("Unprovisioned placeholder key must not report provisioned", AppUpdateManager.isEmbeddedSigningKeyProvisioned())
-        assertTrue("Generated Curve25519 SPKI key must pass curve validation", AppUpdateManager.isValidEd25519PublicKey(spkiBytes))
-        assertFalse(AppUpdateManager.verifyEd25519Bytes(embeddedPubBytes, canonical, sig, allowPlatformJca = false))
-        assertFalse(AppUpdateManager.verifyEd25519Bytes(byteArrayOf(1, 2, 3), canonical, sig, allowPlatformJca = false))
+        val legacyOffCurveBytes = java.util.Base64.getDecoder().decode(
+            "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="
+        )
+        assertFalse("Off-curve key must be rejected explicitly", AppUpdateManager.isValidEd25519PublicKey(legacyOffCurveBytes))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(legacyOffCurveBytes, canonical, sig))
+        assertFalse(AppUpdateManager.verifyEd25519Bytes(byteArrayOf(1, 2, 3), canonical, sig))
 
         val secLogs = mutableListOf<String>()
         assertFalse(
             AppUpdateManager.verifyManifestSignatureWithKey(
                 manifestJson = signedManifest,
-                publicKeyX509 = embeddedPubBytes,
-                allowPlatformJca = false,
+                publicKeyX509 = legacyOffCurveBytes,
                 onLog = { secLogs.add(it) }
             )
         )

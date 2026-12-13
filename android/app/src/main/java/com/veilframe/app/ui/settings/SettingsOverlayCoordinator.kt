@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.view.isVisible
 
 /**
  * Coordinates settings slide-over overlay bindings:
@@ -90,7 +91,7 @@ class SettingsOverlayCoordinator(
             panelBinding.tvDynamicColorNotice.visibility = if (dynamicActive) View.VISIBLE else View.GONE
         }
 
-        val isDynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val isDynamicSupported = true
         val dynamicInitial = ThemeSettingsManager.isDynamicColorEnabled(activity) && isDynamicSupported
         panelBinding.switchDynamicColor.isEnabled = isDynamicSupported
         panelBinding.switchDynamicColor.isChecked = dynamicInitial
@@ -238,7 +239,7 @@ class SettingsOverlayCoordinator(
         panelBinding.btnSettingsRepairApp.setOnClickListener { onRepairApp() }
 
         panelBinding.layoutSettingsWhatsNewHeader.setOnClickListener {
-            val isVisible = panelBinding.cardSettingsWhatsNew.visibility == View.VISIBLE
+            val isVisible = panelBinding.cardSettingsWhatsNew.isVisible
             if (isVisible) {
                 panelBinding.cardSettingsWhatsNew.visibility = View.GONE
                 panelBinding.ivSettingsWhatsNewChevron.animate().rotation(0f).setDuration(200).start()

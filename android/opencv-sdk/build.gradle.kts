@@ -95,7 +95,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = 26
+        minSdk = 33
         consumerProguardFiles("consumer-rules.pro")
         ndk {
             abiFilters.clear()

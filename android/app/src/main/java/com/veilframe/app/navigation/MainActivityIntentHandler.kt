@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.documentfile.provider.DocumentFile
 import com.veilframe.app.MainActivity
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Handles incoming launch and share intents (ACTION_SEND, ACTION_VIEW, extra destinations)
@@ -27,7 +28,7 @@ object MainActivityIntentHandler {
                     activity.navigationController.showMotionLabScreen()
                     activity.workspaceHost.getOrInflateMotionLab()
                     activity.syncMotionLabIfActive()
-                    val motionUri = intent.data ?: intent.getStringExtra("extra_video_uri")?.let { Uri.parse(it) }
+                    val motionUri = intent.data ?: intent.getStringExtra("extra_video_uri")?.let { it.toUri() }
                     if (motionUri != null && !activity.isMotionLabProcessing) {
                         activity.setMotionLabSource(motionUri)
                     }
@@ -39,12 +40,7 @@ object MainActivityIntentHandler {
         val action = intent.action
         val type = intent.type ?: ""
         val uri: Uri? = if (action == Intent.ACTION_SEND) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_STREAM)
-            } ?: intent.data
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) ?: intent.data
         } else if (action == Intent.ACTION_VIEW) {
             intent.data
         } else {

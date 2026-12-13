@@ -63,14 +63,7 @@ internal class MotionLabHardwareEncoder private constructor(
                 for (info in infos) {
                     if (!info.isEncoder) continue
                     val name = info.name
-                    val isSoftware = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        info.isSoftwareOnly
-                    } else {
-                        name.startsWith("OMX.google.", ignoreCase = true) ||
-                            name.startsWith("c2.android.", ignoreCase = true) ||
-                            name.contains(".sw.", ignoreCase = true)
-                    }
-                    if (isSoftware) continue
+                    if (info.isSoftwareOnly) continue
                     val types = info.supportedTypes
                     if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }) {
                         val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -116,9 +109,7 @@ internal class MotionLabHardwareEncoder private constructor(
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
                     setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_NTSC)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-                    }
+                    setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
                 }
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 codec.start()

@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import androidx.core.net.toUri
 
 /**
  * Android Foreground Service for heavy media cleaning, batch folder analysis,
@@ -281,22 +282,11 @@ class VeilFrameProcessingService : Service() {
         val inputPath = intent?.getStringExtra(EXTRA_INPUT_PATH) ?: ""
         val outputPath = intent?.getStringExtra(EXTRA_OUTPUT_PATH) ?: ""
 
-        val inputUriExtra: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent?.getParcelableExtra(EXTRA_INPUT_URI, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_INPUT_URI)
-        }
-
-        val outputUriExtra: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            intent?.getParcelableExtra(EXTRA_OUTPUT_URI, Uri::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_OUTPUT_URI)
-        }
+        val inputUriExtra: Uri? = intent?.getParcelableExtra(EXTRA_INPUT_URI, Uri::class.java)
+        val outputUriExtra: Uri? = intent?.getParcelableExtra(EXTRA_OUTPUT_URI, Uri::class.java)
 
         val inputUri = inputUriExtra ?: if (inputPath.startsWith("content://") || inputPath.startsWith("file://")) {
-            Uri.parse(inputPath)
+            inputPath.toUri()
         } else if (inputPath.isNotEmpty()) {
             Uri.fromFile(File(inputPath))
         } else {
@@ -304,7 +294,7 @@ class VeilFrameProcessingService : Service() {
         }
 
         val outputUri = outputUriExtra ?: if (outputPath.startsWith("content://") || outputPath.startsWith("file://")) {
-            Uri.parse(outputPath)
+            outputPath.toUri()
         } else if (outputPath.isNotEmpty()) {
             Uri.fromFile(File(outputPath))
         } else null

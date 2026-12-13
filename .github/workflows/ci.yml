@@ -1398,6 +1398,8 @@ jobs:
 
       - name: Validate complete production artifacts and create checksums
         shell: bash
+        env:
+          UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
         run: |
           set -Eeuo pipefail
           python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
@@ -1405,6 +1407,13 @@ jobs:
             --repo-root . \
             --download-root downloaded_artifacts \
             --output final_release
+          if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ] && [ -f final_release/update.json ]; then
+            PEM_TMP=$(mktemp)
+            printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$PEM_TMP"
+            python3 scripts/sign_update_manifest.py sign --manifest final_release/update.json --private-pem "$PEM_TMP" --out final_release/update.json
+            rm -f "$PEM_TMP"
+            echo "Signed final_release/update.json using repository Ed25519 secret."
+          fi
           ls -lah final_release
 
       - name: Upload Aggregate Workflow Artifact
@@ -1532,6 +1541,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
         run: |
           set -Eeuo pipefail
           VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
@@ -1583,11 +1593,17 @@ jobs:
               print("unchanged")
           else:
               data["sha256"] = digest
+              data.pop("signature", None)
               path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
               print("repaired")
           PY
           )
           if [ "$RESULT" = "repaired" ]; then
+            if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ]; then
+              printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$TMP_DIR/update_signing.pem"
+              python3 scripts/sign_update_manifest.py sign --manifest "$TMP_DIR/update.json" --private-pem "$TMP_DIR/update_signing.pem" --out "$TMP_DIR/update.json"
+              rm -f "$TMP_DIR/update_signing.pem"
+            fi
             gh release upload "$TAG" --clobber "$TMP_DIR/update.json"
             echo "::warning::Corrected old updater checksum to match published production APK."
           fi

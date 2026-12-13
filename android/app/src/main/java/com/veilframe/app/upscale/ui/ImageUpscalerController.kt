@@ -51,6 +51,7 @@ import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.graphics.createBitmap
 
 /**
  * Controller orchestrating the AI Image Upscaler UI, model management,
@@ -1488,41 +1489,29 @@ class ImageUpscalerController(
                 checkpoint()
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val filename = "VeilFrame_Upscaled_${scale}x_${timestamp}_${java.util.UUID.randomUUID()}.png"
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val resolver = activity.contentResolver
-                    val values = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, filename)
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/VeilFrame")
-                        put(MediaStore.Images.Media.IS_PENDING, 1)
-                    }
-                    val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                    val savedUri = resolver.insert(collection, values)
-                        ?: throw java.io.IOException("MediaStore could not create destination")
-                    com.veilframe.app.upscale.inference.PendingPublication.run(
-                        rollback = { resolver.delete(savedUri, null, null) },
-                        write = {
-                            val stream = resolver.openOutputStream(savedUri, "w")
-                                ?: throw java.io.IOException("MediaStore destination unavailable")
-                            stream.use { writeOutput(output, it, checkpoint) }
-                            checkpoint()
-                        },
-                        publish = {
-                            val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
-                            resolver.update(savedUri, ready, null, null) == 1
-                        }
-                    )
-                } else {
-                    val picturesDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "VeilFrame")
-                    check(picturesDir.isDirectory || picturesDir.mkdirs())
-                    val outFile = File(picturesDir, filename)
-                    val staged = File.createTempFile("upscale_", ".part", picturesDir)
-                    try {
-                        FileOutputStream(staged).use { writeOutput(output, it, checkpoint) }
-                        checkpoint()
-                        java.nio.file.Files.move(staged.toPath(), outFile.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
-                    } finally { staged.delete() }
+                val resolver = activity.contentResolver
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/VeilFrame")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
+                val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val savedUri = resolver.insert(collection, values)
+                    ?: throw java.io.IOException("MediaStore could not create destination")
+                com.veilframe.app.upscale.inference.PendingPublication.run(
+                    rollback = { resolver.delete(savedUri, null, null) },
+                    write = {
+                        val stream = resolver.openOutputStream(savedUri, "w")
+                            ?: throw java.io.IOException("MediaStore destination unavailable")
+                        stream.use { writeOutput(output, it, checkpoint) }
+                        checkpoint()
+                    },
+                    publish = {
+                        val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+                        resolver.update(savedUri, ready, null, null) == 1
+                    }
+                )
 
                 withContext(Dispatchers.Main) {
                     if (released || activity.isDestroyed || activity.isFinishing || resultOutput !== output) return@withContext
@@ -1551,7 +1540,7 @@ class ImageUpscalerController(
      * In-memory results keep the full bitmap for saving; the view gets a copy.
      */
     private fun displayBitmapFor(output: com.veilframe.app.upscale.inference.UpscaleOutput): Bitmap {
-        val bmp = output.previewBitmap() ?: return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val bmp = output.previewBitmap() ?: return createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val maxEdge = maxOf(bmp.width, bmp.height)
         if (maxEdge <= 4096) return bmp
         val scale = 4096f / maxEdge

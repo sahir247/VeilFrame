@@ -63,6 +63,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+import androidx.core.graphics.createBitmap
+import androidx.core.view.isVisible
 
 /**
  * Controller managing the on-device AI Background Remover workspace:
@@ -1389,19 +1391,13 @@ class BackgroundRemoverController(
         launchCutoutExport(bmp) {
             val trimmed = com.veilframe.app.cv.segmentation.rembg.MaskPostprocessor.trimTransparent(bmp)
             val resolver = activity.contentResolver
-            val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-            }
+            val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val fileName = "${capturedName}_STICKER_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/Stickers")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
-                }
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/VeilFrame/Stickers")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
             }
             var success = false
             var savedUri: Uri? = null
@@ -1414,11 +1410,9 @@ class BackgroundRemoverController(
                         throw java.io.IOException("Sticker PNG encoding failed")
                     }
                 } ?: throw java.io.IOException("openOutputStream failed")
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    check(resolver.update(target, values, null, null) > 0) { "Could not publish sticker" }
-                }
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                check(resolver.update(target, values, null, null) > 0) { "Could not publish sticker" }
                 success = true
             } catch (e: Exception) {
                 savedUri?.let { runCatching { resolver.delete(it, null, null) } }
@@ -1560,7 +1554,7 @@ class BackgroundRemoverController(
                     else -> null
                 }
                 val finalExportBmp = if (background != null) {
-                    val flat = Bitmap.createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
+                    val flat = createBitmap(bmp.width, bmp.height, Bitmap.Config.ARGB_8888)
                     composite = flat
                     Canvas(flat).apply {
                         drawColor(background)
@@ -1597,9 +1591,7 @@ class BackgroundRemoverController(
                         return@withContext
                     }
                     if (savedToGallery) {
-                        val message = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            "Saved to Gallery (Pictures/VeilFrame)"
-                        } else "Saved to Gallery"
+                        val message = "Saved to Gallery (Pictures/VeilFrame)"
                         Toast.makeText(activity, message, Toast.LENGTH_SHORT).show()
                         currentSaveCutoutState = SaveCutoutState.SAVED
                         updateSaveCutoutButton()
@@ -1667,7 +1659,7 @@ class BackgroundRemoverController(
     override fun hasUnsavedWork(): Boolean = sourceLoadJob?.isActive == true || currentSourceUri != null || resultBitmap != null
     override val isProcessing: Boolean
         get() = processingJob?.isActive == true || originalExportJob?.isActive == true ||
-            binding.cardBgProcessingOverlay.visibility == View.VISIBLE
+            binding.cardBgProcessingOverlay.isVisible
     override val supportsBackgroundExecution: Boolean get() = false
 
     override fun discardAndReleaseAllResources() {

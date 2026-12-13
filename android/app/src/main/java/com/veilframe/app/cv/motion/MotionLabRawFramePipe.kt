@@ -23,6 +23,7 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.coroutines.coroutineContext
+import androidx.core.graphics.createBitmap
 
 /**
  * In-process FFmpeg 8.1 descriptor transport. Unlike named FIFOs, creating both
@@ -236,7 +237,7 @@ internal object MotionLabRawFramePipe {
             check(framesRead < expectedFrames) { "Unexpected additional source frame request" }
             val bytes = frameBuffer()
             readFully(bytes, frameByteCount)
-            val bitmap = Bitmap.createBitmap(geometry.width, geometry.height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(geometry.width, geometry.height, Bitmap.Config.ARGB_8888)
             try {
                 val pixels = pixelBuffer()
                 unpackBgrToArgb(bytes, pixels)
@@ -463,14 +464,10 @@ internal object MotionLabRawFramePipe {
     }
 
     private fun setPipeNonBlocking(pfd: ParcelFileDescriptor) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val fd = pfd.fileDescriptor
-            Os.fcntlInt(
-                fd, OsConstants.F_SETFL,
-                Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK
-            )
-        } else {
-            StreamingJpeg.setNonBlocking(pfd)
-        }
+        val fd = pfd.fileDescriptor
+        Os.fcntlInt(
+            fd, OsConstants.F_SETFL,
+            Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK
+        )
     }
 }
