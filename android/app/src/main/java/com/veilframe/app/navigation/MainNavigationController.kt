@@ -390,7 +390,7 @@ class MainNavigationController(
             when (item.itemId) {
                 R.id.nav_home -> binding.scrollHome.smoothScrollTo(0, 0)
                 R.id.nav_tools -> binding.layoutToolsCatalogue.scrollToolsCatalogue.smoothScrollTo(0, 0)
-                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollTo(0, 0)
+                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollToPosition(0)
             }
         }
     }

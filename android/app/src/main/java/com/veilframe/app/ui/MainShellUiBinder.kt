@@ -190,12 +190,12 @@ object MainShellUiBinder {
 
     fun shareStudioFile(
         context: Context,
-        file: File,
+        file: File?,
         mimeType: String,
         explicitContentUri: Uri? = null
     ) {
         try {
-            val uri = explicitContentUri ?: FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
+            val uri = explicitContentUri ?: FileProvider.getUriForFile(context, "${context.packageName}.provider", requireNotNull(file))
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)

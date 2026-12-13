@@ -398,8 +398,15 @@ class SafStorageManager(private val context: Context) {
             }
         }
 
-        fun getExportMimeType(file: File): String {
-            return when (file.extension.lowercase(Locale.US)) {
+        fun getExportMimeType(file: File): String = getExportMimeTypeForName(file.name)
+
+        fun getExportMimeTypeForName(name: String): String {
+            return when (name.substringAfterLast('.', "").lowercase(Locale.US)) {
+                "pdf" -> "application/pdf"
+                "svg" -> "image/svg+xml"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
                 "aibundle" -> "application/octet-stream"
                 "md", "markdown", "mdown", "mkdn" -> "text/markdown"
                 "txt" -> "text/plain"
