@@ -196,17 +196,11 @@
                 <!-- 1. Image Studio -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolImageStudio"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -255,17 +249,11 @@
                 <!-- 2. Video Studio -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolVideoStudio"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -324,17 +312,11 @@
                 <!-- 3. QR Code Studio -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolQrStudio"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -383,17 +365,11 @@
                 <!-- 4. Document Scanner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolDocScanner"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -452,17 +428,11 @@
                 <!-- 5. BG Remover -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolBgRemover"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -511,17 +481,11 @@
                 <!-- 6. AI Image Upscaler -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolAiUpscaler"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -595,17 +559,11 @@
                 <!-- 7. Image Cleaner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolPrivacyScrubber"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -654,17 +612,11 @@
                 <!-- 8. Video Cleaner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolVideoCleaner"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -738,17 +690,11 @@
                 <!-- 9. Image Quality -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolImageQuality"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -815,17 +761,11 @@
                 <!-- 10. Folder Scanner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolFolderAnalyzer"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -899,17 +839,11 @@
                 <!-- 11. Code Bundler -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolAiBundler"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -958,17 +892,11 @@
                 <!-- 12. Markdown Studio -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolMarkdownStudio"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1027,17 +955,11 @@
                 <!-- 13. Provenance & Verify -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolProvenance"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1086,17 +1008,11 @@
                 <!-- 14. Motion Lab -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolMotionLab"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1179,16 +1095,10 @@
             <!-- Row PDF Hub: PDF Studio Hub -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardToolPdfStudio"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.VeilFrame.CatalogueCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1248,17 +1158,11 @@
                 <!-- 16. Verify PDF -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolPdfSignature"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginEnd="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginEnd="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1307,17 +1211,11 @@
                 <!-- 17. Unlock PDF -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardToolPdfUnlock"
-                    style="@style/Widget.Material3.CardView.Filled"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
                     android:layout_width="0dp"
                     android:layout_height="match_parent"
                     android:layout_weight="1"
-                    android:layout_marginStart="5dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    android:layout_marginStart="5dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"

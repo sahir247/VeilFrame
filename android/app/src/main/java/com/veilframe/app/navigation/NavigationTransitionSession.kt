@@ -124,5 +124,10 @@ data class BackSession(
     var displacement: Float = 0f,
     var state: TransitionState = TransitionState.PREPARING
 ) {
+    // Owned by this session only; copy() creates fresh scratch storage for commit/cancel.
+    internal val revealScratch = Rect()
+    internal val localClipScratch = Rect()
+    internal val currentClipScratch = Rect()
+
     fun isGenerationValid(currentGeneration: Long): Boolean = generation == currentGeneration
 }

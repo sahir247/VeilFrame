@@ -124,26 +124,20 @@ class ToolsCatalogueCoordinator(
         }
 
         // Collapse category headers when category is filtered out or empty
-        val createCards = listOf(binding.cardToolImageStudio, binding.cardToolVideoStudio, binding.cardToolQrStudio, binding.cardToolDocScanner, binding.cardToolBgRemover, binding.cardToolAiUpscaler)
-        val privacyCards = listOf(binding.cardToolPrivacyScrubber, binding.cardToolVideoCleaner)
-        val analyzeCards = listOf(binding.cardToolImageQuality, binding.cardToolFolderAnalyzer)
-        val devCards = listOf(binding.cardToolAiBundler, binding.cardToolMarkdownStudio, binding.cardToolProvenance, binding.cardToolMotionLab)
-        val pdfCards = listOf(binding.cardToolPdfStudio, binding.cardToolPdfSignature, binding.cardToolPdfUnlock)
-
-        binding.headerCategoryCreateEdit.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.CREATE_EDIT) && createCards.any { it.isVisible }) View.VISIBLE else View.GONE
-
-        binding.headerCategoryPrivacy.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PRIVACY) && privacyCards.any { it.isVisible }) View.VISIBLE else View.GONE
-
-        binding.headerCategoryAnalyze.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.ANALYZE) && analyzeCards.any { it.isVisible }) View.VISIBLE else View.GONE
-
-        binding.headerCategoryDeveloper.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.DEVELOPER) && devCards.any { it.isVisible }) View.VISIBLE else View.GONE
-
-        binding.headerCategoryPdfOperations.visibility =
-            if ((selectedCategory == null || selectedCategory == WorkspaceCategory.PDF_OPERATIONS) && pdfCards.any { it.isVisible }) View.VISIBLE else View.GONE
+        val headers = mapOf(
+            WorkspaceCategory.CREATE_EDIT to binding.headerCategoryCreateEdit,
+            WorkspaceCategory.PRIVACY to binding.headerCategoryPrivacy,
+            WorkspaceCategory.ANALYZE to binding.headerCategoryAnalyze,
+            WorkspaceCategory.DEVELOPER to binding.headerCategoryDeveloper,
+            WorkspaceCategory.PDF_OPERATIONS to binding.headerCategoryPdfOperations
+        )
+        val visibleCategories = cards.asSequence()
+            .filter { (_, card) -> card.isVisible }
+            .map { (route, _) -> route.category }
+            .toSet()
+        headers.forEach { (category, header) ->
+            header.isVisible = category in visibleCategories
+        }
 
         binding.containerEmptySearch.visibility =
             if (visibleCount == 0) View.VISIBLE else View.GONE

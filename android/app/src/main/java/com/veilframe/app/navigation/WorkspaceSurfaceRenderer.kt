@@ -93,20 +93,25 @@ object WorkspaceSurfaceRenderer {
         edge: BackEdge,
         displacementPx: Float,
         viewportWidth: Int,
-        viewportHeight: Int
+        viewportHeight: Int,
+        out: Rect = Rect()
     ): Rect {
-        if (viewportWidth <= 0 || viewportHeight <= 0) return Rect(0, 0, 0, 0)
+        if (viewportWidth <= 0 || viewportHeight <= 0) {
+            out.setEmpty()
+            return out
+        }
         val clamped = displacementPx.coerceIn(0f, viewportWidth.toFloat())
         val widthPx = ceil(clamped.toDouble()).toInt().coerceIn(0, viewportWidth)
-        return when (edge) {
-            BackEdge.LEFT -> Rect(0, 0, widthPx, viewportHeight)
-            BackEdge.RIGHT -> Rect(
+        when (edge) {
+            BackEdge.LEFT -> out.set(0, 0, widthPx, viewportHeight)
+            BackEdge.RIGHT -> out.set(
                 (viewportWidth - widthPx).coerceIn(0, viewportWidth),
                 0,
                 viewportWidth,
                 viewportHeight
             )
         }
+        return out
     }
 
     /**
@@ -119,11 +124,15 @@ object WorkspaceSurfaceRenderer {
         targetView: View,
         containerRevealRect: Rect,
         fallbackWidth: Int,
-        fallbackHeight: Int
+        fallbackHeight: Int,
+        out: Rect = Rect()
     ): Rect {
         val targetW = if (targetView.width > 0) targetView.width else fallbackWidth
         val targetH = if (targetView.height > 0) targetView.height else fallbackHeight
-        if (targetW <= 0 || targetH <= 0) return Rect(0, 0, 0, 0)
+        if (targetW <= 0 || targetH <= 0) {
+            out.setEmpty()
+            return out
+        }
 
         var offsetX = 0
         if (containerView != null) {
@@ -147,7 +156,8 @@ object WorkspaceSurfaceRenderer {
 
         val localLeft = (containerRevealRect.left - offsetX).coerceIn(0, targetW)
         val localRight = (containerRevealRect.right - offsetX).coerceIn(localLeft, targetW)
-        return Rect(localLeft, 0, localRight, targetH)
+        out.set(localLeft, 0, localRight, targetH)
+        return out
     }
 
     /**
@@ -209,7 +219,7 @@ object WorkspaceSurfaceRenderer {
     /**
      * Prepares outgoing, destination, and chrome views before any progress frame is rendered.
      */
-    fun prepareSessionSurfaces(session: BackSession) {
+    fun prepareSessionSurfaces(session: BackSession, containerView: View? = session.outgoingSurface.parent as? View) {
         val density = session.outgoingSurface.resources.displayMetrics.density
         val outgoingZ = if (session.action == BackAction.CloseSettings) {
             session.outgoingSurface.elevation.coerceAtLeast(21f * density)
@@ -283,7 +293,7 @@ object WorkspaceSurfaceRenderer {
             view.translationZ = outgoingZ
         }
 
-        renderDisplacement(session, session.displacement)
+        renderDisplacement(session, session.displacement, containerView)
     }
 
     /**
@@ -319,20 +329,14 @@ object WorkspaceSurfaceRenderer {
 
         val wInt = viewportW.roundToInt().coerceAtLeast(1)
         val hInt = viewportH.roundToInt().coerceAtLeast(1)
-        val containerReveal = computeDestinationRevealRect(session.edge, clamped, wInt, hInt)
+        val containerReveal = computeDestinationRevealRect(session.edge, clamped, wInt, hInt, session.revealScratch)
 
         session.destinationSurface.translationX = 0f
         session.destinationSurface.translationY = 0f
         session.destinationSurface.scaleX = 1f
         session.destinationSurface.scaleY = 1f
         session.destinationSurface.alpha = 1f
-        session.destinationSurface.clipBounds = toLocalClipRect(
-            containerView = containerView,
-            targetView = session.destinationSurface,
-            containerRevealRect = containerReveal,
-            fallbackWidth = wInt,
-            fallbackHeight = hInt
-        )
+        applySessionClip(session, containerView, session.destinationSurface, containerReveal, wInt, hInt)
 
         session.chrome.stationaryDestinationChrome.forEach { chromeView ->
             chromeView.translationX = 0f
@@ -340,13 +344,18 @@ object WorkspaceSurfaceRenderer {
             chromeView.scaleX = 1f
             chromeView.scaleY = 1f
             chromeView.alpha = 1f
-            chromeView.clipBounds = toLocalClipRect(
-                containerView = containerView,
-                targetView = chromeView,
-                containerRevealRect = containerReveal,
-                fallbackWidth = wInt,
-                fallbackHeight = hInt
-            )
+            applySessionClip(session, containerView, chromeView, containerReveal, wInt, hInt)
+        }
+    }
+
+    private fun applySessionClip(
+        session: BackSession, container: View?, target: View, reveal: Rect, width: Int, height: Int
+    ) {
+        // Re-read parent geometry, so an in-flight layout never uses stale coordinates.
+        val next = toLocalClipRect(container, target, reveal, width, height, session.localClipScratch)
+        if (!target.getClipBounds(session.currentClipScratch) || session.currentClipScratch != next) {
+            // Android's setClipBounds copies the supplied coordinates.
+            target.clipBounds = next
         }
     }
 

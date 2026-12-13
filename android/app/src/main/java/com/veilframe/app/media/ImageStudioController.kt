@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicLong
 import com.veilframe.app.ui.dock.FloatingActionState
 import com.veilframe.app.ui.dock.FloatingDockStateController
 import com.veilframe.app.ui.motion.ExpressiveMotion
-import com.veilframe.app.ui.motion.MotionSpec
+import com.veilframe.app.ui.dock.imageDockOwnership
 
 /**
  * Controller managing the Mobile Image Studio workspace.
@@ -100,6 +100,7 @@ class ImageStudioController(
     private var estimateJob: Job? = null
     private var activeGeneration: Long = 0L
     private lateinit var floatingDockController: FloatingDockStateController
+    private val dockLayoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateImageDockOwnership() }
 
     // Race-condition guard for async image loading
     private val loadToken = AtomicLong(0L)
@@ -312,9 +313,8 @@ class ImageStudioController(
                     com.veilframe.app.storage.SafStorageManager.getExportMimeType(f)
                 )
             },
-            onCancelClick = {
-                cancelProcessing()
-            }
+            onCancelClick = { cancelExportFromUi() },
+            onStateChanged = { updateImageDockOwnership() }
         )
 
         // Result save & share
@@ -356,27 +356,12 @@ class ImageStudioController(
             ExpressiveMotion.applyTouchBounce(view)
         }
 
-        // Floating Smart Action Dock scroll-merging
-        val thresholdPx = MotionSpec.DOCK_THRESHOLD_DP * binding.root.resources.displayMetrics.density
-        var lastScrollY = 0
-
-        binding.scrollImageStudio.setOnScrollChangeListener { v, _, scrollY, _, _ ->
-            val diff = Math.abs(scrollY - lastScrollY)
-            if (diff < MotionSpec.SCROLL_DEADZONE_PX) return@setOnScrollChangeListener
-            lastScrollY = scrollY
-
-            val child = binding.scrollImageStudio.getChildAt(0) ?: return@setOnScrollChangeListener
-            val scrollBottom = scrollY + v.height
-            val totalHeight = child.height
-            val distanceToBottom = totalHeight - scrollBottom
-
-            val progress = (1.0f - (distanceToBottom / thresholdPx)).coerceIn(0.0f, 1.0f)
-            ExpressiveMotion.updateDockProgress(
-                floatingDock = binding.cardFloatingActionDock,
-                dockedActions = binding.btnImgExecute,
-                progress = progress
-            )
+        // Re-evaluate on every scroll/layout, including a short document or restored scroll.
+        binding.scrollImageStudio.setOnScrollChangeListener { _, _, _, _, _ ->
+            updateImageDockOwnership()
         }
+        binding.scrollImageStudio.addOnLayoutChangeListener(dockLayoutListener)
+        binding.scrollImageStudio.getChildAt(0)?.addOnLayoutChangeListener(dockLayoutListener)
         clear()
     }
 
@@ -1064,6 +1049,11 @@ class ImageStudioController(
     }
 
     fun release() {
+        released = true
+        binding.scrollImageStudio.removeOnLayoutChangeListener(dockLayoutListener)
+        binding.scrollImageStudio.getChildAt(0)?.removeOnLayoutChangeListener(dockLayoutListener)
+        binding.scrollImageStudio.setOnScrollChangeListener(null as androidx.core.widget.NestedScrollView.OnScrollChangeListener?)
+        if (::floatingDockController.isInitialized) floatingDockController.destroy()
         loadToken.incrementAndGet()
         estimateJob?.cancel()
         estimateJob = null
@@ -1084,18 +1074,26 @@ class ImageStudioController(
         }
     }
 
+    private fun cancelExportFromUi() {
+        if (released || compressionJob?.isActive != true) return
+        activeGeneration++
+        compressionJob?.cancel()
+        compressionJob = null
+        binding.layoutImgProgress.visibility = View.GONE
+        binding.btnImgExecute.text = "Compress"
+        Toast.makeText(activity, "Compression cancelled", Toast.LENGTH_SHORT).show()
+        syncFloatingDockState()
+    }
+
     private fun handleExecute() {
+        if (released) return
         if (selectedUri == null) {
             onPickImageRequest()
             return
         }
 
         if (compressionJob?.isActive == true) {
-            compressionJob?.cancel()
-            binding.layoutImgProgress.visibility = View.GONE
-            binding.btnImgExecute.text = "Compress"
-            Toast.makeText(activity, "Compression cancelled", Toast.LENGTH_SHORT).show()
-            syncFloatingDockState()
+            cancelExportFromUi()
             return
         }
 
@@ -1473,6 +1471,23 @@ class ImageStudioController(
     /**
      * Synchronizes the floating quick action dock with current media and execution state.
      */
+    private fun updateImageDockOwnership() {
+        if (released || !::floatingDockController.isInitialized) return
+        val ownership = imageDockOwnership(
+            floatingDockController.currentState,
+            atBottom = !binding.scrollImageStudio.canScrollVertically(1)
+        )
+        // INVISIBLE preserves inline geometry, allowing the scroll position to converge
+        // without a feedback loop; GONE removes the overlay from hit testing and TalkBack.
+        binding.cardFloatingActionDock.visibility = if (ownership.floating) View.VISIBLE else View.GONE
+        binding.btnImgExecute.visibility = if (ownership.inlineExecute) View.VISIBLE else View.INVISIBLE
+        binding.layoutImgResultActions.visibility = when {
+            ownership.inlineResult -> View.VISIBLE
+            floatingDockController.currentState == FloatingActionState.COMPLETED -> View.INVISIBLE
+            else -> View.GONE
+        }
+    }
+
     fun syncFloatingDockState() {
         if (!::floatingDockController.isInitialized) return
         val hasMedia = (selectedMediaList.isNotEmpty() && currentItem != null)
@@ -1480,7 +1495,7 @@ class ImageStudioController(
         val hasResult = (lastResultFile != null && lastResultFile?.exists() == true)
 
         if (!hasMedia) {
-            floatingDockController.transitionTo(FloatingActionState.EMPTY)
+            floatingDockController.transitionTo(FloatingActionState.EMPTY, actionTitle = "Pick a File")
             return
         }
 

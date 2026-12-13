@@ -167,7 +167,7 @@ internal class PredictiveBackCoordinator(
                 activeSession = session
                 if (edgeRevealSupported) {
                     binding.scrimSettings.visibility = View.GONE
-                    WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
+                    WorkspaceSurfaceRenderer.prepareSessionSurfaces(session, binding.rootCoordinator)
                 }
             }
 
@@ -242,7 +242,7 @@ internal class PredictiveBackCoordinator(
                 if (sourceScreen != ScreenState.TOOL && destScreen != ScreenState.TOOL) {
                     binding.toolbarTool.visibility = View.GONE
                 }
-                WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
+                WorkspaceSurfaceRenderer.prepareSessionSurfaces(session, binding.rootCoordinator)
             }
         }
     }

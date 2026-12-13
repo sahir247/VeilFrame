@@ -624,9 +624,9 @@
                             android:textStyle="bold"
                             android:layout_marginBottom="4dp" />
 
-                        <FrameLayout
+                        <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                             android:layout_width="match_parent"
-                            android:layout_height="140dp"
+                            android:layout_height="wrap_content"
                             android:background="@color/vf_bg_dark">
 
                             <ImageView
@@ -635,7 +635,7 @@
                                 android:layout_height="match_parent"
                                 android:scaleType="fitCenter"
                                 android:contentDescription="@string/ui_before_preview" />
-                        </FrameLayout>
+                        </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
 
                         <TextView
                             android:id="@+id/tvImgBeforeSize"
@@ -665,9 +665,9 @@
                             android:textStyle="bold"
                             android:layout_marginBottom="4dp" />
 
-                        <FrameLayout
+                        <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                             android:layout_width="match_parent"
-                            android:layout_height="140dp"
+                            android:layout_height="wrap_content"
                             android:background="@color/vf_bg_dark">
 
                             <ImageView
@@ -676,7 +676,7 @@
                                 android:layout_height="match_parent"
                                 android:scaleType="fitCenter"
                                 android:contentDescription="@string/ui_after_preview" />
-                        </FrameLayout>
+                        </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
 
                         <TextView
                             android:id="@+id/tvImgAfterSize"
