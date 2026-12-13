@@ -269,4 +269,45 @@ class MotionLabAndBackgroundNavigationTest {
         manager.binFile.delete()
         assertFalse("isModelReady must be false when model files are missing", manager.isModelReady())
     }
+
+    @Test
+    fun `dismissing long video warning does not bypass upfront disk budget gate`() {
+        val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
+        activity.setTheme(R.style.Theme_VeilFrame)
+        val prefs = activity.getSharedPreferences(MotionLabDialogs.PREFS_NAME, Activity.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 3_600L)!!
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        dialog.findViewById<MaterialCheckBox>(R.id.cbDoNotShowAgain)!!.isChecked = true
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+
+        // Even with the 30s warning silenced forever, an impossible multi-hour 4K/1080p120 job is still refused upfront.
+        val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+        val tightWorkDir = object : File(activity.cacheDir.absolutePath) {
+            override fun getUsableSpace(): Long = 512L * 1024L * 1024L
+        }
+        val massiveEstimate = com.veilframe.app.cv.motion.MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = 1920,
+            height = 1080,
+            outputFps = 120.0,
+            durationMs = 21_600_000L, // 6 hours
+            sourceFileBytes = 2L * 1024L * 1024L * 1024L,
+            hasAudio = true,
+            includesInputStage = true
+        )
+        var refused = false
+        try {
+            com.veilframe.app.cv.motion.MotionLabDiskBudget.requireUpfrontJobFit(
+                workDirectory = tightWorkDir,
+                destinationDirectory = exportDir,
+                estimatedJobBytes = massiveEstimate
+            )
+        } catch (expected: IllegalStateException) {
+            refused = expected.message?.contains("Insufficient storage for Motion Lab") == true
+        }
+        assertTrue("Upfront disk budget must still refuse jobs that cannot fit", refused)
+    }
 }

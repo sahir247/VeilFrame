@@ -597,9 +597,7 @@ class VeilFrameProcessingService : Service() {
             if (methodStr.equals("RIFE", ignoreCase = true)) {
                 val rifeManager = RifeModelManager(this@VeilFrameProcessingService)
                 val selectedModel = rifeManager.getSelectedModel()
-                val requiresArbitraryTimestep = timing.pairFractions.any { fracs ->
-                    fracs.any { t -> t != 0.0 && kotlin.math.abs(t - 0.5) > 1e-4 }
-                }
+                val requiresArbitraryTimestep = timing.requiresArbitraryTimestep()
                 if (requiresArbitraryTimestep && !rifeManager.supportsVfrInterpolation(selectedModel)) {
                     Log.w(
                         TAG,
@@ -653,6 +651,16 @@ class VeilFrameProcessingService : Service() {
             var opticalFlowFallbackFrames = 0
             var plan = sourceGeometry.plan(useRife)
             var geometry = plan.geometry
+            val estimatedJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+                width = geometry.width,
+                height = geometry.height,
+                outputFps = timing.outputFps,
+                durationMs = videoDurationMs,
+                sourceFileBytes = inFile.length(),
+                hasAudio = sourceAudioTracks.isNotEmpty(),
+                includesInputStage = false
+            )
+            MotionLabDiskBudget.requireUpfrontJobFit(workDir, destinationDirectory, estimatedJobBytes)
             var usedHardwareEncoder = false
 
             suspend fun runSynthesisPipeline(useHwCodec: Boolean, allowSoftwareMediaCodec: Boolean = false) {
@@ -730,13 +738,13 @@ class VeilFrameProcessingService : Service() {
                             }
 
                             try {
-                                for (t in timing.pairFractions[i - 1]) {
+                                timing.forEachPairFraction(i - 1) { t ->
                                     kotlin.coroutines.coroutineContext.ensureActive()
                                     MotionLabDiskBudget.requireHeadroom(workDir)
                                     if (t == 0.0) {
                                         if (useRife) writeRgbBuf(requireNotNull(prevBuf))
                                         else writeBgrMat(requireNotNull(prevMat))
-                                        continue
+                                        return@forEachPairFraction
                                     }
                                     var interpolatedSuccessfully = false
                                     if (useRife) {

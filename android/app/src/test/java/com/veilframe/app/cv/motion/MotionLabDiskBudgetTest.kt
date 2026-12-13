@@ -107,4 +107,38 @@ class MotionLabDiskBudgetTest {
             assertFalse(file.exists())
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun upfrontEstimatorRefusesJobsExceedingFreeSpaceMinusReserve() {
+        val estimatedLongJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = 1920,
+            height = 1080,
+            outputFps = 60.0,
+            durationMs = 3_600_000L, // 1 hour
+            sourceFileBytes = 512L * 1024L * 1024L,
+            hasAudio = true,
+            includesInputStage = true
+        )
+        // Must clearly exceed 4 GiB because 1080p60 * 1h with audio coexistence + input stage cannot fit.
+        assertTrue(estimatedLongJobBytes > 4L * 1024L * 1024L * 1024L)
+        assertFalse(MotionLabDiskBudget.canFitJobUpfront(usableBytes = 4L * 1024L * 1024L * 1024L, estimatedJobBytes = estimatedLongJobBytes))
+        assertTrue(MotionLabDiskBudget.canFitJobUpfront(usableBytes = estimatedLongJobBytes + MotionLabDiskBudget.RESERVED_FREE_BYTES, estimatedJobBytes = estimatedLongJobBytes))
+
+        val dir = kotlin.io.path.createTempDirectory("upfront-budget").toFile()
+        try {
+            val tightDest = object : java.io.File(dir.absolutePath) {
+                override fun getUsableSpace(): Long = 300L * 1024L * 1024L // 300 MiB total -> only 44 MiB above 256 MiB reserve
+            }
+            val oversizedEstimate = 60L * 1024L * 1024L
+            try {
+                MotionLabDiskBudget.requireUpfrontJobFit(dir, tightDest, oversizedEstimate)
+                throw AssertionError("Oversized job should have been refused upfront")
+            } catch (expected: IllegalStateException) {
+                assertTrue(expected.message?.contains("Insufficient storage for Motion Lab") == true)
+            }
+            // Should succeed when estimated output fits within 300 MiB - 256 MiB = 44 MiB.
+            MotionLabDiskBudget.requireUpfrontJobFit(dir, tightDest, 40L * 1024L * 1024L)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

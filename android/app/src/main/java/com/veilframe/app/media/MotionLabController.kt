@@ -38,19 +38,15 @@ import java.util.UUID
 import kotlin.math.roundToInt
 
 /**
- * Motion Lab — optical-flow frame interpolation as a first-class tool (v2.2.9).
+ * Motion Lab — RIFE neural and optical-flow frame interpolation workspace.
  *
- * Device feedback promoted the dormant cv/motion stack (built in the CV hardening
- * round, previously zero production consumers) into its own workspace:
+ * Streams decoded frames through native JNI buffers / OpenCV Mats using bounded
+ * proportional scaling (max long edge 1920 px), upfront estimated storage verification
+ * alongside a 256 MiB free-space safety reserve, and hardware AVC / software libx264
+ * encoding with original audio remuxed onto a verified CFR or VFR presentation timeline.
  *
- *   video → FFmpegKit frame extraction → per-pair FlowEstimator + FrameSynthesizer
- *         (governed internally per ADR 0006) → interleaved frame sequence
- *         → libx264 re-encode at multiplier×fps (original audio copied)
- *         → filesDir/exports (Library-visible) + MediaStore gallery save.
- *
- * Honest limits (Alpha): inputs capped at [MAX_DURATION_S]s / [MAX_FRAMES] frames,
- * frames are processed pairwise with immediate Mat release (memory flat), and every
- * failure surfaces as a real message — no silent fallbacks.
+ * Clips up to [MAX_DURATION_S]s / [MAX_FRAMES] frames are gated up front by estimated
+ * free-space capacity (unbypassable) plus an advisory confirmation popup past [WARN_DURATION_S]s.
  */
 class MotionLabController(
     private val activity: Activity,
@@ -85,6 +81,10 @@ class MotionLabController(
     private var sourceGeneration = 0L
     val currentSourceUri: Uri? get() = sourceUri
     private var videoDurationMs: Long = 0L
+    private var sourceWidth: Int = 1280
+    private var sourceHeight: Int = 720
+    private var sourceFileBytes: Long = 0L
+    private var sourceHasAudio: Boolean = false
     private var sourceFps: Double? = null
     private var sourceIsVfr: Boolean = false
     private var dynamicCfrTargetFps: Double = MotionLabCadencePlanner.DEFAULT_CFR_FPS
@@ -371,8 +371,22 @@ class MotionLabController(
             }
             val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val captureFps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
+            val rawW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
+            val rawH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
+            val rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            val hasAudioMeta = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
             runCatching { retriever.release() }
 
+            val orientedW = if (rot == 90 || rot == 270) rawH else rawW
+            val orientedH = if (rot == 90 || rot == 270) rawW else rawH
+            val (cappedW, cappedH) = com.veilframe.app.cv.motion.MotionLabFrameSampling.fitWithinMaxEdge(
+                width = orientedW.coerceAtLeast(16),
+                height = orientedH.coerceAtLeast(16)
+            )
+            sourceWidth = cappedW
+            sourceHeight = cappedH
+            sourceHasAudio = hasAudioMeta.equals("yes", ignoreCase = true)
+            sourceFileBytes = querySourceSizeBytes(uri)
             videoDurationMs = durationMs
             val name = queryDisplayName(uri) ?: "video"
             val durationS = durationMs / 1000
@@ -442,6 +456,18 @@ class MotionLabController(
                 updateControlStates()
             }
         }
+    }
+
+    private fun querySourceSizeBytes(uri: Uri): Long = try {
+        if (uri.scheme == "file" && uri.path != null) {
+            File(uri.path!!).length().coerceAtLeast(0L)
+        } else {
+            activity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).coerceAtLeast(0L) else 0L }
+                ?: 0L
+        }
+    } catch (_: Exception) {
+        0L
     }
 
     private fun queryDisplayName(uri: Uri): String? = try {
@@ -762,6 +788,35 @@ class MotionLabController(
             openTrimDialog()
             return
         }
+        val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
+        val estimatedOutFps = if (isTarget60fps) {
+            dynamicCfrTargetFps
+        } else {
+            (sourceFps ?: 30.0) * multiplier
+        }
+        val estimatedJobBytes = MotionLabDiskBudget.estimateJobWorkspaceBytes(
+            width = sourceWidth,
+            height = sourceHeight,
+            outputFps = estimatedOutFps,
+            durationMs = videoDurationMs,
+            sourceFileBytes = sourceFileBytes,
+            hasAudio = sourceHasAudio,
+            includesInputStage = uri.scheme == "content"
+        )
+        try {
+            MotionLabDiskBudget.requireUpfrontJobFit(activity.cacheDir, exportDir, estimatedJobBytes)
+        } catch (storageFailure: IllegalStateException) {
+            val message = storageFailure.message ?: "Insufficient free storage for Motion Lab"
+            binding.tvMotionLabStatus.text = message
+            updateControlStates()
+            MaterialAlertDialogBuilder(activity)
+                .setTitle("Insufficient Storage")
+                .setMessage(message)
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
         cancelRequested = false
 
         try {
@@ -781,7 +836,6 @@ class MotionLabController(
         val jobId = UUID.randomUUID()
         activeJobId = jobId
 
-        val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
         val resultFile = File(exportDir, "motionlab_$jobId.mp4")
         results.clearSelection()
 

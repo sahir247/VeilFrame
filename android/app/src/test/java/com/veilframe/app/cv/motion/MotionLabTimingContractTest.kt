@@ -1,7 +1,9 @@
 package com.veilframe.app.cv.motion
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MotionLabTimingContractTest {
@@ -233,5 +235,36 @@ class MotionLabTimingContractTest {
             MotionLabVfrMux.verify(points,Long.MIN_VALUE,plan)
         }
         MotionLabVfrMux.verify(points,120_000,plan)
+    }
+
+    @Test fun multiHourStreamingPlanAvoidsEagerBoxedFractionMatrixAllocation() {
+        // 360,000 source frames (~2 hours @ 50 fps -> 720,000 output frames) must plan cleanly
+        // using lazy views without materializing 360k outer lists + 720k boxed Doubes/Longs.
+        val sourceCount = 360_000
+        val periodUs = 20_000L
+        val ptsList = List(sourceCount) { it * periodUs }
+        val durationMs = (sourceCount * periodUs) / 1000L
+
+        val vfrPlan = MotionLabTimingContract.plan(ptsList, durationMs, target60Fps = false, requestedMultiplier = 2)
+        assertEquals(720_000, vfrPlan.expectedOutputFrames)
+        assertEquals(sourceCount - 1, vfrPlan.pairFractions.size)
+        assertEquals(720_000, vfrPlan.preservedPresentationUs.size)
+        assertEquals(0L, vfrPlan.preservedPresentationUs[0])
+        assertEquals(10_000L, vfrPlan.preservedPresentationUs[1])
+        assertEquals(0.5, vfrPlan.pairFractions[123_456][1], 0.001)
+
+        var streamedSamples = 0
+        vfrPlan.forEachPairFraction(100) { streamedSamples++ }
+        assertEquals(2, streamedSamples)
+        assertFalse(vfrPlan.requiresArbitraryTimestep())
+
+        val cfrPlan = MotionLabTimingContract.plan(
+            presentationUs = List(sourceCount) { it * 41_667L },
+            durationMs = (sourceCount * 41_667L) / 1000L,
+            target60Fps = true,
+            requestedMultiplier = 2
+        )
+        assertEquals(sourceCount - 1, cfrPlan.pairFractions.size)
+        assertTrue(cfrPlan.requiresArbitraryTimestep())
     }
 }
