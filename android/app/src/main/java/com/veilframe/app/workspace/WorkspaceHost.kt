@@ -190,6 +190,7 @@ class WorkspaceHost(
                 imageUpscalerBinding = b
                 applyInsetsToDefault(b.root)
                 onImageUpscalerInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return imageUpscalerBinding!!
@@ -210,6 +211,7 @@ class WorkspaceHost(
                 docScannerBinding = b
                 applyInsetsToDefault(b.root)
                 onDocScannerInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return docScannerBinding!!
@@ -230,6 +232,7 @@ class WorkspaceHost(
                 backgroundRemoverBinding = b
                 applyInsetsToDefault(b.root)
                 onBackgroundRemoverInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return backgroundRemoverBinding!!
@@ -250,6 +253,7 @@ class WorkspaceHost(
                 motionLabBinding = b
                 applyInsetsToDefault(b.root)
                 onMotionLabInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return motionLabBinding!!
@@ -270,6 +274,7 @@ class WorkspaceHost(
                 provenanceBinding = b
                 applyInsetsToDefault(b.root)
                 onProvenanceInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return provenanceBinding!!
@@ -290,6 +295,7 @@ class WorkspaceHost(
                 pdfSignatureBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfSignatureInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfSignatureBinding!!
@@ -310,6 +316,7 @@ class WorkspaceHost(
                 pdfUnlockBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfUnlockInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfUnlockBinding!!
@@ -330,6 +337,7 @@ class WorkspaceHost(
                 pdfStudioBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfStudioInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfStudioBinding!!
@@ -350,6 +358,7 @@ class WorkspaceHost(
                 pdfWatermarkBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfWatermarkInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfWatermarkBinding!!
@@ -370,6 +379,7 @@ class WorkspaceHost(
                 pdfExtractTextBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfExtractTextInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfExtractTextBinding!!
@@ -390,6 +400,7 @@ class WorkspaceHost(
                 pdfExtractPagesBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfExtractPagesInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfExtractPagesBinding!!
@@ -410,6 +421,7 @@ class WorkspaceHost(
                 pdfFlattenBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfFlattenInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfFlattenBinding!!
@@ -430,6 +442,7 @@ class WorkspaceHost(
                 pdfImpositionBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfImpositionInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfImpositionBinding!!
@@ -450,6 +463,7 @@ class WorkspaceHost(
                 pdfQuickToolBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfQuickToolInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfQuickToolBinding!!
@@ -470,6 +484,7 @@ class WorkspaceHost(
                 qrStudioBinding = b
                 applyInsetsToDefault(b.root)
                 onQrStudioInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return qrStudioBinding!!

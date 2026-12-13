@@ -198,7 +198,8 @@
             android:text=""
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp"
-            android:fontFamily="monospace" />
+            android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMarkdownSearchPrev"
@@ -269,6 +270,7 @@
                 android:padding="16dp"
                 android:background="@null"
                 android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                 android:hint="@string/ui_type_or_paste_markdown_here"
                 android:textColor="?attr/colorOnSurface"
                 android:textColorHint="@color/vf_text_muted"

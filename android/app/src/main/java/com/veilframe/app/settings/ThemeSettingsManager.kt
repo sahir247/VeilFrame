@@ -155,10 +155,13 @@ object ThemeSettingsManager {
     /**
      * Called post-setContentView or during live font changes to apply typography to the entire view tree.
      */
-    fun applyTypography(activity: Activity) {
-        val typo = getTypographyStyle(activity)
-        val tf = getTypeface(activity)
-        applyTypefaceRecursively(activity.window.decorView, tf, typo)
+    fun applyTypography(activity: Activity) = applyTypography(activity.window.decorView)
+
+    /** Apply the same contract to a newly inflated or recycled subtree. */
+    fun applyTypography(root: View) {
+        val typo = getTypographyStyle(root.context)
+        val tf = getTypeface(root.context)
+        applyTypefaceRecursively(root, tf, typo)
     }
 
     fun getThemeMode(context: Context): ThemeMode {
@@ -294,7 +297,7 @@ object ThemeSettingsManager {
     }
 
     private fun applyTypefaceRecursively(view: View, typeface: Typeface, typo: TypographyStyle) {
-        if (view is TextView) {
+        if (view is TextView && view.tag != "vf_preserve_typography") {
             val style = view.typeface?.style ?: Typeface.NORMAL
             view.setTypeface(typeface, style)
 

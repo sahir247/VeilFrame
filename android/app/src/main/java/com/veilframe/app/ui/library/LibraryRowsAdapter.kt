@@ -31,6 +31,10 @@ internal class LibraryHeaderAdapter(private val header: View) : RecyclerView.Ada
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder =
         object : RecyclerView.ViewHolder(header) {}
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+    override fun onViewAttachedToWindow(holder: RecyclerView.ViewHolder) {
+        super.onViewAttachedToWindow(holder)
+        ThemeSettingsManager.applyTypography(holder.itemView)
+    }
 }
 
 internal class LibraryRowsAdapter(
@@ -56,7 +60,10 @@ internal class LibraryRowsAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val row = getItem(position)
-        if (holder !is RowHolder) return
+        if (holder !is RowHolder) {
+            ThemeSettingsManager.applyTypography(holder.itemView)
+            return
+        }
         val b = holder.binding
         val context = b.root.context
         val title: String
@@ -96,9 +103,7 @@ internal class LibraryRowsAdapter(
         }
         b.libraryRowTitle.text = title
         b.libraryRowMetadata.text = metadata
-        val font = ThemeSettingsManager.getTypeface(context)
-        b.libraryRowTitle.setTypeface(font, android.graphics.Typeface.BOLD)
-        b.libraryRowMetadata.typeface = font
+        ThemeSettingsManager.applyTypography(b.root)
         b.libraryRowIcon.setImageResource(icon)
         b.libraryRowAction.setImageResource(action)
         b.libraryRowAction.contentDescription = actionDescription

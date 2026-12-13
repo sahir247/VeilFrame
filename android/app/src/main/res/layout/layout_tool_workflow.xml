@@ -267,6 +267,7 @@
                                 android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                                 android:maxLines="2"
                                 android:ellipsize="middle" />
 
@@ -398,6 +399,7 @@
                                 android:textColor="?attr/colorPrimary"
                                 android:textSize="13sp"
                                 android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -876,6 +878,7 @@
                             android:textColor="@color/vf_accent_green"
                             android:textSize="13sp"
                             android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -914,7 +917,8 @@
                                 android:text="@string/ui_raw_console_telemetry"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="13sp"
-                                android:fontFamily="monospace" />
+                                android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography" />
 
                             <com.google.android.material.button.MaterialButton
         android:ellipsize="end"
@@ -963,6 +967,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                                 android:lineSpacingExtra="2dp"
                                 android:text="@string/ui_sys_initializing_veilframe_forensic_core_n"
                                 android:textColor="@color/vf_console_text"
@@ -1023,6 +1028,7 @@
                         android:textSize="13sp"
                         android:textStyle="bold"
                         android:fontFamily="monospace"
+                                android:tag="vf_preserve_typography"
                         android:ellipsize="middle"
                         android:maxLines="1" />
 
