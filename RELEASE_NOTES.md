@@ -1,5 +1,16 @@
 # VeilFrame Release Notes
 
+## v2.3.2 — December 2026 (Breaking Android Platform Baseline: `minSdk = 33`)
+
+**Android 13+ (`minSdk = 33` / `versionCode = 232`) platform baseline, solid horizontal edge-reveal Predictive Back architecture, Motion Lab streaming timing + upfront disk capacity enforcement, and signed update manifest requirement.**
+
+- **Breaking Android Requirement (`minSdk` 26 → 33, `versionCode` 231 → 232):** VeilFrame Android now requires **Android 13 (API 33) or higher**. Devices on Android 8.0–12L (API 26–32) can no longer install or upgrade to `v2.3.2` (`versionCode 232`). Platform-native JCA Ed25519 signature verification and scoped Android 13+ media permissions are now mandatory without API `< 33` compatibility fallbacks.
+- **Navigation & Predictive Back:** Rebuilt stacked workspace transitions around opaque `?android:attr/colorBackground` surfaces, explicit reveal clipping (`clipBounds`), unified `BackActionResolver`, single session ownership (`BackSession`), confirmation-before-preview guards, and ordinary-back fallbacks for active camera/video surfaces.
+- **Motion Lab Capacity & Streaming Timing:** Removed eager multi-hour heap list allocation (`StreamingFractionMatrix` / `LazyVfrPresentationList`) while enforcing unbypassable upfront storage estimation (`MotionLabDiskBudget.requireUpfrontJobFit`) alongside the 256 MiB free-space reserve and the 30-second advisory popup.
+- **Security Hardening:** Raw update manifests without a valid Ed25519 signature (`ManifestSignatureStatus.Absent` / `Invalid`) are now rejected; model weight downloads and release assets continue SHA-256 and signing-key pinning verification.
+
+---
+
 ## v2.3.1 — November 2026
 
 **VeilNet-Nano On-Device Neural Sensor Purification, Lightweight On-Demand Model Delivery, Real-Time Forensic Verification, and Enhanced Stability.**
@@ -64,7 +75,7 @@ Download production release packages from the [GitHub Releases page](https://git
 
 | Platform | Package / Asset | Architecture & Requirements |
 |---|---|---|
-| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 8.0+ / API 26+) |
+| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 13+ / API 33+; v2.3.1 supported API 26+) |
 | **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11 64-bit) |
 | **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) |
 | **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 (Standalone executable) |

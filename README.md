@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1"><img src="https://img.shields.io/badge/version-2.3.1-blue.svg" alt="Version 2.3.1" /></a>
-  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
+  <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2"><img src="https://img.shields.io/badge/version-2.3.2-blue.svg" alt="Version 2.3.2" /></a>
+  <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
   <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-Android%20SDK%2035-purple.svg" alt="Kotlin Android SDK 35" /></a>
   <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-green.svg" alt="Python 3.10+" /></a>
   <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-Tencent%20NCNN%20Native%20C%2B%2B-orange.svg" alt="Tencent NCNN C++" /></a>
@@ -234,7 +234,7 @@ Pre-built release packages are available on the [GitHub Releases Page](https://g
 
 | Platform | Package / Asset | Target Architecture | Notes |
 |---|---|---|---|
-| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (API 26+) | Full native NCNN C++, Vulkan compute, MediaStore sync |
+| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 13+ / API 33+) | Full native NCNN C++, Vulkan compute, MediaStore sync (breaking raise from API 26; Android 8–12 unsupported) |
 | **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11) | Standalone desktop GUI & CLI executable |
 | **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) | System desktop package with launcher integration |
 | **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 | Portable standalone binary bundle |
