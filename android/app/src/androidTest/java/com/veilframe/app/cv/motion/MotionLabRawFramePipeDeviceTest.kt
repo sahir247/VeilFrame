@@ -423,4 +423,143 @@ class MotionLabRawFramePipeDeviceTest {
             } finally { frame.release(); video.delete(); muxed.delete(); remuxed.delete() }
         }
     }
+
+    @Test fun directBufferRgb24PipeRoundTripsZeroCopy() = runBlocking {
+        withTimeout(60_000) {
+            CvRuntime.requireAvailable()
+            val geometry = MotionLabRawFramePipe.Geometry(320, 240)
+            val frameBytes = geometry.frameBytes.toInt()
+            val expected = ByteArray(frameBytes * 2) { ((it * 19 + 7) and 255).toByte() }
+            val source = temp()
+            val target = temp()
+            source.writeBytes(expected)
+            val directBuf = java.nio.ByteBuffer.allocateDirect(frameBytes)
+            try {
+                MotionLabRawFramePipe.encode(
+                    geometry = geometry,
+                    fps = 24.0,
+                    expectedFrames = 2,
+                    outputArguments = arrayOf(
+                        "-map", "0:v:0", "-c:v", "rawvideo",
+                        "-pix_fmt", "rgb24", "-f", "rawvideo", target.absolutePath
+                    ),
+                    pixelFormat = "rgb24"
+                ) {
+                    val output = this
+                    MotionLabRawFramePipe.decode(
+                        geometry = geometry,
+                        expectedFrames = 2,
+                        inputArguments = arrayOf(
+                            "-f", "rawvideo", "-pixel_format", "rgb24",
+                            "-video_size", "320x240", "-framerate", "24",
+                            "-i", source.absolutePath
+                        ),
+                        pixelFormat = "rgb24"
+                    ) {
+                        repeat(2) {
+                            readDirectBuffer(directBuf)
+                            output.writeDirectBuffer(directBuf)
+                        }
+                    }
+                }
+                assertArrayEquals(expected, target.readBytes())
+            } finally {
+                source.delete()
+                target.delete()
+            }
+        }
+    }
+
+    @Test fun hardwareMediaCodecEncoderGeneratesVerifiedVfrAndCfrMp4WithNativeYuvPack() = runBlocking {
+        withTimeout(60_000) {
+            CvRuntime.requireAvailable()
+            System.loadLibrary("veilframe_ncnn")
+            val codecName = MotionLabHardwareEncoder.findHardwareAvcCodecName()
+            org.junit.Assume.assumeTrue("Device lacks hardware AVC encoder", codecName != null)
+            val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+            val rawH264Vfr = File.createTempFile("hw_vfr_", ".h264", dir)
+            val stageOutVfr = File.createTempFile("hw_mux_vfr_", ".mp4", dir)
+            val rawH264Cfr = File.createTempFile("hw_cfr_", ".h264", dir)
+            val stageOutCfr = File.createTempFile("hw_mux_cfr_", ".mp4", dir)
+            val sourceDummy = File.createTempFile("hw_src_", ".mp4", dir)
+            try {
+                val planGeo = MotionLabSourceGeometry(320, 240, 0).plan(true)
+                val frameBytes = planGeo.geometry.frameBytes.toInt()
+                val rgbBuf = java.nio.ByteBuffer.allocateDirect(frameBytes)
+                for (i in 0 until frameBytes step 3) {
+                    rgbBuf.put(180.toByte())
+                    rgbBuf.put(90.toByte())
+                    rgbBuf.put(30.toByte())
+                }
+
+                // 1. VFR 1us contract verification
+                val vfrTiming = MotionLabTimingContract.plan(
+                    presentationUs = listOf(0L, 40_000L, 90_000L),
+                    durationMs = 130L,
+                    target60Fps = false,
+                    requestedMultiplier = 2,
+                    videoDurationUs = 130_000L
+                )
+                val encVfr = requireNotNull(MotionLabHardwareEncoder.tryOpen(rawH264Vfr, planGeo, vfrTiming))
+                try {
+                    repeat(vfrTiming.expectedOutputFrames) {
+                        rgbBuf.rewind()
+                        encVfr.writeDirectBuffer(rgbBuf, isBgr = false)
+                    }
+                    encVfr.finishAndMux(
+                        sourceFile = sourceDummy,
+                        outStageFile = stageOutVfr,
+                        sourceVideoFirstUs = 0L,
+                        hasAudio = false
+                    )
+                } finally {
+                    encVfr.close()
+                }
+                val inspectedVfr = MotionLabTrackInspection.read(stageOutVfr, vfrTiming.expectedOutputFrames)
+                android.util.Log.i(
+                    "MotionHwTest",
+                    "VFR codec=$codecName expectedPts=${vfrTiming.preservedPresentationUs} actualPts=${inspectedVfr.presentationUs} " +
+                        "expectedDur=${vfrTiming.preservedDurationUs} actualDur=${inspectedVfr.durationUs}"
+                )
+                MotionLabVfrMux.verify(inspectedVfr.presentationUs, inspectedVfr.durationUs, vfrTiming)
+
+                // 2. CFR 60fps contract verification
+                val cfrTiming = MotionLabTimingContract.plan(
+                    presentationUs = listOf(0L, 33_333L, 66_667L, 100_000L),
+                    durationMs = 133L,
+                    target60Fps = true,
+                    requestedMultiplier = 2,
+                    videoDurationUs = 133_333L
+                )
+                val encCfr = requireNotNull(MotionLabHardwareEncoder.tryOpen(rawH264Cfr, planGeo, cfrTiming))
+                try {
+                    repeat(cfrTiming.expectedOutputFrames) {
+                        rgbBuf.rewind()
+                        encCfr.writeDirectBuffer(rgbBuf, isBgr = false)
+                    }
+                    encCfr.finishAndMux(
+                        sourceFile = sourceDummy,
+                        outStageFile = stageOutCfr,
+                        sourceVideoFirstUs = 0L,
+                        hasAudio = false
+                    )
+                } finally {
+                    encCfr.close()
+                }
+                val inspectedCfr = MotionLabTrackInspection.read(stageOutCfr, cfrTiming.expectedOutputFrames)
+                android.util.Log.i(
+                    "MotionHwTest",
+                    "CFR codec=$codecName expectedFps=${cfrTiming.outputFps} actualPts=${inspectedCfr.presentationUs} " +
+                        "actualDur=${inspectedCfr.durationUs}"
+                )
+                MotionLabVfrMux.verify(inspectedCfr.presentationUs, inspectedCfr.durationUs, cfrTiming)
+            } finally {
+                rawH264Vfr.delete()
+                stageOutVfr.delete()
+                rawH264Cfr.delete()
+                stageOutCfr.delete()
+                sourceDummy.delete()
+            }
+        }
+    }
 }

@@ -907,8 +907,10 @@ class MotionLabController(
                         binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = out.length() / (1024.0 * 1024.0)
                         val targetFpsStr = if (isTarget60fps) "60 fps (CFR)" else "${multiplier}× frames · source cadence"
+                        val outResolution = readOutputResolution(out)
+                        val resSuffix = if (outResolution != null) " · $outResolution" else ""
                         binding.tvMotionLabResultInfo.text =
-                            "Interpolation complete · $targetFpsStr · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
+                            "Interpolation complete · $targetFpsStr$resSuffix · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
                         updateControlStates()
                     }
                 }
@@ -936,6 +938,22 @@ class MotionLabController(
         for(chip in listOf(binding.chipMotion60fps,binding.chipMotion2x,binding.chipMotion4x)) {
             chip.isEnabled=enabled
             chip.alpha=if(enabled) 1f else .38f
+        }
+    }
+
+    private fun readOutputResolution(file: File): String? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val w = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+            val h = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+            val rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (w == null || h == null || w <= 0 || h <= 0) null
+            else if (rot == 90 || rot == 270) "${h}×${w}" else "${w}×${h}"
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
         }
     }
 }

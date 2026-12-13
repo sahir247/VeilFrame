@@ -19,19 +19,20 @@ import kotlinx.coroutines.ensureActive
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import java.io.IOException
-import kotlin.coroutines.coroutineContext
+import java.nio.ByteBuffer
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.coroutines.coroutineContext
 
 /**
  * In-process FFmpeg 8.1 descriptor transport. Unlike named FIFOs, creating both
  * ends cannot block waiting for another process to open a path. FFmpeg's pipe
  * protocol duplicates the read descriptor; keep the original alive until its
- * owned session has actually terminated. Only the writer is nonblocking.
+ * owned session has actually terminated. Only the caller-owned ends are nonblocking.
  *
- * One sequential producer owns the writer; no concurrent frame writes or
- * retention of input bitmaps/Mats. An exception invalidates the entire stream.
- * The caller owns any staged output file and must verify before publication.
+ * Uses bulk frame transfers (direct ByteBuffer Os.read/Os.write or single-call Mat/Bitmap
+ * transfers) instead of per-row JNI crossings. Retains row-wise fallback for non-continuous
+ * submat ROIs.
  */
 internal object MotionLabRawFramePipe {
     internal data class Geometry(val width: Int, val height: Int) {
@@ -53,8 +54,10 @@ internal object MotionLabRawFramePipe {
         expectedFrames: Int,
         outputArguments: Array<String>,
         stallTimeoutMs: Long = 30_000L,
+        pixelFormat: String = "bgr24",
         produce: suspend Writer.() -> Unit
     ): FFmpegSession {
+        require(pixelFormat == "bgr24" || pixelFormat == "rgb24") { "Unsupported raw pixel format: $pixelFormat" }
         require(fps.isFinite() && fps in 1.0..120.0)
         require(expectedFrames in 1..MotionLabTimingContract.MAX_SOURCE_FRAMES * 4)
         require(stallTimeoutMs in 100L..120_000L)
@@ -67,7 +70,7 @@ internal object MotionLabRawFramePipe {
                 val fd = writer.fileDescriptor
                 setPipeNonBlocking(writer)
                 val args = arrayOf(
-                    "-nostdin", "-y", "-f", "rawvideo", "-pixel_format", "bgr24",
+                    "-nostdin", "-y", "-f", "rawvideo", "-pixel_format", pixelFormat,
                     "-video_size", "${geometry.width}x${geometry.height}",
                     "-framerate", String.format(Locale.ROOT, "%.8f", fps),
                     "-i", "pipe:${reader.fd}"
@@ -114,8 +117,10 @@ internal object MotionLabRawFramePipe {
         inputArguments: Array<String>,
         stallTimeoutMs: Long = 30_000L,
         expectedPresentationUs: List<Long>? = null,
+        pixelFormat: String = "bgr24",
         consume: suspend Reader.() -> T
     ): T {
+        require(pixelFormat == "bgr24" || pixelFormat == "rgb24") { "Unsupported raw pixel format: $pixelFormat" }
         require(expectedFrames in 1..MotionLabTimingContract.MAX_SOURCE_FRAMES)
         require(stallTimeoutMs in 100L..120_000L)
         coroutineContext.ensureActive()
@@ -128,16 +133,17 @@ internal object MotionLabRawFramePipe {
                     require(expectedPresentationUs.size == expectedFrames)
                     val filters = inputArguments.indices.filter { inputArguments[it] == "-vf" }
                     require(filters.size <= 1) { "Ambiguous raw decoder filter" }
-                    if (filters.isEmpty()) inputArguments + arrayOf("-vf","settb=1/1000000,showinfo=checksum=0")
+                    if (filters.isEmpty()) inputArguments + arrayOf("-vf", "settb=1/1000000,showinfo=checksum=0")
                     else inputArguments.copyOf().also {
-                        val index = filters.single()+1
+                        val index = filters.single() + 1
                         require(index < it.size)
                         it[index] += ",settb=1/1000000,showinfo=checksum=0"
                     }
                 }
-                val args = arrayOf("-nostdin", "-xerror", "-loglevel","info") + inspectedInput + arrayOf(
+                // Let FFmpeg use native decoder/scaler threads; pipe writes remain serialized in PTS order.
+                val args = arrayOf("-nostdin", "-xerror", "-loglevel", "info") + inspectedInput + arrayOf(
                     "-map", "0:v:0", "-an", "-sn", "-dn", "-fps_mode", "passthrough",
-                    "-c:v", "rawvideo", "-threads:v", "1", "-pix_fmt", "bgr24",
+                    "-c:v", "rawvideo", "-pix_fmt", pixelFormat,
                     "-f", "rawvideo", "pipe:${writer.fd}"
                 )
                 coroutineScope {
@@ -148,7 +154,7 @@ internal object MotionLabRawFramePipe {
                                 throw IOException("Raw frame decoder failed (rc=${result.returnCode})")
                             }
                             if (expectedPresentationUs != null) {
-                                MotionLabDecodedTimeline.verify(result.getAllLogsAsString(5000),expectedPresentationUs)
+                                MotionLabDecodedTimeline.verify(result.getAllLogsAsString(5000), expectedPresentationUs)
                             }
                         } finally {
                             // EOF means the native writer is no longer alive.
@@ -174,25 +180,68 @@ internal object MotionLabRawFramePipe {
         private val stallTimeoutMs: Long,
         private val descriptor: java.io.FileDescriptor
     ) {
-        private val row = ByteArray(geometry.rowBytes)
-        private val pixels = IntArray(geometry.width)
-        private val rowsPerChunk = (64 * 1024 / geometry.rowBytes).coerceAtLeast(1)
-        private val chunk = ByteArray(rowsPerChunk * geometry.rowBytes)
+        private val frameByteCount = geometry.frameBytes.toInt()
+        private var bulkFrameBytes: ByteArray? = null
+        private var bulkPixels: IntArray? = null
+        private val eofCheck = ByteArray(1)
         var framesRead = 0
             private set
 
+        private fun frameBuffer(): ByteArray {
+            return bulkFrameBytes ?: ByteArray(frameByteCount).also { bulkFrameBytes = it }
+        }
+
+        private fun pixelBuffer(): IntArray {
+            val count = geometry.width * geometry.height
+            return bulkPixels ?: IntArray(count).also { bulkPixels = it }
+        }
+
+        /**
+         * Reads an entire raw frame directly into native [dst] ByteBuffer via Os.read,
+         * avoiding JVM heap array allocation and per-row JNI calls.
+         */
+        suspend fun readDirectBuffer(dst: ByteBuffer) {
+            check(framesRead < expectedFrames) { "Unexpected additional source frame request" }
+            require(dst.isDirect && dst.capacity() >= frameByteCount) {
+                "Direct frame buffer requires capacity >= $frameByteCount"
+            }
+            dst.clear()
+            dst.limit(frameByteCount)
+            var start = SystemClock.elapsedRealtime()
+            while (dst.hasRemaining()) {
+                coroutineContext.ensureActive()
+                val n = try {
+                    Os.read(descriptor, dst)
+                } catch (failure: ErrnoException) {
+                    if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR) {
+                        throw IOException("Raw source direct pipe read failed", failure)
+                    }
+                    -1
+                }
+                if (n == 0) throw IOException("Raw source ended in frame ${framesRead + 1}")
+                if (n > 0) {
+                    start = SystemClock.elapsedRealtime()
+                } else {
+                    if (SystemClock.elapsedRealtime() - start >= stallTimeoutMs) {
+                        throw IOException("Raw source decoder stopped producing bytes")
+                    }
+                    delay(1)
+                }
+            }
+            dst.flip()
+            framesRead++
+        }
+
         suspend fun readBitmap(): Bitmap {
             check(framesRead < expectedFrames) { "Unexpected additional source frame request" }
+            val bytes = frameBuffer()
+            readFully(bytes, frameByteCount)
             val bitmap = Bitmap.createBitmap(geometry.width, geometry.height, Bitmap.Config.ARGB_8888)
             try {
-                readRows { y ->
-                    for (x in pixels.indices) {
-                        val p = x * 3
-                        pixels[x] = (0xff shl 24) or ((row[p+2].toInt() and 255) shl 16) or
-                            ((row[p+1].toInt() and 255) shl 8) or (row[p].toInt() and 255)
-                    }
-                    bitmap.setPixels(pixels, 0, geometry.width, 0, y, geometry.width, 1)
-                }
+                val pixels = pixelBuffer()
+                unpackBgrToArgb(bytes, pixels)
+                bitmap.setPixels(pixels, 0, geometry.width, 0, 0, geometry.width, geometry.height)
+                framesRead++
                 return bitmap
             } catch (failure: Throwable) {
                 bitmap.recycle()
@@ -202,9 +251,12 @@ internal object MotionLabRawFramePipe {
 
         suspend fun readMat(): Mat {
             check(framesRead < expectedFrames) { "Unexpected additional source frame request" }
+            val bytes = frameBuffer()
+            readFully(bytes, frameByteCount)
             val mat = Mat(geometry.height, geometry.width, CvType.CV_8UC3)
             try {
-                readRows { y -> check(mat.put(y, 0, row) == row.size) { "Incomplete raw Mat row" } }
+                check(mat.put(0, 0, bytes) == frameByteCount) { "Incomplete bulk raw Mat upload" }
+                framesRead++
                 return mat
             } catch (failure: Throwable) {
                 mat.release()
@@ -212,24 +264,30 @@ internal object MotionLabRawFramePipe {
             }
         }
 
-        private suspend fun readRows(accept: (Int) -> Unit) {
-            var y = 0
-            while (y < geometry.height) {
-                val rows = minOf(rowsPerChunk, geometry.height-y)
-                val bytes = rows * row.size
-                var offset = 0
-                while (offset < bytes) {
-                    val n = readProgress(chunk, offset, bytes-offset)
-                    if (n == 0) throw IOException("Raw source ended in frame ${framesRead+1}")
-                    offset += n
+        private suspend fun readFully(bytes: ByteArray, totalBytes: Int) {
+            var offset = 0
+            var start = SystemClock.elapsedRealtime()
+            while (offset < totalBytes) {
+                coroutineContext.ensureActive()
+                val n = try {
+                    Os.read(descriptor, bytes, offset, totalBytes - offset)
+                } catch (failure: ErrnoException) {
+                    if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR) {
+                        throw IOException("Raw source pipe read failed", failure)
+                    }
+                    -1
                 }
-                for (i in 0 until rows) {
-                    coroutineContext.ensureActive()
-                    chunk.copyInto(row, 0, i*row.size, (i+1)*row.size)
-                    accept(y++)
+                if (n == 0) throw IOException("Raw source ended in frame ${framesRead + 1}")
+                if (n > 0) {
+                    offset += n
+                    start = SystemClock.elapsedRealtime()
+                } else {
+                    if (SystemClock.elapsedRealtime() - start >= stallTimeoutMs) {
+                        throw IOException("Raw source decoder stopped producing bytes")
+                    }
+                    delay(1)
                 }
             }
-            framesRead++
         }
 
         private suspend fun readProgress(bytes: ByteArray, offset: Int, length: Int): Int {
@@ -239,18 +297,20 @@ internal object MotionLabRawFramePipe {
                 try {
                     return Os.read(descriptor, bytes, offset, length)
                 } catch (failure: ErrnoException) {
-                    if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR)
+                    if (failure.errno != OsConstants.EAGAIN && failure.errno != OsConstants.EINTR) {
                         throw IOException("Raw source pipe read failed", failure)
+                    }
                 }
-                if (SystemClock.elapsedRealtime()-start >= stallTimeoutMs)
+                if (SystemClock.elapsedRealtime() - start >= stallTimeoutMs) {
                     throw IOException("Raw source decoder stopped producing bytes")
-                delay(2)
+                }
+                delay(1)
             }
         }
 
         internal suspend fun requireComplete() {
             check(framesRead == expectedFrames) { "Raw source delivered $framesRead of $expectedFrames expected frames" }
-            check(readProgress(row, 0, 1) == 0) { "Raw source contains unexpected extra bytes or frames" }
+            check(readProgress(eofCheck, 0, 1) == 0) { "Raw source contains unexpected extra bytes or frames" }
         }
     }
 
@@ -261,17 +321,55 @@ internal object MotionLabRawFramePipe {
         private val descriptor: java.io.FileDescriptor,
         private val encoderFinished: () -> Boolean
     ) {
-        private val pixels = IntArray(geometry.width)
-        private val row = ByteArray(geometry.rowBytes)
-        // Row-aligned batch amortizes system calls; never allocates a full frame.
-        private val rowsPerChunk = (64 * 1024 / geometry.rowBytes).coerceAtLeast(1)
-        private val chunk = ByteArray(rowsPerChunk * geometry.rowBytes)
+        private val frameByteCount = geometry.frameBytes.toInt()
+        private var bulkPixels: IntArray? = null
+        private var bulkFrameBytes: ByteArray? = null
+        private var nonContiguousRow: ByteArray? = null
         var framesWritten: Int = 0
             private set
+
+        private fun pixelBuffer(): IntArray =
+            bulkPixels ?: IntArray(geometry.width * geometry.height).also { bulkPixels = it }
+
+        private fun frameBuffer(): ByteArray =
+            bulkFrameBytes ?: ByteArray(frameByteCount).also { bulkFrameBytes = it }
 
         private fun requireGeometry(width: Int, height: Int) {
             require(width == geometry.width && height == geometry.height) { "Raw frame geometry changed" }
             check(framesWritten < expectedFrames) { "Too many raw frames" }
+        }
+
+        /** Writes an entire packed direct [ByteBuffer] frame straight to pipe via Os.write. */
+        suspend fun writeDirectBuffer(src: ByteBuffer) {
+            check(framesWritten < expectedFrames) { "Too many raw frames" }
+            require(src.isDirect && src.capacity() >= frameByteCount) {
+                "Direct output frame buffer requires capacity >= $frameByteCount"
+            }
+            val view = src.duplicate()
+            view.position(0)
+            view.limit(frameByteCount)
+            var lastProgress = SystemClock.elapsedRealtime()
+            while (view.hasRemaining()) {
+                coroutineContext.ensureActive()
+                if (encoderFinished()) throw IOException("Raw frame encoder exited before the producer finished")
+                val count = try {
+                    Os.write(descriptor, view)
+                } catch (e: ErrnoException) {
+                    when (e.errno) {
+                        OsConstants.EAGAIN, OsConstants.EINTR -> 0
+                        else -> throw IOException("Raw frame direct pipe write failed", e)
+                    }
+                }
+                if (count > 0) {
+                    lastProgress = SystemClock.elapsedRealtime()
+                } else {
+                    if (SystemClock.elapsedRealtime() - lastProgress >= stallTimeoutMs) {
+                        throw IOException("Raw frame encoder stopped consuming bytes")
+                    }
+                    delay(1)
+                }
+            }
+            framesWritten++
         }
 
         suspend fun writeBitmap(bitmap: Bitmap) {
@@ -279,33 +377,34 @@ internal object MotionLabRawFramePipe {
                 "Raw transport requires a live ARGB_8888 bitmap"
             }
             requireGeometry(bitmap.width, bitmap.height)
-            writeRows { y ->
-                bitmap.getPixels(pixels, 0, geometry.width, 0, y, geometry.width, 1)
-                packArgbAsBgr(pixels, row)
-            }
+            val pixels = pixelBuffer()
+            val bytes = frameBuffer()
+            bitmap.getPixels(pixels, 0, geometry.width, 0, 0, geometry.width, geometry.height)
+            packArgbAsBgr(pixels, bytes)
+            writeFully(bytes, frameByteCount)
+            framesWritten++
         }
 
         suspend fun writeMat(mat: Mat) {
             require(!mat.empty() && mat.type() == CvType.CV_8UC3) { "Raw transport requires a BGR CV_8UC3 Mat" }
             requireGeometry(mat.cols(), mat.rows())
-            writeRows { y ->
-                check(mat.get(y, 0, row) == row.size) { "Incomplete OpenCV raw frame row" }
-            }
-        }
-
-        private suspend fun writeRows(fill: (Int) -> Unit) {
-            var used = 0
-            for (y in 0 until geometry.height) {
-                coroutineContext.ensureActive()
-                fill(y)
-                row.copyInto(chunk, used)
-                used += row.size
-                if (used == chunk.size) {
-                    writeFully(chunk, used)
-                    used = 0
+            if (mat.isContinuous) {
+                val bytes = frameBuffer()
+                check(mat.get(0, 0, bytes) == frameByteCount) { "Incomplete bulk OpenCV raw frame" }
+                writeFully(bytes, frameByteCount)
+            } else {
+                // Non-continuous submat ROIs must read row-by-row rather than bulk.
+                val row = nonContiguousRow ?: ByteArray(geometry.rowBytes).also { nonContiguousRow = it }
+                val bytes = frameBuffer()
+                var offset = 0
+                for (y in 0 until geometry.height) {
+                    coroutineContext.ensureActive()
+                    check(mat.get(y, 0, row) == row.size) { "Incomplete OpenCV raw frame row" }
+                    row.copyInto(bytes, offset)
+                    offset += row.size
                 }
+                writeFully(bytes, frameByteCount)
             }
-            if (used > 0) writeFully(chunk, used)
             framesWritten++
         }
 
@@ -330,7 +429,7 @@ internal object MotionLabRawFramePipe {
                     if (SystemClock.elapsedRealtime() - lastProgress >= stallTimeoutMs) {
                         throw IOException("Raw frame encoder stopped consuming bytes")
                     }
-                    delay(2)
+                    delay(1)
                 }
             }
         }
@@ -352,11 +451,24 @@ internal object MotionLabRawFramePipe {
         }
     }
 
+    internal fun unpackBgrToArgb(source: ByteArray, pixels: IntArray) {
+        require(source.size == pixels.size * 3)
+        var offset = 0
+        for (i in pixels.indices) {
+            val b = source[offset++].toInt() and 255
+            val g = source[offset++].toInt() and 255
+            val r = source[offset++].toInt() and 255
+            pixels[i] = (0xff shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+
     private fun setPipeNonBlocking(pfd: ParcelFileDescriptor) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val fd = pfd.fileDescriptor
-            Os.fcntlInt(fd, OsConstants.F_SETFL,
-                Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK)
+            Os.fcntlInt(
+                fd, OsConstants.F_SETFL,
+                Os.fcntlInt(fd, OsConstants.F_GETFL, 0) or OsConstants.O_NONBLOCK
+            )
         } else {
             StreamingJpeg.setNonBlocking(pfd)
         }

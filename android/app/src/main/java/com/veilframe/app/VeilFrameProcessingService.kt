@@ -487,7 +487,8 @@ class VeilFrameProcessingService : Service() {
         isTarget60fps: Boolean
     ) {
         val workDir = File(cacheDir, "motionlab_${UUID.randomUUID()}").apply { mkdirs() }
-        val inFile = File(workDir, "in.mp4")
+        val stagedInFile = File(workDir, "in.mp4")
+        lateinit var inFile: File
         var stagedOutput: File? = null
 
         try {
@@ -495,16 +496,29 @@ class VeilFrameProcessingService : Service() {
             updateNotificationProgress("Preparing video source…", 5)
             jobCallback?.onProgress(jobId, 5, "Preparing source…")
 
-            if (inputUri.scheme == "content" || inputUri.scheme == "file") {
+            val localSourceFile: File? = when {
+                inputUri.scheme == "file" -> inputUri.path?.let(::File)
+                inputUri.scheme != "content" && inputPath.isNotEmpty() -> {
+                    File(if (inputPath.startsWith("file://")) inputPath.removePrefix("file://") else inputPath)
+                }
+                else -> null
+            }?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+
+            if (localSourceFile != null) {
+                // Local filesystem inputs can be read directly without duplicating gigabytes into cacheDir.
+                inFile = localSourceFile
+            } else if (inputUri.scheme == "content") {
                 contentResolver.openInputStream(inputUri)?.use { input ->
-                    MotionLabDiskBudget.stageInput(input, inFile, workDir)
+                    MotionLabDiskBudget.stageInput(input, stagedInFile, workDir)
                 } ?: throw IllegalStateException("Cannot open input video URI")
+                inFile = stagedInFile
             } else if (inputPath.isNotEmpty()) {
                 val resolvedPath = if (inputPath.startsWith("file://")) inputPath.removePrefix("file://") else inputPath
                 val source = File(resolvedPath)
                 check(source.isFile && source.length() > 0) { "Video source unavailable" }
                 MotionLabDiskBudget.requireHeadroom(workDir, source.length())
-                source.inputStream().use { MotionLabDiskBudget.stageInput(it, inFile, workDir) }
+                source.inputStream().use { MotionLabDiskBudget.stageInput(it, stagedInFile, workDir) }
+                inFile = stagedInFile
             } else {
                 throw IllegalStateException("No valid input video specified")
             }
@@ -514,7 +528,7 @@ class VeilFrameProcessingService : Service() {
 
             val retriever = MediaMetadataRetriever()
             val durationMs = try {
-                retriever.setDataSource(inFile.absolutePath)
+                java.io.FileInputStream(inFile).use { retriever.setDataSource(it.fd) }
                 retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     ?: throw IllegalStateException("Video duration unavailable; refusing to guess motion timing")
             } finally {
@@ -599,189 +613,284 @@ class VeilFrameProcessingService : Service() {
             val synthOptions = FrameSynthesizer.Options(estimator = flowEstimator)
 
             var opticalFlowFallbackFrames = 0
-            var prevBmp: Bitmap? = null
-            var prevMat: Mat? = null
-            // Native RIFE may already be initialized here. Start its guaranteed
-            // retirement scope BEFORE decoding or writing the first frame.
-            try {
-                val plan = sourceGeometry.plan(useRife)
-                val geometry = plan.geometry
-                val encodeSession = MotionLabDiskBudget.monitor(check = {
-                    MotionLabDiskBudget.requireHeadroom(workDir)
-                    MotionLabDiskBudget.requireHeadroom(destinationDirectory)
-                }) {
-                    MotionLabRawFramePipe.encode(
-                        geometry, timing.outputFps, timing.expectedOutputFrames,
-                        arrayOf("-map", "0:v:0", "-an", "-c:v", "libx264",
-                            "-preset", "veryfast", "-crf", "21",
-                            "-vf", plan.encodeFilter,
-                            "-pix_fmt", "yuv420p", "-fps_mode", "passthrough") +
-                            MotionLabVfrMux.arguments(timing) + arrayOf(videoOnly.absolutePath)
+            var plan = sourceGeometry.plan(useRife)
+            var geometry = plan.geometry
+            var usedHardwareEncoder = false
+
+            suspend fun runSynthesisPipeline(useHwCodec: Boolean) {
+                var prevBuf: java.nio.ByteBuffer? = null
+                var curBuf: java.nio.ByteBuffer? = null
+                var outBuf: java.nio.ByteBuffer? = null
+                var prevMat: Mat? = null
+                val rawH264 = if (useHwCodec) File(workDir, "hw_video.h264") else null
+                val hwEncoder = if (useHwCodec && rawH264 != null) {
+                    com.veilframe.app.cv.motion.MotionLabHardwareEncoder.tryOpen(rawH264, plan, timing)
+                } else null
+                if (useHwCodec && hwEncoder == null) {
+                    throw java.io.IOException("Hardware AVC encoder unavailable for ${geometry.width}x${geometry.height}")
+                }
+                val decodePixelFmt = if (useRife) "rgb24" else "bgr24"
+                val frameByteCount = geometry.frameBytes.toInt()
+                if (useRife) {
+                    prevBuf = java.nio.ByteBuffer.allocateDirect(frameByteCount)
+                    curBuf = java.nio.ByteBuffer.allocateDirect(frameByteCount)
+                    outBuf = java.nio.ByteBuffer.allocateDirect(frameByteCount)
+                }
+
+                fun directRgbToBgrMat(rgbBuf: java.nio.ByteBuffer): Mat {
+                    val bgrArr = ByteArray(frameByteCount)
+                    check(RifeNcnnNative.nativeRgbBufferToBgrArray(rgbBuf, bgrArr, geometry.width, geometry.height)) {
+                        "Unable to convert RGB direct buffer to BGR Mat for fallback"
+                    }
+                    val mat = Mat(geometry.height, geometry.width, org.opencv.core.CvType.CV_8UC3)
+                    try {
+                        check(mat.put(0, 0, bgrArr) == frameByteCount) { "Incomplete fallback Mat populate" }
+                        return mat
+                    } catch (t: Throwable) {
+                        mat.release()
+                        throw t
+                    }
+                }
+
+                suspend fun emitSynthesisBody(
+                    writeRgbBuf: suspend (java.nio.ByteBuffer) -> Unit,
+                    writeBgrMat: suspend (Mat) -> Unit
+                ) {
+                    MotionLabRawFramePipe.decode(
+                        geometry = geometry,
+                        expectedFrames = timing.sourceFrames,
+                        inputArguments = arrayOf("-noautorotate", "-i", inFile.absolutePath, "-vf", plan.decodeFilter),
+                        expectedPresentationUs = sourceVideoPts,
+                        pixelFormat = decodePixelFmt
                     ) {
-                        val output = this
-                        MotionLabRawFramePipe.decode(geometry, timing.sourceFrames,
-                            arrayOf("-noautorotate", "-i", inFile.absolutePath, "-vf", plan.decodeFilter),
-                            expectedPresentationUs = sourceVideoPts
-                        ) {
-                            val input = this
-                            prevBmp = if (useRife) input.readBitmap() else null
-                            prevMat = if (!useRife) input.readMat() else null
-                            for (i in 1 until timing.sourceFrames) {
-                                kotlin.coroutines.coroutineContext.ensureActive()
+                        val input = this
+                        if (useRife) {
+                            input.readDirectBuffer(requireNotNull(prevBuf))
+                        } else {
+                            prevMat = input.readMat()
+                        }
+                        for (i in 1 until timing.sourceFrames) {
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            var curMat: Mat? = null
+                            var fallbackA: Mat? = null
+                            var fallbackB: Mat? = null
+                            var pairFlows: FlowEstimator.BidirectionalFlow? = null
 
-                                var curBmp: Bitmap? = null
-                                var curMat: Mat? = null
-                                var fallbackA: Mat? = null
-                                var fallbackB: Mat? = null
-                                var pairFlows: FlowEstimator.BidirectionalFlow? = null
-
-                                if (useRife) {
-                                    curBmp = input.readBitmap()
-                                    if (curBmp == null || prevBmp == null) {
-                                        curBmp?.recycle()
-                                        throw IllegalStateException("Video frame ${i + 1} could not be decoded; export aborted to preserve the timeline")
-                                    }
-                                } else {
-                                    curMat = input.readMat()
-                                    if (curMat == null || curMat.empty()) {
-                                        curMat?.release()
-                                        throw IllegalStateException("Video frame ${i + 1} could not be decoded; export aborted to preserve the timeline")
-                                    }
+                            if (useRife) {
+                                input.readDirectBuffer(requireNotNull(curBuf))
+                            } else {
+                                curMat = input.readMat()
+                                if (curMat.empty()) {
+                                    curMat.release()
+                                    throw IllegalStateException("Video frame ${i + 1} could not be decoded; export aborted to preserve the timeline")
                                 }
+                            }
 
-                                try {
-                                    for (t in timing.pairFractions[i-1]) {
-                                        kotlin.coroutines.coroutineContext.ensureActive()
-                                        MotionLabDiskBudget.requireHeadroom(workDir)
-                                        if (t == 0.0) {
-                                            if (useRife) output.writeBitmap(requireNotNull(prevBmp))
-                                            else output.writeMat(requireNotNull(prevMat))
-                                            continue
-                                        }
-                                        var interpolatedSuccessfully = false
-
-                                        if (useRife && prevBmp != null && curBmp != null) {
-                                            val synthBmp = try {
-                                                RifeNcnnNative.nativeInterpolate(prevBmp!!, curBmp, t.toFloat())
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                Log.w(TAG, "RIFE interpolation failed for frame $i: ${e.message}")
-                                                null
-                                            } catch (e: LinkageError) {
-                                                Log.w(TAG, "RIFE interpolation unavailable", e)
-                                                null
-                                            }
-                                            if (synthBmp != null) {
-                                                try {
-                                                    output.writeBitmap(synthBmp)
-                                                    interpolatedSuccessfully = true
-                                                } finally {
-                                                    if (synthBmp !== prevBmp && synthBmp !== curBmp) synthBmp.recycle()
-                                                }
-                                            } else {
-                                                Log.w(TAG, "RIFE returned null for frame $i (t=$t); attempting optical flow fallback")
-                                            }
-                                        }
-
-                                        if (!interpolatedSuccessfully) {
-                                            // Decode each bitmap to Mat at most once per input pair, even
-                                            // if several RIFE subframes require optical-flow recovery.
-                                            val matA = prevMat ?: fallbackA ?: bitmapToMotionBgr(
-                                                prevBmp ?: error("Missing previous RIFE frame")
-                                            ).also { fallbackA = it }
-                                            val matB = curMat ?: fallbackB ?: bitmapToMotionBgr(
-                                                curBmp ?: error("Missing current RIFE frame")
-                                            ).also { fallbackB = it }
-                                            if (matA.empty() || matB.empty()) {
-                                                throw IllegalStateException("Optical-flow fallback input unavailable for frame ${i + 1}")
-                                            }
-                                            val result = try {
-                                                // Optical flow and source frames do not change between
-                                                // k=1..factor-1: estimate once per pair, not once per
-                                                // synthesized frame. A RIFE failure lazily populates it.
-                                                val flows = pairFlows ?: flowEstimator.estimate(matA, matB)
-                                                    .also { pairFlows = it }
-                                                FrameSynthesizer.synthesizeWithFlows(matA, matB, t, flows, synthOptions)
-                                            } catch (e: Exception) {
-                                                throw IllegalStateException("Both RIFE and optical flow failed at frame ${i + 1} (t=$t)", e)
-                                            }
-                                            try {
-                                                output.writeMat(result.frame)
-                                                if (useRife) opticalFlowFallbackFrames++
-                                            } finally {
-                                                result.release()
-                                            }
-                                        }
-                                    }
-                                    // Publication belongs to the success path. Transfer ownership
-                                    // only after staging succeeds, never from a finally block.
+                            try {
+                                for (t in timing.pairFractions[i - 1]) {
                                     kotlin.coroutines.coroutineContext.ensureActive()
                                     MotionLabDiskBudget.requireHeadroom(workDir)
-                                    if (useRife && curBmp != null) {
-                                        prevBmp?.recycle()
-                                        prevBmp = curBmp
-                                        curBmp = null
-                                    } else if (curMat != null) {
-                                        prevMat?.release()
-                                        prevMat = curMat
-                                        curMat = null
-                                    } else {
-                                        error("Missing current motion frame")
+                                    if (t == 0.0) {
+                                        if (useRife) writeRgbBuf(requireNotNull(prevBuf))
+                                        else writeBgrMat(requireNotNull(prevMat))
+                                        continue
                                     }
-                                } finally {
-                                    pairFlows?.release()
-                                    fallbackA?.release()
-                                    fallbackB?.release()
-                                    curBmp?.recycle()
-                                    curMat?.release()
-                                }
+                                    var interpolatedSuccessfully = false
+                                    if (useRife) {
+                                        val rifeOk = try {
+                                            RifeNcnnNative.nativeInterpolateRgbBuffer(
+                                                requireNotNull(prevBuf),
+                                                requireNotNull(curBuf),
+                                                requireNotNull(outBuf),
+                                                geometry.width,
+                                                geometry.height,
+                                                t.toFloat()
+                                            )
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Log.w(TAG, "RIFE buffer interpolation failed for frame $i: ${e.message}")
+                                            false
+                                        } catch (e: LinkageError) {
+                                            Log.w(TAG, "RIFE buffer JNI unavailable", e)
+                                            false
+                                        }
+                                        if (rifeOk) {
+                                            writeRgbBuf(requireNotNull(outBuf))
+                                            interpolatedSuccessfully = true
+                                        } else {
+                                            Log.w(TAG, "RIFE buffer returned false for frame $i (t=$t); attempting optical flow fallback")
+                                        }
+                                    }
 
+                                    if (!interpolatedSuccessfully) {
+                                        val matA = prevMat ?: fallbackA ?: directRgbToBgrMat(requireNotNull(prevBuf)).also { fallbackA = it }
+                                        val matB = curMat ?: fallbackB ?: directRgbToBgrMat(requireNotNull(curBuf)).also { fallbackB = it }
+                                        if (matA.empty() || matB.empty()) {
+                                            throw IllegalStateException("Optical-flow fallback input unavailable for frame ${i + 1}")
+                                        }
+                                        val result = try {
+                                            val flows = pairFlows ?: flowEstimator.estimate(matA, matB).also { pairFlows = it }
+                                            FrameSynthesizer.synthesizeWithFlows(matA, matB, t, flows, synthOptions)
+                                        } catch (e: Exception) {
+                                            throw IllegalStateException("Both RIFE and optical flow failed at frame ${i + 1} (t=$t)", e)
+                                        }
+                                        try {
+                                            writeBgrMat(result.frame)
+                                            if (useRife) opticalFlowFallbackFrames++
+                                        } finally {
+                                            result.release()
+                                        }
+                                    }
+                                }
+                                kotlin.coroutines.coroutineContext.ensureActive()
                                 MotionLabDiskBudget.requireHeadroom(workDir)
-                                val synthPct = 25 + ((i.toFloat() / timing.sourceFrames.toFloat()) * 60f).toInt().coerceIn(0, 60)
-                                updateNotificationProgress("Synthesizing frames ($synthPct%)", synthPct)
-                                jobCallback?.onProgress(jobId, synthPct, "Synthesizing frames ($synthPct%)")
+                                if (useRife) {
+                                    // Rotate reusable direct buffers with zero per-frame native allocations.
+                                    val tmp = prevBuf
+                                    prevBuf = curBuf
+                                    curBuf = tmp
+                                } else if (curMat != null) {
+                                    prevMat?.release()
+                                    prevMat = curMat
+                                    curMat = null
+                                } else {
+                                    error("Missing current motion frame")
+                                }
+                            } finally {
+                                pairFlows?.release()
+                                fallbackA?.release()
+                                fallbackB?.release()
+                                curMat?.release()
                             }
-                        // Sample-and-hold the final source image for its actual tail interval.
-                        repeat(timing.tailFrames) {
-                            if (useRife) output.writeBitmap(requireNotNull(prevBmp))
-                            else output.writeMat(requireNotNull(prevMat))
+
+                            MotionLabDiskBudget.requireHeadroom(workDir)
+                            val synthPct = 25 + ((i.toFloat() / timing.sourceFrames.toFloat()) * 60f).toInt().coerceIn(0, 60)
+                            updateNotificationProgress("Synthesizing frames ($synthPct%)", synthPct)
+                            jobCallback?.onProgress(jobId, synthPct, "Synthesizing frames ($synthPct%)")
                         }
+                        repeat(timing.tailFrames) {
+                            if (useRife) writeRgbBuf(requireNotNull(prevBuf))
+                            else writeBgrMat(requireNotNull(prevMat))
                         }
                     }
                 }
-                check(ReturnCode.isSuccess(encodeSession.returnCode) && videoOnly.isFile && videoOnly.length() > 0L) {
-                    "Raw video encoding failed"
+
+                try {
+                    if (hwEncoder != null) {
+                        MotionLabDiskBudget.monitor(check = {
+                            MotionLabDiskBudget.requireHeadroom(workDir)
+                            MotionLabDiskBudget.requireHeadroom(destinationDirectory)
+                        }) {
+                            try {
+                                emitSynthesisBody(
+                                    writeRgbBuf = { rgbBuf -> hwEncoder.writeDirectBuffer(rgbBuf, isBgr = false) },
+                                    writeBgrMat = { bgrMat -> hwEncoder.writeMat(bgrMat) }
+                                )
+                                hwEncoder.finishAndMux(
+                                    sourceFile = inFile,
+                                    outStageFile = stage,
+                                    sourceVideoFirstUs = sourceFirstUs,
+                                    hasAudio = sourceAudioTracks.isNotEmpty()
+                                )
+                            } finally {
+                                hwEncoder.close()
+                            }
+                        }
+                        val verifiedStage = MotionLabTrackInspection.read(stage, timing.expectedOutputFrames)
+                        MotionLabVfrMux.verify(verifiedStage.presentationUs, verifiedStage.durationUs, timing)
+                        check(verifiedStage.audioTracks == sourceTimeline.audioTracks) {
+                            "HW muxed output audio track count mismatch"
+                        }
+                        usedHardwareEncoder = true
+                    } else {
+                        val fallbackRgbMat = if (useRife) Mat() else null
+                        try {
+                            val encodeSession = MotionLabDiskBudget.monitor(check = {
+                                MotionLabDiskBudget.requireHeadroom(workDir)
+                                MotionLabDiskBudget.requireHeadroom(destinationDirectory)
+                            }) {
+                                MotionLabRawFramePipe.encode(
+                                    geometry = geometry,
+                                    fps = timing.outputFps,
+                                    expectedFrames = timing.expectedOutputFrames,
+                                    outputArguments = arrayOf(
+                                        "-map", "0:v:0", "-an", "-c:v", "libx264",
+                                        "-preset", "veryfast", "-crf", "21",
+                                        "-vf", plan.encodeFilter,
+                                        "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"
+                                    ) + MotionLabVfrMux.arguments(timing) + arrayOf(videoOnly.absolutePath),
+                                    pixelFormat = decodePixelFmt
+                                ) {
+                                    val output = this
+                                    emitSynthesisBody(
+                                        writeRgbBuf = { rgbBuf -> output.writeDirectBuffer(rgbBuf) },
+                                        writeBgrMat = { bgrMat ->
+                                            if (decodePixelFmt == "rgb24" && fallbackRgbMat != null) {
+                                                Imgproc.cvtColor(bgrMat, fallbackRgbMat, Imgproc.COLOR_BGR2RGB)
+                                                output.writeMat(fallbackRgbMat)
+                                            } else {
+                                                output.writeMat(bgrMat)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            check(ReturnCode.isSuccess(encodeSession.returnCode) && videoOnly.isFile && videoOnly.length() > 0L) {
+                                "Raw video encoding failed"
+                            }
+                        } finally {
+                            fallbackRgbMat?.release()
+                        }
+                    }
+                } finally {
+                    prevMat?.release()
+                    prevMat = null
+                    prevBuf = null
+                    curBuf = null
+                    outBuf = null
+                }
+            }
+
+            try {
+                try {
+                    runSynthesisPipeline(useHwCodec = true)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (hwError: Throwable) {
+                    Log.w(TAG, "Hardware MediaCodec Motion Lab path skipped/failed (${hwError.message}); running libx264 pipeline")
+                    opticalFlowFallbackFrames = 0
+                    usedHardwareEncoder = false
+                    stage.delete()
+                    videoOnly.delete()
+                    runSynthesisPipeline(useHwCodec = false)
                 }
             } finally {
-                try {
-                    if (useRife) RifeNcnnNative.nativeRelease()
-                } finally {
-                    prevBmp?.recycle()
-                    prevMat?.release()
-                }
+                if (useRife) RifeNcnnNative.nativeRelease()
             }
 
             if (opticalFlowFallbackFrames > 0) {
                 Log.w(TAG, "RIFE recovered $opticalFlowFallbackFrames intermediate frames with optical flow")
             }
-            // Verify the encoded video before remux. The remux must also pass
-            // the same frame count/PTS contract, so it cannot truncate video.
-            val encoded=MotionLabTrackInspection.read(videoOnly,timing.expectedOutputFrames)
-            MotionLabVfrMux.verify(encoded.presentationUs,encoded.durationUs,timing)
-            check(encoded.audioTracks==0) { "Video-only encoder unexpectedly introduced audio" }
-            if (sourceAudioTracks.isNotEmpty()) {
-                updateNotificationProgress("Remuxing source audio…", 88)
-                jobCallback?.onProgress(jobId, 88, "Remuxing source audio…")
-                val mux = MotionLabDiskBudget.monitor(check = {
-                    MotionLabDiskBudget.requireHeadroom(workDir)
-                    MotionLabDiskBudget.requireHeadroom(destinationDirectory)
-                }) {
-                    executeOwnedFfmpeg(MotionLabVfrMux.audioRemuxArguments(
-                        videoOnly.absolutePath,inFile.absolutePath,stage.absolutePath,sourceFirstUs,timing))
-                }
-                check(ReturnCode.isSuccess(mux.returnCode) && stage.isFile && stage.length() > 0L) {
-                    "Motion Lab audio remux failed"
+            if (!usedHardwareEncoder) {
+                // Verify the encoded video before remux. The remux must also pass
+                // the same frame count/PTS contract, so it cannot truncate video.
+                val encoded = MotionLabTrackInspection.read(videoOnly, timing.expectedOutputFrames)
+                MotionLabVfrMux.verify(encoded.presentationUs, encoded.durationUs, timing)
+                check(encoded.audioTracks == 0) { "Video-only encoder unexpectedly introduced audio" }
+                if (sourceAudioTracks.isNotEmpty()) {
+                    updateNotificationProgress("Remuxing source audio…", 88)
+                    jobCallback?.onProgress(jobId, 88, "Remuxing source audio…")
+                    val mux = MotionLabDiskBudget.monitor(check = {
+                        MotionLabDiskBudget.requireHeadroom(workDir)
+                        MotionLabDiskBudget.requireHeadroom(destinationDirectory)
+                    }) {
+                        executeOwnedFfmpeg(MotionLabVfrMux.audioRemuxArguments(
+                            videoOnly.absolutePath, inFile.absolutePath, stage.absolutePath, sourceFirstUs, timing))
+                    }
+                    check(ReturnCode.isSuccess(mux.returnCode) && stage.isFile && stage.length() > 0L) {
+                        "Motion Lab audio remux failed"
+                    }
                 }
             }
             // Inspect the actual serialized MP4, not just a successful FFmpeg exit.
@@ -792,7 +901,7 @@ class VeilFrameProcessingService : Service() {
             check(published.audioTracks==sourceTimeline.audioTracks) { "Motion output audio track count changed" }
             val outputRetriever = MediaMetadataRetriever()
             val outputDurationMs = try {
-                outputRetriever.setDataSource(stage.absolutePath)
+                java.io.FileInputStream(stage).use { outputRetriever.setDataSource(it.fd) }
                 outputRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
                     ?: throw IllegalStateException("Encoded MP4 has no readable duration")
             } finally {
@@ -821,13 +930,16 @@ class VeilFrameProcessingService : Service() {
                 stagedOutput = null
                 activeJob = activeJob?.copy(state = JobState.COMPLETED, progressPercent = 100)
             }
+            val scaleNotice = if (plan.wasScaled) {
+                " (scaled from ${plan.orientedWidth}×${plan.orientedHeight} to ${geometry.width}×${geometry.height})"
+            } else ""
             val completion = when {
                 methodStr.equals("RIFE", ignoreCase = true) && !useRife ->
-                    "Complete: optical flow used because RIFE was unavailable"
+                    "Complete: optical flow used because RIFE was unavailable$scaleNotice"
                 opticalFlowFallbackFrames > 0 ->
-                    "Complete: $opticalFlowFallbackFrames RIFE frames recovered with optical flow"
-                useRife -> "Complete: RIFE interpolation succeeded"
-                else -> "Complete: optical-flow interpolation succeeded"
+                    "Complete: $opticalFlowFallbackFrames RIFE frames recovered with optical flow$scaleNotice"
+                useRife -> "Complete: RIFE interpolation succeeded$scaleNotice"
+                else -> "Complete: optical-flow interpolation succeeded$scaleNotice"
             }
             jobCallback?.onProgress(jobId, 100, completion)
             jobCallback?.onCompleted(jobId, destFile.absolutePath)
@@ -838,35 +950,10 @@ class VeilFrameProcessingService : Service() {
         }
     }
 
-    /** Android Bitmap -> RGBA Mat -> explicit BGR Mat for OpenCV optical flow.
-     * BitmapToMat returns RGBA, whereas FrameSynthesizer and raw encoding
-     * expect standard BGR. Keep channel contracts consistent across fallbacks.
-     */
-    private fun bitmapToMotionBgr(bitmap: Bitmap): Mat {
-        val rgba = Mat()
-        val bgr = Mat()
-        try {
-            Utils.bitmapToMat(bitmap, rgba)
-            check(!rgba.empty() && rgba.channels() == 4) {
-                "RIFE fallback bitmap conversion did not produce RGBA data"
-            }
-            Imgproc.cvtColor(rgba, bgr, Imgproc.COLOR_RGBA2BGR)
-            check(!bgr.empty() && bgr.channels() == 3) {
-                "Failed to convert RIFE fallback bitmap to BGR"
-            }
-            return bgr
-        } catch (t: Throwable) {
-            bgr.release()
-            throw t
-        } finally {
-            rgba.release()
-        }
-    }
-
     private fun readMotionSourceGeometry(input: File): com.veilframe.app.cv.motion.MotionLabSourceGeometry {
         val extractor = MediaExtractor()
         try {
-            extractor.setDataSource(input.absolutePath)
+            java.io.FileInputStream(input).use { extractor.setDataSource(it.fd) }
             val format = (0 until extractor.trackCount).map { extractor.getTrackFormat(it) }
                 .firstOrNull { it.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true }
                 ?: error("Input has no video track")
