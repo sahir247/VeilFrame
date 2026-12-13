@@ -47,32 +47,40 @@ object ImageBlurEngine {
 
     fun applyGaussianBlur(src: Bitmap, radius: Int): Bitmap {
         if (CvRuntime.isNativeAvailable) {
+            var mat: Mat? = null
             try {
-                val mat = Mat()
+                mat = Mat()
                 Utils.bitmapToMat(src, mat)
                 val kSize = (radius * 2 + 1).toDouble()
                 Imgproc.GaussianBlur(mat, mat, Size(kSize, kSize), 0.0)
                 val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
-                mat.release()
                 return out
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {
+                // Fall back to pure-JVM stack blur on OpenCV failure.
+            } finally {
+                mat?.release()
+            }
         }
         return applyFastStackBlur(src, radius)
     }
 
     fun applyBoxBlur(src: Bitmap, radius: Int): Bitmap {
         if (CvRuntime.isNativeAvailable) {
+            var mat: Mat? = null
             try {
-                val mat = Mat()
+                mat = Mat()
                 Utils.bitmapToMat(src, mat)
                 val kSize = (radius * 2 + 1).toDouble()
                 Imgproc.boxFilter(mat, mat, -1, Size(kSize, kSize))
                 val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
-                mat.release()
                 return out
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {
+                // Fall back to pure-JVM stack blur on OpenCV failure.
+            } finally {
+                mat?.release()
+            }
         }
         return applyFastStackBlur(src, radius / 2 + 1)
     }
@@ -110,17 +118,23 @@ object ImageBlurEngine {
 
         val outBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         outBmp.setPixels(outPixels, 0, w, 0, 0, w, h)
-        // Light smoothing pass to blend glass facets
-        return applyBoxBlur(outBmp, max(1, radius / 8))
+        // Light smoothing pass to blend glass facets; recycle intermediate bitmap once copied.
+        val blurred = applyBoxBlur(outBmp, max(1, radius / 8))
+        if (blurred !== outBmp && !outBmp.isRecycled) {
+            outBmp.recycle()
+        }
+        return blurred
     }
 
     fun applyMotionBlur(src: Bitmap, radius: Int): Bitmap {
         if (CvRuntime.isNativeAvailable) {
+            var mat: Mat? = null
+            var kernel: Mat? = null
             try {
-                val mat = Mat()
+                mat = Mat()
                 Utils.bitmapToMat(src, mat)
                 val size = (radius * 2 + 1).coerceIn(3, 101)
-                val kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
+                kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
                 val mid = size / 2
                 for (i in 0 until size) {
                     kernel.put(mid, i, floatArrayOf(1.0f / size))
@@ -128,21 +142,25 @@ object ImageBlurEngine {
                 Imgproc.filter2D(mat, mat, -1, kernel)
                 val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
-                mat.release()
-                kernel.release()
                 return out
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {
+            } finally {
+                kernel?.release()
+                mat?.release()
+            }
         }
         return applyGaussianBlur(src, radius)
     }
 
     fun applyBokehBlur(src: Bitmap, radius: Int): Bitmap {
         if (CvRuntime.isNativeAvailable) {
+            var mat: Mat? = null
+            var kernel: Mat? = null
             try {
-                val mat = Mat()
+                mat = Mat()
                 Utils.bitmapToMat(src, mat)
                 val size = (radius * 2 + 1).coerceIn(3, 101)
-                val kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
+                kernel = Mat.zeros(Size(size.toDouble(), size.toDouble()), CvType.CV_32F)
                 val r = size / 2.0
                 var count = 0
                 for (y in 0 until size) {
@@ -163,10 +181,12 @@ object ImageBlurEngine {
                 Imgproc.filter2D(mat, mat, -1, kernel)
                 val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(mat, out)
-                mat.release()
-                kernel.release()
                 return out
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {
+            } finally {
+                kernel?.release()
+                mat?.release()
+            }
         }
         return applyGaussianBlur(src, radius)
     }
@@ -180,26 +200,32 @@ object ImageBlurEngine {
 
     fun applyPaintBlur(src: Bitmap, radius: Int): Bitmap {
         if (CvRuntime.isNativeAvailable) {
+            var mat: Mat? = null
+            var rgb: Mat? = null
+            var filtered: Mat? = null
+            var outMat: Mat? = null
             try {
-                val mat = Mat()
+                mat = Mat()
                 Utils.bitmapToMat(src, mat)
-                val rgb = Mat()
+                rgb = Mat()
                 Imgproc.cvtColor(mat, rgb, Imgproc.COLOR_RGBA2RGB)
-                val filtered = Mat()
+                filtered = Mat()
                 val d = (radius / 3).coerceIn(3, 12)
                 val sigmaColor = (radius * 2.5).coerceIn(20.0, 120.0)
                 val sigmaSpace = (radius * 1.5).coerceIn(10.0, 60.0)
                 Imgproc.bilateralFilter(rgb, filtered, d, sigmaColor, sigmaSpace)
-                val outMat = Mat()
+                outMat = Mat()
                 Imgproc.cvtColor(filtered, outMat, Imgproc.COLOR_RGB2RGBA)
                 val out = Bitmap.createBitmap(src.width, src.height, src.config ?: Bitmap.Config.ARGB_8888)
                 Utils.matToBitmap(outMat, out)
-                mat.release()
-                rgb.release()
-                filtered.release()
-                outMat.release()
                 return out
-            } catch (_: Throwable) {}
+            } catch (_: Exception) {
+            } finally {
+                outMat?.release()
+                filtered?.release()
+                rgb?.release()
+                mat?.release()
+            }
         }
         return applyFastStackBlur(src, radius)
     }

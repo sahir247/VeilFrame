@@ -98,11 +98,7 @@ class ModelDownloadBackgroundService : Service() {
             }
             try {
                 if (runInBackground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                    } else {
-                        context.startService(intent)
-                    }
+                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
                 }
@@ -116,11 +112,7 @@ class ModelDownloadBackgroundService : Service() {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to promote model download service: ${e.message}")
             }
@@ -187,6 +179,7 @@ class ModelDownloadBackgroundService : Service() {
                     executeDownload(modelType, modelId, modelName)
                 }
             }
+
             ACTION_PROMOTE_TO_BACKGROUND -> {
                 isBackgroundMode = true
                 if (isAnyDownloading()) {
@@ -202,12 +195,18 @@ class ModelDownloadBackgroundService : Service() {
                         lastPercent,
                         isIndeterminate = (lastTotalBytes <= 0L)
                     )
+                } else {
+                    // Started via ContextCompat.startForegroundService; must enter foreground before stopping.
+                    startAsForeground("Finalizing download…", 100, isIndeterminate = false)
+                    stopSelfSafely(removeNotification = true)
                 }
             }
+
             ACTION_CANCEL_DOWNLOAD -> {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID)
                 handleCancellation(modelId)
             }
+
             else -> {
                 if (!isAnyDownloading()) stopSelfSafely()
             }
@@ -258,13 +257,18 @@ class ModelDownloadBackgroundService : Service() {
                 } else {
                     downloadUpscaleModel(modelId, modelName)
                 }
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
             } catch (e: Exception) {
                 Log.e(TAG, "Download failed for $modelName: ${e.message}", e)
-                activeDownloads.remove(modelId)
+                val wasActive = activeDownloads.remove(modelId) != null
                 downloadJobs.remove(modelId)
-                listeners.forEach { it.onError(modelId, e.localizedMessage ?: "Download failed") }
-                if (isBackgroundMode) {
-                    showDownloadFailedNotification(modelName, e.localizedMessage ?: "Download failed")
+                if (wasActive) {
+                    val msg = e.localizedMessage ?: "Download failed"
+                    listeners.forEach { it.onError(modelId, msg) }
+                    if (isBackgroundMode) {
+                        showDownloadFailedNotification(modelName, msg)
+                    }
                 }
                 if (!isAnyDownloading()) {
                     stopSelfSafely(removeNotification = false)
@@ -402,7 +406,8 @@ class ModelDownloadBackgroundService : Service() {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -495,32 +500,26 @@ class ModelDownloadBackgroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Model Downloads",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Download progress and status for AI neural models"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Model Downloads",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Download progress and status for AI neural models"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
-        } catch (_: Exception) {}
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
+        } catch (_: Exception) {
+        }
         stopSelf()
     }
 

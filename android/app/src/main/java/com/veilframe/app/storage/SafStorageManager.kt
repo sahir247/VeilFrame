@@ -360,6 +360,18 @@ class SafStorageManager(private val context: Context) {
     fun getExportMimeType(file: File): String = Companion.getExportMimeType(file)
 
     companion object {
+        internal fun sanitizeLeafFilename(rawName: String?, fallback: String = "document"): String {
+            val leaf = rawName
+                ?.substringAfterLast('/')
+                ?.substringAfterLast('\\')
+                ?.filter { it.code >= 32 && it.code != 127 }
+                ?.trim()
+                .orEmpty()
+            if (leaf.isBlank() || leaf == "." || leaf == "..") return fallback
+            val cleaned = leaf.replace("..", "_")
+            return if (cleaned.isBlank() || cleaned == ".") fallback else cleaned
+        }
+
         internal fun safeStagingChild(parent: File, name: String): File {
             require(name.isNotBlank() && name != "." && name != ".." &&
                 name.none { it == '/' || it == '\\' || it.code < 32 || it.code == 127 }) {

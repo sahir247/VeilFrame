@@ -671,8 +671,9 @@ class HomeFileIntakeCoordinator(
                 val content = activity.contentResolver.openInputStream(uri)?.use {
                     it.bufferedReader(Charsets.UTF_8).readText()
                 } ?: ""
-                val baseName = displayName.substringBeforeLast(".")
-                val docxFile = File(activity.cacheDir, "$baseName.docx")
+                val rawBaseName = displayName.substringBeforeLast(".")
+                val baseName = com.veilframe.app.storage.SafStorageManager.sanitizeLeafFilename(rawBaseName, "document")
+                val docxFile = com.veilframe.app.storage.SafStorageManager.safeStagingChild(activity.cacheDir, "$baseName.docx")
                 MarkdownDocxExporter.exportToDocx(content, docxFile, baseName)
                 withContext(Dispatchers.Main) {
                     val shareUri = androidx.core.content.FileProvider.getUriForFile(

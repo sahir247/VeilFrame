@@ -573,7 +573,10 @@ class PdfSignatureController(
             withContext(Dispatchers.IO) {
                 try {
                     val shareDir = File(activity.cacheDir, "shared_pdfs").apply { mkdirs() }
-                    val shareFile = File(shareDir, "validated_$currentPdfName")
+                    val safeName = com.veilframe.app.storage.SafStorageManager.sanitizeLeafFilename(
+                        "validated_$currentPdfName", "validated_document.pdf"
+                    )
+                    val shareFile = com.veilframe.app.storage.SafStorageManager.safeStagingChild(shareDir, safeName)
                     FileOutputStream(shareFile).use { it.write(rectified) }
 
                     val uri = FileProvider.getUriForFile(

@@ -145,6 +145,8 @@ class PdfUnlockController(
                 activity.contentResolver.openInputStream(uri)?.use { input ->
                     PdfUnlockEngine.checkEncryptionStrict(input).getOrThrow()
                 } ?: throw java.io.IOException("Could not open selected PDF")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (originalPdfUri == uri && sourceGeneration == generation) {
@@ -465,7 +467,10 @@ class PdfUnlockController(
                     file
                 } else {
                     val shareDir = File(activity.cacheDir, "shared_pdfs").apply { mkdirs() }
-                    File(shareDir, "unlocked_$originalPdfName").also { target ->
+                    val safeName = com.veilframe.app.storage.SafStorageManager.sanitizeLeafFilename(
+                        "unlocked_$originalPdfName", "unlocked_document.pdf"
+                    )
+                    com.veilframe.app.storage.SafStorageManager.safeStagingChild(shareDir, safeName).also { target ->
                         FileOutputStream(target).buffered().use { it.write(requireNotNull(result).unlockedBytes) }
                     }
                 }
@@ -484,6 +489,8 @@ class PdfUnlockController(
                     activity.startActivity(Intent.createChooser(intent, "Share Unlocked PDF"))
                 }
             } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {

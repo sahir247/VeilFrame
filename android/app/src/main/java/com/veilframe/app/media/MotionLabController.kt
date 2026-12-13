@@ -87,6 +87,7 @@ class MotionLabController(
 
     private var sourceUri: Uri? = null
     private var ownedTrimFile: File? = null
+    private var activeTrimDialog: androidx.appcompat.app.AlertDialog? = null
     private var sourceGeneration = 0L
     val currentSourceUri: Uri? get() = sourceUri
     private var videoDurationMs: Long = 0L
@@ -209,6 +210,8 @@ class MotionLabController(
     fun reset() {
         sourceGeneration++
         cancelRequested = true
+        activeTrimDialog?.dismiss()
+        activeTrimDialog = null
         activeJobId?.let { id ->
             VeilFrameProcessingService.cancelProcessing(activity, id)
             activeJobId = null
@@ -607,7 +610,10 @@ class MotionLabController(
             dialogBinding.trimPlayerView.player = null
         }
 
-        dialog.setOnDismissListener { cleanup() }
+        dialog.setOnDismissListener {
+            if (activeTrimDialog === dialog) activeTrimDialog = null
+            cleanup()
+        }
         dialogBinding.btnTrimClose.setOnClickListener { dialog.dismiss() }
         dialogBinding.btnTrimCancel.setOnClickListener { dialog.dismiss() }
         dialogBinding.btnTrimReset.setOnClickListener {
@@ -629,6 +635,7 @@ class MotionLabController(
             executeTrim(currentUri, sSec, clipDurSec)
         }
 
+        activeTrimDialog = dialog
         dialog.show()
     }
 

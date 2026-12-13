@@ -465,7 +465,7 @@ class DocumentScannerController(
             return
         }
         registerThermalGovernor()
-        viewfinderSessionId.incrementAndGet()
+        val expectedSession = viewfinderSessionId.incrementAndGet()
         binding.containerDocMainFlow.visibility = View.GONE
         binding.containerDocCamera.visibility = View.VISIBLE
         updateCameraDoneBadge()
@@ -474,8 +474,18 @@ class DocumentScannerController(
 
         val cameraProviderFuture = ProcessCameraProvider.getInstance(activity)
         cameraProviderFuture.addListener({
-            cameraProvider = cameraProviderFuture.get()
-            bindCameraUseCases()
+            if (viewfinderSessionId.get() != expectedSession ||
+                activity.isFinishing || activity.isDestroyed ||
+                binding.containerDocCamera.visibility != View.VISIBLE
+            ) {
+                return@addListener
+            }
+            try {
+                cameraProvider = cameraProviderFuture.get()
+                bindCameraUseCases()
+            } catch (e: Exception) {
+                android.util.Log.e("VeilFrame.DocScanner", "CameraX provider initialization failed", e)
+            }
         }, ContextCompat.getMainExecutor(activity))
     }
 
@@ -770,6 +780,13 @@ class DocumentScannerController(
         val height = frameBitmap.height
 
         val currentSession = viewfinderSessionId.get()
+        val frameReleased = AtomicBoolean(false)
+        fun releaseFrameResources() {
+            if (frameReleased.compareAndSet(false, true)) {
+                if (!frameBitmap.isRecycled) frameBitmap.recycle()
+                isInternalProcessing.set(false)
+            }
+        }
 
         val job = scope.launch(Dispatchers.Default) {
             try {
@@ -820,6 +837,8 @@ class DocumentScannerController(
                         stabilizerState = stabState,
                     )
                 )
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (t: Throwable) {
                 if (System.currentTimeMillis() - lastFrameErrorLogMs > 5_000L) {
                     lastFrameErrorLogMs = System.currentTimeMillis()
@@ -829,10 +848,10 @@ class DocumentScannerController(
                     binding.docQuadOverlayView.clear()
                 }
             } finally {
-                frameBitmap.recycle()
-                isInternalProcessing.set(false)
+                releaseFrameResources()
             }
         }
+        job.invokeOnCompletion { releaseFrameResources() }
         activeAnalysisJob = job
     }
 

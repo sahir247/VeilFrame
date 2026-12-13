@@ -237,16 +237,17 @@ object ImageMetadataSanitizer {
         format: String? = null,
         quality: Int = 95
     ): Boolean {
+        var bmp: android.graphics.Bitmap? = null
         return try {
             outputFile.parentFile?.mkdirs()
-            val bmp = BitmapFactory.decodeFile(inputFile.absolutePath) ?: return false
+            val decoded = BitmapFactory.decodeFile(inputFile.absolutePath) ?: return false
+            bmp = decoded
             val resolvedFormat = resolveCompressFormat(format ?: inputFile.extension)
             val compressSuccess = FileOutputStream(outputFile).use { fos ->
-                val ok = bmp.compress(resolvedFormat, quality.coerceIn(10, 100), fos)
+                val ok = decoded.compress(resolvedFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
                 ok
             }
-            bmp.recycle()
             if (!compressSuccess) {
                 Log.e(TAG, "Bitmap.compress returned false during reencodePixels; deleting partial output")
                 if (outputFile.exists()) outputFile.delete()
@@ -257,6 +258,8 @@ object ImageMetadataSanitizer {
             Log.e(TAG, "Pixel re-encode failed: ${e.message}", e)
             if (outputFile.exists()) outputFile.delete()
             false
+        } finally {
+            bmp?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 
@@ -271,21 +274,22 @@ object ImageMetadataSanitizer {
         targetFormat: String? = null,
         quality: Int = 95
     ): Boolean {
+        var bmp: android.graphics.Bitmap? = null
         return try {
             outputFile.parentFile?.mkdirs()
-            val bmp = resolver.openInputStream(sourceUri)?.use { stream ->
+            val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             } ?: return false
+            bmp = decoded
 
             val ext = targetFormat ?: "jpg"
             val compressFormat = resolveCompressFormat(ext)
 
             val compressSuccess = FileOutputStream(outputFile).use { fos ->
-                val ok = bmp.compress(compressFormat, quality.coerceIn(10, 100), fos)
+                val ok = decoded.compress(compressFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
                 ok
             }
-            bmp.recycle()
             if (!compressSuccess) {
                 Log.e(TAG, "Bitmap.compress returned false during sanitizeFromUri; deleting partial output")
                 if (outputFile.exists()) outputFile.delete()
@@ -296,6 +300,8 @@ object ImageMetadataSanitizer {
             Log.e(TAG, "Failed sanitizing image from URI: ${e.message}", e)
             if (outputFile.exists()) outputFile.delete()
             false
+        } finally {
+            bmp?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 

@@ -42,10 +42,18 @@ class M3ExpressiveProgressDialog(private val context: Context) {
             b.tvProgressPercent.text = ""
         }
 
+        var cancelDispatched = false
+        fun dispatchCancelOnce() {
+            if (!cancelDispatched) {
+                cancelDispatched = true
+                onCancel?.invoke()
+            }
+        }
+
         if (onCancel != null) {
             b.btnProgressCancel.visibility = View.VISIBLE
             b.btnProgressCancel.setOnClickListener {
-                onCancel()
+                dispatchCancelOnce()
                 dismiss()
             }
         } else {
@@ -56,6 +64,11 @@ class M3ExpressiveProgressDialog(private val context: Context) {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             setContentView(b.root)
             setCancelable(cancelable)
+            setOnCancelListener {
+                dispatchCancelOnce()
+                this@M3ExpressiveProgressDialog.dialog = null
+                this@M3ExpressiveProgressDialog.binding = null
+            }
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             // Fix dialog width so it stays completely steady without layout jitter
             val dm = context.resources.displayMetrics

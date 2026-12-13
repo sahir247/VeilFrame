@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutPdfImpositionBinding
@@ -20,6 +21,7 @@ import com.veilframe.app.pdf.imposition.PaperPreset
 import com.veilframe.app.pdf.imposition.PaperSize
 import com.veilframe.app.pdf.imposition.SheetLayout
 import com.veilframe.app.pdf.imposition.ZineType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +54,7 @@ class PdfImpositionController(
     private var isSaved: Boolean = false
     private var activeJob: Job? = null
     private var previewJob: Job? = null
+    private var sourceGeneration: Long = 0L
     private var activeSheetLayouts: List<SheetLayout> = emptyList()
     private var currentSheetIndex: Int = 0
 
@@ -60,6 +63,7 @@ class PdfImpositionController(
     override val isProcessing: Boolean get() = isGenerating
 
     override fun discardAndReleaseAllResources() {
+        sourceGeneration++
         taskTracker.cancelAll()
         activeJob?.cancel()
         previewJob?.cancel()
@@ -152,21 +156,28 @@ class PdfImpositionController(
         binding.tvImpositionDocName.text = activePdfName
         binding.tvImpositionDocMeta.text = "Reading document geometry..."
 
+        val generation = ++sourceGeneration
         taskTracker.launch(Dispatchers.IO) {
             try {
-                val inputStream = activity.contentResolver.openInputStream(uri) ?: return@launch
-                val document = PDDocument.load(inputStream)
-                inputStream.close()
-
-                totalPages = document.numberOfPages
-                if (totalPages > 0) {
-                    val firstPage = document.getPage(0)
-                    sourceWidthPt = firstPage.mediaBox.width
-                    sourceHeightPt = firstPage.mediaBox.height
-                }
-                document.close()
+                var pages = 1
+                var wPt = 595.28f
+                var hPt = 841.89f
+                activity.contentResolver.openInputStream(uri)?.use { inputStream ->
+                    PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly()).use { document ->
+                        pages = document.numberOfPages
+                        if (pages > 0) {
+                            val firstPage = document.getPage(0)
+                            wPt = firstPage.mediaBox.width
+                            hPt = firstPage.mediaBox.height
+                        }
+                    }
+                } ?: throw java.io.IOException("Could not open selected PDF")
 
                 withContext(Dispatchers.Main) {
+                    if (generation != sourceGeneration || activePdfUri != uri) return@withContext
+                    totalPages = pages
+                    sourceWidthPt = wPt
+                    sourceHeightPt = hPt
                     val wMm = (sourceWidthPt * 25.4f / 72f).toInt()
                     val hMm = (sourceHeightPt * 25.4f / 72f).toInt()
                     binding.tvImpositionDocMeta.text = "$totalPages pages • ${wMm}x${hMm} mm"
@@ -174,9 +185,13 @@ class PdfImpositionController(
                     updateImpositionPlanSummary(if (checked != View.NO_ID) checked else R.id.chipSchemeBooklet)
                     calculateAndRenderLivePreview(resetIndex = true)
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    binding.tvImpositionDocMeta.text = "Failed to inspect geometry: ${e.message}"
+                    if (generation == sourceGeneration) {
+                        binding.tvImpositionDocMeta.text = "Failed to inspect geometry: ${e.message}"
+                    }
                 }
             }
         }

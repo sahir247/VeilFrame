@@ -16,11 +16,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
@@ -99,11 +101,7 @@ class AppUpdateDownloadService : Service() {
             }
             try {
                 if (runInBackground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                    } else {
-                        context.startService(intent)
-                    }
+                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
                 } else {
                     context.startService(intent)
                 }
@@ -117,11 +115,7 @@ class AppUpdateDownloadService : Service() {
                 action = ACTION_PROMOTE_TO_BACKGROUND
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to promote update download service: ${e.message}")
             }
@@ -286,6 +280,14 @@ class AppUpdateDownloadService : Service() {
                         isIndeterminate = (lastTotalBytes <= 0L),
                         isRepair = currentIsRepair
                     )
+                } else {
+                    startAsForeground(
+                        "Finalizing update…",
+                        lastPercent.coerceIn(0, 100),
+                        isIndeterminate = false,
+                        isRepair = currentIsRepair
+                    )
+                    stopSelfSafely(removeNotification = true)
                 }
             }
             ACTION_CANCEL_DOWNLOAD -> {
@@ -345,12 +347,14 @@ class AppUpdateDownloadService : Service() {
         }
 
         downloadJob = serviceScope.launch {
+            var activeConnection: HttpURLConnection? = null
             try {
                 var currentUrl = downloadUrl
                 var connection: HttpURLConnection? = null
                 var redirectCount = 0
 
                 while (redirectCount < 5) {
+                    ensureActive()
                     if (!AppUpdateManager.isAllowedUpdateUrl(currentUrl)) {
                         throw SecurityException("Untrusted download redirect destination: $currentUrl")
                     }
@@ -362,10 +366,12 @@ class AppUpdateDownloadService : Service() {
                         instanceFollowRedirects = false
                         setRequestProperty("User-Agent", "${com.veilframe.app.util.AppVersionProvider.getUserAgent(this@AppUpdateDownloadService)}-Updater")
                     }
+                    activeConnection = conn
                     val status = conn.responseCode
                     if (status in 300..399) {
                         val redirectLoc = conn.getHeaderField("Location")
                         conn.disconnect()
+                        activeConnection = null
                         if (!redirectLoc.isNullOrEmpty()) {
                             currentUrl = redirectLoc
                             redirectCount++
@@ -390,6 +396,7 @@ class AppUpdateDownloadService : Service() {
                         var bytesRead: Int
                         var downloaded = 0L
                         while (input.read(buffer).also { bytesRead = it } != -1) {
+                            ensureActive()
                             if (!isDownloading) {
                                 stagingFile.delete()
                                 return@use
@@ -462,14 +469,21 @@ class AppUpdateDownloadService : Service() {
                 showDownloadCompleteNotification(finalApk, isRepair)
                 stopSelfSafely(removeNotification = false)
 
+            } catch (c: CancellationException) {
+                isDownloading = false
+                stagingFile.delete()
+                if (currentStagingFile === stagingFile) currentStagingFile = null
+                throw c
             } catch (e: Exception) {
                 isDownloading = false
                 stagingFile.delete()
-                currentStagingFile = null
+                if (currentStagingFile === stagingFile) currentStagingFile = null
                 Log.e(TAG, "Download failed: ${e.message}", e)
                 downloadListener?.onError(e.localizedMessage ?: "Download failed")
                 showDownloadFailedNotification(e.localizedMessage ?: "Download failed", isRepair)
                 stopSelfSafely(removeNotification = false)
+            } finally {
+                runCatching { activeConnection?.disconnect() }
             }
         }
     }
@@ -589,31 +603,24 @@ class AppUpdateDownloadService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "App Updates & Repairs",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Download progress and installation status for VeilFrame updates"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "App Updates & Repairs",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Download progress and installation status for VeilFrame updates"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {}
         stopSelf()
     }

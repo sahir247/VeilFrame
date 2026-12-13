@@ -104,7 +104,7 @@ class MarkdownViewerController(
     private val resourceResolver = MarkdownResourceResolver(activity)
     private var isPageLoaded = false
     private var pendingRenderTask: (() -> Unit)? = null
-    private val scrollPositions = mutableMapOf<String, Int>()
+    private val scrollPositions = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var watchdogStartTime: Long = 0L
     private var watchdogRunnable: Runnable? = null
@@ -134,6 +134,18 @@ class MarkdownViewerController(
             resourceResolver = resourceResolver,
             onPageFinishedDiagnostic = { url ->
                 Log.d(TAG, "[MARKDOWN] onPageFinished diagnostic callback: $url")
+            },
+            onRenderProcessGoneCallback = { detail ->
+                activity.runOnUiThread {
+                    stopWatchdog()
+                    isPageLoaded = false
+                    pendingRenderTask = null
+                    state.lifecycleState = ViewerLifecycleState.ERROR
+                    binding.progressMarkdownLoading.visibility = View.GONE
+                    binding.layoutMarkdownError.visibility = View.VISIBLE
+                    binding.tvMarkdownErrorDetails.text =
+                        "Viewer renderer stopped (didCrash=${detail?.didCrash() ?: false}). Tap Retry to reload."
+                }
             }
         )
 
@@ -999,9 +1011,12 @@ class MarkdownViewerController(
     private fun exportToDocx() {
         try {
             val content = if (state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
-            val baseName = state.documentTitle.substringBeforeLast(".")
+            val baseName = SafStorageManager.sanitizeLeafFilename(
+                state.documentTitle.substringBeforeLast("."),
+                "document"
+            )
             val docxFileName = "$baseName.docx"
-            val tempFile = File(activity.cacheDir, docxFileName)
+            val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, docxFileName)
             MarkdownDocxExporter.exportToDocx(content, tempFile, state.documentTitle)
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", tempFile)
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -1024,7 +1039,8 @@ class MarkdownViewerController(
     private fun openWithExternalApp() {
         try {
             val file = state.documentFile ?: run {
-                val tempFile = File(activity.cacheDir, state.documentTitle)
+                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
+                val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle)
                 tempFile.writeText(state.rawMarkdown, Charsets.UTF_8)
                 tempFile
             }
@@ -1071,7 +1087,8 @@ class MarkdownViewerController(
         try {
             val content = if (state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
             val file = state.documentFile ?: run {
-                val tempFile = File(activity.cacheDir, state.documentTitle)
+                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
+                val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle)
                 tempFile.writeText(content, Charsets.UTF_8)
                 tempFile
             }
