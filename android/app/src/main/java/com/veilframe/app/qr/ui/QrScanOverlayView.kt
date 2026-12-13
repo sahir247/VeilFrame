@@ -35,6 +35,7 @@ class QrScanOverlayView @JvmOverloads constructor(
     }
 
     private val finderRect = RectF()
+    private val cornerArcRect = RectF()
     private val cornerLen = 28f * density
     private val cornerRadius = 12f * density
 
@@ -69,22 +70,26 @@ class QrScanOverlayView @JvmOverloads constructor(
 
         // Top-left
         canvas.drawLine(l, t + cr, l, t + cornerRadius, cornerPaint)
-        canvas.drawArc(RectF(l, t, l + cornerRadius * 2, t + cornerRadius * 2), 180f, 90f, false, cornerPaint)
+        cornerArcRect.set(l, t, l + cornerRadius * 2, t + cornerRadius * 2)
+        canvas.drawArc(cornerArcRect, 180f, 90f, false, cornerPaint)
         canvas.drawLine(l + cornerRadius, t, l + cr, t, cornerPaint)
 
         // Top-right
         canvas.drawLine(r - cr, t, r - cornerRadius, t, cornerPaint)
-        canvas.drawArc(RectF(r - cornerRadius * 2, t, r, t + cornerRadius * 2), 270f, 90f, false, cornerPaint)
+        cornerArcRect.set(r - cornerRadius * 2, t, r, t + cornerRadius * 2)
+        canvas.drawArc(cornerArcRect, 270f, 90f, false, cornerPaint)
         canvas.drawLine(r, t + cornerRadius, r, t + cr, cornerPaint)
 
         // Bottom-left
         canvas.drawLine(l, b - cr, l, b - cornerRadius, cornerPaint)
-        canvas.drawArc(RectF(l, b - cornerRadius * 2, l + cornerRadius * 2, b), 90f, 90f, false, cornerPaint)
+        cornerArcRect.set(l, b - cornerRadius * 2, l + cornerRadius * 2, b)
+        canvas.drawArc(cornerArcRect, 90f, 90f, false, cornerPaint)
         canvas.drawLine(l + cornerRadius, b, l + cr, b, cornerPaint)
 
         // Bottom-right
         canvas.drawLine(r - cr, b, r - cornerRadius, b, cornerPaint)
-        canvas.drawArc(RectF(r - cornerRadius * 2, b - cornerRadius * 2, r, b), 0f, 90f, false, cornerPaint)
+        cornerArcRect.set(r - cornerRadius * 2, b - cornerRadius * 2, r, b)
+        canvas.drawArc(cornerArcRect, 0f, 90f, false, cornerPaint)
         canvas.drawLine(r, b - cr, r, b - cornerRadius, cornerPaint)
     }
 }

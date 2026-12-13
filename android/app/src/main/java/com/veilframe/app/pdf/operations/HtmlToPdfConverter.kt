@@ -5,8 +5,12 @@ import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.print.PrintAttributes
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -56,10 +60,11 @@ class HtmlToPdfConverter {
         pageHeight: Int = 842, // A4 height in points
         onProgress: (Float) -> Unit = {}
     ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
+        var webView: WebView? = null
         try {
             onProgress(0.1f)
-            
-            val webView = WebView(context).apply {
+
+            val view = WebView(context).apply {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
@@ -70,18 +75,32 @@ class HtmlToPdfConverter {
                 settings.blockNetworkImage = false
                 settings.loadsImagesAutomatically = true
             }
-            
+            webView = view
+
             onProgress(0.2f)
-            
+
             // Wait for page to load
             val loadSuccess = suspendCancellableCoroutine<Boolean> { continuation ->
-                webView.webViewClient = object : WebViewClient() {
+                view.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, pageUrl: String?) {
                         if (!continuation.isCompleted) {
                             continuation.resume(true)
                         }
                     }
-                    
+
+                    override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?
+                    ) {
+                        if (request?.isForMainFrame != false && !continuation.isCompleted) {
+                            continuation.resumeWithException(
+                                Exception("Failed to load URL: ${error?.description ?: "WebView error"}")
+                            )
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
                     override fun onReceivedError(
                         view: WebView?,
                         errorCode: Int,
@@ -94,30 +113,42 @@ class HtmlToPdfConverter {
                             )
                         }
                     }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        if (!continuation.isCompleted) {
+                            continuation.resumeWithException(
+                                Exception("WebView render process gone (didCrash=${detail?.didCrash() ?: false})")
+                            )
+                        }
+                        return true
+                    }
                 }
-                
-                webView.loadUrl(url)
-                
+
+                view.loadUrl(url)
+
                 continuation.invokeOnCancellation {
-                    webView.stopLoading()
-                    webView.destroy()
+                    view.stopLoading()
+                    view.destroy()
                 }
             }
-            
+
             if (!loadSuccess) {
                 return@withContext Result.failure(Exception("Failed to load URL"))
             }
-            
+
             onProgress(0.4f)
-            
-            // Wait for JavaScript content to render (important for dynamic pages)
+
+            // Wait for page content layout to settle
             kotlinx.coroutines.delay(1500)
-            
+
             onProgress(0.5f)
-            
+
             // Create print adapter and generate PDF
             val result = generatePdfFromWebView(
-                webView = webView,
+                webView = view,
                 outputStream = outputStream,
                 pageWidth = pageWidth,
                 pageHeight = pageHeight,
@@ -125,18 +156,20 @@ class HtmlToPdfConverter {
                     onProgress(0.5f + progress * 0.5f)
                 }
             )
-            
-            webView.destroy()
-            
+
             result.map {
                 HtmlConversionResult(
                     pageCount = it,
                     sourceType = SourceType.URL
                 )
             }
-            
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            webView?.stopLoading()
+            webView?.destroy()
         }
     }
     
@@ -162,10 +195,11 @@ class HtmlToPdfConverter {
         pageHeight: Int = 842,
         onProgress: (Float) -> Unit = {}
     ): Result<HtmlConversionResult> = withContext(Dispatchers.Main) {
+        var webView: WebView? = null
         try {
             onProgress(0.1f)
-            
-            val webView = WebView(context).apply {
+
+            val view = WebView(context).apply {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
@@ -173,46 +207,59 @@ class HtmlToPdfConverter {
                 settings.useWideViewPort = true
                 settings.domStorageEnabled = false
             }
-            
+            webView = view
+
             onProgress(0.2f)
-            
+
             // Wait for content to load
             val loadSuccess = suspendCancellableCoroutine<Boolean> { continuation ->
-                webView.webViewClient = object : WebViewClient() {
+                view.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         if (!continuation.isCompleted) {
                             continuation.resume(true)
                         }
                     }
+
+                    override fun onRenderProcessGone(
+                        view: WebView?,
+                        detail: RenderProcessGoneDetail?
+                    ): Boolean {
+                        if (!continuation.isCompleted) {
+                            continuation.resumeWithException(
+                                Exception("WebView render process gone (didCrash=${detail?.didCrash() ?: false})")
+                            )
+                        }
+                        return true
+                    }
                 }
-                
-                webView.loadDataWithBaseURL(
+
+                view.loadDataWithBaseURL(
                     baseUrl,
                     htmlContent,
                     "text/html",
                     "UTF-8",
                     null
                 )
-                
+
                 continuation.invokeOnCancellation {
-                    webView.stopLoading()
-                    webView.destroy()
+                    view.stopLoading()
+                    view.destroy()
                 }
             }
-            
+
             if (!loadSuccess) {
                 return@withContext Result.failure(Exception("Failed to load HTML"))
             }
-            
+
             onProgress(0.4f)
-            
+
             // Small delay for content to render
             kotlinx.coroutines.delay(500)
-            
+
             onProgress(0.5f)
-            
+
             val result = generatePdfFromWebView(
-                webView = webView,
+                webView = view,
                 outputStream = outputStream,
                 pageWidth = pageWidth,
                 pageHeight = pageHeight,
@@ -220,18 +267,20 @@ class HtmlToPdfConverter {
                     onProgress(0.5f + progress * 0.5f)
                 }
             )
-            
-            webView.destroy()
-            
+
             result.map {
                 HtmlConversionResult(
                     pageCount = it,
                     sourceType = SourceType.HTML_STRING
                 )
             }
-            
+        } catch (c: CancellationException) {
+            throw c
         } catch (e: Exception) {
             Result.failure(e)
+        } finally {
+            webView?.stopLoading()
+            webView?.destroy()
         }
     }
     

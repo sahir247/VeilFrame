@@ -50,11 +50,7 @@ class VideoStudioForegroundService : Service() {
                 putExtra(EXTRA_LABEL, label)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "VideoStudio FGS start failed: ${e.message}")
             }
@@ -203,31 +199,24 @@ class VideoStudioForegroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Video Studio Processing",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Progress for on-device video encoding and compression"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Video Studio Processing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for on-device video encoding and compression"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {}
         stopSelf()
     }

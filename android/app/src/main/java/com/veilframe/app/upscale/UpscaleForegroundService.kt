@@ -214,20 +214,18 @@ class UpscaleForegroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "AI Upscaling",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Progress for on-device AI image upscaling jobs"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "AI Upscaling",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for on-device AI image upscaling jobs"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
@@ -261,12 +259,7 @@ class UpscaleForegroundService : Service() {
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {
         }
         stopSelf()

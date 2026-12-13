@@ -270,6 +270,7 @@ class SignaturePadView @JvmOverloads constructor(
                 }
                 onStrokeCompleted?.invoke()
                 invalidate()
+                performClick()
                 return true
             }
 
@@ -281,6 +282,10 @@ class SignaturePadView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun processNewPoint(x: Float, y: Float, timestamp: Long) {

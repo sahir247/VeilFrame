@@ -123,6 +123,10 @@ class RefineBrushCanvasView @JvmOverloads constructor(
     }
 
     private val displayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = dpToPx(1.5f)
+    }
 
     // Brush Preview Cursor (follows current touch)
     private var cursorX = -1f
@@ -597,11 +601,7 @@ class RefineBrushCanvasView @JvmOverloads constructor(
         // 3. Draw Touch Cursor Overlay (Circle under user finger)
         if (showCursor && cursorX >= 0 && cursorY >= 0) {
             val cursorRadius = brushRadiusPx * scaleFactor
-            val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = dpToPx(1.5f)
-                color = if (brushMode == BrushMode.ERASE) 0xFFFF5252.toInt() else 0xFF4CAF50.toInt()
-            }
+            cursorStrokePaint.color = if (brushMode == BrushMode.ERASE) 0xFFFF5252.toInt() else 0xFF4CAF50.toInt()
             canvas.drawCircle(cursorX, cursorY, cursorRadius, cursorStrokePaint)
         }
 

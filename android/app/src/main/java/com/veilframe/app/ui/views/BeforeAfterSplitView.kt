@@ -110,6 +110,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     private val blackPaint = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
     private var checkerShader: BitmapShader? = null
     private val checkerPaint = Paint()
+    private val dstRect = RectF()
+    private val badgeRect = RectF()
 
     var leftLabel: String = "ORIGINAL"
         set(value) { field = value; postInvalidateOnAnimation() }
@@ -295,7 +297,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             val drawH = bmpH * scale
             val left = (w - drawW) / 2f + translationX
             val top = (h - drawH) / 2f + translationY
-            val dstRect = RectF(left, top, left + drawW, top + drawH)
+            dstRect.set(left, top, left + drawW, top + drawH)
 
             if (afterBitmap == null) {
                 if (beforeBitmap != null) {
@@ -386,12 +388,12 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     private fun drawBadge(canvas: Canvas, text: String, x: Float, y: Float) {
         val badgeW = dpToPx(60f)
         val badgeH = dpToPx(22f)
-        val rect = RectF(x, y, x + badgeW, y + badgeH)
-        canvas.drawRoundRect(rect, dpToPx(11f), dpToPx(11f), badgeBackgroundPaint)
+        badgeRect.set(x, y, x + badgeW, y + badgeH)
+        canvas.drawRoundRect(badgeRect, dpToPx(11f), dpToPx(11f), badgeBackgroundPaint)
 
         val fontMetrics = badgeTextPaint.fontMetrics
-        val textY = rect.centerY() - (fontMetrics.descent + fontMetrics.ascent) / 2f
-        canvas.drawText(text, rect.centerX(), textY, badgeTextPaint)
+        val textY = badgeRect.centerY() - (fontMetrics.descent + fontMetrics.ascent) / 2f
+        canvas.drawText(text, badgeRect.centerX(), textY, badgeTextPaint)
     }
 
     private fun dpToPx(dp: Float): Float {

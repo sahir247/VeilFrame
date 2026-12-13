@@ -85,8 +85,10 @@ data class SegmentationResult(
  * The suspend APIs dispatch internally so callers never accidentally infer on the UI thread.
  */
 class DocumentSegmentationService(
-    private val context: Context? = null
+    context: Context? = null
 ) {
+    private val appContext: Context? = context?.applicationContext
+
     companion object {
         private const val TAG = "DocSegmentationService"
         const val MODEL_ASSET_NAME = "fairscan-segmentation-model.tflite"
@@ -146,7 +148,7 @@ class DocumentSegmentationService(
 
     private fun initializeOnInferenceThread(modelFile: File? = null): Boolean {
         if (compiledModel != null) return true
-        val appContext = context?.applicationContext
+        val appContext = this.appContext
         if (modelFile == null && appContext == null) {
             isModelAvailable = false
             return false

@@ -284,6 +284,7 @@ class PdfPageThumbnailAdapter(
                 binding.ivDragHandle.setOnTouchListener { v, event ->
                     when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> onStartDragListener?.invoke(this)
+                        MotionEvent.ACTION_UP -> v.performClick()
                     }
                     true
                 }

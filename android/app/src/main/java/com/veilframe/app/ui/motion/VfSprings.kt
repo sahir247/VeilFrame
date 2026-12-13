@@ -117,6 +117,7 @@ object VfSprings {
     /** Subtle spring depression for cards. */
     fun applyCardSpringMotion(view: View) = applyPressSpring(view, PRESS_SCALE_CARD)
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun applyPressSpring(view: View, pressScale: Float) {
         var isDown = false
         view.setOnTouchListener { v, event ->

@@ -948,7 +948,6 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        super.onCleared()
         terminateSession()
     }
 

@@ -184,6 +184,8 @@
             android:textColorHint="@color/vf_text_muted"
             android:textSize="13sp"
             android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:importantForAutofill="no"
             android:singleLine="true" />
 
         <TextView
@@ -271,6 +273,7 @@
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.2"
                 android:inputType="textMultiLine|textNoSuggestions"
+                android:importantForAutofill="no"
                 android:scrollbars="vertical" />
         </ScrollView>
 

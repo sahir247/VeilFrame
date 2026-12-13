@@ -232,11 +232,9 @@ class AppUpdateManager(
     fun onResume() {
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = null
-                    promptInstallApk(apk)
-                }
+            if (activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = null
+                promptInstallApk(apk)
             }
         }
     }
@@ -907,18 +905,16 @@ class AppUpdateManager(
                 return
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = apkFile
-                    setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
-                    binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
-                    Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
-                    val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = Uri.parse("package:${activity.packageName}")
-                    }
-                    activity.startActivity(permissionIntent)
-                    return
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = apkFile
+                setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
+                binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
+                Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
+                val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = Uri.parse("package:${activity.packageName}")
                 }
+                activity.startActivity(permissionIntent)
+                return
             }
 
             val apkUri = FileProvider.getUriForFile(

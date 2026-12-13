@@ -170,6 +170,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
         color = 0xFF9E9E9E.toInt()
         textSize = dpToPx(11f)
     }
+    private val pageDstRect = RectF()
 
     // Drawables
     private val rotateIcon = ContextCompat.getDrawable(context, R.drawable.ic_rotate)?.mutate()?.apply {
@@ -451,7 +452,8 @@ class PdfSignCanvasView @JvmOverloads constructor(
             // Page Bitmap
             val cached = pageBitmapCache.get(page.index)
             if (cached != null && !cached.isRecycled) {
-                canvas.drawBitmap(cached, null, RectF(screenLeft, screenTop, screenRight, screenBottom), null)
+                pageDstRect.set(screenLeft, screenTop, screenRight, screenBottom)
+                canvas.drawBitmap(cached, null, pageDstRect, null)
             } else {
                 requestPageRender(page.index)
             }
@@ -725,11 +727,18 @@ class PdfSignCanvasView @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 activeMode = TouchMode.NONE
                 stopAutoScroll()
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
+                }
                 return true
             }
         }
 
         return true
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun handleSingleTap(screenX: Float, screenY: Float) {

@@ -291,16 +291,11 @@ internal object OfficePreviewEngine {
                         val isHeading = idx == 0 || (para.length in 4..45 && !para.endsWith(".") && !para.endsWith(","))
                         val paint = if (isHeading) headingTextPaint else bodyTextPaint
 
-                        val layout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                            StaticLayout.Builder.obtain(para, 0, para.length, paint, printableWidth)
-                                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                                .setLineSpacing(4f, 1.15f)
-                                .setIncludePad(false)
-                                .build()
-                        } else {
-                            @Suppress("DEPRECATION")
-                            StaticLayout(para, paint, printableWidth, Layout.Alignment.ALIGN_NORMAL, 1.15f, 4f, false)
-                        }
+                        val layout = StaticLayout.Builder.obtain(para, 0, para.length, paint, printableWidth)
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .setLineSpacing(4f, 1.15f)
+                            .setIncludePad(false)
+                            .build()
 
                         if (currentY + layout.height > maxBodyY) {
                             canvas.save()

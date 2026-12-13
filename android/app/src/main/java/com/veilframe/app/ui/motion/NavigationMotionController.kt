@@ -403,6 +403,7 @@ object NavigationMotionController {
     /**
      * Attaches left-to-right swipe-to-dismiss gesture handling to the Settings panel.
      */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun attachSwipeToDismiss(
         settingsContainer: View,
         scrimView: View? = null,

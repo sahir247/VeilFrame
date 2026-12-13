@@ -3,6 +3,7 @@ package com.veilframe.app.markdown
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -16,7 +17,8 @@ import androidx.webkit.WebViewAssetLoader
 class MarkdownWebViewClient(
     private val context: Context,
     private val resourceResolver: MarkdownResourceResolver,
-    private val onPageFinishedDiagnostic: (String) -> Unit = {}
+    private val onPageFinishedDiagnostic: (String) -> Unit = {},
+    private val onRenderProcessGoneCallback: ((RenderProcessGoneDetail?) -> Unit)? = null
 ) : WebViewClient() {
 
     companion object {
@@ -76,6 +78,12 @@ class MarkdownWebViewClient(
             return false
         }
         return MarkdownSecurityPolicy.handleExternalLink(context, url)
+    }
+
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        Log.e(TAG, "[MARKDOWN] WebView render process gone (didCrash=${detail.didCrash()})")
+        onRenderProcessGoneCallback?.invoke(detail)
+        return true
     }
 
     override fun onPageFinished(view: WebView, url: String) {

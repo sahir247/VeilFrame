@@ -397,12 +397,7 @@ class VeilFrameProcessingService : Service() {
             } finally {
                 val wasSuccess = synchronized(this@VeilFrameProcessingService) { activeJob?.state == JobState.COMPLETED }
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(if (wasSuccess) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        stopForeground(!wasSuccess)
-                    }
+                    stopForeground(if (wasSuccess) STOP_FOREGROUND_DETACH else STOP_FOREGROUND_REMOVE)
                 } catch (_: Exception) {}
                 stopSelf()
             }
@@ -989,17 +984,15 @@ class VeilFrameProcessingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "VeilFrame Processing Engine",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shows progress during video sanitization, synthesis and stabilization"
-            }
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            manager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "VeilFrame Processing Engine",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Shows progress during video sanitization, synthesis and stabilization"
         }
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(channel)
     }
 
     private fun updateNotificationProgress(contentText: String, percent: Int) {

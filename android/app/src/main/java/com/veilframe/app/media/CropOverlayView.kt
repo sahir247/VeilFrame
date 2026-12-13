@@ -88,6 +88,12 @@ class CropOverlayView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 2.5f * density
     }
+    private val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.STROKE
+        strokeWidth = handleCornerThickness
+        strokeCap = Paint.Cap.ROUND
+    }
 
     private var originalBitmapWidth: Int = 0
     private var originalBitmapHeight: Int = 0
@@ -242,14 +248,6 @@ class CropOverlayView @JvmOverloads constructor(
         val r = cropRect.right
         val b = cropRect.bottom
         val len = handleCornerLength
-        val thick = handleCornerThickness
-
-        val bracketPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.STROKE
-            strokeWidth = thick
-            strokeCap = Paint.Cap.ROUND
-        }
 
         // Top-Left
         canvas.drawLine(l, t, l + len, t, bracketPaint)
@@ -320,10 +318,17 @@ class CropOverlayView @JvmOverloads constructor(
                 parent?.requestDisallowInterceptTouchEvent(false)
                 invalidate()
                 onCropChanged?.invoke(getCropNormalized())
+                if (event.actionMasked == MotionEvent.ACTION_UP) {
+                    performClick()
+                }
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun determineTouchMode(x: Float, y: Float): TouchMode {

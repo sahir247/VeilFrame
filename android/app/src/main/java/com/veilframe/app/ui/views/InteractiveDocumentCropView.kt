@@ -39,6 +39,7 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 
     private val quadPath = Path()
     private val maskPath = Path()
+    private val viewCorners = Array(4) { PointF() }
 
     private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xAA000000.toInt() // 66% black scrim outside the quad
@@ -138,8 +139,9 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         if (corners.size != 4) return
 
         // Transform corners to view coordinates
-        val viewCorners = corners.map {
-            PointF(it.x * scale + offsetX, it.y * scale + offsetY)
+        for (i in 0 until 4) {
+            val c = corners[i]
+            viewCorners[i].set(c.x * scale + offsetX, c.y * scale + offsetY)
         }
 
         // Draw dark mask outside quad
@@ -221,11 +223,18 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                     activeCornerIndex = -1
                     parent?.requestDisallowInterceptTouchEvent(false)
                     invalidate()
+                    if (event.actionMasked == MotionEvent.ACTION_UP) {
+                        performClick()
+                    }
                     return true
                 }
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density

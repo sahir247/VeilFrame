@@ -912,6 +912,9 @@ class ImageStudioDialogController(
                     if (currentPreviewBitmap != null) {
                         dialogBinding.imgBlurPreview.setImageBitmap(currentPreviewBitmap)
                     }
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        v.performClick()
+                    }
                     true
                 }
                 else -> false
