@@ -55,5 +55,8 @@ object NcnnMattingNative {
     external fun isModelGpu(modelType: Int): Boolean
 
     @JvmStatic
+    external fun nativeInspectContract(modelType: Int): String?
+
+    @JvmStatic
     external fun nativeRelease()
 }

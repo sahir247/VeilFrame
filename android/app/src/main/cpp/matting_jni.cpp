@@ -10,6 +10,7 @@
 #include <mutex>
 #include <cmath>
 #include <memory>
+#include <string>
 
 #define TAG "VeilFrame.MattingNcnn"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -619,6 +620,49 @@ Java_com_veilframe_app_cv_segmentation_ncnn_NcnnMattingNative_nativeProcessLegac
         return nullptr;
     } catch (...) {
         LOGE("Unknown exception in Matting nativeProcessLegacy");
+        return nullptr;
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_veilframe_app_cv_segmentation_ncnn_NcnnMattingNative_nativeInspectContract(
+    JNIEnv* env, jclass clazz,
+    jint modelType
+) {
+    try {
+        if (modelType != MODEL_U2NETP && modelType != MODEL_MODNET) return nullptr;
+        std::lock_guard<std::mutex> lock(g_matting_mutex);
+        ncnn::Net* net = (modelType == MODEL_U2NETP) ? g_u2netp_net : g_modnet_net;
+        if (!net) return nullptr;
+        const auto& inputs = net->input_names();
+        const auto& outputs = net->output_names();
+        std::string summary = "in=";
+        for (size_t i = 0; i < inputs.size(); ++i) {
+            if (i > 0) summary += ",";
+            summary += inputs[i] ? inputs[i] : "";
+        }
+        summary += "|out=";
+        for (size_t i = 0; i < outputs.size(); ++i) {
+            if (i > 0) summary += ",";
+            summary += outputs[i] ? outputs[i] : "";
+        }
+        const int target = (modelType == MODEL_U2NETP) ? 320 : 512;
+        const char* in_blob = (modelType == MODEL_U2NETP) ? "in0" : "input";
+        const char* out_blob = (modelType == MODEL_U2NETP) ? "out0" : "output";
+        ncnn::Mat probe(target, target, 3);
+        probe.fill(0.0f);
+        ncnn::Extractor ex = net->create_extractor();
+        ex.set_light_mode(true);
+        if (ex.input(in_blob, probe) != 0) return env->NewStringUTF(summary.c_str());
+        ncnn::Mat out;
+        int ret = ex.extract(out_blob, out);
+        summary += "|extract=" + std::to_string(ret);
+        summary += "|dims=" + std::to_string(out.dims);
+        summary += "|c=" + std::to_string(out.c);
+        summary += "|w=" + std::to_string(out.w);
+        summary += "|h=" + std::to_string(out.h);
+        return env->NewStringUTF(summary.c_str());
+    } catch (...) {
         return nullptr;
     }
 }

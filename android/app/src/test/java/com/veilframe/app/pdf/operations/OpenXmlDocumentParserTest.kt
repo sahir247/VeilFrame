@@ -116,7 +116,7 @@ class OpenXmlDocumentParserTest {
         finally { rich.delete() }
         for (cell in listOf("""<c r="XFE1"><v>1</v></c>""",
             """<c r="A2"><v>1</v></c>""", """<c r="A1" t="s"><v>999</v></c>""",
-            """<c r="A1"><f>1+2</f></c>""", """<c r="A1"><v>1</v></c><c r="A1"><v>2</v></c>""")) {
+            """<c r="A1"><v>1</v></c><c r="A1"><v>2</v></c>""")) {
             val bad = file(cell)
             try { org.junit.Assert.assertThrows(Exception::class.java) { OpenXmlDocumentParser.parseXlsx(bad) } }
             finally { bad.delete() }
@@ -141,18 +141,24 @@ class OpenXmlDocumentParserTest {
     }
 
     @Test
-    fun rejectsInvalidStyleReferencesAndEmptyNumericFormulaCache() {
+    fun rejectsInvalidStyleReferencesAndLeavesUncachedFormulasBlank() {
         val workbook = """<workbook><sheets><sheet name="Data" sheetId="1"/></sheets></workbook>"""
-        for (cell in listOf("""<c r="A1" s="2"><v>1</v></c>""",
-            """<c r="A1"><f>1+2</f><v/></c>""")) {
-            val file = createZipFile(mapOf("xl/workbook.xml" to workbook,
-                "xl/worksheets/sheet1.xml" to "<worksheet><sheetData><row r=\"1\">$cell</row></sheetData></worksheet>"))
-            try {
-                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-                    OpenXmlDocumentParser.parseXlsx(file)
-                }
-            } finally { file.delete() }
-        }
+        val badStyleFile = createZipFile(mapOf("xl/workbook.xml" to workbook,
+            "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row r="1"><c r="A1" s="2"><v>1</v></c></row></sheetData></worksheet>"""))
+        try {
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                OpenXmlDocumentParser.parseXlsx(badStyleFile)
+            }
+        } finally { badStyleFile.delete() }
+
+        val uncachedSheet = createZipFile(mapOf("xl/workbook.xml" to workbook,
+            "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row r="1"><c r="A1"><f>1+2</f></c><c r="B1"><f>SUM(A1)</f><v/></c><c r="C1"><v>42</v></c></row></sheetData></worksheet>"""))
+        try {
+            val sheet = OpenXmlDocumentParser.parseXlsx(uncachedSheet).sheets.single()
+            assertEquals(listOf("", "", "42"), sheet.rows.single())
+            assertEquals(0, sheet.cachedFormulaCount)
+            assertEquals(2, sheet.uncachedFormulaCount)
+        } finally { uncachedSheet.delete() }
     }
 
     @Test

@@ -141,4 +141,24 @@ class ArchitectureModularizationTest {
         val altPredFile = File("android/app/src/main/java/com/veilframe/app/navigation/PredictiveBackCoordinator.kt")
         assertTrue("PredictiveBackCoordinator.kt must exist", predFile.exists() || altPredFile.exists())
     }
+
+    @Test
+    fun `dead QrStudioFragment is removed and notification deep links use non-exported trampoline`() {
+        val deadFrag = File("src/main/java/com/veilframe/app/qr/ui/QrStudioFragment.kt")
+        val altDeadFrag = File("android/app/src/main/java/com/veilframe/app/qr/ui/QrStudioFragment.kt")
+        assertFalse("Duplicate unused QrStudioFragment.kt must be removed", deadFrag.exists() || altDeadFrag.exists())
+
+        val deadXml = File("src/main/res/layout/fragment_qr_studio.xml")
+        val altDeadXml = File("android/app/src/main/res/layout/fragment_qr_studio.xml")
+        assertFalse("Unused fragment_qr_studio.xml must be removed", deadXml.exists() || altDeadXml.exists())
+
+        val manifestFile = File("src/main/AndroidManifest.xml").let { if (it.exists()) it else File("android/app/src/main/AndroidManifest.xml") }
+        val manifest = manifestFile.readText()
+        assertTrue(manifest.contains("android:name=\".navigation.InternalNotificationActivity\""))
+        assertTrue(manifest.contains("android:exported=\"false\""))
+
+        val handlerFile = File("src/main/java/com/veilframe/app/navigation/MainActivityIntentHandler.kt")
+            .let { if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/navigation/MainActivityIntentHandler.kt") }
+        assertTrue(handlerFile.readText().contains("InternalNavigationToken.matches(intent)"))
+    }
 }

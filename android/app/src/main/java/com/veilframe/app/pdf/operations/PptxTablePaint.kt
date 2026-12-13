@@ -13,9 +13,11 @@ import android.graphics.RectF
 import android.graphics.Shader
 import org.w3c.dom.Node
 import java.io.IOException
-import kotlin.math.cos
-import kotlin.math.sin
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /** Saved linear gradient fills and simple rectangular backdrop shadows.
  * Unsupported path/tile/effect combinations are never silently replaced. */
@@ -104,28 +106,24 @@ internal object PptxTablePaint {
             (cx+dx*span).toFloat(),(cy+dy*span).toFloat())
     }
 
-    // Exact 128-entry half-table from C:\Windows\System32\gdiplus.dll (@ 0x18017f110, divisor 65536).
-    private val GDIP_SIGMA_LUT_128 = intArrayOf(
-        0, 59, 120, 182, 247, 314, 383, 454, 527, 602, 680, 759, 841, 926, 1013, 1102,
-        1194, 1288, 1385, 1485, 1587, 1692, 1800, 1911, 2024, 2141, 2260, 2383, 2508, 2637, 2769, 2904,
-        3042, 3183, 3328, 3477, 3628, 3783, 3942, 4104, 4270, 4439, 4612, 4789, 4969, 5153, 5341, 5533,
-        5728, 5928, 6131, 6338, 6549, 6764, 6983, 7206, 7434, 7665, 7900, 8139, 8382, 8630, 8881, 9136,
-        9396, 9660, 9927, 10199, 10475, 10755, 11039, 11327, 11619, 11916, 12216, 12520, 12828, 13140, 13456, 13776,
-        14099, 14427, 14758, 15093, 15431, 15774, 16119, 16469, 16822, 17178, 17538, 17901, 18267, 18637, 19009, 19385,
-        19764, 20146, 20530, 20918, 21308, 21701, 22096, 22494, 22894, 23297, 23702, 24109, 24518, 24929, 25342, 25756,
-        26173, 26591, 27010, 27431, 27853, 28276, 28701, 29126, 29552, 29979, 30407, 30836, 31264, 31694, 32123, 32553
-    )
+    // Analytical normalized truncated-Gaussian bell CDF over [0, 1] with sigma = 0.25:
+    // S(t) = 0.5 * (1 + erf(sqrt(8) * (t - 0.5)) / erf(sqrt(8) * 0.5)).
+    // Computed cleanly via Abramowitz & Stegun 7.1.26 erf approximation (< 1.5e-7 error).
+    private val SIGMA_BELL_INV_SQRT2_SIGMA = sqrt(8.0)
+    private val SIGMA_BELL_HALF_DENOM = analyticalErf(SIGMA_BELL_INV_SQRT2_SIGMA * 0.5)
+
+    private fun analyticalErf(x: Double): Double {
+        val sign = if (x < 0.0) -1.0 else 1.0
+        val ax = abs(x)
+        val t = 1.0 / (1.0 + 0.3275911 * ax)
+        val poly = (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
+        return sign * (1.0 - poly * exp(-ax * ax))
+    }
 
     private fun gdipSigmaBell(t: Double): Double {
-        val pos = t.coerceIn(0.0, 1.0) * 255.0
-        val lo = pos.toInt().coerceIn(0, 255)
-        val hi = minOf(255, lo + 1)
-        val frac = pos - lo
-        fun entry(idx: Int): Double {
-            val raw = if (idx < 128) GDIP_SIGMA_LUT_128[idx] else 65536 - GDIP_SIGMA_LUT_128[255 - idx]
-            return raw / 65536.0
-        }
-        return entry(lo) * (1.0 - frac) + entry(hi) * frac
+        val u = t.coerceIn(0.0, 1.0) - 0.5
+        return (0.5 * (1.0 + analyticalErf(SIGMA_BELL_INV_SQRT2_SIGMA * u) / SIGMA_BELL_HALF_DENOM))
+            .coerceIn(0.0, 1.0)
     }
 
     /** MS PowerPoint renders 2-stop DrawingML gradients through GDI+ SigmaBell(1.0) + Gamma(2.2),

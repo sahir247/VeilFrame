@@ -419,6 +419,7 @@ object OpenXmlDocumentParser {
         val frozenColumns: Int = 0,
         val frozenRows: Int = 0,
         val cachedFormulaCount: Int = 0,
+        val uncachedFormulaCount: Int = 0,
         val dimensions: XlsxDimensions = XlsxDimensions(),
         val styles: XlsxCellStyles = XlsxCellStyles(),
         val unsupportedConditionalRules: Int = 0,
@@ -585,7 +586,9 @@ object OpenXmlDocumentParser {
                     name = part.name, rows = sheetRows, sparseRows = sheetSparseRows,
                     visible = part.visible,
                     mergedRegions = sheetMergedRegions, frozenColumns = metadata.frozenCols, frozenRows = metadata.frozenRows,
-                    cachedFormulaCount = metadata.cachedFormulaCount, dimensions = metadata.dimensions,
+                    cachedFormulaCount = metadata.cachedFormulaCount,
+                    uncachedFormulaCount = metadata.uncachedFormulaCount,
+                    dimensions = metadata.dimensions,
                     styles = metadata.styles, unsupportedConditionalRules = metadata.unsupportedConditionalRules,
                     charts = charts, unsupportedDrawings = unsupportedDrawings,
                     printSettings = metadata.printSettings.copy(area = printAreas.singleOrNull()?.textContent,
@@ -1528,7 +1531,8 @@ object OpenXmlDocumentParser {
     }
 
     private data class WorksheetMetadata(
-        val frozenCols: Int, val frozenRows: Int, val cachedFormulaCount: Int, val dimensions: XlsxDimensions,
+        val frozenCols: Int, val frozenRows: Int, val cachedFormulaCount: Int, val uncachedFormulaCount: Int,
+        val dimensions: XlsxDimensions,
         val styles: XlsxCellStyles, val unsupportedConditionalRules: Int, val drawingIds: List<String>,
         val printSettings: XlsxSavedPrintSettings
     )
@@ -2033,7 +2037,8 @@ object OpenXmlDocumentParser {
         var frozenCols = 0
         var frozenRows = 0
         var cachedFormulaCount = 0
-        fun metadata() = WorksheetMetadata(frozenCols, frozenRows, cachedFormulaCount,
+        var uncachedFormulaCount = 0
+        fun metadata() = WorksheetMetadata(frozenCols, frozenRows, cachedFormulaCount, uncachedFormulaCount,
             XlsxDimensions(defaultWidth, defaultHeight, columnWidths, rowHeights),
             XlsxCellStyles(visuals, styledRows, showGridLines), conditional.count { it.delta == null },
             root.childElements("drawing").map { relationshipId(it) }, parsePrintSettings(root))
@@ -2107,14 +2112,21 @@ object OpenXmlDocumentParser {
                         val stored = values.single().textContent.orEmpty()
                         cellVal = if (cellType == "str") stored else stored.trim()
                         if (formulas.isNotEmpty()) {
-                            require(cellVal.isNotEmpty() || cellType == "str") { "Formula has no usable cached value" }
-                            cachedFormulaCount++
+                            if (cellVal.isEmpty() && cellType != "str") {
+                                // SpreadsheetML without a recalculated value renders blank rather than aborting import.
+                                uncachedFormulaCount++
+                            } else {
+                                cachedFormulaCount++
+                            }
                         }
                     } else {
                         if (formulas.isNotEmpty()) {
-                            throw java.io.IOException("Formula at $cellRef has no cached result; recalculate and save the workbook first")
+                            // Workbooks saved by generators/LibreOffice often omit cached <v>; keep sheet & leave blank.
+                            uncachedFormulaCount++
+                            cellVal = ""
+                        } else {
+                            cellVal = inline.singleOrNull()?.let { spreadsheetRichText(it) }.orEmpty()
                         }
-                        cellVal = inline.singleOrNull()?.let { spreadsheetRichText(it) }.orEmpty()
                     }
 
                     if (cellType == "s") {

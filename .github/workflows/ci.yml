@@ -1495,9 +1495,24 @@ jobs:
             --title "$RELEASE_TITLE" \
             --notes-file RELEASE_NOTES.md
 
+          # Vendor verified Lift & Shift model weights directly onto GitHub Release assets
+          # alongside pinned commit URLs without breaking assemble_release_assets.py installer gates.
+          MODEL_STAGE=$(mktemp -d)
+          if [ -f "models/lift_shift/image_matting_mobile.tflite" ]; then
+            cp "models/lift_shift/image_matting_mobile.tflite" "$MODEL_STAGE/image_matting_mobile.tflite"
+            assets+=("$MODEL_STAGE/image_matting_mobile.tflite")
+          fi
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.bin" -o "$MODEL_STAGE/modnet.ncnn.bin" && \
+            echo "519656a49f07f535fb3132d95cd80d5651a19821c70c07db7b7364805e6a762b  $MODEL_STAGE/modnet.ncnn.bin" | sha256sum -c - && \
+            assets+=("$MODEL_STAGE/modnet.ncnn.bin") || true
+          curl -fsSL "https://raw.githubusercontent.com/FeiGeChuanShu/ncnn_Android_matting/10481d0a0761525347ab03e62f5f02187740491c/android/app/src/main/assets/mobilenetv2.param" -o "$MODEL_STAGE/modnet.ncnn.param" && \
+            echo "6748834c44f53dce16a19f19bfcb55c21c823a49d0640e0ce0db5acf041c98d0  $MODEL_STAGE/modnet.ncnn.param" | sha256sum -c - && \
+            assets+=("$MODEL_STAGE/modnet.ncnn.param") || true
+
           gh release upload "$TAG" \
             --clobber \
             "${assets[@]}"
+          rm -rf "$MODEL_STAGE"
 
           echo "Release ${TAG} published successfully."
 

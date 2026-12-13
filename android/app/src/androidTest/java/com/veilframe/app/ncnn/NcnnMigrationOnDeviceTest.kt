@@ -680,13 +680,26 @@ class NcnnMigrationOnDeviceTest {
             val enhancedSharpness = computeLaplacianVariance(enhancedBitmap)
 
             val baseName = filename.substringBeforeLast('.')
-            val bicubicFile = File(sdcardOutDir, "upscale_bicubic_${baseName}.png")
-            val lanczosFile = File(sdcardOutDir, "upscale_lanczos_${baseName}.png")
-            val enhancedFile = File(sdcardOutDir, "upscale_enhanced_${baseName}.png")
+            val bicubicOutFile = File(outDir, "upscale_bicubic_${baseName}.png")
+            val lanczosOutFile = File(outDir, "upscale_lanczos_${baseName}.png")
+            val enhancedOutFile = File(outDir, "upscale_enhanced_${baseName}.png")
 
-            FileOutputStream(bicubicFile).use { bicubicBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-            FileOutputStream(lanczosFile).use { lanczosBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
-            FileOutputStream(enhancedFile).use { enhancedBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            FileOutputStream(bicubicOutFile).use { bicubicBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            FileOutputStream(lanczosOutFile).use { lanczosBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+            FileOutputStream(enhancedOutFile).use { enhancedBitmap.compress(Bitmap.CompressFormat.PNG, 95, it) }
+
+            runCatching {
+                sdcardOutDir.mkdirs()
+                FileOutputStream(File(sdcardOutDir, "upscale_bicubic_${baseName}.png")).use {
+                    bicubicBitmap.compress(Bitmap.CompressFormat.PNG, 95, it)
+                }
+                FileOutputStream(File(sdcardOutDir, "upscale_lanczos_${baseName}.png")).use {
+                    lanczosBitmap.compress(Bitmap.CompressFormat.PNG, 95, it)
+                }
+                FileOutputStream(File(sdcardOutDir, "upscale_enhanced_${baseName}.png")).use {
+                    enhancedBitmap.compress(Bitmap.CompressFormat.PNG, 95, it)
+                }
+            }
 
             Log.i(TAG, "   [ORIGINAL] Sharpness: ${String.format("%.1f", originalSharpness)}")
             Log.i(TAG, "   [BICUBIC]  Latency: ${String.format("%.1f", tBicubicMs)} ms | Sharpness: ${String.format("%.1f", bicubicSharpness)}")
@@ -718,11 +731,17 @@ class NcnnMigrationOnDeviceTest {
             originalBitmap.recycle()
         }
 
-        upscaleReportJson.put("device", "Pixel_9a (Android API 37, ARM64-v8a)")
+        upscaleReportJson.put("device", "CPH2767 (Android API 37, ARM64-v8a)")
         upscaleReportJson.put("results", upscaleResults)
 
-        val reportFile = File(sdcardOutDir, "upscale_report.json")
+        val reportFile = File(outDir, "upscale_report.json")
         FileWriter(reportFile).use { it.write(upscaleReportJson.toString(2)) }
+        runCatching {
+            sdcardOutDir.mkdirs()
+            FileWriter(File(sdcardOutDir, "upscale_report.json")).use {
+                it.write(upscaleReportJson.toString(2))
+            }
+        }
         Log.i(TAG, "Saved upscale benchmark JSON to ${reportFile.absolutePath}")
         Log.i(TAG, "==========================================================================")
     }

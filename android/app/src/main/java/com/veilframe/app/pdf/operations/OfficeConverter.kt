@@ -10,6 +10,7 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.util.Matrix
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -1069,6 +1070,7 @@ class OfficeConverter {
 
                 val notes = buildList {
                     if (sheet.cachedFormulaCount > 0) add("cached formulas; not recalculated")
+                    if (sheet.uncachedFormulaCount > 0) add("uncached formulas left blank")
                     if (sheet.unsupportedConditionalRules > 0) add("conditional formatting partial")
                     if (sheet.charts.isNotEmpty()) add("cached charts follow")
                     if (sheet.unsupportedDrawings > 0) add("some drawing objects unsupported")
@@ -2672,7 +2674,8 @@ class OfficeConverter {
         try {
             pdf = PDDocument()
             val document = pdf
-            document.documentInformation.subject = "Raster PowerPoint rendering; supported shapes and attributed text use approximate layout and platform fonts. Text is not searchable."
+            val jpegQuality = 0.85f
+            document.documentInformation.subject = "Raster PowerPoint rendering (JPEG 85% quality); supported shapes and attributed text use approximate layout and platform fonts. Text is not searchable."
             renderPptxSlides(pptxFile, targetWidth = 1920) { bitmap ->
                 // Calculate page bounds matching the slide aspect ratio
                 val aspect = if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height.toFloat() else (16f / 9f)
@@ -2684,7 +2687,9 @@ class OfficeConverter {
                 document.addPage(page)
 
                 PDPageContentStream(document, page).use { contentStream ->
-                    val pdImage = LosslessFactory.createFromImage(document, bitmap)
+                    // Slides render onto an opaque white canvas before shapes paint.
+                    bitmap.setHasAlpha(false)
+                    val pdImage = JPEGFactory.createFromImage(document, bitmap, jpegQuality)
                     contentStream.drawImage(pdImage, 0f, 0f, pageWidth, pageHeight)
                 }
             }

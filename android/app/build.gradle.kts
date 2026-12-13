@@ -345,9 +345,6 @@ dependencies {
     implementation("com.google.ai.edge.litert:litert:2.3.2")
     implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
 
-    // ViewPager2 — tab pager in QrStudioFragment
-    implementation("androidx.viewpager2:viewpager2:1.1.0")
-
     // PDFBox Android & BouncyCastle (Offline PDF Engine: Decryption & Digital Signature Validation)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")

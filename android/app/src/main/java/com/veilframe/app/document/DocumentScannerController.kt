@@ -547,7 +547,7 @@ class DocumentScannerController(
                     )
                     .build()
             )
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
 
         Camera2Interop.Extender(imageCaptureBuilder)
             .setSessionCaptureCallback(object : CameraCaptureSession.CaptureCallback() {
@@ -565,8 +565,18 @@ class DocumentScannerController(
         val capture = imageCaptureBuilder.build()
         imageCapture = capture
 
+        val analysisSelector = ResolutionSelector.Builder()
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    Size(640, 480),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                )
+            )
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .build()
+
         val imageAnalysis = ImageAnalysis.Builder()
-            .setResolutionSelector(ratio43)
+            .setResolutionSelector(analysisSelector)
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .build()
@@ -763,18 +773,7 @@ class DocumentScannerController(
             return
         }
 
-        val frameBitmap = if (rotation != 0) {
-            try {
-                val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-                val rotated = Bitmap.createBitmap(rawBitmap, 0, 0, rawBitmap.width, rawBitmap.height, matrix, true)
-                rawBitmap.recycle()
-                rotated
-            } catch (_: Throwable) {
-                rawBitmap
-            }
-        } else {
-            rawBitmap
-        }
+        val frameBitmap = prepareAnalysisBitmap(rawBitmap, rotation)
 
         val width = frameBitmap.width
         val height = frameBitmap.height
@@ -1922,6 +1921,40 @@ class DocumentScannerController(
         closeCameraViewfinder()
         binding.docQuadOverlayView.clear()
         updateUi()
+    }
+
+    companion object {
+        internal const val ANALYSIS_MAX_EDGE = 640
+
+        /**
+         * Rotates and bounds live camera analysis bitmaps to [maxEdge] on the long edge
+         * in a single Matrix pass so the 256x256 segmentation model never allocates 8-12 MP bitmaps.
+         */
+        internal fun prepareAnalysisBitmap(
+            rawBitmap: Bitmap,
+            rotationDegrees: Int,
+            maxEdge: Int = ANALYSIS_MAX_EDGE
+        ): Bitmap {
+            val w = rawBitmap.width.coerceAtLeast(1)
+            val h = rawBitmap.height.coerceAtLeast(1)
+            val longEdge = maxOf(w, h)
+            val needsScale = longEdge > maxEdge
+            val normalizedRot = ((rotationDegrees % 360) + 360) % 360
+            val needsRotate = normalizedRot != 0
+            if (!needsRotate && !needsScale) return rawBitmap
+            return try {
+                val scale = if (needsScale) maxEdge.toFloat() / longEdge.toFloat() else 1f
+                val matrix = Matrix().apply {
+                    if (needsScale) postScale(scale, scale)
+                    if (needsRotate) postRotate(normalizedRot.toFloat())
+                }
+                val out = Bitmap.createBitmap(rawBitmap, 0, 0, w, h, matrix, true)
+                if (out !== rawBitmap) rawBitmap.recycle()
+                out
+            } catch (_: Throwable) {
+                rawBitmap
+            }
+        }
     }
 
     fun cancelProcessing() {

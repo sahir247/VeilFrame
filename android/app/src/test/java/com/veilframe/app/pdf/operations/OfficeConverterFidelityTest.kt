@@ -2965,4 +2965,56 @@ class OfficeConverterFidelityTest {
             bmp.recycle()
         }
     }
+
+    @Test
+    fun unrecalculatedXlsxFormulasConvertWithBlankCellsAndDisclosure() = runBlocking {
+        val workbook = """<workbook><sheets><sheet name="Budget" sheetId="1"/></sheets></workbook>"""
+        val sheet = """<worksheet><sheetData>
+            <row r="1"><c r="A1" t="inlineStr"><is><t>Item</t></is></c><c r="B1" t="inlineStr"><is><t>Total</t></is></c></row>
+            <row r="2"><c r="A2" t="inlineStr"><is><t>Rent</t></is></c><c r="B2"><f>100+200</f></c></row>
+            <row r="3"><c r="A3" t="inlineStr"><is><t>Tax</t></is></c><c r="B3"><f>B2*0.1</f><v/></c></row>
+        </sheetData></worksheet>"""
+        val xlsx = createZip(mapOf("xl/workbook.xml" to workbook, "xl/worksheets/sheet1.xml" to sheet))
+        val out = File(tempFolder.root, "uncached_formulas.pdf")
+        OfficeConverter().convertXlsxToPdf(xlsx, out, context)
+        assertTrue("Converted PDF must exist and be non-empty", out.isFile && out.length() > 0L)
+        PDDocument.load(out).use { pdf ->
+            val text = PDFTextStripper().getText(pdf)
+            assertTrue("Expected sheet title note about uncached formulas: $text", text.contains("uncached formulas left blank"))
+            assertTrue("Expected non-formula cells preserved: $text", text.contains("Rent") && text.contains("Tax"))
+        }
+    }
+
+    @Test
+    fun convertPptxToPdfUsesJpegCompressionAndStatedSubject() = runBlocking {
+        val pptx = File(tempFolder.root, "sample_deck.pptx")
+        org.apache.poi.xslf.usermodel.XMLSlideShow().use { show ->
+            val slide = show.createSlide()
+            slide.createAutoShape().apply {
+                shapeType = org.apache.poi.sl.usermodel.ShapeType.RECT
+                anchor = java.awt.Rectangle(50, 50, 400, 200)
+                fillColor = java.awt.Color(30, 90, 200)
+            }
+            pptx.outputStream().use { show.write(it) }
+        }
+        val outPdf = File(tempFolder.root, "sample_deck.pdf")
+        OfficeConverter().convertPptxToPdf(pptx, outPdf, renderMode = "BITMAP", context = context)
+        assertTrue("PPTX PDF must exist", outPdf.isFile && outPdf.length() > 0L)
+        PDDocument.load(outPdf).use { doc ->
+            assertEquals(1, doc.numberOfPages)
+            val subject = doc.documentInformation.subject ?: ""
+            assertTrue("Subject must state JPEG quality: $subject", subject.contains("JPEG 85% quality"))
+            val pageImages = doc.getPage(0).resources.xObjectNames
+                .mapNotNull { name -> runCatching { doc.getPage(0).resources.getXObject(name) }.getOrNull() }
+                .filterIsInstance<com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject>()
+            assertTrue("Slide must embed at least one image XObject", pageImages.isNotEmpty())
+            assertTrue(
+                "Slide XObject must use DCTDecode JPEG filter",
+                pageImages.any {
+                    it.suffix == "jpg" ||
+                        it.cosObject.getDictionaryObject(com.tom_roush.pdfbox.cos.COSName.FILTER) == com.tom_roush.pdfbox.cos.COSName.DCT_DECODE
+                }
+            )
+        }
+    }
 }

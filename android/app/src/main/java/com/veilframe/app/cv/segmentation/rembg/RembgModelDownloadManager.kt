@@ -139,8 +139,9 @@ class RembgModelDownloadManager(
 
             // Stage 1: Download .bin artifact to temporary part file with origin & redirect validation
             val binMaxAllowed = (model.estimatedSizeBytes * 1.25).toLong().coerceAtLeast(20 * 1024 * 1024L)
-            downloadArtifactInternal(
-                urlStr = model.downloadUrl,
+            downloadArtifactWithFallback(
+                primaryUrl = model.downloadUrl,
+                fallbackUrl = model.fallbackDownloadUrl,
                 expectedSha256 = model.sha256,
                 minBytes = model.minBytes,
                 maxAllowedBytes = binMaxAllowed,
@@ -152,8 +153,9 @@ class RembgModelDownloadManager(
 
             // Stage 2: Download .param artifact to temporary part file with origin & redirect validation
             if (model.paramDownloadUrl.isNotEmpty()) {
-                downloadArtifactInternal(
-                    urlStr = model.paramDownloadUrl,
+                downloadArtifactWithFallback(
+                    primaryUrl = model.paramDownloadUrl,
+                    fallbackUrl = model.fallbackParamDownloadUrl,
                     expectedSha256 = model.paramSha256,
                     minBytes = 500L,
                     maxAllowedBytes = 10 * 1024 * 1024L,
@@ -227,6 +229,49 @@ class RembgModelDownloadManager(
                 activeConnection?.disconnect()
             } catch (_: Exception) {}
             activeConnection = null
+        }
+    }
+
+    private suspend fun downloadArtifactWithFallback(
+        primaryUrl: String,
+        fallbackUrl: String,
+        expectedSha256: String,
+        minBytes: Long,
+        maxAllowedBytes: Long,
+        partFile: File,
+        totalProgressBytes: Long,
+        progressOffset: Long,
+        listener: DownloadListener?
+    ) {
+        try {
+            downloadArtifactInternal(
+                urlStr = primaryUrl,
+                expectedSha256 = expectedSha256,
+                minBytes = minBytes,
+                maxAllowedBytes = maxAllowedBytes,
+                partFile = partFile,
+                totalProgressBytes = totalProgressBytes,
+                progressOffset = progressOffset,
+                listener = listener
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (primaryErr: Exception) {
+            if (fallbackUrl.isBlank() || !isAllowedModelUrl(fallbackUrl)) {
+                throw primaryErr
+            }
+            partFile.delete()
+            Log.w(TAG, "Primary model mirror failed (${primaryErr.message}); trying release fallback: $fallbackUrl")
+            downloadArtifactInternal(
+                urlStr = fallbackUrl,
+                expectedSha256 = expectedSha256,
+                minBytes = minBytes,
+                maxAllowedBytes = maxAllowedBytes,
+                partFile = partFile,
+                totalProgressBytes = totalProgressBytes,
+                progressOffset = progressOffset,
+                listener = listener
+            )
         }
     }
 
