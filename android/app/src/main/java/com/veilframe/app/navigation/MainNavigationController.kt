@@ -198,6 +198,26 @@ class MainNavigationController(
 
     fun isBlockingTouchForTransition(): Boolean = predictiveBack.isBlockingInteraction()
 
+    internal fun rootTabSwipeContent(): View? {
+        if (isRestoringState || isHandlingWorkStatePrompt || binding.containerSettings.isVisible ||
+            isBlockingTouchForTransition()) return null
+        return when (currentScreen) {
+            ScreenState.HOME -> binding.scrollHome
+            ScreenState.TOOLS -> binding.layoutToolsCatalogue.root
+            else -> null
+        }
+    }
+
+    internal fun navigateRootTabBySwipe(target: ScreenState) {
+        if (rootTabSwipeContent() == null) return
+        when {
+            currentScreen == ScreenState.HOME && target == ScreenState.TOOLS ->
+                performBackNavigation { showToolsScreen() }
+            currentScreen == ScreenState.TOOLS && target == ScreenState.HOME ->
+                performBackNavigation { showHomeScreen() }
+        }
+    }
+
     internal fun getTransitionState(): TransitionState = predictiveBack.currentState
 
     internal fun getActiveBackSession(): BackSession? = predictiveBack.activeSession

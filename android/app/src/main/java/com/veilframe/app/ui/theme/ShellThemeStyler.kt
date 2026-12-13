@@ -6,7 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.navigation.NavigationBarView
-import com.veilframe.app.R
+import android.graphics.drawable.ColorDrawable
+import com.veilframe.app.navigation.WorkspaceSurfaceRenderer
 import com.veilframe.app.databinding.ActivityMainBinding
 
 /** Rebind shell colors against the current Activity overlay after each inflation. */
@@ -24,9 +25,12 @@ object ShellThemeStyler {
         )
     )
 
+    /** A single opaque canvas role for the shell and root-tab pages in every palette. */
+    internal fun shellCanvas(context: Context): Int = WorkspaceSurfaceRenderer.resolveOpaqueBackgroundColor(context)
+
     /** Real NavigationBarView binding; callable by visual Robolectric contracts. */
     internal fun styleNavigation(context: Context, nav: NavigationBarView) {
-        nav.setBackgroundColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerLowest, Color.BLACK))
+        nav.setBackgroundColor(shellCanvas(context))
         val tint = navigationItemTint(context)
         nav.setItemIconTintList(tint)
         nav.setItemTextColor(tint)
@@ -36,7 +40,12 @@ object ShellThemeStyler {
     }
 
     fun apply(activity: Activity, binding: ActivityMainBinding) {
-        val canvas = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorSurfaceContainerLowest, Color.BLACK)
+        val canvas = shellCanvas(activity)
+        activity.window.setBackgroundDrawable(ColorDrawable(canvas))
+        binding.rootCoordinator.setBackgroundColor(canvas)
+        binding.scrollHome.setBackgroundColor(canvas)
+        binding.layoutToolsCatalogue.root.setBackgroundColor(canvas)
+        binding.layoutLibrary.root.setBackgroundColor(canvas)
         val onSurface = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         for (nav: NavigationBarView in listOf(binding.bottomNavigation, binding.navigationRail)) {
             styleNavigation(activity, nav)

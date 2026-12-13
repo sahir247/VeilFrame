@@ -61,7 +61,7 @@ class ShellThemeStylerTest {
         val darkNav = BottomNavigationView(darkContext)
         ShellThemeStyler.styleNavigation(darkContext, darkNav)
         assertEquals(
-            MaterialColors.getColor(darkContext, com.google.android.material.R.attr.colorSurfaceContainerLowest, Color.MAGENTA),
+            MaterialColors.getColor(darkContext, android.R.attr.colorBackground, Color.MAGENTA),
             (darkNav.background as ColorDrawable).color
         )
         assertNotEquals((oledNav.background as ColorDrawable).color, (darkNav.background as ColorDrawable).color)
@@ -108,7 +108,7 @@ class ShellThemeStylerTest {
         val nav = BottomNavigationView(context)
         ShellThemeStyler.styleNavigation(context, nav)
         assertEquals(
-            MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerLowest, Color.MAGENTA),
+            MaterialColors.getColor(context, android.R.attr.colorBackground, Color.MAGENTA),
             (nav.background as ColorDrawable).color
         )
         assertEquals(
@@ -135,6 +135,17 @@ class ShellThemeStylerTest {
         }
         assertEquals(MaterialColors.getColor(next,com.google.android.material.R.attr.colorSecondaryContainer,Color.MAGENTA),
             nav.itemActiveIndicatorColor!!.defaultColor)
+    }
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun rootShellUsesCanvasInsteadOfLowestContainer() {
+        val context = themed(R.style.ThemeOverlay_VeilFrame_Palette_Ocean)
+        val canvas = MaterialColors.getColor(context, android.R.attr.colorBackground, Color.MAGENTA)
+        assertEquals(canvas, ShellThemeStyler.shellCanvas(context))
+        val nav = BottomNavigationView(context)
+        ShellThemeStyler.styleNavigation(context, nav)
+        assertEquals(canvas, (nav.background as ColorDrawable).color)
     }
 
     @Test

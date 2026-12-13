@@ -24,6 +24,7 @@ import com.veilframe.app.media.ProvenanceController
 import com.veilframe.app.media.VideoStudioController
 import com.veilframe.app.navigation.MainActivityIntentHandler
 import com.veilframe.app.navigation.MainNavigationController
+import com.veilframe.app.navigation.RootTabSwipeCoordinator
 import com.veilframe.app.navigation.ScreenState
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.navigation.WorkspaceRoute
@@ -84,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var targetSelectionCoordinator: ToolTargetSelectionCoordinator
 
     private var isConsoleExpanded: Boolean = false
+    private val rootTabSwipe by lazy { RootTabSwipeCoordinator(this) }
 
     // Activity Result Launchers (registered before STARTED)
     internal val launchers = MainActivityLaunchers(this)
@@ -187,8 +189,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (::navigationController.isInitialized && navigationController.isBlockingTouchForTransition()) {
+            rootTabSwipe.reset()
             return true
         }
+        if (::navigationController.isInitialized && rootTabSwipe.handle(
+                event = ev,
+                screen = navigationController.currentScreen,
+                content = navigationController.rootTabSwipeContent(),
+                chrome = listOf(binding.appBarLayout, binding.bottomNavigation, binding.navigationRail),
+                cancelChild = {
+                    val cancel = MotionEvent.obtain(ev)
+                    try {
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                    } finally {
+                        cancel.recycle()
+                    }
+                },
+                navigate = navigationController::navigateRootTabBySwipe
+            )) return true
         if (ev.action == MotionEvent.ACTION_DOWN) {
             val v = currentFocus
             if (v is EditText) {
@@ -205,6 +224,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        rootTabSwipe.reset()
         super.onPause()
         workspaceRegistry.pauseVideoPlayback()
     }
