@@ -118,4 +118,27 @@ class ArchitectureModularizationTest {
             assertTrue("Extracted coordinator $rel must exist", f.exists() || altF.exists())
         }
     }
+
+    @Test
+    fun `main navigation controller delegates predictive back and remains under 1000 lines`() {
+        val navFile = File("src/main/java/com/veilframe/app/navigation/MainNavigationController.kt")
+        val altNavFile = File("android/app/src/main/java/com/veilframe/app/navigation/MainNavigationController.kt")
+        val targetFile = if (navFile.exists()) navFile else altNavFile
+        assertTrue("MainNavigationController.kt must exist", targetFile.exists())
+
+        val content = targetFile.readText()
+        assertTrue(
+            "MainNavigationController must delegate predictive back visuals to PredictiveBackCoordinator",
+            content.contains("PredictiveBackCoordinator")
+        )
+        val lineCount = content.lines().size
+        assertTrue(
+            "MainNavigationController line count ($lineCount) must remain below 1,000 lines",
+            lineCount < 1000
+        )
+
+        val predFile = File("src/main/java/com/veilframe/app/navigation/PredictiveBackCoordinator.kt")
+        val altPredFile = File("android/app/src/main/java/com/veilframe/app/navigation/PredictiveBackCoordinator.kt")
+        assertTrue("PredictiveBackCoordinator.kt must exist", predFile.exists() || altPredFile.exists())
+    }
 }

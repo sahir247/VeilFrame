@@ -180,9 +180,49 @@ class AppUpdateManager(
         }
 
         /**
-         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         * Verifies an Ed25519 signature over [message] using [publicKeyX509] SPKI bytes.
+         * Uses Android platform JCA (API 33+) and falls back to bundled BouncyCastle
+         * so API 26-32 devices also perform full cryptographic Ed25519 verification.
          */
-        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+        internal fun verifyEd25519Bytes(
+            publicKeyX509: ByteArray,
+            message: ByteArray,
+            signatureBytes: ByteArray,
+            allowPlatformJca: Boolean = true
+        ): Boolean {
+            if (signatureBytes.size != 64 || publicKeyX509.isEmpty()) return false
+            if (allowPlatformJca) {
+                try {
+                    val kf = java.security.KeyFactory.getInstance("Ed25519")
+                    val pubKey = kf.generatePublic(java.security.spec.X509EncodedKeySpec(publicKeyX509))
+                    val verifier = java.security.Signature.getInstance("Ed25519")
+                    verifier.initVerify(pubKey)
+                    verifier.update(message)
+                    return verifier.verify(signatureBytes)
+                } catch (_: java.security.NoSuchAlgorithmException) {
+                    // Fall through to bundled BouncyCastle Ed25519 on pre-API 33 Android
+                } catch (_: Exception) {
+                    return false
+                }
+            }
+            return try {
+                val keyParam = org.bouncycastle.crypto.util.PublicKeyFactory.createKey(publicKeyX509) as?
+                    org.bouncycastle.crypto.params.Ed25519PublicKeyParameters ?: return false
+                val bcVerifier = org.bouncycastle.crypto.signers.Ed25519Signer()
+                bcVerifier.init(false, keyParam)
+                bcVerifier.update(message, 0, message.size)
+                bcVerifier.verifySignature(signatureBytes)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun verifyManifestSignatureWithKey(
+            manifestJson: JSONObject,
+            publicKeyX509: ByteArray,
+            allowPlatformJca: Boolean = true,
+            onLog: ((String) -> Unit)? = null
+        ): Boolean {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
                 onLog?.invoke("[SEC] Update manifest has no digital signature.")
@@ -195,29 +235,32 @@ class AppUpdateManager(
                     onLog?.invoke("[SEC] Update manifest signature is empty or unparsable.")
                     return false
                 }
-                try {
-                    val kf = java.security.KeyFactory.getInstance("Ed25519")
-                    val pubKeySpec = java.security.spec.X509EncodedKeySpec(
-                        decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
-                    )
-                    val pubKey = kf.generatePublic(pubKeySpec)
-                    val verifier = java.security.Signature.getInstance("Ed25519")
-                    verifier.initVerify(pubKey)
-                    verifier.update(canonicalBytes)
-                    val valid = verifier.verify(sigBytes)
-                    if (!valid) {
-                        onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
-                    }
-                    valid
-                } catch (e: java.security.NoSuchAlgorithmException) {
-                    // Platform lacks java.security Ed25519 (pre-API 33); fail closed
-                    onLog?.invoke("[SEC] Ed25519 algorithm unavailable on this Android platform (pre-API 33). Rejecting update manifest (fail-closed).")
-                    false
+                val valid = verifyEd25519Bytes(
+                    publicKeyX509 = publicKeyX509,
+                    message = canonicalBytes,
+                    signatureBytes = sigBytes,
+                    allowPlatformJca = allowPlatformJca
+                )
+                if (!valid) {
+                    onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
                 }
+                valid
             } catch (e: Exception) {
                 onLog?.invoke("[SEC] Manifest signature verification exception: ${e.message}")
                 false
             }
+        }
+
+        /**
+         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         */
+        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+            return verifyManifestSignatureWithKey(
+                manifestJson = manifestJson,
+                publicKeyX509 = decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY),
+                allowPlatformJca = true,
+                onLog = onLog
+            )
         }
     }
 
