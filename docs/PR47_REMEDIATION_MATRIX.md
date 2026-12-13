@@ -269,3 +269,47 @@ Extend native FreeText shaping to mixed embedded faces, colors, sizes and decora
   - Physical ARM64 device `3C161H0023500000` (`CPH2767`, API 37, `arm64-v8a`-only APK): `OfficeRenderingDeviceTest` `45` passed, `1` skipped via `Assume` without fixture arg (`capturePowerPointReferenceCandidate`), `0` failed, `0` fatal logcat lines. Note: repaired `powerPointTableRendersMergedCellAndDistinctFills` SmartArt overlay check from exact `#000000 > 5` pixels to `dark < 35 > 10 && minMaxCh == 0` after measuring `black=4, nonYellow=246, minMaxCh=0` under Android 17 grayscale anti-aliasing at 14px.
   - MS PowerPoint 16.0 vs Android ARM64 `1920x1080` comparison (`compare_pptx_reference.py` on synthetic 2-slide `pr47_office_p1p2.pptx`): `exact_pixel_match=false` (Slide 1: `different_pixels=483658` / `23.32%`, `mean_abs_err=10.73`, `max_err=240`; Slide 2: `different_pixels=928936` / `44.80%`, `mean_abs_err=22.13`, `max_err=255`). Key observed divergences: MS PowerPoint renders `<a:path path="circle"><a:fillToRect l="25000" t="25000" r="25000" b="25000"/></a:path>` as a smooth centered radial gradient while VeilFrame fills the `[25%..75%]` focal box with stop 0; PowerPoint lays out the synthetic `lin` SmartArt vertically without cycling colors while VeilFrame solves horizontal rule-relaxed widths and cycles `fillClrLst meth="cycle"`; chart plot fill, legend placement, rotated Y display-unit label orientation, and system vs Arial font metrics differ.
   - Exact-head CI discovery & fix after `49c4e161`: `Android Dependency Compatibility`, `PR #47` CodeQL, Gradle dependency submission, and all Python jobs succeeded, while `Android NCNN hardening (ARM64)` failed `:app:testDebugUnitTest` because `CI=true` stages only offline Robolectric APIs `33`, `34`, and `36` (`prepareRobolectricSdkJars`), rejecting `@Config(sdk = [35])`, and Android 16 (`sdk=36`) shadows an older `commons-compress` breaking Apache POI `XMLSlideShow` in `PptxInheritedStyleTest`. Simultaneously, `build-opencv-sdk` x86_64 API 30 emulator (`48980857381`) caught a pre-API 36 `PptxVerticalText.ink` baseline top-overhang (`y=-4`) on TateChuYoko/justified segments before `-inkTop` compensation and strict `darkLabel > 10` threshold in `OfficeRenderingDeviceTest.kt`. Updated `PptxInheritedStyleTest` and `OfficeConverterFidelityTest.chartDisplayUnitLabelAndStyledGridsRenderAcrossPdfAndCanvas` to `@Config(sdk = [34])`, updated `PptxVerticalTypographyTest` to `@Config(sdk = [33, 36])` and `PdfAnnotationAppearanceTest.sameLineBase14ContextualMixedAndOverlappingCmykTransparencyGroupGenerate` to `@Config(sdk = [36])`, separated `topSlack` vs `bottomSlack` + total shifted ink height check `last+1-first <= h+bottomSlack` in `PptxVerticalText`, restored `darkLabel > 5 && minLum == 0` in `OfficeRenderingDeviceTest`, and verified all updated suites on `CI=true` offline Robolectric. Whole findings remain bounded; clean-head `run_pr47_arm64_acceptance.py` and exact-head CI run on the new head.
+
+
+## 2026-12-14 — Phase 28: UI/UX engineering audit (UI-01–UI-25)
+
+Baseline `cc2e4f6965453e6a280ae5e81ef39412dd91843c`. Separate UI findings supplement the 43 historical findings; do not promote historical acceptance or equate a source fix with device verification. Targeted source inspection of 17 layouts plus shell, navigation, catalogue, library, motion and PDF adapters. Existing edge-reveal implementation and native processing must remain intact. No wholesale Compose migration. Priorities below are remediation priorities, not CVSS.
+
+| ID | Priority | Initial status | Finding / required acceptance |
+|---|---|---|---|
+| UI-01 | P1 | Open | Competing static and theme-bound palette roles; migrate ordinary text/icon/container roles, retain deliberate media/status colors; test dynamic on/off and all palettes. |
+| UI-02 | P1 | Partial | AMOLED propagation; shell unified in cc2e4f6, remaining workspaces need opaque theme-consistent canvases, contrast and screenshots. |
+| UI-03 | P1 | Open | Typography after inflation vs lazy/dynamic views; consistent text appearances, font choice and scale without damaging document/editor fonts. |
+| UI-04 | P0 | Open | Full route/back-stack/origin persistence, including nested PDF routes and arguments; recreate/process-death tests. |
+| UI-05 | P1 | Partial | Root-tab swipe Activity-level interception in cc2e4f6; prefer scoped host interception, honor child ownership, accessibility, system edges and cancellation. Home physical right -> Tools; Tools left -> Home. |
+| UI-06 | P1 | Open | Unconditional Tools scroll reset; preserve tab state on return, reset only on deliberate reselection. |
+| UI-07 | P1 | Open | Adaptive rail based on smallest width instead of current available width; verify split screen, landscape and foldables. |
+| UI-08 | P1 | Needs device evidence | Rail may cover full-width content; reserve usable width; verify bounds and RTL. |
+| UI-09 | P1 | Open | Insets ownership fragmented; eliminate duplicate padding and toolbar overlap; verify status/nav/cutout/IME, both nav modes. |
+| UI-10 | P1 | Open | Fixed preview dimensions; constrain by available space/aspect ratio, maintain editor usability. |
+| UI-11 | P2 | Open | Single-line truncation; verify large font and long translations, preserve important operation names. |
+| UI-12 | P1 | Open | 32–44dp controls; verify effective >=48dp targets including delegate regions and nonoverlap. |
+| UI-13 | P1 | Needs device evidence | Gesture-heavy tools need accessible alternative actions, TalkBack, Switch Access, keyboard. |
+| UI-14 | P2 | Open | Remaining constructed UI strings, locale-aware format/plurals. |
+| UI-15 | P1 | Open | Global touch listener replacement / missing explicit Chip exclusion; opt-in or non-invasive binding. |
+| UI-16 | P1 | Open | Competing springs on same properties; retarget single owner per axis, cancel on detach. |
+| UI-17 | P2 | Open | Predictive clip geometry allocations and parent traversal; profile, reuse/calculate during session where safe. |
+| UI-18 | P1 | Open | Floating/docked duplicate interaction during fade; one active semantic target; no invisible clickable controls. |
+| UI-19 | P1 | Open | Library full view rebuild on refresh; recycled rows and stable typed item identities, diff updates and stale-result guard. |
+| UI-20 | P1 | Open | Library format filter incomplete, QR filename heuristic; shared typed classification and export metadata. |
+| UI-21 | P1 | Open | Library deletion result ignored; report provider failure and permission requirements, verify actual removal. |
+| UI-22 | P1 | Open | MediaStore DATA/path dependence; URI/provider metadata with scoped-storage evidence. |
+| UI-23 | P1 | Open | Search bypasses category while headers retain category restriction; consistent intersection or explicit all-search state. |
+| UI-24 | P2 | Open | Repetitive catalogue card XML; reusable data-driven components, preserve routes and accessibility. |
+| UI-25 | P2 | Open | Full PDF adapter refreshes; targeted payloads/diff updates and large-document scroll/reorder tests. |
+
+### Reference contracts and execution order
+
+- Android saved state: https://developer.android.com/topic/libraries/architecture/saving-states ; navigation: https://developer.android.com/guide/navigation/backstack
+- Touch interception: https://developer.android.com/develop/ui/views/touch-and-input/gestures/viewgroup ; predictive back: https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture
+- Edge to edge: https://developer.android.com/develop/ui/views/layout/edge-to-edge ; responsive layouts: https://developer.android.com/develop/ui/views/layout/responsive-adaptive-design-with-views
+- Theme: https://developer.android.com/develop/ui/views/theming/themes ; accessibility: https://developer.android.com/guide/topics/ui/accessibility/apps
+- RecyclerView: https://developer.android.com/reference/androidx/recyclerview/widget/ListAdapter ; storage: https://developer.android.com/training/data-storage/shared/media
+- Animation: https://developer.android.com/develop/ui/views/animations/spring-animation ; custom view optimization: https://developer.android.com/develop/ui/views/layout/custom-views/optimizing-view
+
+Order: navigation persistence and deterministic root state; theme/insets and adaptive layout; gesture/motion ownership; accessibility; Library and catalogue; PDF adapter/localization; screenshot and device acceptance. For each batch record exact commit, changed scope, test results and remaining limitations. Do not weaken tests. Exact-head CI, actual device screenshots (light/dark/AMOLED, dynamic on/off), large fonts, gesture/three-button navigation, rail/split screen and accessibility checks remain required.

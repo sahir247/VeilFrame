@@ -2401,3 +2401,47 @@ Extend native FreeText shaping to mixed embedded faces, colors, sizes and decora
   - `.venv\Scripts\python.exe -m pytest -q`: `328 passed, 18 subtests passed in 100.05s`.
   - `.\gradlew.bat clean :app:testDebugUnitTest :app:lintDebug --no-daemon`: `263` suites, `2,022` total (`2,021` passed, `0` failed, `0` errors, `1` skipped non-CI Windows symlink guard); `:app:lintDebug` `0` errors, `1,146` warnings.
   - Physical `CPH2767` (`3C161H0023500000`, Android 17 / API 37): `175/178` broad sweep passed (`2` `RifeModelOnDeviceBenchmarkTest` failures due to un-staged `rife-v4.25`; `1` opt-in skip); direct `c682eda9` runs passed `RealMediaEndToEndDeviceTest` (`4/4` in `65.502s` + isolated HW PRNU `19.173s` via `c2.qti.avc.encoder`) and `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate` (`1.389s`, `compare_pptx_reference.py` vs MS PowerPoint 16.0: Slide 1 `4.2983%` / `89,130` px, Slide 2 `6.8214%` / `141,448` px on `Arial` deck). Real inputs verified on host (`PIL` + `ffprobe` + SHA-256): 50.33 MP JPEG -> `77,717,830 B` `tiff_adobe_deflate` + `7,618,557 B` stripped JPEG; Orientation-6 `1920x1440` -> upright `1440x1920` JPEG (`0` EXIF, 4 PII tiles); 17.92s HEVC -> `4,744,165 B` HW H.264+AAC & `4,157,210 B` muted HW H.264; `Resume_Draft.docx` (`2 pp` PDF) & `GMSPP9459J_ITR_Status.xlsx` (`1 p` PDF). See [PHASE4_AUDIT_AND_EXECUTION_LOG.txt](PHASE4_AUDIT_AND_EXECUTION_LOG.txt).
+
+
+## 2026-12-14 — Phase 28: UI/UX engineering audit (UI-01–UI-25)
+
+Baseline `cc2e4f6965453e6a280ae5e81ef39412dd91843c`. Separate UI findings supplement the 43 historical findings; do not promote historical acceptance or equate a source fix with device verification. Targeted source inspection of 17 layouts plus shell, navigation, catalogue, library, motion and PDF adapters. Existing edge-reveal implementation and native processing must remain intact. No wholesale Compose migration. Priorities below are remediation priorities, not CVSS.
+
+| ID | Priority | Initial status | Finding / required acceptance |
+|---|---|---|---|
+| UI-01 | P1 | Open | Competing static and theme-bound palette roles; migrate ordinary text/icon/container roles, retain deliberate media/status colors; test dynamic on/off and all palettes. |
+| UI-02 | P1 | Partial | AMOLED propagation; shell unified in cc2e4f6, remaining workspaces need opaque theme-consistent canvases, contrast and screenshots. |
+| UI-03 | P1 | Open | Typography after inflation vs lazy/dynamic views; consistent text appearances, font choice and scale without damaging document/editor fonts. |
+| UI-04 | P0 | Open | Full route/back-stack/origin persistence, including nested PDF routes and arguments; recreate/process-death tests. |
+| UI-05 | P1 | Partial | Root-tab swipe Activity-level interception in cc2e4f6; prefer scoped host interception, honor child ownership, accessibility, system edges and cancellation. Home physical right -> Tools; Tools left -> Home. |
+| UI-06 | P1 | Open | Unconditional Tools scroll reset; preserve tab state on return, reset only on deliberate reselection. |
+| UI-07 | P1 | Open | Adaptive rail based on smallest width instead of current available width; verify split screen, landscape and foldables. |
+| UI-08 | P1 | Needs device evidence | Rail may cover full-width content; reserve usable width; verify bounds and RTL. |
+| UI-09 | P1 | Open | Insets ownership fragmented; eliminate duplicate padding and toolbar overlap; verify status/nav/cutout/IME, both nav modes. |
+| UI-10 | P1 | Open | Fixed preview dimensions; constrain by available space/aspect ratio, maintain editor usability. |
+| UI-11 | P2 | Open | Single-line truncation; verify large font and long translations, preserve important operation names. |
+| UI-12 | P1 | Open | 32–44dp controls; verify effective >=48dp targets including delegate regions and nonoverlap. |
+| UI-13 | P1 | Needs device evidence | Gesture-heavy tools need accessible alternative actions, TalkBack, Switch Access, keyboard. |
+| UI-14 | P2 | Open | Remaining constructed UI strings, locale-aware format/plurals. |
+| UI-15 | P1 | Open | Global touch listener replacement / missing explicit Chip exclusion; opt-in or non-invasive binding. |
+| UI-16 | P1 | Open | Competing springs on same properties; retarget single owner per axis, cancel on detach. |
+| UI-17 | P2 | Open | Predictive clip geometry allocations and parent traversal; profile, reuse/calculate during session where safe. |
+| UI-18 | P1 | Open | Floating/docked duplicate interaction during fade; one active semantic target; no invisible clickable controls. |
+| UI-19 | P1 | Open | Library full view rebuild on refresh; recycled rows and stable typed item identities, diff updates and stale-result guard. |
+| UI-20 | P1 | Open | Library format filter incomplete, QR filename heuristic; shared typed classification and export metadata. |
+| UI-21 | P1 | Open | Library deletion result ignored; report provider failure and permission requirements, verify actual removal. |
+| UI-22 | P1 | Open | MediaStore DATA/path dependence; URI/provider metadata with scoped-storage evidence. |
+| UI-23 | P1 | Open | Search bypasses category while headers retain category restriction; consistent intersection or explicit all-search state. |
+| UI-24 | P2 | Open | Repetitive catalogue card XML; reusable data-driven components, preserve routes and accessibility. |
+| UI-25 | P2 | Open | Full PDF adapter refreshes; targeted payloads/diff updates and large-document scroll/reorder tests. |
+
+### Reference contracts and execution order
+
+- Android saved state: https://developer.android.com/topic/libraries/architecture/saving-states ; navigation: https://developer.android.com/guide/navigation/backstack
+- Touch interception: https://developer.android.com/develop/ui/views/touch-and-input/gestures/viewgroup ; predictive back: https://developer.android.com/guide/navigation/custom-back/predictive-back-gesture
+- Edge to edge: https://developer.android.com/develop/ui/views/layout/edge-to-edge ; responsive layouts: https://developer.android.com/develop/ui/views/layout/responsive-adaptive-design-with-views
+- Theme: https://developer.android.com/develop/ui/views/theming/themes ; accessibility: https://developer.android.com/guide/topics/ui/accessibility/apps
+- RecyclerView: https://developer.android.com/reference/androidx/recyclerview/widget/ListAdapter ; storage: https://developer.android.com/training/data-storage/shared/media
+- Animation: https://developer.android.com/develop/ui/views/animations/spring-animation ; custom view optimization: https://developer.android.com/develop/ui/views/layout/custom-views/optimizing-view
+
+Order: navigation persistence and deterministic root state; theme/insets and adaptive layout; gesture/motion ownership; accessibility; Library and catalogue; PDF adapter/localization; screenshot and device acceptance. For each batch record exact commit, changed scope, test results and remaining limitations. Do not weaken tests. Exact-head CI, actual device screenshots (light/dark/AMOLED, dynamic on/off), large fonts, gesture/three-button navigation, rail/split screen and accessibility checks remain required.
