@@ -1,0 +1,898 @@
+package com.veilframe.app.pdf.operations
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Paint
+import android.graphics.RectF
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
+import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import com.tom_roush.pdfbox.util.Matrix
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.apache.poi.ss.usermodel.CellType
+
+import org.apache.poi.xwpf.usermodel.XWPFDocument
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTOnOff
+import org.apache.poi.xslf.usermodel.XMLSlideShow
+import org.apache.poi.xslf.usermodel.XSLFSlide
+import org.apache.poi.xslf.usermodel.XSLFShape
+import org.apache.poi.xslf.usermodel.XSLFTextShape
+import org.apache.poi.xslf.usermodel.XSLFSimpleShape
+import org.apache.poi.xslf.usermodel.XSLFPictureShape
+import org.apache.poi.xslf.usermodel.XSLFGroupShape
+import org.apache.poi.sl.usermodel.Placeholder
+import org.apache.poi.sl.usermodel.Shape
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+
+internal object DocxToPdfRenderer {
+    private data class DocxStyledSegment(val text: String, val font: PDFont, val width: Float)
+    private data class DocxStyledLine(val segments: List<DocxStyledSegment>, val totalWidth: Float)
+
+    private fun wrapStyledDocxRuns(
+        runs: List<OpenXmlDocumentParser.DocxRun>,
+        isHeading: Boolean,
+        fontSize: Float,
+        maxWidth: Float,
+        fontNormal: PDType1Font,
+        fontBold: PDType1Font,
+        visibleFonts: OfficeVisibleFonts
+    ): List<DocxStyledLine> {
+        val lines = mutableListOf<DocxStyledLine>()
+        val curSegments = mutableListOf<DocxStyledSegment>()
+        var curLineWidth = 0f
+
+        for (run in runs) {
+            val clean = normalizeOfficeText(run.text)
+            val preferred = when {
+                (run.isBold || isHeading) && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                run.isBold || isHeading -> fontBold
+                run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
+                else -> fontNormal
+            }
+            val font = visibleFonts.select(preferred, clean)
+            if (clean.isEmpty()) continue
+
+            val words = clean.split(Regex("(?<=\\s)|(?=\\s+)"))
+            for (w in words) {
+                if (w.isEmpty()) continue
+                val wordWidth = font.getStringWidth(w) / 1000f * fontSize
+                if (curLineWidth + wordWidth > maxWidth && curSegments.isNotEmpty() && w.isNotBlank()) {
+                    lines.add(DocxStyledLine(curSegments.toList(), curLineWidth))
+                    curSegments.clear()
+                    curLineWidth = 0f
+                }
+                if (curSegments.isNotEmpty() && curSegments.last().font == font) {
+                    val prev = curSegments.removeAt(curSegments.size - 1)
+                    curSegments.add(DocxStyledSegment(prev.text + w, font, prev.width + wordWidth))
+                } else {
+                    curSegments.add(DocxStyledSegment(w, font, wordWidth))
+                }
+                curLineWidth += wordWidth
+            }
+        }
+        if (curSegments.isNotEmpty()) {
+            lines.add(DocxStyledLine(curSegments.toList(), curLineWidth))
+        }
+        return lines
+    }
+
+
+    /**
+     * Converts a DOCX Word file paragraph-by-paragraph to an A4 PDF with dynamic line-wrapping and pagination.
+     */
+    internal suspend fun convertDocxToPdf(docxFile: File, pdfFile: File, context: android.content.Context) = withContext(Dispatchers.IO) {
+        try {
+            convertDocxViaOpenXml(docxFile, pdfFile, context)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (unsupportedText: OfficeTextEncodingException) {
+            throw unsupportedText
+        } catch (primary: Exception) {
+            // Each renderer publishes only its verified staged PDF. Keep any prior destination intact.
+            android.util.Log.w("OfficeConverter", "OpenXML DOCX conversion failed; trying POI", primary)
+            try {
+                convertDocxToPdfInternal(docxFile, pdfFile, context)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (secondary: Exception) {
+                secondary.addSuppressed(primary)
+                throw java.io.IOException("DOCX conversion failed; text-only export would lose formatting.", secondary)
+            } catch (unsupported: LinkageError) {
+                unsupported.addSuppressed(primary)
+                throw java.io.IOException("DOCX fallback renderer unavailable; no faithful PDF was produced.", unsupported)
+            }
+        }
+    }
+
+    /**
+     * Converts a DOCX file with rich formatting (headings, paragraph spacing, bullets, alignment, tables)
+     * using the pure-Kotlin OpenXML parser, guaranteeing zero POI/AWT crashes on Android.
+     */
+    internal suspend fun convertDocxViaOpenXml(docxFile: File, pdfFile: File, context: android.content.Context) = withContext(Dispatchers.IO) {
+        PDFBoxResourceLoader.init(context)
+        val doc = OpenXmlDocumentParser.parseDocx(docxFile)
+        if (doc.nodes.isEmpty()) {
+            throw IllegalStateException("Empty or unreadable DOCX document")
+        }
+
+        val pdf = PDDocument()
+        val shaped = OfficeShapedText(context,pdf)
+        val job = currentCoroutineContext()
+        var contentStream: PDPageContentStream? = null
+        try {
+
+        val pageBounds = PDRectangle.A4
+        val margin = 50f
+        val printableWidth = pageBounds.width - (2 * margin)
+
+        val fontNormal = PDType1Font.HELVETICA
+        val fontBold = PDType1Font.HELVETICA_BOLD
+        val visibleFonts = OfficeVisibleFonts(context, pdf)
+
+        var currentPage = PDPage(pageBounds)
+        pdf.addPage(currentPage)
+        contentStream = PDPageContentStream(pdf, currentPage)
+
+        var yPosition = pageBounds.height - margin
+
+        try {
+            for (node in doc.nodes) {
+                currentCoroutineContext().ensureActive()
+                when (node) {
+                    is OpenXmlDocumentParser.DocxNode.ParagraphNode -> {
+                        val p = node.paragraph
+                        val isHeading = p.isHeading
+                        val fontSize = when (p.headingLevel) {
+                            1 -> 18f
+                            2 -> 15f
+                            3 -> 13f
+                            else -> 10.5f
+                        }
+                        val leading = fontSize * 1.35f
+
+                        // Paragraph spacing before
+                        yPosition -= p.spaceBeforePt
+
+                        val effectiveRuns = if (p.isBullet) {
+                            listOf(OpenXmlDocumentParser.DocxRun(text = "•  ", isBold = false)) + p.runs
+                        } else {
+                            p.runs
+                        }
+
+                        if (effectiveRuns.any { needsOfficeShaping(it.text) }) {
+                            val block = shaped.prepare(effectiveRuns,isHeading,fontSize,printableWidth,p.alignment)
+                            for (index in 0 until block.lines) {
+                                job.ensureActive()
+                                val h = block.lineHeight(index)
+                                require(h <= pageBounds.height-2*margin) { "Shaped line exceeds page height" }
+                                if (yPosition-h < margin) {
+                                    contentStream?.close()
+                                    currentPage = PDPage(pageBounds)
+                                    pdf.addPage(currentPage)
+                                    contentStream = PDPageContentStream(pdf,currentPage)
+                                    yPosition = pageBounds.height-margin
+                                }
+                                shaped.drawLine(currentPage,requireNotNull(contentStream),block,index,margin,yPosition)
+                                yPosition -= h
+                            }
+                        } else if (effectiveRuns.any { it.text.isNotBlank() }) {
+                            val styledLines = wrapStyledDocxRuns(
+                                runs = effectiveRuns,
+                                isHeading = isHeading,
+                                fontSize = fontSize,
+                                maxWidth = printableWidth,
+                                fontNormal = fontNormal,
+                                fontBold = fontBold,
+                                visibleFonts = visibleFonts
+                            )
+
+                            for (line in styledLines) {
+                                if (yPosition - leading < margin) {
+                                    contentStream?.close()
+                                    currentPage = PDPage(pageBounds)
+                                    pdf.addPage(currentPage)
+                                    contentStream = PDPageContentStream(pdf, currentPage)
+                                    yPosition = pageBounds.height - margin
+                                }
+
+                                val xOffset = when (p.alignment) {
+                                    "center" -> margin + ((printableWidth - line.totalWidth) / 2f).coerceAtLeast(0f)
+                                    "right" -> margin + (printableWidth - line.totalWidth).coerceAtLeast(0f)
+                                    else -> margin
+                                }
+
+                                var segX = xOffset
+                                for (seg in line.segments) {
+                                    contentStream?.beginText()
+                                    contentStream?.setFont(seg.font, fontSize)
+                                    contentStream?.newLineAtOffset(segX, yPosition)
+                                    OfficePdfSharedHelpers.safeShowText(contentStream, seg.text, seg.font)
+                                    contentStream?.endText()
+                                    segX += seg.width
+                                }
+
+                                yPosition -= leading
+                            }
+                        }
+
+                        // Paragraph spacing after
+                        yPosition -= p.spaceAfterPt
+                    }
+                    is OpenXmlDocumentParser.DocxNode.TableNode -> {
+                        val table = node.table
+                        val rows = table.rows
+                        if (rows.isEmpty()) continue
+
+                        val numCols = rows.maxOfOrNull { it.size } ?: 1
+                        val colWidth = printableWidth / numCols
+                        yPosition -= 8f
+
+                        for (row in rows) {
+                            val rowShaped = Array(numCols) { c ->
+                                val value = row.getOrNull(c).orEmpty()
+                                if (needsOfficeShaping(value)) shaped.prepare(value,9f,colWidth-8f) else null
+                            }
+                            val rowFonts = Array(numCols) { c ->
+                                if (rowShaped[c] == null) visibleFonts.select(fontNormal,row.getOrNull(c).orEmpty()) else fontNormal
+                            }
+                            val rowLines = Array(numCols) { c ->
+                                val cellText = row.getOrNull(c) ?: ""
+                                if (rowShaped[c] == null && cellText.isNotBlank()) {
+                                    OfficePdfSharedHelpers.wrapText(cellText, rowFonts[c], 9f, colWidth - 8f)
+                                } else {
+                                    emptyList()
+                                }
+                            }
+                            val maxLines = rowLines.maxOfOrNull { it.size } ?: 1
+                            val dynamicRowHeight = maxOf(20f,maxLines*12f+8f,
+                                (rowShaped.maxOfOrNull { it?.height ?: 0f } ?: 0f)+8f)
+                            require(dynamicRowHeight <= pageBounds.height-2*margin) { "Table row exceeds printable page height" }
+
+                            if (yPosition - dynamicRowHeight < margin) {
+                                contentStream?.close()
+                                currentPage = PDPage(pageBounds)
+                                pdf.addPage(currentPage)
+                                contentStream = PDPageContentStream(pdf, currentPage)
+                                yPosition = pageBounds.height - margin
+                            }
+
+                            for (c in 0 until numCols) {
+                                val cellX = margin + (c * colWidth)
+
+                                // Cell grid border
+                                contentStream?.setStrokingColor(200, 200, 200)
+                                contentStream?.setLineWidth(0.5f)
+                                contentStream?.moveTo(cellX, yPosition)
+                                contentStream?.lineTo(cellX + colWidth, yPosition)
+                                contentStream?.lineTo(cellX + colWidth, yPosition - dynamicRowHeight)
+                                contentStream?.lineTo(cellX, yPosition - dynamicRowHeight)
+                                contentStream?.lineTo(cellX, yPosition)
+                                contentStream?.stroke()
+
+                                val block = rowShaped[c]
+                                if (block != null) {
+                                    var lineTop = yPosition-4f
+                                    for (index in 0 until block.lines) {
+                                        job.ensureActive()
+                                        shaped.drawLine(currentPage,requireNotNull(contentStream),block,index,cellX+4f,lineTop)
+                                        lineTop -= block.lineHeight(index)
+                                    }
+                                    continue
+                                }
+                                val lines = rowLines[c]
+                                var textY = yPosition - 4f - 9f
+                                for (lText in lines) {
+                                    contentStream?.beginText()
+                                    contentStream?.setFont(rowFonts[c], 9f)
+                                    contentStream?.newLineAtOffset(cellX + 4f, textY)
+                                    OfficePdfSharedHelpers.safeShowText(contentStream, lText, rowFonts[c])
+                                    contentStream?.endText()
+                                    textY -= 12f
+                                }
+                            }
+                            yPosition -= dynamicRowHeight
+                        }
+                        yPosition -= 8f
+                    }
+                }
+            }
+        } finally {
+            contentStream?.close()
+        }
+
+        shaped.append { job.ensureActive() }
+        OfficePdfSharedHelpers.publishOfficePdf(pdf,pdfFile) { shaped.verify(it) { job.ensureActive() } }
+        } finally {
+            try { shaped.close() } finally { pdf.close() }
+        }
+    }
+
+    private suspend fun convertDocxToPdfInternal(docxFile: File, pdfFile: File, context: android.content.Context) = withContext(Dispatchers.IO) {
+        // Enforce PDFBox resource loading setup
+        PDFBoxResourceLoader.init(context)
+
+        var docxStream: FileInputStream? = null
+        var docx: XWPFDocument? = null
+        var pdf: PDDocument? = null
+        var contentStream: PDPageContentStream? = null
+
+        try {
+            docxStream = FileInputStream(docxFile)
+            docx = XWPFDocument(docxStream)
+            pdf = PDDocument()
+
+            val fontNormal = PDType1Font.HELVETICA
+            val fontBold = PDType1Font.HELVETICA_BOLD
+            val fontSizeNormal = 11f
+            val fontSizeHeading = 15f
+            val leadingNormal = fontSizeNormal * 1.25f
+            val leadingHeading = fontSizeHeading * 1.25f
+
+            // Page geometry comes from the document's own section properties
+            // (Letter vs A4, narrow vs normal margins) so converter pagination
+            // matches the viewer/print layout instead of assuming A4/50pt.
+            var pageBounds = PDRectangle.A4
+            var marginLeft = 50f
+            var marginRight = 50f
+            var marginTop = 50f
+            var marginBottom = 50f
+            try {
+                val sectPr = docx.document.body.sectPr
+                val pgSz = sectPr?.pgSz
+                val wPt = pgSz?.w?.toString()?.toFloatOrNull()?.div(20f)
+                val hPt = pgSz?.h?.toString()?.toFloatOrNull()?.div(20f)
+                if (wPt != null && hPt != null && wPt > 0 && hPt > 0) {
+                    pageBounds = PDRectangle(wPt, hPt)
+                }
+                fun twipsToPt(v: Any?): Float? =
+                    v?.toString()?.toFloatOrNull()?.takeIf { it >= 0 }?.div(20f)
+                twipsToPt(sectPr?.pgMar?.left)?.let { marginLeft = it }
+                twipsToPt(sectPr?.pgMar?.right)?.let { marginRight = it }
+                twipsToPt(sectPr?.pgMar?.top)?.let { marginTop = it }
+                twipsToPt(sectPr?.pgMar?.bottom)?.let { marginBottom = it }
+            } catch (_: Exception) { }
+            val printableWidth = pageBounds.width - marginLeft - marginRight
+
+            var currentPage = PDPage(pageBounds)
+            pdf.addPage(currentPage)
+            contentStream = PDPageContentStream(pdf, currentPage)
+
+            var yPosition = pageBounds.height - marginTop
+            // Numbered-list counters per numbering id (decimal lists)
+            val listCounters = mutableMapOf<String, Int>()
+
+            for (bodyElement in docx.bodyElements) {
+                if (bodyElement is org.apache.poi.xwpf.usermodel.XWPFTable) {
+                    // Real column widths from the table grid (dxa -> pt), scaled
+                    // to the printable width only if the table is wider. Falls
+                    // back to equal split when the grid is absent.
+                    val gridCols: List<Float> = try {
+                        bodyElement.ctTbl.tblGrid?.getGridColList()
+                            ?.mapNotNull { it.w?.toString()?.toFloatOrNull()?.div(20f) }
+                            ?.filter { it > 0 } ?: emptyList()
+                    } catch (_: Exception) { emptyList() }
+                    val gridTotal = gridCols.sum()
+                    val gridScale = if (gridTotal > printableWidth && gridTotal > 0) {
+                        printableWidth / gridTotal
+                    } else {
+                        1f
+                    }
+                    fun spannedWidth(startCol: Int, span: Int): Float {
+                        if (gridCols.isEmpty()) return printableWidth
+                        var w = 0f
+                        for (i in startCol until (startCol + span).coerceAtMost(gridCols.size)) {
+                            w += gridCols[i] * gridScale
+                        }
+                        return if (w > 0) w else printableWidth
+                    }
+                    for (row in bodyElement.rows) {
+                        val cells = row.tableCells
+                        val cellCount = cells.size
+                        if (cellCount == 0) continue
+                        val equalColWidth = printableWidth / cellCount.toFloat()
+                        // X offsets per cell, honoring gridSpan merges
+                        val cellXList = mutableListOf<Float>()
+                        val cellWList = mutableListOf<Float>()
+                        var colCursor = 0
+                        var xCursorT = marginLeft
+                        for (cell in cells) {
+                            val span = try {
+                                cell.ctTc.tcPr?.gridSpan?.`val`?.toInt() ?: 1
+                            } catch (_: Exception) { 1 }
+                            val w = if (gridCols.isNotEmpty()) {
+                                spannedWidth(colCursor, span.coerceAtLeast(1))
+                            } else {
+                                equalColWidth * span.coerceAtLeast(1)
+                            }
+                            cellXList.add(xCursorT)
+                            cellWList.add(w)
+                            xCursorT += w
+                            colCursor += span.coerceAtLeast(1)
+                        }
+
+                        // Store lines of text for each cell
+                        class CellLine(val text: String, val font: PDType1Font, val fontSize: Float, val leading: Float, val colorHex: String?)
+                        val cellLinesList = mutableListOf<List<CellLine>>()
+                        var maxCellHeight = 0f
+
+                        for ((cellIndex, cell) in cells.withIndex()) {
+                            val cellWrapWidth = (cellWList.getOrNull(cellIndex) ?: equalColWidth) - 10f
+                            val lines = mutableListOf<CellLine>()
+                            for (para in cell.paragraphs) {
+                                val isHeading = para.styleID?.lowercase()?.contains("heading") == true ||
+                                        // getFontSize() returns whole points
+                                        (para.runs.firstOrNull()?.fontSize ?: 0) > 14
+
+                                for (run in para.runs) {
+                                    val font = when {
+                                        run.isBold && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                                        run.isBold || isHeading -> PDType1Font.HELVETICA_BOLD
+                                        run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
+                                        else -> PDType1Font.HELVETICA
+                                    }
+                                    val fontSizeHalfPoints = run.fontSize
+                                    // getFontSize() already returns whole points
+                                    val fontSize = if (fontSizeHalfPoints > 0) (fontSizeHalfPoints.toFloat()) else (if (isHeading) fontSizeHeading else fontSizeNormal)
+                                    // Word single spacing ~= 1.15; 1.2 keeps converter
+                                    // pagination aligned with the viewer/print layout
+                                    val leading = fontSize * 1.2f
+                                    val runText = run.getText(0) ?: ""
+                                    if (runText.isNotEmpty()) {
+                                        val wrapped = OfficePdfSharedHelpers.wrapText(runText, font, fontSize, cellWrapWidth)
+                                        for (line in wrapped) {
+                                            lines.add(CellLine(line, font, fontSize, leading, run.color))
+                                        }
+                                    }
+                                }
+                            }
+                            val cellHeight = lines.sumOf { it.leading.toDouble() }.toFloat()
+                            if (cellHeight > maxCellHeight) {
+                                maxCellHeight = cellHeight
+                            }
+                            cellLinesList.add(lines)
+                        }
+
+                        // Check page bound break for the entire row height
+                        if (yPosition - maxCellHeight < marginBottom) {
+                            contentStream?.close()
+                            currentPage = PDPage(pageBounds)
+                            pdf.addPage(currentPage)
+                            contentStream = PDPageContentStream(pdf, currentPage)
+                            yPosition = pageBounds.height - marginTop
+                        }
+
+                        val startY = yPosition
+                        var rowBottomY = startY - maxCellHeight
+                        if (maxCellHeight == 0f) {
+                            rowBottomY = startY - 15f
+                        }
+
+                        for (cellIdx in 0 until cellCount) {
+                            val cellX = cellXList.getOrNull(cellIdx) ?: (marginLeft + cellIdx * equalColWidth)
+                            val cellW = cellWList.getOrNull(cellIdx) ?: equalColWidth
+                            val lines = cellLinesList[cellIdx]
+                            var currentCellY = startY
+
+                            // Cell background shading (e.g. header rows), read
+                            // from the cell properties — absent means no fill.
+                            try {
+                                val fill = cells[cellIdx].color?.uppercase()
+                                if (fill != null && fill.length == 6 && fill != "FFFFFF" && fill != "AUTO") {
+                                    contentStream?.setNonStrokingColor(
+                                        fill.substring(0, 2).toInt(16),
+                                        fill.substring(2, 4).toInt(16),
+                                        fill.substring(4, 6).toInt(16)
+                                    )
+                                    contentStream?.addRect(cellX, rowBottomY, cellW, startY - rowBottomY)
+                                    contentStream?.fill()
+                                    contentStream?.setNonStrokingColor(0, 0, 0)
+                                }
+                            } catch (_: Exception) { }
+
+                            for (line in lines) {
+                                currentCellY -= line.leading
+                                val sanitizedLine = normalizeOfficeText(line.text)
+                                contentStream?.beginText()
+                                val colorHex = line.colorHex
+                                if (colorHex != null && colorHex.length == 6) {
+                                    try {
+                                        val r = colorHex.substring(0, 2).toInt(16)
+                                        val g = colorHex.substring(2, 4).toInt(16)
+                                        val b = colorHex.substring(4, 6).toInt(16)
+                                        contentStream?.setNonStrokingColor(r, g, b)
+                                    } catch (e: Exception) {
+                                        contentStream?.setNonStrokingColor(0, 0, 0)
+                                    }
+                                } else {
+                                    contentStream?.setNonStrokingColor(0, 0, 0)
+                                }
+                                contentStream?.setFont(line.font, line.fontSize)
+                                contentStream?.newLineAtOffset(cellX + 5f, currentCellY)
+                                OfficePdfSharedHelpers.safeShowText(contentStream, sanitizedLine, line.font)
+                                contentStream?.endText()
+                            }
+
+                            // Draw borders for this cell
+                            contentStream?.setStrokingColor(200, 200, 200)
+                            contentStream?.setLineWidth(0.5f)
+                            contentStream?.moveTo(cellX, startY)
+                            contentStream?.lineTo(cellX + cellW, startY)
+                            contentStream?.lineTo(cellX + cellW, rowBottomY)
+                            contentStream?.lineTo(cellX, rowBottomY)
+                            contentStream?.lineTo(cellX, startY)
+                            contentStream?.stroke()
+                        }
+
+                        yPosition = rowBottomY
+                    }
+                }
+
+                if (bodyElement is org.apache.poi.xwpf.usermodel.XWPFParagraph) {
+                    val paragraph = bodyElement
+                    val isHeading = paragraph.styleID?.lowercase()?.contains("heading") == true ||
+                            (paragraph.runs.firstOrNull()?.fontSize ?: 0) > 14
+
+                    var xCursor = marginLeft
+
+                    // Check if paragraph needs a page break before starting if yPosition is too low
+                    if (yPosition - 15f < marginBottom) {
+                        contentStream?.close()
+                        currentPage = PDPage(pageBounds)
+                        pdf.addPage(currentPage)
+                        contentStream = PDPageContentStream(pdf, currentPage)
+                        yPosition = pageBounds.height - marginTop
+                    }
+
+                    // Explicit Word page break before this paragraph (w:pPr/w:pageBreakBefore):
+                    // half-filled pages intentionally continued on the next page must not
+                    // flow on from the half page.
+                    val pageBreakBefore = try {
+                        OfficePdfSharedHelpers.isOnOff(paragraph.ctp?.pPr?.pageBreakBefore)
+                    } catch (_: Exception) { false }
+                    if (pageBreakBefore && yPosition < pageBounds.height - marginTop - 0.5f) {
+                        contentStream?.close()
+                        currentPage = PDPage(pageBounds)
+                        pdf.addPage(currentPage)
+                        contentStream = PDPageContentStream(pdf, currentPage)
+                        yPosition = pageBounds.height - marginTop
+                    }
+
+                    val maxRunSize = paragraph.runs.mapNotNull { run ->
+                        try { run.fontSize } catch (_: Exception) { null }
+                    }.filter { it > 0 }.maxOrNull()?.toFloat()
+                        ?: if (isHeading) fontSizeHeading else fontSizeNormal
+
+                    // Check if paragraph has text or images
+                    val hasTextOrImage = paragraph.runs.any { (it.getText(0) ?: "").isNotEmpty() || it.embeddedPictures.isNotEmpty() }
+                    if (!hasTextOrImage) {
+                        val blankRule = try { paragraph.spacingLineRule?.name } catch (_: Exception) { null }
+                        val blankBetween = try { paragraph.spacingBetween } catch (_: Exception) { -1.0 }
+                        // OOXML units: EXACT/AT_LEAST w:line is twips (1/20pt),
+                        // AUTO w:line is 240ths of a line (240 = single).
+                        val blankLeading = when {
+                            blankRule == "EXACT" && blankBetween > 0 -> (blankBetween / 20f).toFloat()
+                            blankRule == "AT_LEAST" && blankBetween > 0 ->
+                                maxOf(maxRunSize * 1.15f, (blankBetween / 20f).toFloat())
+                            blankBetween > 0 -> (maxRunSize * (blankBetween / 240f)).toFloat()
+                            else -> maxRunSize * 1.15f
+                        }
+                        val blankBefore = try { paragraph.spacingBefore } catch (_: Exception) { -1 }
+                        if (blankBefore > 0 && yPosition < pageBounds.height - marginTop - 0.5f) {
+                            yPosition -= blankBefore / 20f
+                        }
+                        if (yPosition - blankLeading < marginBottom) {
+                            contentStream?.close()
+                            currentPage = PDPage(pageBounds)
+                            pdf.addPage(currentPage)
+                            contentStream = PDPageContentStream(pdf, currentPage)
+                            yPosition = pageBounds.height - marginTop
+                        } else {
+                            yPosition -= blankLeading
+                        }
+                        val blankAfter = try { paragraph.spacingAfter } catch (_: Exception) { -1 }
+                        if (blankAfter > 0) yPosition -= blankAfter / 20f
+                        xCursor = marginLeft
+                        continue
+                    }
+
+                    // ---- Paragraph layout: alignment, indents, bullets ----
+                    // Words are buffered per line and then emitted, so CENTER /
+                    // RIGHT / JUSTIFY and bullet hanging indents can be honored
+                    // (the viewer already renders all of these).
+                    val alignName = try { paragraph.alignment?.name } catch (_: Exception) { null }
+                    val isCenter = alignName == "CENTER"
+                    val isRight = alignName == "RIGHT"
+                    val isJustify = alignName == "BOTH" || alignName == "JUSTIFY" || alignName == "DISTRIBUTE"
+                    val leftIndentPts = (try { paragraph.indentationLeft } catch (_: Exception) { 0 }) / 20f
+                    val firstLineExtraPts = (try { paragraph.indentationFirstLine } catch (_: Exception) { 0 }) / 20f
+                    val rightIndentPts = (try { paragraph.indentationRight } catch (_: Exception) { 0 }) / 20f
+                    val rightEdge = pageBounds.width - marginRight - rightIndentPts
+                    val spacingRule = try { paragraph.spacingLineRule?.name } catch (_: Exception) { null }
+                    val spacingLineVal = try { paragraph.spacingBetween } catch (_: Exception) { -1.0 }
+                    // OOXML units: EXACT/AT_LEAST w:line is twips (1/20pt),
+                    // AUTO w:line is 240ths of a line (240 = single).
+                    val paraLeading = when {
+                        spacingRule == "EXACT" && spacingLineVal > 0 ->
+                            (spacingLineVal / 20f).toFloat()
+                        spacingRule == "AT_LEAST" && spacingLineVal > 0 ->
+                            maxOf(maxRunSize * 1.15f, (spacingLineVal / 20f).toFloat())
+                        spacingLineVal > 0 ->
+                            (maxRunSize * (spacingLineVal / 240f)).toFloat()
+                        else -> maxRunSize * 1.15f
+                    }
+                    // Gap after the paragraph honors spacing-after (twips);
+                    // headings keep a readable minimum.
+                    val afterPts = try { paragraph.spacingAfter } catch (_: Exception) { -1 }
+                    val paraGap = when {
+                        afterPts > 0 -> afterPts / 20f
+                        isHeading -> 8f
+                        else -> 2f
+                    }
+                    val beforePts = try { paragraph.spacingBefore } catch (_: Exception) { -1 }
+                    if (beforePts > 0 && yPosition < pageBounds.height - marginTop - 0.5f) {
+                        yPosition -= beforePts / 20f
+                    }
+                    // List bullet / number label (hanging indent keeps wrapped
+                    // lines aligned with the first line's text)
+                    var bulletLabel: String? = null
+                    var textStartX = marginLeft + leftIndentPts
+                    try {
+                        val numId = paragraph.numID
+                        if (numId != null) {
+                            val fmt = try { paragraph.numFmt } catch (_: Exception) { null } ?: "bullet"
+                            bulletLabel = if (fmt.contains("bullet", ignoreCase = true)) {
+                                "•"
+                            } else {
+                                val key = numId.toString()
+                                val n = (listCounters[key] ?: 0) + 1
+                                listCounters[key] = n
+                                "$n."
+                            }
+                            textStartX = marginLeft + leftIndentPts + 18f
+                        }
+                    } catch (_: Exception) { bulletLabel = null }
+
+                    class PenWord(
+                        val text: String,
+                        val font: PDType1Font,
+                        val size: Float,
+                        val colorHex: String?,
+                        val width: Float,
+                        val isSpace: Boolean
+                    )
+                    val lineBuf = mutableListOf<PenWord>()
+                    var isFirstLine = true
+                    var lineStartX = textStartX + firstLineExtraPts
+                    xCursor = lineStartX
+
+                    fun newPage() {
+                        contentStream?.close()
+                        currentPage = PDPage(pageBounds)
+                        pdf.addPage(currentPage)
+                        contentStream = PDPageContentStream(pdf, currentPage)
+                        yPosition = pageBounds.height - marginTop
+                    }
+
+                    fun drawWordAt(text: String, font: PDType1Font, size: Float, colorHex: String?, x: Float, y: Float) {
+                        contentStream?.beginText()
+                        if (colorHex != null && colorHex.length == 6) {
+                            try {
+                                contentStream?.setNonStrokingColor(
+                                    colorHex.substring(0, 2).toInt(16),
+                                    colorHex.substring(2, 4).toInt(16),
+                                    colorHex.substring(4, 6).toInt(16)
+                                )
+                            } catch (_: Exception) {
+                                contentStream?.setNonStrokingColor(0, 0, 0)
+                            }
+                        } else {
+                            contentStream?.setNonStrokingColor(0, 0, 0)
+                        }
+                        contentStream?.setFont(font, size)
+                        contentStream?.newLineAtOffset(x, y)
+                        OfficePdfSharedHelpers.safeShowText(contentStream, text, font)
+                        contentStream?.endText()
+                    }
+
+                    fun emitLine(lastOfPara: Boolean) {
+                        // Drop edge whitespace for measuring/drawing
+                        var start = 0
+                        var end = lineBuf.size
+                        while (start < end && lineBuf[start].isSpace) start++
+                        while (end > start && lineBuf[end - 1].isSpace) end--
+                        if (start >= end) {
+                            lineBuf.clear()
+                            lineStartX = textStartX
+                            xCursor = textStartX
+                            isFirstLine = false
+                            return
+                        }
+                        val words = lineBuf.subList(start, end)
+                        val lineWidth = words.sumOf { it.width.toDouble() }.toFloat()
+                        var x = when {
+                            isCenter -> lineStartX + ((rightEdge - lineStartX - lineWidth) / 2f).coerceAtLeast(0f)
+                            isRight -> (rightEdge - lineWidth).coerceAtLeast(lineStartX)
+                            else -> lineStartX
+                        }
+                        var extraPerGap = 0f
+                        if (isJustify && !lastOfPara) {
+                            val gaps = words.count { it.isSpace }
+                            if (gaps > 0) {
+                                extraPerGap = ((rightEdge - lineStartX - lineWidth) / gaps.toFloat()).coerceAtLeast(0f)
+                            }
+                        }
+                        if (yPosition - paraLeading < marginBottom) {
+                            newPage()
+                        }
+                        if (isFirstLine && bulletLabel != null) {
+                            val bFont = words.firstOrNull()?.font ?: PDType1Font.HELVETICA
+                            val bSize = words.firstOrNull()?.size ?: paraLeading
+                            drawWordAt(bulletLabel!!, bFont, bSize, null, lineStartX - 13f, yPosition)
+                        }
+                        for (w in words) {
+                            if (!w.isSpace) {
+                                drawWordAt(w.text, w.font, w.size, w.colorHex, x, yPosition)
+                            }
+                            x += w.width + if (w.isSpace) extraPerGap else 0f
+                        }
+                        yPosition -= paraLeading
+                        lineBuf.clear()
+                        isFirstLine = false
+                        lineStartX = textStartX
+                        xCursor = textStartX
+                    }
+
+                    for (run in paragraph.runs) {
+                        // Explicit Word page break inside a run (<w:br w:type="page"/>):
+                        // flush the current line and continue on a fresh page.
+                        val runHasPageBreak = try {
+                            run.ctr?.brList?.any {
+                                it.type?.toString()?.equals("page", ignoreCase = true) == true
+                            } == true
+                        } catch (_: Exception) { false }
+                        if (runHasPageBreak) {
+                            if (lineBuf.isNotEmpty()) {
+                                emitLine(false)
+                            }
+                            newPage()
+                        }
+                        // Check for images
+                        val pictures = run.embeddedPictures
+                        if (pictures.isNotEmpty()) {
+                            for (pic in pictures) {
+                                try {
+                                    val picData = pic.pictureData.data
+                                    val decoded = BitmapFactory.decodeByteArray(picData, 0, picData.size)
+                                    if (decoded != null) {
+                                        val originalWidth = decoded.width.toFloat()
+                                        val originalHeight = decoded.height.toFloat()
+                                        var targetWidth = Math.min(printableWidth, originalWidth)
+                                        var targetHeight = (targetWidth / originalWidth) * originalHeight
+                                        // Clamp images taller than one page
+                                        val maxImageHeight = pageBounds.height - marginTop - marginBottom
+                                        if (targetHeight > maxImageHeight) {
+                                            targetWidth = (targetWidth * maxImageHeight / targetHeight)
+                                            targetHeight = maxImageHeight
+                                        }
+                                        // Downscale huge photos to print size before embedding
+                                        // (keeps PDF small and conversion fast)
+                                        val bitmap = if (originalWidth > targetWidth * 1.5f) {
+                                            val scaled = Bitmap.createScaledBitmap(
+                                                decoded,
+                                                targetWidth.toInt().coerceAtLeast(1),
+                                                targetHeight.toInt().coerceAtLeast(1),
+                                                true
+                                            )
+                                            decoded.recycle()
+                                            scaled
+                                        } else {
+                                            decoded
+                                        }
+
+                                        if (lineBuf.isNotEmpty()) {
+                                            emitLine(false)
+                                        }
+
+                                        if (yPosition - targetHeight < marginBottom) {
+                                            newPage()
+                                        }
+
+                                        val pdImage = LosslessFactory.createFromImage(pdf, bitmap)
+                                        contentStream?.drawImage(pdImage, marginLeft, yPosition - targetHeight, targetWidth, targetHeight)
+                                        yPosition -= targetHeight
+                                        bitmap.recycle()
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.w("OfficeConverter", "Skipping unreadable embedded DOCX image", e)
+                                }
+                            }
+                        }
+
+                        // Check for text
+                        val runText = run.getText(0) ?: ""
+                        if (runText.isNotEmpty()) {
+                            val fontSizeHalfPoints = run.fontSize
+                            // getFontSize() already returns whole points
+                            val actualFontSize = if (fontSizeHalfPoints > 0) (fontSizeHalfPoints.toFloat()) else (if (isHeading) fontSizeHeading else fontSizeNormal)
+                            // Word single spacing ~= 1.15; 1.2 keeps converter
+                            // pagination aligned with the viewer/print layout
+                            val leading = actualFontSize * 1.2f
+                            val font = when {
+                                run.isBold && run.isItalic -> PDType1Font.HELVETICA_BOLD_OBLIQUE
+                                run.isBold -> PDType1Font.HELVETICA_BOLD
+                                run.isItalic -> PDType1Font.HELVETICA_OBLIQUE
+                                else -> PDType1Font.HELVETICA
+                            }
+
+                            // Split runText into words and buffer them; lines are
+                            // emitted with alignment/justification applied
+                            val words = runText.split(Regex("(?<=\\s)|(?=\\s)"))
+                            for (word in words) {
+                                if (word.isEmpty()) continue
+                                val isSpace = word.isBlank()
+                                val sanitizedWord = normalizeOfficeText(word)
+                                val emitText = if (isSpace) " " else sanitizedWord
+                                if (!isSpace && emitText.isEmpty()) continue
+                                val wordWidth = OfficePdfSharedHelpers.officeTextWidth(font, emitText, actualFontSize)
+
+                                if (!isSpace && xCursor + wordWidth > rightEdge && lineBuf.any { !it.isSpace }) {
+                                    emitLine(false)
+                                }
+                                lineBuf.add(PenWord(emitText, font, actualFontSize, run.color, wordWidth, isSpace))
+                                xCursor += wordWidth
+                            }
+                        }
+                    }
+
+                if (lineBuf.isNotEmpty()) {
+                    emitLine(true)
+                }
+                yPosition -= paraGap
+                    // Next paragraph always starts at the left margin (prevents
+                    // mid-line continuation that wasted vertical space / pages)
+                    xCursor = marginLeft
+                }
+            }
+
+            contentStream?.close()
+            contentStream = null
+
+            OfficePdfSharedHelpers.publishOfficePdf(pdf, pdfFile)
+
+        } finally {
+            try {
+                contentStream?.close()
+            } catch (e: Exception) {
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX PDF content stream", e)
+            }
+            try {
+                pdf?.close()
+            } catch (e: Exception) {
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX PDF document", e)
+            }
+            try {
+                docx?.close()
+            } catch (e: Exception) {
+                android.util.Log.w("OfficeConverter", "Failed closing XWPFDocument", e)
+            }
+            try {
+                docxStream?.close()
+            } catch (e: Exception) {
+                android.util.Log.w("OfficeConverter", "Failed closing DOCX input stream", e)
+            }
+        }
+    }
+
+}

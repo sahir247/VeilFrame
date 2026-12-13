@@ -161,4 +161,35 @@ class ArchitectureModularizationTest {
             .let { if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/navigation/MainActivityIntentHandler.kt") }
         assertTrue(handlerFile.readText().contains("InternalNavigationToken.matches(intent)"))
     }
+
+    @Test
+    fun `office qr and video monoliths are decomposed under 1000 lines behind facades`() {
+        val requiredFiles = listOf(
+            "src/main/java/com/veilframe/app/pdf/operations/OfficeConverter.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/OfficePdfSharedHelpers.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/DocxToPdfRenderer.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/XlsxToPdfRenderer.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/XlsxChartPdfRenderer.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/PptxShapeGeometryHelper.kt",
+            "src/main/java/com/veilframe/app/pdf/operations/PptxToPdfRenderer.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioController.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioContentFormBinder.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioStyleSheetBinder.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioAdvancedGeometryBinder.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioScannerCoordinator.kt",
+            "src/main/java/com/veilframe/app/qr/ui/QrStudioStateObserverCoordinator.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioController.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioControlsBinder.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioStatsHelper.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioExportExecutor.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioDialogsCoordinator.kt",
+            "src/main/java/com/veilframe/app/media/VideoStudioAiEffectsCoordinator.kt"
+        )
+        for (rel in requiredFiles) {
+            val file = File(rel).let { if (it.exists()) it else File("android/$rel") }
+            assertTrue("Decomposed file $rel must exist", file.exists())
+            val lines = file.readLines().size
+            assertTrue("File $rel has $lines lines (must stay < 1,000 lines)", lines < 1000)
+        }
+    }
 }

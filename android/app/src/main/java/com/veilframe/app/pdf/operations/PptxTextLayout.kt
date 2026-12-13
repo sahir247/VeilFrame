@@ -36,55 +36,111 @@ internal object PptxTextLayout {
         override fun updateDrawState(tp: TextPaint) { tp.typeface = resolved }
     }
 
-    @Volatile private var arialRegularFace: Typeface? = null
-    @Volatile private var arialBoldFace: Typeface? = null
-    @Volatile private var arialItalicFace: Typeface? = null
-    @Volatile private var arialBoldItalicFace: Typeface? = null
-
-    /** Load bundled Liberation Sans (metric-compatible with Arial) once so slide
-     * titles, labels, and mixed CJK runs avoid Android Roboto width drift. */
-    internal fun initPlatformFonts(context: Context) {
-        if (arialRegularFace != null) return
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            runCatching {
-                val assets = context.assets
-                fun buildFace(assetPath: String, weight: Int, slant: Int): Typeface {
-                    val font = android.graphics.fonts.Font.Builder(assets, assetPath).build()
-                    val family = android.graphics.fonts.FontFamily.Builder(font).build()
-                    return Typeface.CustomFallbackBuilder(family)
-                        .setSystemFallback("sans-serif")
-                        .setStyle(android.graphics.fonts.FontStyle(weight, slant))
-                        .build()
-                }
-                val reg = buildFace(
-                    "fonts/Helvetica-Regular.ttf",
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT
-                )
-                val bold = buildFace(
-                    "fonts/Helvetica-Bold.ttf",
-                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
-                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT
-                )
-                val italic = Typeface.create(reg, Typeface.ITALIC)
-                val boldItalic = Typeface.create(bold, Typeface.BOLD_ITALIC)
-                arialRegularFace = reg
-                arialBoldFace = bold
-                arialItalicFace = italic
-                arialBoldItalicFace = boldItalic
-            }
+    private data class FontFamilyFaces(
+        val regular: Typeface,
+        val bold: Typeface,
+        val italic: Typeface,
+        val boldItalic: Typeface
+    ) {
+        fun forStyle(isBold: Boolean, isItalic: Boolean): Typeface = when {
+            isBold && isItalic -> boldItalic
+            isBold -> bold
+            isItalic -> italic
+            else -> regular
         }
     }
 
-    private fun resolveArialCompatibleFace(familyName: String?, bold: Boolean, italic: Boolean): Typeface? {
-        val norm = familyName?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
-        if (norm !in setOf("arial", "helvetica", "liberation sans", "arial mt")) return null
-        return when {
-            bold && italic -> arialBoldItalicFace
-            bold -> arialBoldFace
-            italic -> arialItalicFace
-            else -> arialRegularFace
+    @Volatile private var liberationSansFaces: FontFamilyFaces? = null
+    @Volatile private var carlitoFaces: FontFamilyFaces? = null
+    @Volatile private var caladeaFaces: FontFamilyFaces? = null
+
+    /** Load bundled metric-compatible Office fonts once (Carlito = Calibri, Caladea = Cambria,
+     * Liberation Sans = Arial) across all 4 font styles so slide titles, labels, charts,
+     * and mixed-script runs match Microsoft Office line wraps rather than Android Roboto width drift. */
+    internal fun initPlatformFonts(context: Context) {
+        if (liberationSansFaces != null && carlitoFaces != null && caladeaFaces != null) return
+        val assets = context.assets
+        fun buildFace(assetPath: String, weight: Int, slant: Int, fallbackFamily: String): Typeface {
+            val font = android.graphics.fonts.Font.Builder(assets, assetPath).build()
+            val family = android.graphics.fonts.FontFamily.Builder(font).build()
+            return Typeface.CustomFallbackBuilder(family)
+                .setSystemFallback(fallbackFamily)
+                .setStyle(android.graphics.fonts.FontStyle(weight, slant))
+                .build()
         }
+        fun loadFamily(
+            regPath: String,
+            boldPath: String,
+            italicPath: String,
+            boldItalicPath: String,
+            fallbackFamily: String
+        ): FontFamilyFaces? = runCatching {
+            FontFamilyFaces(
+                regular = buildFace(
+                    regPath,
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
+                    fallbackFamily
+                ),
+                bold = buildFace(
+                    boldPath,
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_UPRIGHT,
+                    fallbackFamily
+                ),
+                italic = buildFace(
+                    italicPath,
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_NORMAL,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
+                    fallbackFamily
+                ),
+                boldItalic = buildFace(
+                    boldItalicPath,
+                    android.graphics.fonts.FontStyle.FONT_WEIGHT_BOLD,
+                    android.graphics.fonts.FontStyle.FONT_SLANT_ITALIC,
+                    fallbackFamily
+                )
+            )
+        }.getOrNull()
+
+        if (liberationSansFaces == null) {
+            liberationSansFaces = loadFamily(
+                "fonts/Helvetica-Regular.ttf",
+                "fonts/Helvetica-Bold.ttf",
+                "fonts/office/LiberationSans-Italic.ttf",
+                "fonts/office/LiberationSans-BoldItalic.ttf",
+                "sans-serif"
+            )
+        }
+        if (carlitoFaces == null) {
+            carlitoFaces = loadFamily(
+                "fonts/office/Carlito-Regular.ttf",
+                "fonts/office/Carlito-Bold.ttf",
+                "fonts/office/Carlito-Italic.ttf",
+                "fonts/office/Carlito-BoldItalic.ttf",
+                "sans-serif"
+            )
+        }
+        if (caladeaFaces == null) {
+            caladeaFaces = loadFamily(
+                "fonts/office/Caladea-Regular.ttf",
+                "fonts/office/Caladea-Bold.ttf",
+                "fonts/office/Caladea-Italic.ttf",
+                "fonts/office/Caladea-BoldItalic.ttf",
+                "serif"
+            )
+        }
+    }
+
+    internal fun resolveOfficeCompatibleFace(familyName: String?, bold: Boolean, italic: Boolean): Typeface? {
+        val norm = familyName?.trim()?.lowercase(java.util.Locale.ROOT) ?: return null
+        val faces = when (norm) {
+            "arial", "helvetica", "liberation sans", "arial mt" -> liberationSansFaces
+            "calibri", "calibri light", "carlito" -> carlitoFaces
+            "cambria", "caladea", "cambria math" -> caladeaFaces
+            else -> null
+        }
+        return faces?.forStyle(bold, italic)
     }
 
     internal data class FixedLine(val top: Float,val bottom: Float,val shift: Float)
@@ -150,7 +206,7 @@ internal object PptxTextLayout {
         if (paragraph.firstIndent != 0f) builder.setIndents(
             if (rtl) null else intArrayOf(paragraph.firstIndent.toInt(),0),
             if (rtl) intArrayOf(paragraph.firstIndent.toInt(),0) else null)
-        if (android.os.Build.VERSION.SDK_INT>=28) builder.setUseLineSpacingFromFallbacks(true)
+        builder.setUseLineSpacingFromFallbacks(true)
         val result = builder.build()
         if (result.lineCount !in 1..4096 || result.height<=0 ||
             (0 until result.lineCount).any { result.getLineWidth(it)>available+1f })
@@ -179,7 +235,7 @@ internal object PptxTextLayout {
                 run.italic -> Typeface.ITALIC
                 else -> Typeface.NORMAL
             }
-            val resolvedCustom = resolveArialCompatibleFace(run.family, run.bold, run.italic)
+            val resolvedCustom = resolveOfficeCompatibleFace(run.family, run.bold, run.italic)
             val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = resolvedCustom ?: createStyledTypeface(run.family ?: "sans-serif", run.bold, run.italic)
                 textSize = run.size
