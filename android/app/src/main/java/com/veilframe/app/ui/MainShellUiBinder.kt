@@ -61,6 +61,7 @@ object MainShellUiBinder {
         resources: Resources,
         workspaceHost: WorkspaceHost
     ) {
+        val tabInsets = com.veilframe.app.ui.insets.RootTabInsetsBinder(binding)
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootCoordinator) { _, insets ->
             val safeBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val statusBarTop = safeBars.top
@@ -78,22 +79,16 @@ object MainShellUiBinder {
             // Material navigation views consume their own padding insets. Do not
             // overwrite their original padding or apply the same insets again.
 
-            listOf(
-                binding.scrollHome,
-                binding.scrollTool,
-                binding.layoutToolsCatalogue.root,
-                binding.layoutLibrary.root
-            ).forEach { root ->
-                WorkspaceInsets.apply(
-                    root = root,
-                    statusBarTop = statusBarTop,
-                    navBarBottom = navBarBottom,
-                    imeBottom = imeBottom,
-                    navBarLeft = navBarLeft,
-                    navBarRight = navBarRight,
-                    contract = WorkspaceInsets.SCROLLED_APPBAR
-                )
-            }
+            tabInsets.update(statusBarTop, navBarBottom, navBarLeft, navBarRight, imeBottom)
+            WorkspaceInsets.apply(
+                root = binding.scrollTool,
+                statusBarTop = statusBarTop,
+                navBarBottom = navBarBottom,
+                imeBottom = imeBottom,
+                navBarLeft = navBarLeft,
+                navBarRight = navBarRight,
+                contract = WorkspaceInsets.SCROLLED_APPBAR.copy(padLeft = true, padRight = true)
+            )
 
             listOf(
                 binding.layoutImageStudio.root,

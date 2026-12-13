@@ -18,7 +18,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="16dp"
-        android:paddingBottom="96dp">
+        android:paddingBottom="16dp">
 
         <!-- Title & Subtitle Header -->
         <TextView

@@ -5,7 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
-    android:paddingBottom="96dp"
+    android:paddingBottom="16dp"
     android:clipToPadding="false"
     android:scrollbars="vertical"
     android:visibility="gone"
