@@ -13,10 +13,10 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
  * Universal interaction binder for VeilFrame workspaces.
  *
  * Automatically traverses view hierarchies to attach:
- * - Tactile spring bounce on all MaterialButtons, FABs, and icon buttons
- * - Subtle spring depression on MaterialCardViews
+ * - Native pressed-state feedback on eligible buttons, FABs, and icon buttons
+ * - Subtle pressed-state depression on clickable MaterialCardViews
  * - Chips: library ripple + state morphs only (no bounce — semantic motion)
- * Without breaking click listeners, scroll views, or gesture detectors.
+ * Existing state animators and touch listeners are never replaced.
  */
 object VeilFrameInteraction {
 

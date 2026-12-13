@@ -3,7 +3,6 @@ package com.veilframe.app.ui.motion
 import android.content.Context
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
-import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.dynamicanimation.animation.DynamicAnimation
@@ -111,69 +110,34 @@ object VfSprings {
     private const val PRESS_SCALE_BUTTON = 0.94f
     private const val PRESS_SCALE_CARD = 0.98f
 
-    /** Tactile spring bounce for buttons/FABs (does not consume touch events). */
+    /** Non-invasive pressed-state feedback for controls without a native state animator. */
     fun applyTouchBounce(view: View) = applyPressSpring(view, PRESS_SCALE_BUTTON)
 
-    /** Subtle spring depression for cards. */
+    /** Subtle native pressed-state depression for cards without existing motion. */
     fun applyCardSpringMotion(view: View) = applyPressSpring(view, PRESS_SCALE_CARD)
 
-    @android.annotation.SuppressLint("ClickableViewAccessibility")
-    private fun applyPressSpring(view: View, pressScale: Float) {
-        var isDown = false
-        view.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    if (v.isEnabled) {
-                        isDown = true
-                        springScaleTo(v, pressScale, fastSpatial(v.context))
-                    }
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (isDown || v.scaleX != 1f || v.scaleY != 1f) {
-                        isDown = false
-                        springScaleTo(v, 1f, fastSpatial(v.context))
-                    }
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    val outside = event.x < 0f || event.x > v.width ||
-                            event.y < 0f || event.y > v.height
-                    if (outside && isDown) {
-                        isDown = false
-                        springScaleTo(v, 1f, fastSpatial(v.context))
-                    }
-                }
-            }
-            false // never consume: clicks, scrolls, gestures keep working
-        }
-    }
-
     /**
-     * Scales [view] to [target] on both axes with the given spatial spec.
-     * Each axis gets its own SpringForce with the final position baked in
-     * (v3.1 crash fix — see class KDoc).
+     * Let drawable state dispatch own press feedback. Do not replace a widget's
+     * existing Material state animator or any OnTouchListener.
      */
-    private fun springScaleTo(view: View, target: Float, spatial: SpringSpec) {
-        if (isReducedMotion(view.context)) {
-            stopProperty(view, DynamicAnimation.SCALE_X)
-            stopProperty(view, DynamicAnimation.SCALE_Y)
-            view.scaleX = target
-            view.scaleY = target
-            return
-        }
-        fun axis(property: DynamicAnimation.ViewProperty) {
-            val existing = springs(view)[property]
-            if (existing != null && existing.isRunning && existing.spring.dampingRatio == spatial.dampingRatio &&
-                existing.spring.stiffness == spatial.stiffness) {
-                existing.animateToFinalPosition(target)
-            } else {
-                track(view, property, SpringAnimation(view, property).setSpring(spatial.create(target))).start()
+    private fun applyPressSpring(view: View, pressScale: Float) {
+        if (view.stateListAnimator != null || !view.isClickable) return
+        val stateAnimator = android.animation.StateListAnimator()
+        fun scale(target: Float): android.animation.AnimatorSet =
+            android.animation.AnimatorSet().apply {
+                playTogether(
+                    android.animation.ObjectAnimator.ofFloat(view, View.SCALE_X, target),
+                    android.animation.ObjectAnimator.ofFloat(view, View.SCALE_Y, target)
+                )
+                duration = 110L
+                interpolator = android.view.animation.DecelerateInterpolator()
             }
-        }
-
-        axis(DynamicAnimation.SCALE_X)
-        axis(DynamicAnimation.SCALE_Y)
+        stateAnimator.addState(
+            intArrayOf(android.R.attr.state_enabled, android.R.attr.state_pressed),
+            scale(pressScale)
+        )
+        stateAnimator.addState(intArrayOf(), scale(1f))
+        view.stateListAnimator = stateAnimator
     }
 
     // ------------------------------------------------------------------
@@ -323,6 +287,7 @@ object VfSprings {
         springs(view).clear()
         owned.forEach { if (it.isRunning) it.cancel() }
         view.animate().cancel()
+        view.stateListAnimator?.jumpToCurrentState()
         view.scaleX = 1f
         view.scaleY = 1f
         view.translationX = 0f
