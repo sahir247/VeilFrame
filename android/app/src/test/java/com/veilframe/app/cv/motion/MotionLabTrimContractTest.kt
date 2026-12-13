@@ -25,9 +25,15 @@ class MotionLabTrimContractTest {
 
     @Test fun durationGuardRejectsTruncatedAndOverlongClip() {
         MotionLabTrimContract.verifyDuration(3490,3.5f)
+        MotionLabTrimContract.verifyDuration(60_001,60f)
         assertThrows(IllegalStateException::class.java) { MotionLabTrimContract.verifyDuration(2000,3.5f) }
         assertThrows(IllegalStateException::class.java) { MotionLabTrimContract.verifyDuration(4000,3.5f) }
-        assertThrows(IllegalStateException::class.java) { MotionLabTrimContract.verifyDuration(60_001,60f) }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabTrimContract.verifyDuration(
+                com.veilframe.app.cv.motion.MotionLabTimingContract.MAX_DURATION_MS + 1L,
+                com.veilframe.app.cv.motion.MotionLabTimingContract.MAX_DURATION_MS / 1000f
+            )
+        }
     }
 
     @Test fun trimCadenceGuardRejectsShiftedFramesAndMissingAudioTracks() {

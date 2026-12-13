@@ -23,6 +23,7 @@ data class RifeModelSpec(
     val maxParamBytes: Long = 150_000L,
     val maxBinBytes: Long = 20_000_000L,
     val isRecommended: Boolean = false,
+    val supportsArbitraryTimestep: Boolean = true,
     val benchmarkNote: String
 )
 

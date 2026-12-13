@@ -27,9 +27,33 @@ class MotionLabTimingContractTest {
         assertEquals(59.94, plan.outputFps, 0.1)
     }
 
-    @Test fun rejectsSixtySecondTruncation() {
+    @Test fun acceptsLongClipsBeyondSixtySecondsAndEnforcesMaxCeiling() {
+        val sixtyOneSec = MotionLabTimingContract.plan(pts(1831, 33_333), 61_033, false, 2)
+        assertEquals(1831, sixtyOneSec.sourceFrames)
+        assertEquals(3662, sixtyOneSec.expectedOutputFrames)
+
+        val twoMinSource = (0 until 3600).map { it * 33_000L + (it % 2) * 1000L }
+        val twoMinVfr = MotionLabTimingContract.plan(twoMinSource, 118_800L, false, 2)
+        assertEquals(7200, twoMinVfr.expectedOutputFrames)
+        assertEquals(118_800_000L, twoMinVfr.preservedDurationUs)
+        MotionLabVfrMux.verify(
+            twoMinVfr.preservedPresentationUs.map { it + 10L },
+            118_800_000L,
+            twoMinVfr
+        )
         assertThrows(IllegalArgumentException::class.java) {
-            MotionLabTimingContract.plan(pts(40, 50_000), 60_001, false, 2)
+            MotionLabVfrMux.arguments(twoMinVfr)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            MotionLabVfrMux.verify(
+                twoMinVfr.preservedPresentationUs.map { it + 50L },
+                118_800_000L,
+                twoMinVfr
+            )
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            MotionLabTimingContract.plan(pts(40, 50_000), MotionLabTimingContract.MAX_DURATION_MS + 1, false, 2)
         }
     }
 
@@ -89,6 +113,13 @@ class MotionLabTimingContractTest {
         val sixty = MotionLabTimingContract.plan(pts(120,16_666),2000,false,2)
         assertEquals(120.0,sixty.outputFps,0.0)
         assertEquals(240,sixty.expectedOutputFrames)
+        val vfrNominalThirty = MotionLabTimingContract.plan(
+            listOf(0L, 33_200L, 66_400L, 99_600L) + (4 until 30).map { it * 33_250L },
+            998,
+            false,
+            4
+        )
+        assertEquals(120, vfrNominalThirty.expectedOutputFrames)
         assertThrows(IllegalArgumentException::class.java) {
             MotionLabTimingContract.plan(pts(62,32_258),2000,false,4)
         }
@@ -100,10 +131,15 @@ class MotionLabTimingContractTest {
         assertEquals(20.0,plan.outputFps,0.0)
     }
 
-    @Test fun sourceFrameBudgetIsStrict() {
-        assertThrows(IllegalArgumentException::class.java) {
-            MotionLabTimingContract.plan(pts(1801, 33_333), 60_000, false, 2)
-        }
+    @Test fun dynamicCfrTargetSupports120FpsForSixtyFpsInputs() {
+        val sixtyTo120 = MotionLabTimingContract.plan(pts(120, 16_666), 2_000, true, 2, targetOutputFps = 120.0)
+        assertEquals(120.0, sixtyTo120.outputFps, 0.01)
+        assertEquals(240, sixtyTo120.expectedOutputFrames)
+    }
+
+    @Test fun sourceFrameBudgetAcceptsBeyondEighteenHundredFrames() {
+        val overOldCap = MotionLabTimingContract.plan(pts(1805, 33_333), 60_167, false, 2)
+        assertEquals(3610, overOldCap.expectedOutputFrames)
     }
 
     @Test fun variableFourTimesKeepsEverySourceTimestampAndExactTail() {

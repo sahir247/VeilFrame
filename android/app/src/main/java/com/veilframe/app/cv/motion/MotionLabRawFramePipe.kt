@@ -60,7 +60,7 @@ internal object MotionLabRawFramePipe {
     ): FFmpegSession {
         require(pixelFormat == "bgr24" || pixelFormat == "rgb24") { "Unsupported raw pixel format: $pixelFormat" }
         require(fps.isFinite() && fps in 1.0..120.0)
-        require(expectedFrames in 1..MotionLabTimingContract.MAX_SOURCE_FRAMES * 4)
+        require(expectedFrames in 1..MotionLabTimingContract.MAX_OUTPUT_FRAMES)
         require(stallTimeoutMs in 100L..120_000L)
         coroutineContext.ensureActive()
         val ends = ParcelFileDescriptor.createPipe()

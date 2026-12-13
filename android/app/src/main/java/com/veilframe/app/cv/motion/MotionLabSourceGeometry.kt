@@ -11,6 +11,16 @@ internal data class MotionLabSourceGeometry(
         require(sarWidth in 1..65535 && sarHeight in 1..65535) { "Invalid source pixel aspect ratio" }
     }
 
+    companion object {
+        /** Containers without an explicit `pasp` box (or reporting 0:0/0:1 SAR) use 1:1 square pixels. */
+        fun normalizeSar(rawSarWidth: Int, rawSarHeight: Int): Pair<Int, Int> =
+            if (rawSarWidth in 1..65535 && rawSarHeight in 1..65535) {
+                rawSarWidth to rawSarHeight
+            } else {
+                1 to 1
+            }
+    }
+
     data class Plan(
         val geometry: MotionLabRawFramePipe.Geometry,
         val decodeFilter: String,

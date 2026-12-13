@@ -6,11 +6,13 @@ import java.io.IOException
 internal object MotionLabDecodedTimeline {
     private val config = Regex("""\bconfig in time_base:\s*1/1000000(?:,|\s|$)""")
     private val frame = Regex("""\bn:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:""")
-    private const val MAX_LOG_CHARS = 4 * 1024 * 1024
+    private const val MIN_LOG_CHARS = 4 * 1024 * 1024
+    private const val MAX_LOG_CHARS_CEILING = 128 * 1024 * 1024
     private const val TOLERANCE_US = 2L
 
     fun verify(log: String, presentationUs: List<Long>) {
-        if (log.length > MAX_LOG_CHARS) throw IOException("Decoder timestamp evidence exceeds safety budget")
+        val dynamicBudget = maxOf(MIN_LOG_CHARS, (presentationUs.size.toLong() * 256L).coerceAtMost(MAX_LOG_CHARS_CEILING.toLong()).toInt())
+        if (log.length > dynamicBudget) throw IOException("Decoder timestamp evidence exceeds safety budget")
         if(config.findAll(log).count()!=1) throw IOException("Missing or ambiguous decoder microsecond time base")
         val expected = presentationUs.sorted()
         val firstExpected = expected.firstOrNull() ?: throw IOException("No source timestamps")

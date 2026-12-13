@@ -1532,4 +1532,18 @@
     <string name="nav_home_title">Home</string>
     <string name="nav_tools_title">Tools</string>
     <string name="nav_library_title">Library</string>
+    <string name="ui_ok">OK</string>
+    <string name="ui_motion_long_video_warning_title">Long Video Warning</string>
+    <string name="ui_motion_long_video_message">The selected video is %1$ds long. Processing videos longer than 30 seconds requires intense on-device neural synthesis, which may cause device lag and heating.</string>
+    <string name="ui_motion_cancel_confirm_title">Cancel Interpolation?</string>
+    <string name="ui_motion_cancel_confirm_message">Are you sure you want to stop frame interpolation? Progress from this run will be discarded.</string>
+    <string name="ui_motion_stop_processing">Stop Processing</string>
+    <string name="ui_motion_keep_running">Keep Running</string>
+    <string name="ui_motion_trim_required_title">Trim required for Motion Lab</string>
+    <string name="ui_motion_trim_required_msg">This clip is %1$ds long, which exceeds the 6-hour single-job limit. Trim the video before processing.</string>
+    <string name="ui_motion_vfr_supported">VFR Supported</string>
+    <string name="ui_motion_vfr_fixed_only">Midpoint 2× only</string>
+    <string name="ui_motion_ready">Ready</string>
+    <string name="ui_motion_download_needed">Download Needed</string>
+    <string name="ui_motion_model_details_fmt">%1$s • %2$dpx padding • %3$s • %4$s</string>
 </resources>

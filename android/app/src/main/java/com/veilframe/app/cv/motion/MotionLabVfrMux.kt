@@ -9,11 +9,13 @@ import kotlin.math.abs
  * source interval rather than one nested branch per output frame.
  */
 internal object MotionLabVfrMux {
+    const val MAX_SETTS_TREE_FRAMES = 1800
+
     fun arguments(plan: MotionLabTimingContract.Plan): Array<String> {
         val duration = plan.preservedDurationUs ?: return emptyArray()
         val pts = plan.preservedPresentationUs
         val factor = plan.multiplier
-        require(factor in listOf(2,4) && plan.sourceFrames in 2..MotionLabTimingContract.MAX_SOURCE_FRAMES &&
+        require(factor in listOf(2,4) && plan.sourceFrames in 2..MAX_SETTS_TREE_FRAMES &&
             pts.size == plan.sourceFrames*factor && pts.size == plan.expectedOutputFrames &&
             pts.first()==0L && duration in 1..MotionLabTimingContract.MAX_DURATION_MS*1000 &&
             pts.all { it in 0 until duration })
@@ -55,7 +57,7 @@ internal object MotionLabVfrMux {
             MotionLabSequenceVerifier.verifyPresentation(presentationUs,plan.expectedOutputFrames,plan.outputFps)
             check((presentationUs.minOrNull() ?: -1L) in 0L..2L) { "CFR output does not start at zero" }
             val expectedDuration=kotlin.math.round(plan.expectedOutputFrames*1_000_000.0/plan.outputFps).toLong()
-            check(durationUs!=null && durationUs>0 && abs(durationUs-expectedDuration)<=2_000L) {
+            check(durationUs > 0 && abs(durationUs-expectedDuration)<=2_000L) {
                 "CFR output track duration changed"
             }
             return
@@ -65,9 +67,19 @@ internal object MotionLabVfrMux {
             expected.all { it in 0 until duration }) { "Invalid expected VFR clock" }
         check(presentationUs.size == expected.size) { "VFR output frame count changed" }
         // Exact microsecond MP4 track timebase; tolerate only extractor rounding.
-        check(presentationUs.zip(expected).all { (actual,wanted) -> abs(actual-wanted) <= 1L } &&
+        val ptsTol = if (plan.sourceFrames <= MAX_SETTS_TREE_FRAMES) 1L else 25L
+        check(presentationUs.zip(expected).all { (actual,wanted) -> abs(actual-wanted) <= ptsTol } &&
             presentationUs.zipWithNext().all { (a,b) -> b>a }) { "VFR output presentation timeline changed" }
-        check(durationUs != null && abs(durationUs-duration) <= 1L) { "VFR output track duration changed" }
+        val maxEndDelta = if (plan.sourceFrames <= MAX_SETTS_TREE_FRAMES) {
+            1L
+        } else {
+            val prevDelta = if (expected.size >= 2) expected.last() - expected[expected.lastIndex - 1] else duration - expected.last()
+            val tailDelta = duration - expected.last()
+            maxOf(1L, abs(prevDelta - tailDelta) + 2_000L)
+        }
+        check(durationUs > presentationUs.last() && abs(durationUs-duration) <= maxEndDelta) {
+            "VFR output track duration changed"
+        }
     }
 
     /** Align original audio to the zero-based video clock, rather than

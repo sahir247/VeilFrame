@@ -30,5 +30,9 @@ class MotionLabSourceGeometryTest {
         assertEquals(MotionLabRawFramePipe.Geometry(641, 481), plan.geometry)
         assertFalse(plan.wasScaled)
         assertTrue(plan.encodeFilter.startsWith("pad=642:482,setsar="))
+
+        assertEquals(1 to 1, MotionLabSourceGeometry.normalizeSar(0, 0))
+        assertEquals(1 to 1, MotionLabSourceGeometry.normalizeSar(0, 1))
+        assertEquals(4 to 3, MotionLabSourceGeometry.normalizeSar(4, 3))
     }
 }

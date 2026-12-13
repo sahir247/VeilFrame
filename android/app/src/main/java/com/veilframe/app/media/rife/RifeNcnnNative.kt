@@ -8,8 +8,11 @@ import java.nio.ByteBuffer
  * Provides AI neural frame interpolation and FPS boost with Vulkan GPU acceleration.
  */
 object RifeNcnnNative {
-    init {
+    val isNativeLoaded: Boolean = try {
         System.loadLibrary("veilframe_ncnn")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
     }
 
     @JvmStatic
@@ -109,6 +112,9 @@ object RifeNcnnNative {
     fun getGpuDeviceName(): String {
         if (isEmulator()) {
             return "Host Emulator Vulkan"
+        }
+        if (!isNativeLoaded) {
+            return "Vulkan GPU"
         }
         return try {
             val name = nativeGetGpuName().trim()

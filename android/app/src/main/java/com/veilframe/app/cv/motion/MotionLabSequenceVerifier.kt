@@ -31,7 +31,7 @@ object MotionLabSequenceVerifier {
     }
 
     fun verifyPresentation(presentationUs: List<Long>, expectedFrames: Int, expectedFps: Double) {
-        require(expectedFrames in 2..(MotionLabTimingContract.MAX_SOURCE_FRAMES * 4))
+        require(expectedFrames in 2..MotionLabTimingContract.MAX_OUTPUT_FRAMES)
         require(expectedFps.isFinite() && expectedFps in 10.0..120.0)
         check(presentationUs.size == expectedFrames) {
             "Encoded video has ${presentationUs.size} frames; expected $expectedFrames"

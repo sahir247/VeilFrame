@@ -4,6 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.os.Build
 import android.util.Log
 import com.arthenica.ffmpegkit.ReturnCode
@@ -36,10 +37,26 @@ internal class MotionLabHardwareEncoder private constructor(
     private val codecName: String,
     private val rawH264File: File,
     private val plan: MotionLabSourceGeometry.Plan,
-    private val timing: MotionLabTimingContract.Plan
+    private val timing: MotionLabTimingContract.Plan,
+    private val directMuxMp4: Boolean
 ) : AutoCloseable {
 
-    private val output = BufferedOutputStream(FileOutputStream(rawH264File), 64 * 1024)
+    private val directMuxFile = File(
+        rawH264File.parentFile,
+        "${rawH264File.nameWithoutExtension}_direct.mp4"
+    )
+    private val output: BufferedOutputStream? = if (directMuxMp4) {
+        null
+    } else {
+        BufferedOutputStream(FileOutputStream(rawH264File), 64 * 1024)
+    }
+    private val mediaMuxer: MediaMuxer? = if (directMuxMp4) {
+        MediaMuxer(directMuxFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    } else {
+        null
+    }
+    private var muxerTrackIndex = -1
+    private var muxerStarted = false
     private val bufferInfo = MediaCodec.BufferInfo()
     private val srcWidth = plan.geometry.width
     private val srcHeight = plan.geometry.height
@@ -57,41 +74,50 @@ internal class MotionLabHardwareEncoder private constructor(
     companion object {
         private const val TAG = "VeilFrame.MotionHwEnc"
 
-        fun findHardwareAvcCodecName(): String? {
+        fun findAvcCodecName(allowSoftware: Boolean = false): String? {
             return try {
                 val infos = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
-                for (info in infos) {
-                    if (!info.isEncoder) continue
-                    val name = info.name
-                    if (info.isSoftwareOnly) continue
-                    val types = info.supportedTypes
-                    if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }) {
-                        val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
-                        if (caps.colorFormats.any {
-                                it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                for (preferHardware in listOf(true, false)) {
+                    if (!preferHardware && !allowSoftware) break
+                    for (info in infos) {
+                        if (!info.isEncoder) continue
+                        if (preferHardware && info.isSoftwareOnly) continue
+                        if (!preferHardware && !info.isSoftwareOnly) continue
+                        val name = info.name
+                        val types = info.supportedTypes
+                        if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, ignoreCase = true) }) {
+                            val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                            if (caps.colorFormats.any {
+                                    it == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+                                }
+                            ) {
+                                return name
                             }
-                        ) {
-                            return name
                         }
                     }
                 }
                 null
             } catch (t: Throwable) {
-                Log.d(TAG, "Hardware AVC lookup unavailable: ${t.message}")
+                Log.d(TAG, "AVC codec lookup unavailable: ${t.message}")
                 null
             }
         }
 
+        fun findHardwareAvcCodecName(): String? = findAvcCodecName(allowSoftware = false)
+
         fun tryOpen(
             rawH264File: File,
             plan: MotionLabSourceGeometry.Plan,
-            timing: MotionLabTimingContract.Plan
+            timing: MotionLabTimingContract.Plan,
+            allowSoftwareCodec: Boolean = false
         ): MotionLabHardwareEncoder? {
             // Non-square pixel aspect ratios must keep software setsar unless container-verified.
             if (plan.sarNum != 1L || plan.sarDen != 1L) {
                 return null
             }
-            val codecName = findHardwareAvcCodecName() ?: return null
+            val directMuxMp4 = timing.preservedDurationUs != null &&
+                timing.sourceFrames > MotionLabVfrMux.MAX_SETTS_TREE_FRAMES
+            val codecName = findAvcCodecName(allowSoftware = allowSoftwareCodec) ?: return null
             var codec: MediaCodec? = null
             return try {
                 codec = MediaCodec.createByCodecName(codecName)
@@ -113,10 +139,10 @@ internal class MotionLabHardwareEncoder private constructor(
                 }
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 codec.start()
-                Log.i(TAG, "Opened hardware AVC encoder $codecName for ${plan.paddedWidth}x${plan.paddedHeight}@${fps}fps")
-                MotionLabHardwareEncoder(codec, codecName, rawH264File, plan, timing)
+                Log.i(TAG, "Opened AVC encoder $codecName for ${plan.paddedWidth}x${plan.paddedHeight}@${fps}fps (directMux=$directMuxMp4)")
+                MotionLabHardwareEncoder(codec, codecName, rawH264File, plan, timing, directMuxMp4)
             } catch (t: Throwable) {
-                Log.w(TAG, "Hardware AVC encoder $codecName configure/start failed; falling back to x264: ${t.message}")
+                Log.w(TAG, "AVC encoder $codecName configure/start failed: ${t.message}")
                 try { codec?.release() } catch (_: Throwable) {}
                 null
             }
@@ -237,12 +263,47 @@ internal class MotionLabHardwareEncoder private constructor(
                 throw IOException("Hardware AVC encoder timed out waiting for EOS")
             }
         }
-        output.flush()
+        output?.flush()
         close()
 
         check(emittedFrames == timing.expectedOutputFrames) {
             "Hardware encoder $codecName emitted $emittedFrames of ${timing.expectedOutputFrames} expected frames"
         }
+
+        if (directMuxMp4) {
+            check(directMuxFile.isFile && directMuxFile.length() > 0L) { "Empty direct MP4 muxer output" }
+            try {
+                if (hasAudio) {
+                    val muxArgs = MotionLabVfrMux.audioRemuxArguments(
+                        directMuxFile.absolutePath,
+                        sourceFile.absolutePath,
+                        outStageFile.absolutePath,
+                        sourceVideoFirstUs,
+                        timing
+                    )
+                    val muxResult = coroutineScope { executeOwnedFfmpeg(muxArgs) }
+                    if (!ReturnCode.isSuccess(muxResult.returnCode) || !outStageFile.isFile || outStageFile.length() <= 0L) {
+                        throw IOException("Direct MediaMuxer audio remux failed (rc=${muxResult.returnCode})")
+                    }
+                } else {
+                    val fastArgs = arrayOf(
+                        "-nostdin", "-y",
+                        "-i", directMuxFile.absolutePath,
+                        "-map", "0:v:0", "-an", "-c:v", "copy",
+                        "-movflags", "+faststart",
+                        outStageFile.absolutePath
+                    )
+                    val remuxResult = coroutineScope { executeOwnedFfmpeg(fastArgs) }
+                    if (!ReturnCode.isSuccess(remuxResult.returnCode) || !outStageFile.isFile || outStageFile.length() <= 0L) {
+                        throw IOException("Direct MediaMuxer faststart remux failed (rc=${remuxResult.returnCode})")
+                    }
+                }
+            } finally {
+                directMuxFile.delete()
+            }
+            return
+        }
+
         check(rawH264File.isFile && rawH264File.length() > 0L) { "Empty H.264 Annex-B output" }
 
         // Step 1: Package elementary H.264 Annex-B into a temporary MP4 at 1/1,000,000 track timescale.
@@ -335,20 +396,47 @@ internal class MotionLabHardwareEncoder private constructor(
         while (true) {
             val outIdx = codec.dequeueOutputBuffer(bufferInfo, timeoutUs)
             if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER) break
-            if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) continue
+            if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (directMuxMp4 && !muxerStarted) {
+                    muxerTrackIndex = checkNotNull(mediaMuxer).addTrack(codec.outputFormat)
+                    mediaMuxer.start()
+                    muxerStarted = true
+                }
+                continue
+            }
             if (outIdx < 0) continue
 
             val buf = codec.getOutputBuffer(outIdx)
             try {
                 if (bufferInfo.size > 0 && buf != null) {
                     val isConfig = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
-                    val packet = ByteArray(bufferInfo.size)
+                    if (directMuxMp4) {
+                        if (!isConfig) {
+                            if (bufferInfo.presentationTimeUs < lastEmittedPtsUs) {
+                                throw IOException(
+                                    "Hardware encoder emitted non-monotonic PTS (${bufferInfo.presentationTimeUs} < $lastEmittedPtsUs)"
+                                )
+                            }
+                            lastEmittedPtsUs = bufferInfo.presentationTimeUs
+                            check(muxerStarted && muxerTrackIndex >= 0) {
+                                "Hardware encoder emitted sample before output format changed"
+                            }
+                            val sampleInfo = MediaCodec.BufferInfo().apply {
+                                set(bufferInfo.offset, bufferInfo.size, bufferInfo.presentationTimeUs, bufferInfo.flags)
+                            }
+                            buf.position(bufferInfo.offset)
+                            buf.limit(bufferInfo.offset + bufferInfo.size)
+                            checkNotNull(mediaMuxer).writeSampleData(muxerTrackIndex, buf, sampleInfo)
+                            emittedFrames++
+                        }
+                    } else {
+                        val packet = ByteArray(bufferInfo.size)
                     buf.position(bufferInfo.offset)
                     buf.limit(bufferInfo.offset + bufferInfo.size)
                     buf.get(packet)
                     if (isConfig) {
                         codecConfigBytes = packet
-                        output.write(packet)
+                        output?.write(packet)
                     } else {
                         if (bufferInfo.presentationTimeUs < lastEmittedPtsUs) {
                             throw IOException(
@@ -365,8 +453,9 @@ internal class MotionLabHardwareEncoder private constructor(
                                 }
                             }
                         }
-                        output.write(packet)
+                        output?.write(packet)
                         emittedFrames++
+                    }
                     }
                 }
                 if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -383,8 +472,14 @@ internal class MotionLabHardwareEncoder private constructor(
     override fun close() {
         if (closed) return
         closed = true
-        try { output.close() } catch (_: Throwable) {}
+        try { output?.close() } catch (_: Throwable) {}
         try { codec.stop() } catch (_: Throwable) {}
         try { codec.release() } catch (_: Throwable) {}
+        try {
+            if (muxerStarted) {
+                mediaMuxer?.stop()
+            }
+        } catch (_: Throwable) {}
+        try { mediaMuxer?.release() } catch (_: Throwable) {}
     }
 }

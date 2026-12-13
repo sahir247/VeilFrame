@@ -286,21 +286,12 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnMotionLabRun"
-                style="@style/Widget.VeilFrame.Button.Primary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:enabled="false"
-                android:text="@string/ui_interpolate" />
-
             <LinearLayout
                 android:id="@+id/containerMotionLabProgress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -317,15 +308,16 @@
                     android:layout_marginTop="8dp"
                     android:textAppearance="@style/TextAppearance.VeilFrame.Body.Sub"
                     android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnCancelMotionLab"
-                    style="@style/Widget.VeilFrame.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/ui_cancel" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMotionLabRun"
+                style="@style/Widget.VeilFrame.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:enabled="false"
+                android:text="@string/ui_interpolate" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardMotionLabResult"
@@ -367,8 +359,10 @@
                             style="@style/Widget.VeilFrame.Button.Utility"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
+                            android:layout_weight="0.8"
                             android:layout_marginEnd="8dp"
+                            android:maxLines="1"
+                            android:paddingHorizontal="8dp"
                             android:textColor="?attr/colorError"
                             app:strokeColor="?attr/colorError"
                             android:text="@string/ui_discard" />
@@ -378,8 +372,12 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="@string/ui_save" />
+                            android:layout_weight="1.2"
+                            android:maxLines="1"
+                            android:paddingHorizontal="10dp"
+                            app:icon="@drawable/ic_action_save"
+                            app:iconPadding="6dp"
+                            android:text="@string/ui_save_video" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

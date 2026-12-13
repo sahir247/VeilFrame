@@ -63,6 +63,19 @@ class RifeModelManager(private val context: Context) {
             val host = uri.host ?: return false
             return isAllowedHost(host)
         }
+
+        internal fun hasArbitraryTimestepInput(paramFile: File): Boolean {
+            return try {
+                paramFile.bufferedReader().useLines { lines ->
+                    lines.take(32).any { line ->
+                        val tokens = line.trim().split(Regex("\\s+"))
+                        tokens.firstOrNull() == "Input" && tokens.drop(1).any { it == "in2" }
+                    }
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private val prefs: SharedPreferences by lazy {
@@ -204,6 +217,17 @@ class RifeModelManager(private val context: Context) {
 
     val requiredPadding: Int
         get() = getSelectedModel().requiredPadding
+
+    /**
+     * Returns true when the model accepts an arbitrary fractional timestep tensor (`in2`) in its
+     * NCNN `flownet.param` graph, allowing native RIFE interpolation on VFR timelines.
+     */
+    fun supportsVfrInterpolation(spec: RifeModelSpec = getSelectedModel()): Boolean {
+        if (!spec.supportsArbitraryTimestep) return false
+        val param = File(getModelDir(spec), "flownet.param")
+        if (!param.isFile || !param.canRead()) return spec.supportsArbitraryTimestep
+        return hasArbitraryTimestepInput(param)
+    }
 
     /**
      * Checks whether the currently active model is ready for inference.

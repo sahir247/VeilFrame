@@ -89,6 +89,7 @@ class VeilFrameProcessingService : Service() {
         const val EXTRA_MOTION_METHOD = "extra_motion_method"
         const val EXTRA_MOTION_MULTIPLIER = "extra_motion_multiplier"
         const val EXTRA_MOTION_TARGET_60FPS = "extra_motion_target_60fps"
+        const val EXTRA_MOTION_TARGET_OUTPUT_FPS = "extra_motion_target_output_fps"
         const val EXTRA_STABILIZATION_MARGIN = "extra_stabilization_margin"
 
         interface JobCallback {
@@ -169,6 +170,7 @@ class VeilFrameProcessingService : Service() {
             method: String = "RIFE",
             multiplier: Int = 2,
             target60fps: Boolean = true,
+            targetOutputFps: Double = 60.0,
             jobId: UUID = UUID.randomUUID()
         ) {
             val intent = Intent(context, VeilFrameProcessingService::class.java).apply {
@@ -181,6 +183,7 @@ class VeilFrameProcessingService : Service() {
                 putExtra(EXTRA_MOTION_METHOD, method)
                 putExtra(EXTRA_MOTION_MULTIPLIER, multiplier)
                 putExtra(EXTRA_MOTION_TARGET_60FPS, target60fps)
+                putExtra(EXTRA_MOTION_TARGET_OUTPUT_FPS, targetOutputFps)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
@@ -366,7 +369,8 @@ class VeilFrameProcessingService : Service() {
                         val method = intent.getStringExtra(EXTRA_MOTION_METHOD) ?: "RIFE"
                         val multiplier = intent.getIntExtra(EXTRA_MOTION_MULTIPLIER, 2)
                         val isTarget60fps = intent.getBooleanExtra(EXTRA_MOTION_TARGET_60FPS, true)
-                        executeMotionLab(jobId, inputUri, inputPath, outputPath, method, multiplier, isTarget60fps)
+                        val targetOutputFps = intent.getDoubleExtra(EXTRA_MOTION_TARGET_OUTPUT_FPS, 60.0)
+                        executeMotionLab(jobId, inputUri, inputPath, outputPath, method, multiplier, isTarget60fps, targetOutputFps)
                     }
 
                     ACTION_PROCESS_STABILIZATION -> {
@@ -488,7 +492,8 @@ class VeilFrameProcessingService : Service() {
         outputPath: String,
         methodStr: String,
         multiplier: Int,
-        isTarget60fps: Boolean
+        isTarget60fps: Boolean,
+        targetOutputFps: Double = 60.0
     ) {
         val workDir = File(cacheDir, "motionlab_${UUID.randomUUID()}").apply { mkdirs() }
         val stagedInFile = File(workDir, "in.mp4")
@@ -559,7 +564,8 @@ class VeilFrameProcessingService : Service() {
                 durationMs = videoDurationMs,
                 target60Fps = isTarget60fps,
                 requestedMultiplier = multiplier,
-                videoDurationUs = exactVideoDuration
+                videoDurationUs = exactVideoDuration,
+                targetOutputFps = targetOutputFps
             )
             val plannedDurationMs = kotlin.math.ceil(MotionLabVfrMux.durationSeconds(timing) * 1000).toLong()
             val sourceAudioTracks = MotionLabAudioInspection.read(inFile, sourceFirstUs, plannedDurationMs * 1000L)
@@ -587,10 +593,22 @@ class VeilFrameProcessingService : Service() {
             // output -t on the pipe can cause the encoder to stop reading early.
             val videoOnly = if (sourceAudioTracks.isEmpty()) stage else File(workDir, "encoded_video.mp4")
             var useRife = false
+            var rifeFallbackReason: String? = null
             if (methodStr.equals("RIFE", ignoreCase = true)) {
                 val rifeManager = RifeModelManager(this@VeilFrameProcessingService)
                 val selectedModel = rifeManager.getSelectedModel()
-                if (rifeManager.verifyModelIntegrity(selectedModel)) {
+                val requiresArbitraryTimestep = timing.pairFractions.any { fracs ->
+                    fracs.any { t -> t != 0.0 && kotlin.math.abs(t - 0.5) > 1e-4 }
+                }
+                if (requiresArbitraryTimestep && !rifeManager.supportsVfrInterpolation(selectedModel)) {
+                    Log.w(
+                        TAG,
+                        "RIFE model ${selectedModel.id} lacks arbitrary timestep support for VFR/subdivided cadence; using optical flow"
+                    )
+                    rifeFallbackReason = "active RIFE model (${selectedModel.id}) does not support arbitrary VFR timesteps"
+                    jobCallback?.onProgress(jobId, 18, "Selected RIFE model lacks arbitrary timestep support; using optical flow…")
+                    useRife = false
+                } else if (rifeManager.verifyModelIntegrity(selectedModel)) {
                     val attemptGpu = !RifeNcnnNative.isEmulator()
                     val requiredPadding = rifeManager.requiredPadding
                     fun initializeRife(gpu: Boolean): Boolean = try {
@@ -610,11 +628,15 @@ class VeilFrameProcessingService : Service() {
                     // CPU must be attempted before falling back to a different algorithm.
                     useRife =
                         com.veilframe.app.cv.motion.MotionLabBackendSelection.initialize(attemptGpu, ::initializeRife)
+                    if (!useRife) {
+                        rifeFallbackReason = "RIFE initialization failed"
+                    }
                 } else {
                     Log.w(
                         TAG,
                         "RIFE model ${selectedModel.id} unavailable or failed cryptographic checksum; falling back to optical flow"
                     )
+                    rifeFallbackReason = "RIFE was unavailable"
                     jobCallback?.onProgress(jobId, 18, "RIFE model unverified; using optical flow fallback…")
                     useRife = false
                 }
@@ -633,17 +655,22 @@ class VeilFrameProcessingService : Service() {
             var geometry = plan.geometry
             var usedHardwareEncoder = false
 
-            suspend fun runSynthesisPipeline(useHwCodec: Boolean) {
+            suspend fun runSynthesisPipeline(useHwCodec: Boolean, allowSoftwareMediaCodec: Boolean = false) {
                 var prevBuf: java.nio.ByteBuffer? = null
                 var curBuf: java.nio.ByteBuffer? = null
                 var outBuf: java.nio.ByteBuffer? = null
                 var prevMat: Mat? = null
                 val rawH264 = if (useHwCodec) File(workDir, "hw_video.h264") else null
                 val hwEncoder = if (useHwCodec && rawH264 != null) {
-                    com.veilframe.app.cv.motion.MotionLabHardwareEncoder.tryOpen(rawH264, plan, timing)
+                    com.veilframe.app.cv.motion.MotionLabHardwareEncoder.tryOpen(
+                        rawH264,
+                        plan,
+                        timing,
+                        allowSoftwareCodec = allowSoftwareMediaCodec
+                    )
                 } else null
                 if (useHwCodec && hwEncoder == null) {
-                    throw java.io.IOException("Hardware AVC encoder unavailable for ${geometry.width}x${geometry.height}")
+                    throw java.io.IOException("AVC MediaCodec encoder unavailable for ${geometry.width}x${geometry.height}")
                 }
                 val decodePixelFmt = if (useRife) "rgb24" else "bgr24"
                 val frameByteCount = geometry.frameBytes.toInt()
@@ -886,13 +913,19 @@ class VeilFrameProcessingService : Service() {
                 } catch (hwError: Throwable) {
                     Log.w(
                         TAG,
-                        "Hardware MediaCodec Motion Lab path skipped/failed (${hwError.message}); running libx264 pipeline"
+                        "Hardware MediaCodec Motion Lab path skipped/failed (${hwError.message}); running software fallback pipeline"
                     )
                     opticalFlowFallbackFrames = 0
                     usedHardwareEncoder = false
                     stage.delete()
                     videoOnly.delete()
-                    runSynthesisPipeline(useHwCodec = false)
+                    val requiresDirectMediaMuxer =
+                        timing.preservedDurationUs != null && timing.sourceFrames > com.veilframe.app.cv.motion.MotionLabVfrMux.MAX_SETTS_TREE_FRAMES
+                    if (requiresDirectMediaMuxer) {
+                        runSynthesisPipeline(useHwCodec = true, allowSoftwareMediaCodec = true)
+                    } else {
+                        runSynthesisPipeline(useHwCodec = false)
+                    }
                 }
             } finally {
                 if (useRife) RifeNcnnNative.nativeRelease()
@@ -973,7 +1006,7 @@ class VeilFrameProcessingService : Service() {
             } else ""
             val completion = when {
                 methodStr.equals("RIFE", ignoreCase = true) && !useRife ->
-                    "Complete: optical flow used because RIFE was unavailable$scaleNotice"
+                    "Complete: optical flow used because ${rifeFallbackReason ?: "RIFE was unavailable"}$scaleNotice"
 
                 opticalFlowFallbackFrames > 0 ->
                     "Complete: $opticalFlowFallbackFrames RIFE frames recovered with optical flow$scaleNotice"
@@ -1000,9 +1033,13 @@ class VeilFrameProcessingService : Service() {
 
             fun optionalInt(key: String, default: Int) =
                 if (format.containsKey(key)) format.getInteger(key) else default
+            val (sarW, sarH) = com.veilframe.app.cv.motion.MotionLabSourceGeometry.normalizeSar(
+                optionalInt("sar-width", 1),
+                optionalInt("sar-height", 1)
+            )
             return com.veilframe.app.cv.motion.MotionLabSourceGeometry(
                 format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT),
-                optionalInt("rotation-degrees", 0), optionalInt("sar-width", 1), optionalInt("sar-height", 1)
+                optionalInt("rotation-degrees", 0), sarW, sarH
             )
         } finally {
             extractor.release()

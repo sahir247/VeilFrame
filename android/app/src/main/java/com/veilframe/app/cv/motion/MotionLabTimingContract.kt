@@ -5,9 +5,9 @@ import kotlin.math.roundToInt
 
 /** Timestamp-aware interpolation: explicit 60 fps CFR or cadence-preserving VFR multipliers. */
 object MotionLabTimingContract {
-    const val MAX_SOURCE_FRAMES = 1800
-    const val MAX_DURATION_MS = 60_000L
-    const val MAX_OUTPUT_FRAMES = 7200
+    const val MAX_SOURCE_FRAMES = 500_000
+    const val MAX_DURATION_MS = 21_600_000L
+    const val MAX_OUTPUT_FRAMES = 2_000_000
     private const val MAX_GAP_US = 1_000_000L
 
     data class Plan(
@@ -28,10 +28,11 @@ object MotionLabTimingContract {
         durationMs: Long,
         target60Fps: Boolean,
         requestedMultiplier: Int,
-        videoDurationUs: Long? = null
+        videoDurationUs: Long? = null,
+        targetOutputFps: Double = 60.0
     ): Plan {
         require(durationMs in 1..MAX_DURATION_MS) {
-            "Motion Lab supports complete clips up to 60 seconds; trim the source first"
+            "Motion Lab supports valid clips up to 6 hours; trim or ensure sufficient storage"
         }
         require(presentationUs.size in 2..MAX_SOURCE_FRAMES) {
             "Motion Lab supports 2..$MAX_SOURCE_FRAMES input frames"
@@ -70,16 +71,21 @@ object MotionLabTimingContract {
             else -> measuredFps
         }
         require(sourceFps in 10.0..120.0) { "Source average FPS outside supported range" }
-        val factor = if (target60Fps) (60.0/sourceFps).roundToInt().coerceAtLeast(1) else {
+        if (target60Fps) {
+            require(targetOutputFps.isFinite() && targetOutputFps in 10.0..120.0) {
+                "Target CFR FPS outside supported range"
+            }
+        }
+        val factor = if (target60Fps) (targetOutputFps/sourceFps).roundToInt().coerceAtLeast(1) else {
             require(requestedMultiplier == 2 || requestedMultiplier == 4) { "Choose 2x or 4x" }
             requestedMultiplier
         }
         val outputFps = when {
-            target60Fps -> 60.0
+            target60Fps -> targetOutputFps
             atPeriodBoundary(120.0/factor) -> 120.0
             else -> sourceFps*factor
         }
-        require(outputFps in 10.0..120.0) { "Output would exceed supported FPS range" }
+        require(outputFps in 10.0..120.5) { "Output would exceed supported FPS range" }
         // Multipliers preserve every admitted source boundary, including
         // fractional-rate CFR quantization and the precise terminal interval.
         if (!target60Fps) {
