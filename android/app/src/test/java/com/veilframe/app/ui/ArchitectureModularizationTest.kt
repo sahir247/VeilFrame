@@ -99,11 +99,23 @@ class ArchitectureModularizationTest {
         assertTrue("MainActivity must wire SettingsOverlayCoordinator", content.contains("settingsOverlayCoordinator = SettingsOverlayCoordinator"))
         assertTrue("MainActivity must wire MainDialogHelper", content.contains("MainDialogHelper.showDiagnosticsDialog"))
 
-        // Size check: Monolithic activity was 2,490 lines. Post-refactoring must stay disciplined (< 2,300 lines).
+        // Size check: Monolithic activity was 2,490 -> 2,014 lines; decomposed into shell coordinators (< 1,000 lines).
         val lineCount = content.lines().size
         assertTrue(
-            "MainActivity line count ($lineCount) should remain disciplined (< 2,300 lines)",
-            lineCount < 2300
+            "MainActivity line count ($lineCount) must remain below 1,000 lines after decomposition",
+            lineCount < 1000
         )
+
+        listOf(
+            "src/main/java/com/veilframe/app/MainActivityStateCoordinator.kt",
+            "src/main/java/com/veilframe/app/workspace/MainWorkspaceRegistry.kt",
+            "src/main/java/com/veilframe/app/tools/BundleReviewDialogCoordinator.kt",
+            "src/main/java/com/veilframe/app/tools/ToolTargetSelectionCoordinator.kt",
+            "src/main/java/com/veilframe/app/ui/MainShellUiBinder.kt"
+        ).forEach { rel ->
+            val f = File(rel)
+            val altF = File("android/$rel")
+            assertTrue("Extracted coordinator $rel must exist", f.exists() || altF.exists())
+        }
     }
 }
