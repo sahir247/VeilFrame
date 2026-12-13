@@ -143,4 +143,30 @@ class VideoMetadataSanitizerTest {
         assertEquals(weirdPath, args[2])
         assertEquals(outputPath, args.last())
     }
+
+    @Test
+    fun `hardware sanitizer bitrate calculation scales cleanly with resolution and crf`() {
+        val highQualityBitrate = VideoPrnuHardwareSanitizer.targetBitrate(1920, 1080, 30.0, 18)
+        val mediumBitrate = VideoPrnuHardwareSanitizer.targetBitrate(1920, 1080, 30.0, 23)
+        val lowBitrate = VideoPrnuHardwareSanitizer.targetBitrate(1920, 1080, 30.0, 28)
+        assertTrue(highQualityBitrate > mediumBitrate)
+        assertTrue(mediumBitrate > lowBitrate)
+        assertTrue(highQualityBitrate in 1_500_000..35_000_000)
+        assertTrue(lowBitrate in 1_500_000..35_000_000)
+    }
+
+    @Test
+    fun `hardware sanitizer skips webm and returns null cleanly when codec unavailable`() {
+        val webmAttempt = VideoPrnuHardwareSanitizer.trySanitize(
+            inputPath = "/tmp/nonexistent.mp4",
+            outputPath = "/tmp/out.webm",
+            noiseLevel = "medium",
+            scrubAudio = true,
+            crf = null,
+            stripExif = true,
+            enableAsymmetricScale = false,
+            reencodeBitstream = false
+        )
+        assertEquals(null, webmAttempt)
+    }
 }

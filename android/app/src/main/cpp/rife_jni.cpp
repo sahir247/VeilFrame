@@ -633,6 +633,116 @@ Java_com_veilframe_app_media_rife_RifeNcnnNative_nativeRgbBufferToBgrArray(
     return JNI_TRUE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_veilframe_app_media_rife_RifeNcnnNative_nativeApplyTemporalNoiseAndPackYuv420(
+    JNIEnv* env, jclass,
+    jobject yuv420pBuf, jint width, jint height,
+    jint frameIndex, jint lumaNoiseAmp, jint chromaNoiseAmp,
+    jobject yPlane, jint yRowStride, jint yPixelStride,
+    jobject uPlane, jint uRowStride, jint uPixelStride,
+    jobject vPlane, jint vRowStride, jint vPixelStride
+) {
+    if (!yuv420pBuf || !yPlane || !uPlane || !vPlane) return JNI_FALSE;
+    if (width <= 0 || height <= 0 || (width & 1) != 0 || (height & 1) != 0) return JNI_FALSE;
+    if (yRowStride < width || yPixelStride <= 0 || uRowStride < (width / 2) || uPixelStride <= 0 ||
+        vRowStride < (width / 2) || vPixelStride <= 0) {
+        return JNI_FALSE;
+    }
+
+    const auto* src = static_cast<const unsigned char*>(env->GetDirectBufferAddress(yuv420pBuf));
+    auto* yDst = static_cast<unsigned char*>(env->GetDirectBufferAddress(yPlane));
+    auto* uDst = static_cast<unsigned char*>(env->GetDirectBufferAddress(uPlane));
+    auto* vDst = static_cast<unsigned char*>(env->GetDirectBufferAddress(vPlane));
+    if (!src || !yDst || !uDst || !vDst) return JNI_FALSE;
+
+    const size_t yBytes = static_cast<size_t>(width) * static_cast<size_t>(height);
+    const size_t uvW = static_cast<size_t>(width) / 2u;
+    const size_t uvH = static_cast<size_t>(height) / 2u;
+    const size_t uvBytes = uvW * uvH;
+    const size_t expectedSrc = yBytes + 2u * uvBytes;
+    if (env->GetDirectBufferCapacity(yuv420pBuf) < static_cast<jlong>(expectedSrc)) return JNI_FALSE;
+
+    const jlong reqY = static_cast<jlong>(height - 1) * yRowStride + static_cast<jlong>(width - 1) * yPixelStride + 1;
+    const jlong reqU = static_cast<jlong>(uvH - 1) * uRowStride + static_cast<jlong>(uvW - 1) * uPixelStride + 1;
+    const jlong reqV = static_cast<jlong>(uvH - 1) * vRowStride + static_cast<jlong>(uvW - 1) * vPixelStride + 1;
+    if (env->GetDirectBufferCapacity(yPlane) < reqY ||
+        env->GetDirectBufferCapacity(uPlane) < reqU ||
+        env->GetDirectBufferCapacity(vPlane) < reqV) {
+        return JNI_FALSE;
+    }
+
+    const unsigned char* srcY = src;
+    const unsigned char* srcU = src + yBytes;
+    const unsigned char* srcV = srcU + uvBytes;
+
+    const int clampedLumaAmp = lumaNoiseAmp < 0 ? 0 : (lumaNoiseAmp > 24 ? 24 : lumaNoiseAmp);
+    const int clampedChromaAmp = chromaNoiseAmp < 0 ? 0 : (chromaNoiseAmp > 16 ? 16 : chromaNoiseAmp);
+    const uint32_t frameSeed = (static_cast<uint32_t>(frameIndex + 1) * 0x9E3779B9u) ^ 0x85EBCA6Bu;
+
+    // Pack Y plane with zero-mean deterministic per-frame temporal noise
+    for (int y = 0; y < height; ++y) {
+        const unsigned char* srcRow = srcY + static_cast<size_t>(y) * width;
+        unsigned char* dstRow = yDst + static_cast<size_t>(y) * yRowStride;
+        if (clampedLumaAmp == 0) {
+            if (yPixelStride == 1) {
+                std::memcpy(dstRow, srcRow, static_cast<size_t>(width));
+            } else {
+                for (int x = 0; x < width; ++x) dstRow[x * yPixelStride] = srcRow[x];
+            }
+            continue;
+        }
+        uint32_t rng = frameSeed ^ (static_cast<uint32_t>(y + 1) * 0xC2B2AE35u);
+        if (rng == 0u) rng = 0x27D4EB2Fu;
+        const uint32_t mod = static_cast<uint32_t>(clampedLumaAmp * 2 + 1);
+        for (int x = 0; x < width; ++x) {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            const int delta = static_cast<int>(rng % mod) - clampedLumaAmp;
+            int v = static_cast<int>(srcRow[x]) + delta;
+            if (v < 0) v = 0;
+            else if (v > 255) v = 255;
+            dstRow[x * yPixelStride] = static_cast<unsigned char>(v);
+        }
+    }
+
+    // Pack U and V planes (with subtle chroma noise only when enabled)
+    for (size_t y = 0; y < uvH; ++y) {
+        const unsigned char* srcURow = srcU + y * uvW;
+        const unsigned char* srcVRow = srcV + y * uvW;
+        unsigned char* dstURow = uDst + y * uRowStride;
+        unsigned char* dstVRow = vDst + y * vRowStride;
+        if (clampedChromaAmp == 0) {
+            if (uPixelStride == 1) {
+                std::memcpy(dstURow, srcURow, uvW);
+            } else {
+                for (size_t x = 0; x < uvW; ++x) dstURow[x * uPixelStride] = srcURow[x];
+            }
+            if (vPixelStride == 1) {
+                std::memcpy(dstVRow, srcVRow, uvW);
+            } else {
+                for (size_t x = 0; x < uvW; ++x) dstVRow[x * vPixelStride] = srcVRow[x];
+            }
+            continue;
+        }
+        uint32_t rngU = (frameSeed ^ 0xA5A5A5A5u) ^ (static_cast<uint32_t>(y + 1) * 0x165667B1u);
+        if (rngU == 0u) rngU = 0x1B873593u;
+        const uint32_t modC = static_cast<uint32_t>(clampedChromaAmp * 2 + 1);
+        for (size_t x = 0; x < uvW; ++x) {
+            rngU ^= rngU << 13;
+            rngU ^= rngU >> 17;
+            rngU ^= rngU << 5;
+            int u = static_cast<int>(srcURow[x]) + (static_cast<int>(rngU % modC) - clampedChromaAmp);
+            int v = static_cast<int>(srcVRow[x]) + (static_cast<int>((rngU >> 16) % modC) - clampedChromaAmp);
+            if (u < 0) u = 0; else if (u > 255) u = 255;
+            if (v < 0) v = 0; else if (v > 255) v = 255;
+            dstURow[x * uPixelStride] = static_cast<unsigned char>(u);
+            dstVRow[x * vPixelStride] = static_cast<unsigned char>(v);
+        }
+    }
+    return JNI_TRUE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_veilframe_app_media_rife_RifeNcnnNative_nativeRelease(
     JNIEnv* env, jclass clazz

@@ -73,6 +73,29 @@ object RifeNcnnNative {
         height: Int
     ): Boolean
 
+    /**
+     * Applies deterministic zero-mean temporal PRNU dithering to a packed YUV420p direct buffer
+     * (`width * height * 3 / 2`) and copies into MediaCodec YUV_420_888 input planes in C++.
+     */
+    @JvmStatic
+    external fun nativeApplyTemporalNoiseAndPackYuv420(
+        yuv420pBuf: ByteBuffer,
+        width: Int,
+        height: Int,
+        frameIndex: Int,
+        lumaNoiseAmp: Int,
+        chromaNoiseAmp: Int,
+        yPlane: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uPlane: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vPlane: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int
+    ): Boolean
+
     @JvmStatic
     external fun nativeRelease()
 
