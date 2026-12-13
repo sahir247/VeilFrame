@@ -572,6 +572,12 @@ class MainWorkspaceRegistry(
         }
     }
 
+    fun isMarkdownSearchActive(): Boolean =
+        isMarkdownViewerControllerInitialized && markdownViewerController.isSearchActive()
+
+    fun isMarkdownModified(): Boolean =
+        isMarkdownViewerControllerInitialized && markdownViewerController.isModified()
+
     fun handleToolBackPressed(screen: ScreenState? = currentScreenOrNull()): Boolean {
         return when (screen) {
             ScreenState.BACKGROUND_REMOVER -> isBackgroundRemoverControllerInitialized && backgroundRemoverController.handleBackPressed()

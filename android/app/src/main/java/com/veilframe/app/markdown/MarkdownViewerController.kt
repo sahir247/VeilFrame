@@ -475,6 +475,10 @@ class MarkdownViewerController(
         Toast.makeText(activity, "Saved as $newName", Toast.LENGTH_SHORT).show()
     }
 
+    fun isSearchActive(): Boolean = state.isSearchActive
+
+    fun isModified(): Boolean = state.isModified
+
     /**
      * Handles back press with dirty-state guard. Returns true if consumed (e.g. showing unsaved dialog).
      */

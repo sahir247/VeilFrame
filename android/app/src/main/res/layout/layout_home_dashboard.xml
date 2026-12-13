@@ -5,6 +5,7 @@
         android:id="@+id/scrollHome"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
         android:fillViewport="true"
         android:paddingBottom="48dp"
         android:clipToPadding="false"

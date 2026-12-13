@@ -1,265 +1,540 @@
 package com.veilframe.app.navigation
 
-import android.graphics.Outline
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.view.View
-import android.view.ViewOutlineProvider
 import androidx.activity.BackEventCompat
 import androidx.appcompat.app.AppCompatActivity
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
-import com.veilframe.app.MainActivity
+import androidx.core.view.isVisible
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.ui.motion.ExpressiveMotion
 import com.veilframe.app.ui.motion.NavigationMotionController
-import androidx.core.view.isVisible
 
 /**
- * Stateful handler for Android predictive back gesture visuals (settings sheet,
- * inner tool overlays, and top-level workspace card reveal) decoupled from screen routing.
+ * Coordinates the single active predictive-back / transition session across Workspace sheets,
+ * Settings overlay, inner tool sub-modes, and exit-confirmation guards.
+ *
+ * All transforms are delegated to [WorkspaceSurfaceRenderer] using one shared horizontal
+ * displacement model (`scale = 1`, `alpha = 1`, `radius = 0`, explicit destination clip strip)
+ * without mutating the navigation back stack during preview.
  */
 internal class PredictiveBackCoordinator(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding
+    private val binding: ActivityMainBinding,
+    private val onInnerToolProgress: (progress: Float, edge: Int) -> Unit = { _, _ -> },
+    private val onInnerToolCancel: () -> Unit = {}
 ) {
-    private class PredictiveBackOutlineProvider(var radius: Float = 0f) : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-            val w = view.width
-            val h = view.height
-            if (w > 0 && h > 0) {
-                outline.setRoundRect(0, 0, w, h, radius.coerceAtLeast(0f))
-            } else {
-                outline.setEmpty()
-            }
-        }
-    }
+    private val interpolator = WorkspaceSurfaceRenderer.createDeceleratedInterpolator()
 
-    private val outlineProvider = PredictiveBackOutlineProvider()
-    private var isPredictiveForSettings = false
-    private var isPredictiveForInnerTool = false
-    private var isPredictiveForWorkspace = false
-    private var activeTargetView: View? = null
-    private var underlyingDestinationView: View? = null
-    private var lastSwipeEdgeSign: Float = 1f
+    private var activeAnimator: ValueAnimator? = null
+    private var nextSessionId: Long = 0L
+    private var isDestroyed: Boolean = false
+
+    var transitionGeneration: Long = 0L
+        private set
+
+    var activeSession: BackSession? = null
+        private set
+
+    val currentState: TransitionState
+        get() = activeSession?.state ?: TransitionState.IDLE
+
+    fun isBlockingInteraction(): Boolean =
+        when (currentState) {
+            TransitionState.PREVIEWING,
+            TransitionState.CANCELLING,
+            TransitionState.COMMITTING -> true
+            TransitionState.IDLE,
+            TransitionState.PREPARING,
+            TransitionState.AWAITING_CONFIRMATION -> false
+        }
 
     fun onBackStarted(
         backEvent: BackEventCompat,
-        currentScreen: ScreenState,
-        activeView: View?,
-        resolveDestinationView: () -> View
+        action: BackAction,
+        sourceScreen: ScreenState,
+        outgoingSurface: View,
+        prepareDestinationSurface: (ScreenState) -> View,
+        resolveChrome: (source: ScreenState, destination: ScreenState) -> ChromeSurfaceBinding,
+        stackVersion: Long,
+        commitOnFinish: () -> Unit
     ) {
-        if (ExpressiveMotion.isReducedMotion(activity)) return
+        if (isDestroyed) return
 
-        val edgeSign = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-        lastSwipeEdgeSign = edgeSign
+        NavigationMotionController.cancelActiveTransition()
+        normalizeActiveTransition(commitPendingIfCommitting = true)
 
-        if (binding.containerSettings.isVisible) {
-            isPredictiveForSettings = true
-            isPredictiveForInnerTool = false
-            isPredictiveForWorkspace = false
-            activeTargetView = binding.containerSettings
-            underlyingDestinationView = null
-            return
-        }
+        val generation = ++transitionGeneration
+        val sessionId = ++nextSessionId
+        val edge = BackEdge.fromSwipeEdge(backEvent.swipeEdge)
+        val viewportW = (binding.rootCoordinator.width.takeIf { it > 0 }
+            ?: activity.resources.displayMetrics.widthPixels).toFloat()
+        val viewportH = (binding.rootCoordinator.height.takeIf { it > 0 }
+            ?: activity.resources.displayMetrics.heightPixels).toFloat()
 
-        val mainAct = activity as? MainActivity
-        if (mainAct?.canHandleInnerToolBack() == true) {
-            isPredictiveForSettings = false
-            isPredictiveForInnerTool = true
-            isPredictiveForWorkspace = false
-            activeTargetView = mainAct.getInnerToolPredictiveView()
-            underlyingDestinationView = null
-            return
-        }
-
-        isPredictiveForSettings = false
-        isPredictiveForInnerTool = false
-        if (activeView != null && activeView.isVisible) {
-            isPredictiveForWorkspace = true
-            activeTargetView = activeView
-
-            val destView = resolveDestinationView()
-            val w = (activeView.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels).toFloat()
-            if (destView !== activeView) {
-                underlyingDestinationView = destView
-                destView.visibility = View.VISIBLE
-                destView.scaleX = 0.94f
-                destView.scaleY = 0.94f
-                destView.alpha = 0.72f
-                destView.elevation = 0f
-                destView.translationZ = 0f
-                destView.translationX = -edgeSign * (w * 0.14f)
-            } else {
-                underlyingDestinationView = null
+        when (action) {
+            is BackAction.SystemBack -> {
+                activeSession = null
             }
 
-            val density = activeView.resources.displayMetrics.density
-            activeView.elevation = 16f * density
-            activeView.translationZ = 16f * density
-            activeView.alpha = 1f
-            outlineProvider.radius = 0f
-            activeView.outlineProvider = outlineProvider
-            activeView.clipToOutline = true
-        } else {
-            clearState()
+            is BackAction.RequestExitConfirmation,
+            is BackAction.NavigateMarkdownHistory -> {
+                // Never expose destination or mutate/release resources while confirmation is needed.
+                activeSession = BackSession(
+                    id = sessionId,
+                    generation = generation,
+                    action = action,
+                    sourceScreen = sourceScreen,
+                    destinationScreen = sourceScreen,
+                    outgoingSurface = outgoingSurface,
+                    destinationSurface = outgoingSurface,
+                    chrome = ChromeSurfaceBinding(),
+                    edge = edge,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    stackVersion = stackVersion,
+                    isEdgeRevealSupported = false,
+                    snapshots = emptyMap(),
+                    commitOnFinish = commitOnFinish,
+                    displacement = 0f,
+                    state = if (action is BackAction.RequestExitConfirmation) {
+                        TransitionState.AWAITING_CONFIRMATION
+                    } else {
+                        TransitionState.PREPARING
+                    }
+                )
+            }
+
+            is BackAction.CloseInnerTool -> {
+                val tracked = listOfNotNull(outgoingSurface, action.previewView).distinct()
+                activeSession = BackSession(
+                    id = sessionId,
+                    generation = generation,
+                    action = action,
+                    sourceScreen = sourceScreen,
+                    destinationScreen = sourceScreen,
+                    outgoingSurface = outgoingSurface,
+                    destinationSurface = outgoingSurface,
+                    chrome = ChromeSurfaceBinding(),
+                    edge = edge,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    stackVersion = stackVersion,
+                    isEdgeRevealSupported = false,
+                    snapshots = tracked.associateWith(ViewVisualSnapshot::capture),
+                    commitOnFinish = commitOnFinish,
+                    displacement = 0f,
+                    state = if (action.previewView != null) {
+                        TransitionState.PREVIEWING
+                    } else {
+                        TransitionState.PREPARING
+                    }
+                )
+            }
+
+            is BackAction.CloseSettings -> {
+                val destinationSurface = prepareDestinationSurface(sourceScreen)
+                val unsafe = destinationSurface === outgoingSurface ||
+                    WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(destinationSurface)
+                val edgeRevealSupported = !ExpressiveMotion.isReducedMotion(activity) && !unsafe
+                val snapshots = if (edgeRevealSupported) {
+                    listOf(outgoingSurface, destinationSurface, binding.scrimSettings)
+                        .distinct()
+                        .associateWith(ViewVisualSnapshot::capture)
+                } else {
+                    emptyMap()
+                }
+                val session = BackSession(
+                    id = sessionId,
+                    generation = generation,
+                    action = action,
+                    sourceScreen = sourceScreen,
+                    destinationScreen = sourceScreen,
+                    outgoingSurface = outgoingSurface,
+                    destinationSurface = destinationSurface,
+                    chrome = ChromeSurfaceBinding(),
+                    edge = edge,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    stackVersion = stackVersion,
+                    isEdgeRevealSupported = edgeRevealSupported,
+                    snapshots = snapshots,
+                    commitOnFinish = commitOnFinish,
+                    displacement = 0f,
+                    state = if (edgeRevealSupported) TransitionState.PREVIEWING else TransitionState.PREPARING
+                )
+                activeSession = session
+                if (edgeRevealSupported) {
+                    binding.scrimSettings.visibility = View.GONE
+                    WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
+                }
+            }
+
+            is BackAction.WorkspacePop -> {
+                val destScreen = action.destination
+                val destinationSurface = prepareDestinationSurface(destScreen)
+                val sameRootSurface = destinationSurface === outgoingSurface
+                val unsafeCompositing = sameRootSurface ||
+                    WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(outgoingSurface) ||
+                    WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(destinationSurface)
+                val edgeRevealSupported = !ExpressiveMotion.isReducedMotion(activity) && !unsafeCompositing
+
+                if (!edgeRevealSupported) {
+                    activeSession = BackSession(
+                        id = sessionId,
+                        generation = generation,
+                        action = action,
+                        sourceScreen = sourceScreen,
+                        destinationScreen = destScreen,
+                        outgoingSurface = outgoingSurface,
+                        destinationSurface = destinationSurface,
+                        chrome = ChromeSurfaceBinding(),
+                        edge = edge,
+                        viewportWidth = viewportW,
+                        viewportHeight = viewportH,
+                        stackVersion = stackVersion,
+                        isEdgeRevealSupported = false,
+                        snapshots = emptyMap(),
+                        commitOnFinish = commitOnFinish,
+                        displacement = 0f,
+                        state = TransitionState.PREPARING
+                    )
+                    return
+                }
+
+                val chrome = resolveChrome(sourceScreen, destScreen)
+                val extraViews = if (sourceScreen != ScreenState.TOOL && destScreen != ScreenState.TOOL) {
+                    listOf(binding.toolbarTool)
+                } else {
+                    emptyList()
+                }
+                val trackedViews = buildList {
+                    add(outgoingSurface)
+                    add(destinationSurface)
+                    addAll(chrome.stationaryDestinationChrome)
+                    addAll(chrome.slidingOutgoingChrome)
+                    addAll(chrome.sharedAboveContentChrome)
+                    addAll(chrome.zeroElevationDuringPreview)
+                    addAll(extraViews)
+                }.distinct()
+
+                val session = BackSession(
+                    id = sessionId,
+                    generation = generation,
+                    action = action,
+                    sourceScreen = sourceScreen,
+                    destinationScreen = destScreen,
+                    outgoingSurface = outgoingSurface,
+                    destinationSurface = destinationSurface,
+                    chrome = chrome,
+                    edge = edge,
+                    viewportWidth = viewportW,
+                    viewportHeight = viewportH,
+                    stackVersion = stackVersion,
+                    isEdgeRevealSupported = true,
+                    snapshots = trackedViews.associateWith(ViewVisualSnapshot::capture),
+                    commitOnFinish = commitOnFinish,
+                    displacement = 0f,
+                    state = TransitionState.PREVIEWING
+                )
+                activeSession = session
+                if (sourceScreen != ScreenState.TOOL && destScreen != ScreenState.TOOL) {
+                    binding.toolbarTool.visibility = View.GONE
+                }
+                WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
+            }
         }
     }
 
     fun onBackProgressed(backEvent: BackEventCompat) {
-        val progress = backEvent.progress.coerceIn(0f, 1f)
-        val edge = backEvent.swipeEdge
-        val edgeSign = if (edge == BackEventCompat.EDGE_LEFT) 1f else -1f
-        lastSwipeEdgeSign = edgeSign
+        if (isDestroyed) return
+        val session = activeSession ?: return
+        if (!session.isGenerationValid(transitionGeneration)) return
 
-        if (isPredictiveForSettings) {
-            val target = activeTargetView ?: return
-            val width = target.width.toFloat().coerceAtLeast(100f)
-            target.translationX = progress * width
-            binding.scrimSettings.alpha = (0.6f * (1f - progress)).coerceAtLeast(0f)
+        if (session.action is BackAction.CloseInnerTool) {
+            onInnerToolProgress(backEvent.progress.coerceIn(0f, 1f), backEvent.swipeEdge)
             return
         }
 
-        if (isPredictiveForInnerTool) {
-            (activity as? MainActivity)?.handleInnerToolBackProgressed(progress, edge)
-            return
-        }
+        if (session.state != TransitionState.PREVIEWING || !session.isEdgeRevealSupported) return
 
-        if (isPredictiveForWorkspace) {
-            val v = activeTargetView ?: return
-            val density = v.resources.displayMetrics.density
-            val w = v.width.toFloat().coerceAtLeast(300f)
-
-            val scale = 1f - (progress * 0.10f)
-            v.scaleX = scale
-            v.scaleY = scale
-            v.translationX = progress * edgeSign * (w * 0.34f)
-
-            outlineProvider.radius = progress * 28f * density
-            v.invalidateOutline()
-
-            underlyingDestinationView?.let { dest ->
-                dest.scaleX = 0.94f + (progress * 0.06f)
-                dest.scaleY = 0.94f + (progress * 0.06f)
-                dest.alpha = 0.72f + (progress * 0.28f)
-                dest.translationX = -edgeSign * (w * 0.14f) * (1f - progress)
-            }
-        }
+        val distance = WorkspaceSurfaceRenderer.computeDisplacement(
+            rawProgress = backEvent.progress,
+            viewportWidth = session.viewportWidth,
+            interpolator = interpolator
+        )
+        WorkspaceSurfaceRenderer.renderDisplacement(session, distance, binding.rootCoordinator)
     }
 
     fun onBackCancelled() {
-        if (isPredictiveForSettings && activeTargetView != null) {
-            activeTargetView?.animate()
-                ?.translationX(0f)
-                ?.setDuration(180L)
-                ?.setInterpolator(FastOutSlowInInterpolator())
-                ?.start()
-            binding.scrimSettings.animate()
-                ?.alpha(0.6f)
-                ?.setDuration(180L)
-                ?.start()
+        val session = activeSession ?: return
+        cancelActiveAnimatorOnly()
+
+        if (session.action is BackAction.CloseInnerTool) {
+            transitionGeneration++
+            activeSession = null
+            onInnerToolCancel()
+            return
         }
 
-        if (isPredictiveForInnerTool) {
-            (activity as? MainActivity)?.handleInnerToolBackCancelled()
+        if (isDestroyed ||
+            session.state != TransitionState.PREVIEWING ||
+            !session.isEdgeRevealSupported ||
+            session.displacement <= 0f
+        ) {
+            restoreSnapshotsAndClear(session)
+            return
         }
 
-        if (isPredictiveForWorkspace) {
-            activeTargetView?.let { v ->
-                val w = v.width.toFloat().coerceAtLeast(300f)
-                v.animate()
-                    ?.scaleX(1f)
-                    ?.scaleY(1f)
-                    ?.translationX(0f)
-                    ?.setDuration(200L)
-                    ?.setInterpolator(FastOutSlowInInterpolator())
-                    ?.withEndAction {
-                        v.clipToOutline = false
-                        v.elevation = 0f
-                        v.translationZ = 0f
-                        v.outlineProvider = ViewOutlineProvider.BACKGROUND
+        val generation = ++transitionGeneration
+        val cancellingSession = session.copy(generation = generation, state = TransitionState.CANCELLING)
+        activeSession = cancellingSession
+        val startDisplacement = cancellingSession.displacement
+        val durationMs = WorkspaceSurfaceRenderer.computeCancelDurationMs(
+            currentDisplacement = startDisplacement,
+            viewportWidth = cancellingSession.viewportWidth
+        )
+
+        if (durationMs <= 0L || ExpressiveMotion.isReducedMotion(activity)) {
+            restoreSnapshotsAndClear(cancellingSession)
+            return
+        }
+
+        var cancelledExternally = false
+        val anim = ValueAnimator.ofFloat(startDisplacement, 0f).apply {
+            duration = durationMs
+            interpolator = this@PredictiveBackCoordinator.interpolator
+            addUpdateListener { va ->
+                if (!cancellingSession.isGenerationValid(transitionGeneration)) return@addUpdateListener
+                val d = va.animatedValue as Float
+                WorkspaceSurfaceRenderer.renderDisplacement(
+                    session = cancellingSession,
+                    distancePx = d,
+                    containerView = binding.rootCoordinator
+                )
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelledExternally = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    activeAnimator = null
+                    if (!cancelledExternally && cancellingSession.isGenerationValid(transitionGeneration)) {
+                        restoreSnapshotsAndClear(cancellingSession)
                     }
-                    ?.start()
+                }
+            })
+        }
+        activeAnimator = anim
+        anim.start()
+    }
 
-                underlyingDestinationView?.let { dest ->
-                    dest.animate()
-                        ?.alpha(0f)
-                        ?.scaleX(0.94f)
-                        ?.scaleY(0.94f)
-                        ?.translationX(-lastSwipeEdgeSign * w * 0.14f)
-                        ?.setDuration(180L)
-                        ?.setInterpolator(FastOutSlowInInterpolator())
-                        ?.withEndAction {
-                            dest.visibility = View.GONE
-                            dest.scaleX = 1f
-                            dest.scaleY = 1f
-                            dest.alpha = 1f
-                            dest.translationX = 0f
-                        }
-                        ?.start()
+    fun onBackPressed(
+        requiresExitConfirmationNow: () -> Boolean,
+        onExecuteSettingsClose: () -> Unit,
+        onExecuteInnerTool: () -> Unit,
+        onExecuteMarkdownBack: () -> Unit,
+        onExecuteConfirmationDialog: () -> Unit,
+        onFallbackStandardBack: () -> Unit
+    ) {
+        val session = activeSession
+        if (session?.action is BackAction.RequestExitConfirmation || requiresExitConfirmationNow()) {
+            normalizeActiveTransition(commitPendingIfCommitting = false)
+            onExecuteConfirmationDialog()
+            return
+        }
+
+        if (session == null) {
+            onFallbackStandardBack()
+            return
+        }
+
+        when (session.action) {
+            is BackAction.CloseInnerTool -> {
+                cancelActiveAnimatorOnly()
+                restoreSnapshotsAndClear(session)
+                onExecuteInnerTool()
+            }
+
+            is BackAction.NavigateMarkdownHistory -> {
+                cancelActiveAnimatorOnly()
+                restoreSnapshotsAndClear(session)
+                onExecuteMarkdownBack()
+            }
+
+            is BackAction.RequestExitConfirmation -> {
+                normalizeActiveTransition(commitPendingIfCommitting = false)
+                onExecuteConfirmationDialog()
+            }
+
+            is BackAction.SystemBack -> {
+                restoreSnapshotsAndClear(session)
+                onFallbackStandardBack()
+            }
+
+            is BackAction.CloseSettings -> {
+                if (session.state == TransitionState.PREVIEWING &&
+                    session.isEdgeRevealSupported &&
+                    !ExpressiveMotion.isReducedMotion(activity)
+                ) {
+                    animateSessionToCommit(session, commitAction = onExecuteSettingsClose)
+                } else {
+                    restoreSnapshotsAndClear(session)
+                    onExecuteSettingsClose()
+                }
+            }
+
+            is BackAction.WorkspacePop -> {
+                if (session.state == TransitionState.PREVIEWING &&
+                    session.isEdgeRevealSupported &&
+                    !ExpressiveMotion.isReducedMotion(activity)
+                ) {
+                    animateSessionToCommit(session, commitAction = session.commitOnFinish)
+                } else {
+                    restoreSnapshotsAndClear(session)
+                    onFallbackStandardBack()
                 }
             }
         }
-        clearState()
+    }
+
+    private fun animateSessionToCommit(
+        session: BackSession,
+        commitAction: () -> Unit
+    ) {
+        cancelActiveAnimatorOnly()
+        val generation = ++transitionGeneration
+        val commitSession = session.copy(
+            generation = generation,
+            state = TransitionState.COMMITTING,
+            commitOnFinish = commitAction
+        )
+        activeSession = commitSession
+
+        val startDisplacement = commitSession.displacement
+        val endDisplacement = commitSession.viewportWidth
+        val durationMs = WorkspaceSurfaceRenderer.computeRemainingDurationMs(
+            currentDisplacement = startDisplacement,
+            viewportWidth = endDisplacement
+        )
+
+        if (durationMs <= 0L || ExpressiveMotion.isReducedMotion(activity)) {
+            finishCommittedSession(commitSession)
+            return
+        }
+
+        var cancelledExternally = false
+        val anim = ValueAnimator.ofFloat(startDisplacement, endDisplacement).apply {
+            duration = durationMs
+            interpolator = this@PredictiveBackCoordinator.interpolator
+            addUpdateListener { va ->
+                if (!commitSession.isGenerationValid(transitionGeneration)) return@addUpdateListener
+                val d = va.animatedValue as Float
+                WorkspaceSurfaceRenderer.renderDisplacement(
+                    session = commitSession,
+                    distancePx = d,
+                    containerView = binding.rootCoordinator
+                )
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelledExternally = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    activeAnimator = null
+                    if (!cancelledExternally && commitSession.isGenerationValid(transitionGeneration)) {
+                        finishCommittedSession(commitSession)
+                    }
+                }
+            })
+        }
+        activeAnimator = anim
+        anim.start()
     }
 
     /**
-     * Captures optional pop-transition coordinates before back commit and resets predictive flags.
+     * Resolves any interrupted gesture or running transition animator cleanly so a subsequent
+     * gesture, programmatic route switch, or dialog prompt never collides with stale transforms.
      */
-    fun consumeWorkspacePopStart(): NavigationMotionController.PopStartState? {
-        val popStart = if (isPredictiveForWorkspace && activeTargetView != null) {
-            val v = activeTargetView!!
-            val dest = underlyingDestinationView
-            NavigationMotionController.PopStartState(
-                topTranslationX = v.translationX,
-                topScale = v.scaleX,
-                topCornerRadius = outlineProvider.radius,
-                underTranslationX = dest?.translationX ?: Float.NaN,
-                underScale = dest?.scaleX ?: 0.94f,
-                underAlpha = dest?.alpha ?: 0.72f,
-                exitDirectionSign = lastSwipeEdgeSign
-            )
+    fun normalizeActiveTransition(commitPendingIfCommitting: Boolean = true) {
+        cancelActiveAnimatorOnly()
+        val session = activeSession ?: return
+        if (commitPendingIfCommitting && session.state == TransitionState.COMMITTING) {
+            finishCommittedSession(session)
         } else {
-            resetViews(activeTargetView, underlyingDestinationView)
-            null
+            restoreSnapshotsAndClear(session)
         }
-        clearState()
-        return popStart
-    }
-
-    fun resetSettingsPreviewPosition() {
-        if (isPredictiveForSettings) {
-            activeTargetView?.translationX = 0f
-        }
-        clearState()
     }
 
     fun clearState() {
-        isPredictiveForSettings = false
-        isPredictiveForInnerTool = false
-        isPredictiveForWorkspace = false
-        activeTargetView = null
-        underlyingDestinationView = null
+        cancelActiveAnimatorOnly()
+        val session = activeSession
+        if (session != null) {
+            restoreSnapshotsAndClear(session)
+        } else {
+            transitionGeneration++
+        }
     }
 
-    private fun resetViews(target: View?, dest: View?) {
-        target?.let { v ->
-            v.scaleX = 1f
-            v.scaleY = 1f
-            v.translationX = 0f
-            v.translationZ = 0f
-            v.elevation = 0f
-            v.alpha = 1f
-            v.clipToOutline = false
-            v.outlineProvider = ViewOutlineProvider.BACKGROUND
+    fun onDestroy() {
+        isDestroyed = true
+        cancelActiveAnimatorOnly()
+        transitionGeneration++
+        val session = activeSession
+        activeSession = null
+        session?.snapshots?.values?.forEach { snapshot ->
+            snapshot.view.animate().cancel()
+            snapshot.view.clipBounds = null
         }
-        dest?.let { d ->
-            if (d !== target) {
-                d.visibility = View.GONE
+    }
+
+    private fun cancelActiveAnimatorOnly() {
+        val anim = activeAnimator
+        activeAnimator = null
+        anim?.removeAllUpdateListeners()
+        anim?.removeAllListeners()
+        anim?.cancel()
+    }
+
+    private fun restoreSnapshotsAndClear(session: BackSession) {
+        transitionGeneration++
+        activeSession = null
+        if (session.snapshots.isEmpty()) {
+            WorkspaceSurfaceRenderer.clearVisualOverrides(session.outgoingSurface)
+            return
+        }
+        session.snapshots.values.forEach { snapshot ->
+            snapshot.restore()
+        }
+    }
+
+    private fun finishCommittedSession(session: BackSession) {
+        transitionGeneration++
+        activeSession = null
+
+        val allTouchedViews = buildList {
+            add(session.outgoingSurface)
+            add(session.destinationSurface)
+            addAll(session.chrome.stationaryDestinationChrome)
+            addAll(session.chrome.slidingOutgoingChrome)
+            addAll(session.chrome.sharedAboveContentChrome)
+            addAll(session.chrome.zeroElevationDuringPreview)
+            if (session.action == BackAction.CloseSettings) {
+                add(binding.scrimSettings)
             }
-            d.scaleX = 1f
-            d.scaleY = 1f
-            d.alpha = 1f
-            d.elevation = 0f
-            d.translationZ = 0f
-            d.translationX = 0f
+        }.distinct().toTypedArray()
+
+        WorkspaceSurfaceRenderer.clearVisualOverrides(*allTouchedViews)
+        if (session.action != BackAction.CloseSettings) {
+            session.outgoingSurface.visibility = View.GONE
+            session.chrome.slidingOutgoingChrome.forEach { it.visibility = View.GONE }
+        } else {
+            binding.scrimSettings.visibility = View.GONE
         }
+
+        session.commitOnFinish()
     }
 }

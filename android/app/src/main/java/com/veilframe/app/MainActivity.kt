@@ -186,6 +186,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (::navigationController.isInitialized && navigationController.isBlockingTouchForTransition()) {
+            return true
+        }
         if (ev.action == MotionEvent.ACTION_DOWN) {
             val v = currentFocus
             if (v is EditText) {
@@ -213,6 +216,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::navigationController.isInitialized) {
+            navigationController.onDestroy()
+        }
         launchers.releasePendingExports()
         bundleReviewCoordinator.dismiss()
         appUpdateManager.onDestroy()
@@ -524,6 +530,8 @@ class MainActivity : AppCompatActivity() {
     fun handleToolBackPressed(screen: ScreenState = navigationController.currentScreen): Boolean =
         workspaceRegistry.handleToolBackPressed(screen)
 
+    fun isMarkdownSearchActive(): Boolean = workspaceRegistry.isMarkdownSearchActive()
+    fun isMarkdownModified(): Boolean = workspaceRegistry.isMarkdownModified()
     fun canHandleInnerToolBack(): Boolean = workspaceRegistry.canHandleInnerToolBack()
     fun getInnerToolPredictiveView(): View? = workspaceRegistry.getInnerToolPredictiveView()
     fun handleInnerToolBackProgressed(progress: Float, edge: Int) =

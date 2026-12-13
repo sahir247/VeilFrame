@@ -494,11 +494,38 @@ class WorkspaceHost(
     }
 
     @MainThread
+    fun prepareForPreview(workspace: SecondaryWorkspace): View {
+        val root = getOrInflate(workspace)
+        com.veilframe.app.navigation.WorkspaceSurfaceRenderer.ensureOpaqueBackground(root)
+        return root
+    }
+
+    @MainThread
     fun activate(workspace: SecondaryWorkspace): View {
         val root = getOrInflate(workspace)
+        com.veilframe.app.navigation.WorkspaceSurfaceRenderer.ensureOpaqueBackground(root)
         activeWorkspace = workspace
         return root
     }
+
+    fun asSurface(workspace: SecondaryWorkspace): com.veilframe.app.navigation.WorkspaceSurface =
+        object : com.veilframe.app.navigation.WorkspaceSurface {
+            override val rootView: View get() = getOrInflate(workspace)
+            override fun prepareForPreview() {
+                prepareForPreview(workspace)
+            }
+            override fun activate() {
+                activate(workspace)
+            }
+            override fun deactivate() {
+                deactivate(workspace)
+            }
+            override fun restoreVisualState() {
+                getRoot(workspace)?.let {
+                    com.veilframe.app.navigation.WorkspaceSurfaceRenderer.clearVisualOverrides(it)
+                }
+            }
+        }
 
     @MainThread
     fun deactivate(workspace: SecondaryWorkspace) {
@@ -512,6 +539,7 @@ class WorkspaceHost(
             it.translationY = 0f
             it.translationZ = 0f
             it.elevation = 0f
+            it.clipBounds = null
             it.clipToOutline = false
             it.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }

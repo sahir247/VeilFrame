@@ -289,7 +289,9 @@ class SettingsOverlayCoordinator(
 
     fun close(animate: Boolean = true) {
         if (settingsContainer.visibility != View.VISIBLE) return
-        if (animate) {
+        val alreadySlidOut = kotlin.math.abs(settingsContainer.translationX) >=
+            (settingsContainer.width.takeIf { it > 0 }?.toFloat()?.times(0.9f) ?: Float.MAX_VALUE)
+        if (animate && !alreadySlidOut) {
             NavigationMotionController.closeSettings(
                 settingsContainer = settingsContainer,
                 scrimView = scrimSettings
@@ -301,7 +303,10 @@ class SettingsOverlayCoordinator(
             }
         } else {
             settingsContainer.visibility = View.GONE
+            settingsContainer.translationX = 0f
             scrimSettings.visibility = View.GONE
+            scrimSettings.alpha = 1f
+            scrimSettings.clipBounds = null
             (activity as? com.veilframe.app.MainActivity)?.navigationController?.updateBackCallbackState()
             if (ThemeSettingsManager.consumePendingRecreate()) {
                 activity.recreate()
