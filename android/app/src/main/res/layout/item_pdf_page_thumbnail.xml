@@ -26,7 +26,7 @@
             android:id="@+id/containerThumb"
             android:layout_width="match_parent"
             android:layout_height="140dp"
-            android:background="@color/vf_container_low">
+            android:background="?attr/colorSurfaceContainerLow">
 
             <ImageView
                 android:id="@+id/ivPageThumbnail"
@@ -78,7 +78,7 @@
                     android:paddingHorizontal="6dp"
                     android:paddingVertical="2dp"
                     android:text="@string/ui_lbl_1"
-                    android:textColor="@color/vf_on_primary"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone"
@@ -92,7 +92,7 @@
                     android:paddingHorizontal="6dp"
                     android:paddingVertical="2dp"
                     android:text="@string/ui_lbl_90_3"
-                    android:textColor="@color/vf_on_primary"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
@@ -101,8 +101,8 @@
             <!-- Transparent Fullscreen Preview Icon -->
             <ImageView
                 android:id="@+id/btnPageFullscreen"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="top|end"
                 android:layout_margin="4dp"
                 android:background="@drawable/bg_pdf_badge"
@@ -132,13 +132,13 @@
                 android:text="@string/ui_page_1"
                 android:textSize="11sp"
                 android:textStyle="bold"
-                android:textColor="@color/vf_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:breakStrategy="high_quality" />
 
             <ImageView
                 android:id="@+id/ivDragHandle"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:padding="3dp"
                 android:src="@drawable/ic_drag_handle"
                 android:contentDescription="@string/ui_drag_to_arrange_page"
@@ -147,8 +147,8 @@
 
             <com.google.android.material.checkbox.MaterialCheckBox
                 android:id="@+id/cbPageSelected"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:minWidth="0dp"
                 android:minHeight="0dp"
                 android:padding="0dp"

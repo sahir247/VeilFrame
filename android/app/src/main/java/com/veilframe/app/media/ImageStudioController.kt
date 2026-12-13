@@ -1430,6 +1430,7 @@ class ImageStudioController(
         editState.reset()
         updateEditSummary()
         updateLargePhotoFormatConstraints()
+        syncFloatingDockState()
     }
 
     // Helpers

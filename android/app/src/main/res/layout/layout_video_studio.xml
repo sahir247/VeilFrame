@@ -386,10 +386,10 @@
                         android:paddingVertical="14dp">
 
                 <!-- Real Video Player Container Frame -->
-                <FrameLayout
+                <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                     android:id="@+id/cardVidPlayerContainer"
                     android:layout_width="match_parent"
-                    android:layout_height="220dp"
+                    android:layout_height="wrap_content"
                     android:background="@color/vf_bg_dark"
                     android:layout_marginBottom="8dp">
 
@@ -491,7 +491,7 @@
                             android:ellipsize="end"
                             android:contentDescription="@string/ui_mute_or_unmute_audio" />
                     </LinearLayout>
-                </FrameLayout>
+                </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
 
                 <!-- Playback Position & Timeline Indicator -->
                 <LinearLayout

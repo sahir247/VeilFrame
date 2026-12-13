@@ -68,7 +68,7 @@ class PdfPageThumbnailAdapter(
         for (i in 1..count) pageOrder.add(i)
         isOrderModified = false
         selectedPages.clear()
-        selectedPages.addAll(initialSelectedPages)
+        selectedPages.addAll(initialSelectedPages.filter { it in 1..count })
         deletedPages.clear()
         pageRotations.clear()
         notifyDataSetChanged()
@@ -116,19 +116,16 @@ class PdfPageThumbnailAdapter(
             if (page in 1..totalPages) normalized.add(page)
         }
         for (page in 1..totalPages) normalized.add(page)
+        val before = pageOrder.toList()
         pageOrder.clear()
         pageOrder.addAll(normalized)
         refreshReorderedState()
-        notifyDataSetChanged()
+        dispatchPdfListUpdate(this, before, pageOrder.toList(), ORDER_LABEL_PAYLOAD)
         onPageOrderChanged?.invoke(pageOrder.toList())
     }
 
     fun resetOrder() {
-        pageOrder.clear()
-        for (i in 1..totalPages) pageOrder.add(i)
-        isOrderModified = false
-        notifyDataSetChanged()
-        onPageOrderChanged?.invoke(pageOrder.toList())
+        setPageOrder((1..totalPages).toList())
     }
 
     private fun replaceMarks(target: MutableSet<Int>, next: Set<Int>) {

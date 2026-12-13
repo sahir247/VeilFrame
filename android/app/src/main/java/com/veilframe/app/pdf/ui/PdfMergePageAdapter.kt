@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.view.ViewCompat
 import com.veilframe.app.R
 import com.veilframe.app.databinding.ItemPdfMergePageBinding
 import com.veilframe.app.pdf.operations.MergePageItem
@@ -34,16 +35,17 @@ class PdfMergePageAdapter(
     var onPagePreviewRequested: ((Uri, Int) -> Unit)? = null
 
     fun setItems(newItems: List<MergePageItem>) {
+        val before = items.toList()
         items.clear()
         items.addAll(newItems)
-        notifyDataSetChanged()
+        dispatchPdfListUpdate(this, before, items.toList(), SEQUENCE_PAYLOAD)
         onPageOrderChanged?.invoke(items.toList())
     }
 
     fun getItems(): List<MergePageItem> = items.toList()
 
     fun moveItem(fromPosition: Int, toPosition: Int) {
-        if (fromPosition < 0 || fromPosition >= items.size || toPosition < 0 || toPosition >= items.size) return
+        if (fromPosition < 0 || fromPosition >= items.size || toPosition < 0 || toPosition >= items.size || fromPosition == toPosition) return
         val item = items.removeAt(fromPosition)
         items.add(toPosition, item)
         notifyItemMoved(fromPosition, toPosition)
@@ -80,9 +82,27 @@ class PdfMergePageAdapter(
 
         private var renderJob: Job? = null
         private var boundKey: Pair<Uri, Int>? = null
+        private var earlier = View.NO_ID
+        private var later = View.NO_ID
 
         fun updateSequence(position: Int) {
-            binding.tvMergePageSequence.text = "#${position + 1}"
+            binding.tvMergePageSequence.text = context.getString(R.string.pdf_page_sequence, position + 1)
+            val card = binding.root
+            if (earlier != View.NO_ID) ViewCompat.removeAccessibilityAction(card, earlier)
+            if (later != View.NO_ID) ViewCompat.removeAccessibilityAction(card, later)
+            earlier = View.NO_ID
+            later = View.NO_ID
+            if (position !in items.indices) return
+            if (position > 0) earlier = ViewCompat.addAccessibilityAction(card, context.getString(R.string.pdf_page_move_earlier)) { _, _ -> moveAccessible(-1) }
+            if (position < items.lastIndex) later = ViewCompat.addAccessibilityAction(card, context.getString(R.string.pdf_page_move_later)) { _, _ -> moveAccessible(1) }
+        }
+
+        private fun moveAccessible(delta: Int): Boolean {
+            val position = bindingAdapterPosition
+            val item = items.getOrNull(position) ?: return false
+            if (boundKey != (item.sourceItem.uri to item.sourcePageIndex) || position + delta !in items.indices) return false
+            moveItem(position, position + delta)
+            return true
         }
 
         fun bind(item: MergePageItem, position: Int) {
@@ -92,7 +112,7 @@ class PdfMergePageAdapter(
             updateSequence(position)
             val docName = item.sourceItem.name
             val pageNum = item.sourcePageIndex + 1
-            binding.tvMergePageDocLabel.text = "$docName (p. $pageNum)"
+            binding.tvMergePageDocLabel.text = context.getString(R.string.pdf_merge_page_label, docName, pageNum)
 
             binding.btnMergePageFullscreen.setOnClickListener {
                 onPagePreviewRequested?.invoke(item.sourceItem.uri, item.sourcePageIndex)
@@ -124,6 +144,10 @@ class PdfMergePageAdapter(
             renderJob?.cancel()
             renderJob = null
             boundKey = null
+            if (earlier != View.NO_ID) ViewCompat.removeAccessibilityAction(binding.root, earlier)
+            if (later != View.NO_ID) ViewCompat.removeAccessibilityAction(binding.root, later)
+            earlier = View.NO_ID
+            later = View.NO_ID
         }
     }
 

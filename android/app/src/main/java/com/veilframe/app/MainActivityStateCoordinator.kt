@@ -44,6 +44,7 @@ object MainActivityStateCoordinator {
     private const val KEY_MARKDOWN_URI = "key_markdown_uri"
     private const val KEY_MARKDOWN_FILE_PATH = "key_markdown_file_path"
     private const val KEY_PDF_QUICK_MODE = "key_pdf_quick_mode"
+    private const val KEY_PDF_QUICK_SOURCES = "key_pdf_quick_sources"
     private const val KEY_SETTINGS_OPEN = "key_settings_open"
     private const val KEY_SETTINGS_SCROLL_Y = "key_settings_scroll_y"
 
@@ -200,7 +201,14 @@ object MainActivityStateCoordinator {
             registry.markdownViewerController.currentDocumentFile?.let { outState.putString(KEY_MARKDOWN_FILE_PATH, it.absolutePath) }
         }
         if (activity.pdfSuiteCoordinator.isQuickToolControllerInitialized) {
-            outState.putString(KEY_PDF_QUICK_MODE, activity.pdfSuiteCoordinator.quickToolController.currentMode.name)
+            val quick = activity.pdfSuiteCoordinator.quickToolController
+            outState.putString(KEY_PDF_QUICK_MODE, quick.currentMode.name)
+            if (activity.navigationController.currentScreen == ScreenState.PDF_QUICK_TOOL) {
+                val sources = quick.snapshotSourceUris().map { it.toString() }
+                if (sources.size <= 64 && sources.all { it.length <= 2048 }) {
+                    outState.putStringArrayList(KEY_PDF_QUICK_SOURCES, ArrayList(sources))
+                }
+            }
         }
     }
 
@@ -337,6 +345,14 @@ object MainActivityStateCoordinator {
                     ?.let { runCatching { PdfQuickToolController.QuickMode.valueOf(it) }.getOrNull() }
                     ?: PdfQuickToolController.QuickMode.MERGE
                 registry.openPdfQuickTool(restoredMode)
+                val sources = savedInstanceState.getStringArrayList(KEY_PDF_QUICK_SOURCES)
+                if (sources != null && sources.size in 1..64 && sources.all { it.length <= 2048 }) {
+                    val uris = sources.map { it.toUri() }
+                    if (uris.all { it.scheme == "content" } && activity.pdfSuiteCoordinator.isQuickToolControllerInitialized) {
+                        val persisted = activity.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
+                        if (uris.all { it in persisted }) activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(uris)
+                    }
+                }
             }
             ScreenState.MARKDOWN_VIEWER -> {
                 val mdUriStr = savedInstanceState.getString(KEY_MARKDOWN_URI)

@@ -73,7 +73,7 @@
                     android:paddingHorizontal="6dp"
                     android:paddingVertical="1dp"
                     android:text="@string/ui_lbl_1"
-                    android:textColor="@color/vf_on_primary"
+                    android:textColor="?attr/colorOnPrimary"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:layout_marginEnd="6dp" />
@@ -85,9 +85,8 @@
                     android:text="@string/ui_document_pdf"
                     android:textStyle="bold"
                     android:textSize="13sp"
-                    android:textColor="@color/vf_text_primary"
-                    android:ellipsize="middle"
-                    android:singleLine="true" />
+                    android:textColor="?attr/colorOnSurface"
+                    android:breakStrategy="high_quality" />
             </LinearLayout>
 
             <TextView
@@ -96,7 +95,7 @@
                 android:layout_height="wrap_content"
                 android:text="@string/ui_lbl_10_pages_2_4_mb"
                 android:textSize="11sp"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:layout_marginTop="4dp" />
         </LinearLayout>
 
@@ -115,7 +114,7 @@
                 android:contentDescription="@string/ui_drag_to_arrange"
                 android:src="@drawable/ic_drag_handle"
                 android:scaleType="centerInside"
-                app:tint="@color/vf_text_secondary"
+                app:tint="?attr/colorOnSurfaceVariant"
                 android:padding="6dp" />
 
             <ImageButton
@@ -125,7 +124,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_move_up"
                 android:src="@drawable/ic_arrow_up"
-                app:tint="@color/vf_text_primary" />
+                app:tint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/btnMergeMoveDown"
@@ -134,7 +133,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_move_down"
                 android:src="@drawable/ic_arrow_down"
-                app:tint="@color/vf_text_primary" />
+                app:tint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/btnMergeRemove"
@@ -143,7 +142,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_remove_file"
                 android:src="@drawable/ic_close"
-                app:tint="@color/vf_text_secondary" />
+                app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

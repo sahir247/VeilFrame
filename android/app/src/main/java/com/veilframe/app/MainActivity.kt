@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         consoleLogController.log("[SYS] Native Media3, FFmpegKit 8.1.9, and AndroidX Privacy Engine active.")
 
         if (savedInstanceState != null) {
+            libraryCoordinator.restoreState(savedInstanceState)
             MainActivityStateCoordinator.restoreInstanceState(this, savedInstanceState, workspaceRegistry)
         } else {
             navigationController.showHomeScreen()
@@ -229,6 +230,7 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         MainActivityStateCoordinator.saveInstanceState(this, outState, binding, workspaceRegistry)
+        libraryCoordinator.saveState(outState)
     }
 
     private fun initSubControllers() {

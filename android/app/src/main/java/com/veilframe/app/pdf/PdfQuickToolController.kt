@@ -83,6 +83,7 @@ class PdfQuickToolController(
 
     private var activeMode: QuickMode = QuickMode.MERGE
     val currentMode: QuickMode get() = activeMode
+    internal fun snapshotSourceUris(): List<Uri> = selectedUris.toList()
     private val selectedUris = mutableListOf<Uri>()
     private var primaryDocName: String = "document.pdf"
     private var primaryDocPages: Int = 1

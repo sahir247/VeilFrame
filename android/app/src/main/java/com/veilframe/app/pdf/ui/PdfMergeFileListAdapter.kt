@@ -67,9 +67,10 @@ class PdfMergeFileListAdapter(
 
     fun reverseOrder() {
         if (uris.size <= 1) return
+        val before = uris.toList()
         uris.reverse()
         orderRevision++
-        notifyDataSetChanged()
+        dispatchPdfListUpdate(this, before, uris.toList(), SEQUENCE_PAYLOAD)
         onOrderChanged?.invoke(uris.toList())
     }
 
@@ -93,7 +94,7 @@ class PdfMergeFileListAdapter(
                 uris.clear()
                 uris.addAll(sorted)
                 orderRevision++
-                notifyDataSetChanged()
+                dispatchPdfListUpdate(this@PdfMergeFileListAdapter, snapshot, uris.toList(), SEQUENCE_PAYLOAD)
                 onOrderChanged?.invoke(uris.toList())
             }
         }
@@ -102,8 +103,9 @@ class PdfMergeFileListAdapter(
     fun clearAll() {
         orderRevision++
         documentNameCache.clear()
+        val count = uris.size
         uris.clear()
-        notifyDataSetChanged()
+        if (count > 0) notifyItemRangeRemoved(0, count)
         onOrderChanged?.invoke(emptyList())
     }
 
