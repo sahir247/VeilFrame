@@ -38,7 +38,15 @@ class RootTabScrollView @JvmOverloads constructor(
         if (event.actionMasked == MotionEvent.ACTION_DOWN) resetTabGesture()
         if (event.actionMasked == MotionEvent.ACTION_MOVE && observe(event)) {
             ownsTabGesture = true
-            // Framework dispatch sends ACTION_CANCEL to the old child target.
+            // Framework dispatch cancels the old child target. Release the
+            // inherited scroll detector as well, without re-dispatching to children.
+            val cancel = MotionEvent.obtain(event)
+            try {
+                cancel.action = MotionEvent.ACTION_CANCEL
+                super.onInterceptTouchEvent(cancel)
+            } finally {
+                cancel.recycle()
+            }
             return true
         }
         if (event.actionMasked != MotionEvent.ACTION_MOVE) observe(event)

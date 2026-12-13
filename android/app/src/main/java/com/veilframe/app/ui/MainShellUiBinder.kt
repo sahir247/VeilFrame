@@ -62,22 +62,24 @@ object MainShellUiBinder {
         workspaceHost: WorkspaceHost
     ) {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootCoordinator) { _, insets ->
-            val statusBarTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
-            val navBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
-            val navBarLeft = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).left
+            val safeBars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val statusBarTop = safeBars.top
+            val navBarBottom = safeBars.bottom
+            val navBarLeft = safeBars.left
             val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
-            val navBarRight = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).right
+            val navBarRight = safeBars.right
 
-            binding.appBarLayout.setPadding(0, statusBarTop, 0, 0)
-            binding.containerSettings.setPadding(0, statusBarTop, 0, navBarBottom)
+            binding.appBarLayout.setPadding(navBarLeft, statusBarTop, navBarRight, 0)
+            binding.containerSettings.setPadding(navBarLeft, statusBarTop, navBarRight, navBarBottom)
             (binding.cardCleanerActionDock.layoutParams as? ViewGroup.MarginLayoutParams)?.let { layoutParams ->
                 layoutParams.bottomMargin = navBarBottom + (16 * resources.displayMetrics.density).toInt()
                 binding.cardCleanerActionDock.layoutParams = layoutParams
             }
-            binding.bottomNavigation.setPadding(0, 0, 0, navBarBottom)
-            binding.navigationRail.setPadding(navBarLeft, statusBarTop, 0, navBarBottom)
+            // Material navigation views consume their own padding insets. Do not
+            // overwrite their original padding or apply the same insets again.
 
             listOf(
+                binding.scrollHome,
                 binding.scrollTool,
                 binding.layoutToolsCatalogue.root,
                 binding.layoutLibrary.root

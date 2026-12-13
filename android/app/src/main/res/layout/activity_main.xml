@@ -442,6 +442,8 @@
     <!-- ================================================================= -->
     <com.google.android.material.navigationrail.NavigationRailView
         android:id="@+id/navigationRail"
+        app:paddingTopSystemWindowInsets="true"
+        app:paddingBottomSystemWindowInsets="true"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:layout_gravity="start"
