@@ -110,9 +110,26 @@ object ImageFormatEncoder {
      * Guaranteed zero-dependency lossless output.
      */
     fun encodeBmp(bitmap: Bitmap, outFile: File): Boolean {
+        val pixels = IntArray(bitmap.width)
+        return writeBmpStream(outFile, bitmap.width, bitmap.height) { y, dstRow ->
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
+            pixels.copyInto(dstRow)
+        }
+    }
+
+    /**
+     * Streaming 24-bit Windows BMP writer accepting a row provider for [y] in `0 until height`
+     * (writes bottom-up scanlines cleanly without allocating a full-frame pixel buffer).
+     */
+    fun writeBmpStream(
+        outFile: File,
+        width: Int,
+        height: Int,
+        checkpoint: () -> Unit = {},
+        readRow: (y: Int, rowPixels: IntArray) -> Unit
+    ): Boolean {
         return try {
-            val width = bitmap.width
-            val height = bitmap.height
+            outFile.parentFile?.mkdirs()
             // Row size in BMP must be multiple of 4 bytes
             require(width > 0 && height > 0)
             val rowBytesLong = (width.toLong() * 3 + 3) and 3L.inv()
@@ -128,47 +145,45 @@ object ImageFormatEncoder {
             val totalFileSize = totalFileSizeLong.toInt()
 
             val header = ByteBuffer.allocate(fileHeaderSize + infoHeaderSize).order(ByteOrder.LITTLE_ENDIAN)
-            // Bitmap File Header (14 bytes)
             header.put('B'.code.toByte())
             header.put('M'.code.toByte())
             header.putInt(totalFileSize)
-            header.putShort(0) // reserved 1
-            header.putShort(0) // reserved 2
-            header.putInt(fileHeaderSize + infoHeaderSize) // pixel data offset
+            header.putShort(0)
+            header.putShort(0)
+            header.putInt(fileHeaderSize + infoHeaderSize)
 
-            // Bitmap Info Header (40 bytes)
             header.putInt(infoHeaderSize)
             header.putInt(width)
-            header.putInt(height) // positive height = bottom-up rows
-            header.putShort(1) // planes
-            header.putShort(24) // 24 bits per pixel (BGR)
-            header.putInt(0) // BI_RGB (no compression)
+            header.putInt(height)
+            header.putShort(1)
+            header.putShort(24)
+            header.putInt(0)
             header.putInt(pixelDataSize)
-            header.putInt(2835) // horizontal ppm (~72 DPI)
-            header.putInt(2835) // vertical ppm (~72 DPI)
-            header.putInt(0) // colors in color table
-            header.putInt(0) // important color count
+            header.putInt(2835)
+            header.putInt(2835)
+            header.putInt(0)
+            header.putInt(0)
 
-            // Read one row at a time; a full IntArray duplicates the entire bitmap.
             val pixels = IntArray(width)
             FileOutputStream(outFile).use { fos ->
                 fos.write(header.array())
                 val rowBuffer = ByteArray(rowBytes)
-                // BMP is stored bottom-up
                 for (y in height - 1 downTo 0) {
+                    checkpoint()
+                    readRow(y, pixels)
                     var byteIndex = 0
-                    bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
                     for (x in 0 until width) {
                         val pixel = pixels[x]
-                        rowBuffer[byteIndex++] = (pixel and 0xFF).toByte()         // Blue
-                        rowBuffer[byteIndex++] = ((pixel shr 8) and 0xFF).toByte()  // Green
-                        rowBuffer[byteIndex++] = ((pixel shr 16) and 0xFF).toByte() // Red
+                        rowBuffer[byteIndex++] = (pixel and 0xFF).toByte()
+                        rowBuffer[byteIndex++] = ((pixel shr 8) and 0xFF).toByte()
+                        rowBuffer[byteIndex++] = ((pixel shr 16) and 0xFF).toByte()
                     }
                     while (byteIndex < rowBytes) {
-                        rowBuffer[byteIndex++] = 0 // padding to 4-byte boundary
+                        rowBuffer[byteIndex++] = 0
                     }
                     fos.write(rowBuffer)
                 }
+                fos.flush()
             }
             outFile.isFile && outFile.length() == totalFileSizeLong
         } catch (e: Exception) {

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.exifinterface.media.ExifInterface
+import com.veilframe.app.media.transform.ExifOrientationTransform
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -240,11 +241,12 @@ object ImageMetadataSanitizer {
         var bmp: android.graphics.Bitmap? = null
         return try {
             outputFile.parentFile?.mkdirs()
+            val orientation = ExifOrientationTransform.readOrientation(inputFile)
             val decoded = BitmapFactory.decodeFile(inputFile.absolutePath) ?: return false
-            bmp = decoded
+            bmp = ExifOrientationTransform.applyToBitmap(decoded, orientation, recycleSource = true)
             val resolvedFormat = resolveCompressFormat(format ?: inputFile.extension)
             val compressSuccess = FileOutputStream(outputFile).use { fos ->
-                val ok = decoded.compress(resolvedFormat, quality.coerceIn(10, 100), fos)
+                val ok = bmp.compress(resolvedFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
                 ok
             }
@@ -277,16 +279,17 @@ object ImageMetadataSanitizer {
         var bmp: android.graphics.Bitmap? = null
         return try {
             outputFile.parentFile?.mkdirs()
+            val orientation = ExifOrientationTransform.readOrientation(resolver, sourceUri)
             val decoded = resolver.openInputStream(sourceUri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             } ?: return false
-            bmp = decoded
+            bmp = ExifOrientationTransform.applyToBitmap(decoded, orientation, recycleSource = true)
 
             val ext = targetFormat ?: "jpg"
             val compressFormat = resolveCompressFormat(ext)
 
             val compressSuccess = FileOutputStream(outputFile).use { fos ->
-                val ok = decoded.compress(compressFormat, quality.coerceIn(10, 100), fos)
+                val ok = bmp.compress(compressFormat, quality.coerceIn(10, 100), fos)
                 fos.flush()
                 ok
             }

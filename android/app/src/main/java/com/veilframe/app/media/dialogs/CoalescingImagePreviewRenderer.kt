@@ -1,6 +1,10 @@
 package com.veilframe.app.media.dialogs
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.util.Log
 import com.veilframe.app.media.ImageEditState
 import com.veilframe.app.media.transform.ImageTransformEngine
@@ -21,9 +25,10 @@ import java.util.concurrent.atomic.AtomicReference
  * One worker per dialog and one immutable source bitmap owned for its lifetime.
  *
  * The channel conflates fast slider events; heavy transforms run off Main, and
- * completed-but-superseded bitmaps are discarded. No overlapping transforms or
- * recycled source access. Displayed bitmaps are recycled only after replacement
- * and dismissed-dialog detachment.
+ * completed-but-superseded bitmaps are discarded. Avoids redundant per-drag full-frame
+ * bitmap copies: stages 1-6 do not mutate inputs, and PII redaction reuses a single
+ * worker-owned scratch buffer. Displayed bitmaps are isolated from shared buffers and
+ * recycled only after replacement and dismissed-dialog detachment.
  */
 internal class CoalescingImagePreviewRenderer(
     ownerScope: CoroutineScope,
@@ -34,16 +39,36 @@ internal class CoalescingImagePreviewRenderer(
 ) {
     private data class Request(val generation: Long, val state: ImageEditState)
 
-    private val original = input.copy(Bitmap.Config.ARGB_8888, true)
+    private val original = input.copy(Bitmap.Config.ARGB_8888, false)
         ?: throw IllegalStateException("Cannot snapshot image preview source")
     private val width = originalWidth
     private val height = originalHeight
     private val parent = SupervisorJob(ownerScope.coroutineContext[Job])
     private val workerScope = CoroutineScope(parent + Dispatchers.Main.immediate)
     private val requests = Channel<Request>(Channel.CONFLATED)
+    private var redactionScratch: Bitmap? = null
+    private val copyPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
     private var latestGeneration = 0L
     private var displayed: Bitmap? = null
     private var closed = false
+
+    private fun obtainRedactionScratch(): Bitmap {
+        val existing = redactionScratch
+        val scratch = if (existing != null && !existing.isRecycled &&
+            existing.width == original.width && existing.height == original.height
+        ) {
+            existing
+        } else {
+            existing?.recycle()
+            (original.copy(Bitmap.Config.ARGB_8888, true)
+                ?: throw IllegalStateException("Cannot allocate preview redaction buffer"))
+                .also { redactionScratch = it }
+        }
+        if (scratch !== redactionScratch || existing === scratch) {
+            Canvas(scratch).drawBitmap(original, 0f, 0f, copyPaint)
+        }
+        return scratch
+    }
 
     init {
         require(originalWidth > 0 && originalHeight > 0)
@@ -61,25 +86,23 @@ internal class CoalescingImagePreviewRenderer(
                     val pendingBitmap = AtomicReference<Bitmap?>()
                     try {
                         withContext(Dispatchers.Default) {
-                            // Some transforms (notably PII redaction) edit a mutable
-                            // input in place. Never render against our shared dialog
-                            // snapshot: each result gets an independently owned
-                            // mutable source, so previews cannot accumulate edits.
-                            val working = original.copy(Bitmap.Config.ARGB_8888, true)
-                                ?: throw IllegalStateException("Cannot allocate preview working bitmap")
-                            var rendered: Bitmap? = null
-                            try {
-                                rendered = ImageTransformEngine.transform(
-                                    src = working,
-                                    state = request.state,
-                                    origFullW = width,
-                                    origFullH = height,
-                                    useFullRes = false
-                                )
-                                pendingBitmap.set(rendered)
-                            } finally {
-                                if (rendered !== working) working.recycle()
+                            val hasRedactions = request.state.piiDetections.isNotEmpty()
+                            val workingInput = if (hasRedactions) obtainRedactionScratch() else original
+                            val rawRendered = ImageTransformEngine.transform(
+                                src = workingInput,
+                                state = request.state,
+                                origFullW = width,
+                                origFullH = height,
+                                useFullRes = false,
+                                mutateInputAllowed = hasRedactions
+                            )
+                            val isolated = if (rawRendered === original || rawRendered === workingInput) {
+                                rawRendered.copy(Bitmap.Config.ARGB_8888, false)
+                                    ?: throw IllegalStateException("Cannot snapshot preview output")
+                            } else {
+                                rawRendered
                             }
+                            pendingBitmap.set(isolated)
                         }
                         val next = pendingBitmap.getAndSet(null) ?: continue
                         if (request.generation != latestGeneration || !isActive || closed) {
@@ -102,7 +125,11 @@ internal class CoalescingImagePreviewRenderer(
                 requests.cancel()
             }
         }
-        parent.invokeOnCompletion { original.recycle() }
+        parent.invokeOnCompletion {
+            redactionScratch?.let { if (!it.isRecycled) it.recycle() }
+            redactionScratch = null
+            if (!original.isRecycled) original.recycle()
+        }
     }
 
     /** Main-thread UI calls; the draft is copied before the worker observes it. */

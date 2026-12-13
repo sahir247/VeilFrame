@@ -15,6 +15,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutImageStudioBinding
 import com.veilframe.app.media.compression.ImageCompressionEngine
+import com.veilframe.app.media.compression.LargeImageStripExporter
 import com.veilframe.app.media.dialogs.ImageStudioDialogController
 import com.veilframe.app.media.preview.ImagePreviewEngine
 import com.veilframe.app.media.preview.IsolatedImagePreviewRenderer
@@ -397,14 +398,14 @@ class ImageStudioController(
                     val cacheFile=ImageStudioInputStager.stage(activity.cacheDir,displayName,
                         { activity.contentResolver.openInputStream(uri) }) { cc.ensureActive() }
                     staged=cacheFile
-                    val dims=ImagePreviewEngine.probeDimensions(cacheFile)
+                    val info = ImagePreviewEngine.probeInfo(cacheFile)
                         ?: throw java.io.IOException("Cannot determine source dimensions")
-                    val decoded=ImagePreviewEngine.decodePreviewBitmap(cacheFile,maxDim=1280)
+                    val decoded = ImagePreviewEngine.decodePreviewBitmap(cacheFile, maxDim = 1280)
                         ?: throw java.io.IOException("Cannot decode image preview")
-                    preview=decoded
+                    preview = decoded
                     cc.ensureActive()
-                    newItems.add(StudioImageItem(uri,cacheFile,displayName,cacheFile.length(),
-                        dims.width,dims.height,decoded))
+                    newItems.add(StudioImageItem(uri, cacheFile, displayName, cacheFile.length(),
+                        info.displayWidth, info.displayHeight, decoded))
                     staged=null
                     preview=null
                 } catch(cancelled: CancellationException) {
@@ -877,7 +878,7 @@ class ImageStudioController(
                         if (detections.isNotEmpty()) {
                             warning.setPositiveButton("Review available boxes") { _, _ ->
                                 if (current()) {
-                                    showPiiRedactionSelectionDialog(detections, item, ::current)
+                                    showPiiRedactionSelectionDialog(detections, item, summary.coverageNote, ::current)
                                 }
                             }.setNegativeButton("Cancel", null)
                         }
@@ -886,13 +887,14 @@ class ImageStudioController(
                     }
 
                     if (detections.isEmpty()) {
+                        val partialPrefix = summary.coverageNote?.let { "$it " } ?: ""
                         Toast.makeText(activity,
-                            "No additional PII targets detected; existing redactions preserved. Inspect the image before export.",
+                            "${partialPrefix}No additional PII targets detected; existing redactions preserved. Inspect the image before export.",
                             Toast.LENGTH_LONG).show()
                         return@withContext
                     }
 
-                    showPiiRedactionSelectionDialog(detections, item, ::current)
+                    showPiiRedactionSelectionDialog(detections, item, summary.coverageNote, ::current)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 withContext(kotlinx.coroutines.NonCancellable+Dispatchers.Main) { progressDialog.dismiss() }
@@ -911,6 +913,7 @@ class ImageStudioController(
     private fun showPiiRedactionSelectionDialog(
         detections: List<PiiDetection>,
         item: StudioImageItem,
+        coverageNote: String? = null,
         isCurrent: ()->Boolean
     ) {
         if(!isCurrent()) return
@@ -924,11 +927,18 @@ class ImageStudioController(
                 defaultChecked = (det.piiClass != PiiClass.PERSON)
             )
         }
+        val subtitleText = buildString {
+            append("Multi-modal scan: UltraFace, YOLOv8n objects/screens, QR/barcodes & sensitive OCR text. Select individual items to redact.")
+            if (!coverageNote.isNullOrBlank()) {
+                append("\n\nCoverage notice: ")
+                append(coverageNote)
+            }
+        }
 
         PiiRedactionDialog.showItemSelectionDialog(
             context = activity,
             title = "Detected Sensitive Targets (${detections.size})",
-            subtitle = "Multi-modal scan: UltraFace, YOLOv8n objects/screens, QR/barcodes & sensitive OCR text. Select individual items to redact.",
+            subtitle = subtitleText,
             items = items,
             availableStyles = PiiRedactionStyle.entries,
             initialStyle = editState.piiRedactionStyle,
@@ -1083,33 +1093,40 @@ class ImageStudioController(
                     var fullResBmp: Bitmap? = null
                     var transformedBmp: Bitmap? = null
                     try {
-                        // DEFERRED FULL RESOLUTION DECODE: ONLY WHEN EXPORTING!
-                        fullResBmp = ImagePreviewEngine.decodeFullResolution(item.file)
-                        if (fullResBmp == null) {
-                            throw IllegalStateException(
-                                "Cannot decode ${item.displayName}; refusing incomplete batch export"
+                        // DEFERRED FULL RESOLUTION DECODE OR STRIP EXPORT (FOR 48-108 MP):
+                        fullResBmp = ImagePreviewEngine.decodeFullResolutionExact(item.file)
+                        val result = if (fullResBmp != null) {
+                            ImageStudioBatchExportAcceptance.requireOriginalDimensions(
+                                item.origWidth, item.origHeight, fullResBmp.width, fullResBmp.height
+                            )
+                            // Apply non-destructive transforms to full-res bitmap
+                            transformedBmp = ImageTransformEngine.transform(
+                                src = fullResBmp,
+                                state = itemEditState,
+                                origFullW = item.origWidth,
+                                origFullH = item.origHeight,
+                                useFullRes = true,
+                                mutateInputAllowed = true
+                            )
+                            ImageCompressionEngine.compress(
+                                srcFile = item.file,
+                                outFile = outFile,
+                                editState = itemEditState,
+                                outputConfig = exportConfig,
+                                processedBitmap = transformedBmp
+                            )
+                        } else {
+                            val exportContext = coroutineContext
+                            LargeImageStripExporter.export(
+                                srcFile = item.file,
+                                outFile = outFile,
+                                editState = itemEditState,
+                                outputConfig = exportConfig,
+                                expectedWidth = item.origWidth,
+                                expectedHeight = item.origHeight,
+                                checkpoint = { exportContext.ensureActive() }
                             )
                         }
-                        ImageStudioBatchExportAcceptance.requireOriginalDimensions(
-                            item.origWidth, item.origHeight, fullResBmp.width, fullResBmp.height
-                        )
-
-                        // Apply non-destructive transforms to full-res bitmap
-                        transformedBmp = ImageTransformEngine.transform(
-                            src = fullResBmp,
-                            state = itemEditState,
-                            origFullW = item.origWidth,
-                            origFullH = item.origHeight,
-                            useFullRes = true
-                        )
-
-                        val result = ImageCompressionEngine.compress(
-                            srcFile = item.file,
-                            outFile = outFile,
-                            editState = itemEditState,
-                            outputConfig = exportConfig,
-                            processedBitmap = transformedBmp ?: fullResBmp
-                        )
 
                         if (result.success && outFile.isFile && outFile.length() > 0L) {
                             encodedFiles.add(outFile)

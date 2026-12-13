@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import com.veilframe.app.media.transform.ExifOrientationTransform
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.prnu.ncnn.VeilNetNanoNative
 import com.veilframe.app.privacy.ImageMetadataSanitizer
@@ -121,6 +122,12 @@ object PrnuSanitizerEngine {
             val source = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(inputFile.absolutePath, source)
             require(source.outWidth > 0 && source.outHeight > 0) { "Input image cannot be decoded" }
+            val sourceOrientation = ExifOrientationTransform.readOrientation(inputFile)
+            val (expectedOutW, expectedOutH) = if (mode == DefenseMode.METADATA_ONLY) {
+                source.outWidth to source.outHeight
+            } else {
+                ExifOrientationTransform.displayDimensions(source.outWidth, source.outHeight, sourceOrientation)
+            }
             val parent = outputFile.absoluteFile.parentFile ?: error("Missing output directory")
             check(parent.isDirectory || parent.mkdirs()) { "Cannot create output directory" }
             val suffix = outputFile.extension.ifEmpty { "jpg" }.lowercase(java.util.Locale.US)
@@ -141,8 +148,8 @@ object PrnuSanitizerEngine {
             if (!result.isSuccess) return result.copy(outputFile = null)
             val reopened = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(candidate.absolutePath, reopened)
-            check(candidate.length() > 0L && reopened.outWidth == source.outWidth &&
-                reopened.outHeight == source.outHeight && reopened.outMimeType == expectedMime) {
+            check(candidate.length() > 0L && reopened.outWidth == expectedOutW &&
+                reopened.outHeight == expectedOutH && reopened.outMimeType == expectedMime) {
                 "Output image format or dimensions could not be verified"
             }
             check(!ImageMetadataSanitizer.hasIdentifiableMetadata(candidate)) {
@@ -210,8 +217,10 @@ object PrnuSanitizerEngine {
         val matsToRelease = mutableListOf<Mat>()
 
         try {
-            // Load source bitmap
-            srcBmp = BitmapFactory.decodeFile(inputFile.absolutePath)
+            // Load source bitmap and bake EXIF orientation so re-encoded outputs are upright
+            val sourceOrientation = ExifOrientationTransform.readOrientation(inputFile)
+            val rawBmp = BitmapFactory.decodeFile(inputFile.absolutePath)
+            srcBmp = rawBmp?.let { ExifOrientationTransform.applyToBitmap(it, sourceOrientation, recycleSource = true) }
             if (srcBmp == null) {
                 Log.e(TAG, "Failed to decode input bitmap from: ${inputFile.absolutePath}")
                 return PrnuSanitizationResult(

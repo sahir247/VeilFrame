@@ -6,11 +6,9 @@ import com.veilframe.app.media.transform.ImageTransformEngine
 
 /**
  * Rendering source/edit isolation for the authoritative main Image Studio
- * preview. PII solid redaction edits mutable bitmaps in place: never pass the
- * per-image baseline thumbnail into a transform without making an owned copy.
- *
- * The caller owns the returned bitmap and must release it after removing it
- * from the ImageView. This function never recycles or mutates [source].
+ * preview. Never mutates or recycles [source]. When [ImageTransformEngine] emits a new
+ * Bitmap in stages 1-6, avoids an unnecessary upfront full-frame copy; copies only
+ * when identity transforms return [source].
  */
 object IsolatedImagePreviewRenderer {
     fun render(
@@ -20,21 +18,19 @@ object IsolatedImagePreviewRenderer {
         originalHeight: Int
     ): Bitmap {
         require(!source.isRecycled) { "Preview source was already retired" }
-        val ownedInput = source.copy(Bitmap.Config.ARGB_8888, true)
-            ?: throw IllegalStateException("Unable to allocate an isolated preview bitmap")
-        try {
-            val result = ImageTransformEngine.transform(
-                src = ownedInput,
-                state = state,
-                origFullW = originalWidth,
-                origFullH = originalHeight,
-                useFullRes = false
-            )
-            if (result !== ownedInput) ownedInput.recycle()
-            return result
-        } catch (failure: Throwable) {
-            if (!ownedInput.isRecycled) ownedInput.recycle()
-            throw failure
+        val result = ImageTransformEngine.transform(
+            src = source,
+            state = state,
+            origFullW = originalWidth,
+            origFullH = originalHeight,
+            useFullRes = false,
+            mutateInputAllowed = false
+        )
+        return if (result === source) {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+                ?: throw IllegalStateException("Unable to allocate an isolated preview bitmap")
+        } else {
+            result
         }
     }
 }

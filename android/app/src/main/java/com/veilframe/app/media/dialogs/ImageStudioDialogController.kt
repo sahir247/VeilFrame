@@ -352,14 +352,24 @@ class ImageStudioDialogController(
         var draftAngle = editState.rotationAngle
         var draftFlipH = editState.flipH
         var draftFlipV = editState.flipV
+        val (fullW, fullH) = getOriginalDimensions()
+        val rotateRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgRotatePreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateRotatePreview() {
-            val draft = editState.deepCopy().apply {
-                rotationAngle = draftAngle
-                flipH = draftFlipH
+            val draft = editState.copy(
+                rotationAngle = draftAngle,
+                flipH = draftFlipH,
                 flipV = draftFlipV
-            }
-            dialogBinding.imgRotatePreview.setImageBitmap(renderLivePreview(draft))
+            )
+            rotateRenderer?.request(draft)
             dialogBinding.btnFlipHorizontal.text = if (draftFlipH) "Flip H (On)" else "Flip Horizontal"
             dialogBinding.btnFlipVertical.text = if (draftFlipV) "Flip V (On)" else "Flip Vertical"
             dialogBinding.tvRotateAngleLabel.text = "${draftAngle.toInt()}°"
@@ -422,6 +432,10 @@ class ImageStudioDialogController(
         dialogBinding.btnRotateClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
         }
+        dialog.setOnDismissListener {
+            rotateRenderer?.close()
+            dialogBinding.imgRotatePreview.setImageDrawable(null)
+        }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
 
@@ -436,17 +450,27 @@ class ImageStudioDialogController(
         var draftColor = editState.watermarkColor
         var draftOpacity = if (editState.watermarkOpacity > 1.0f) (editState.watermarkOpacity / 100f).coerceIn(0.1f, 1.0f) else editState.watermarkOpacity.coerceIn(0.1f, 1.0f)
         var draftFont = editState.watermarkFont
+        val (fullW, fullH) = getOriginalDimensions()
+        val watermarkRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgWatermarkPreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateWatermarkPreview() {
-            val draft = editState.deepCopy().apply {
-                watermarkText = draftText
-                watermarkSize = draftSize
-                watermarkPosition = draftPosition
-                watermarkColor = draftColor
-                watermarkOpacity = draftOpacity
+            val draft = editState.copy(
+                watermarkText = draftText,
+                watermarkSize = draftSize,
+                watermarkPosition = draftPosition,
+                watermarkColor = draftColor,
+                watermarkOpacity = draftOpacity,
                 watermarkFont = draftFont
-            }
-            dialogBinding.imgWatermarkPreview.setImageBitmap(renderLivePreview(draft))
+            )
+            watermarkRenderer?.request(draft)
         }
 
         dialogBinding.etWatermarkText.setText(draftText)
@@ -689,6 +713,10 @@ class ImageStudioDialogController(
         dialogBinding.btnWatermarkClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
         }
+        dialog.setOnDismissListener {
+            watermarkRenderer?.close()
+            dialogBinding.imgWatermarkPreview.setImageDrawable(null)
+        }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
 
@@ -699,13 +727,23 @@ class ImageStudioDialogController(
 
         var draftFilter = editState.filter
         var draftBgType = editState.bgType
+        val (fullW, fullH) = getOriginalDimensions()
+        val filterRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgFilterPreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateFilterPreview() {
-            val draft = editState.deepCopy().apply {
-                filter = draftFilter
+            val draft = editState.copy(
+                filter = draftFilter,
                 bgType = draftBgType
-            }
-            dialogBinding.imgFilterPreview.setImageBitmap(renderLivePreview(draft))
+            )
+            filterRenderer?.request(draft)
         }
 
         updateFilterPreview()
@@ -768,6 +806,10 @@ class ImageStudioDialogController(
         }
         dialogBinding.btnFilterClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
+        }
+        dialog.setOnDismissListener {
+            filterRenderer?.close()
+            dialogBinding.imgFilterPreview.setImageDrawable(null)
         }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }

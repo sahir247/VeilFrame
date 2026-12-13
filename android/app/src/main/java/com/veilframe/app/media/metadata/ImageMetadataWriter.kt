@@ -49,6 +49,8 @@ object ImageMetadataWriter {
                 }
                 exif.setLatLong(lat, lon)
             }
+            // Pixels were baked upright before encoding; keep orientation normal so viewers never double-rotate.
+            exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
 
             exif.saveAttributes()
             Log.d(TAG, "Successfully wrote custom EXIF attributes to: ${file.name}")

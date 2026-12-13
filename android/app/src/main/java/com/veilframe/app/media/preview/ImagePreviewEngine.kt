@@ -3,14 +3,17 @@ package com.veilframe.app.media.preview
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import androidx.exifinterface.media.ExifInterface
 import com.veilframe.app.media.ImageEditState
+import com.veilframe.app.media.transform.ExifOrientationTransform
 import com.veilframe.app.media.transform.ImageTransformEngine
 import java.io.File
 
 /**
  * High-performance, memory-safe image preview engine.
  * Never decodes massive 48-200 MP photos into full RAM for interactive UI previews.
- * Uses inJustDecodeBounds + inSampleSize to guarantee bounded heap consumption.
+ * Uses inJustDecodeBounds + inSampleSize to guarantee bounded heap consumption,
+ * and bakes EXIF orientation once on decode so preview, PII, and stripped exports align.
  */
 object ImagePreviewEngine {
 
@@ -19,27 +22,47 @@ object ImagePreviewEngine {
 
     data class ImageDimensions(val width: Int, val height: Int)
 
-    fun probeDimensions(file: File): ImageDimensions? {
+    data class ImageProbeInfo(
+        val rawWidth: Int,
+        val rawHeight: Int,
+        val displayWidth: Int,
+        val displayHeight: Int,
+        val exifOrientation: Int
+    )
+
+    fun probeInfo(file: File): ImageProbeInfo? {
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.absolutePath, opts)
-            if (opts.outWidth > 0 && opts.outHeight > 0) {
-                ImageDimensions(opts.outWidth, opts.outHeight)
-            } else null
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
+            val orientation = ExifOrientationTransform.readOrientation(file)
+            val (displayW, displayH) = ExifOrientationTransform.displayDimensions(
+                opts.outWidth, opts.outHeight, orientation
+            )
+            ImageProbeInfo(
+                rawWidth = opts.outWidth,
+                rawHeight = opts.outHeight,
+                displayWidth = displayW,
+                displayHeight = displayH,
+                exifOrientation = orientation
+            )
         } catch (e: Exception) {
             Log.w(TAG, "Failed to probe dimensions: ${e.message}")
             null
         }
     }
 
+    /** Returns upright display dimensions after accounting for EXIF orientation. */
+    fun probeDimensions(file: File): ImageDimensions? {
+        val info = probeInfo(file) ?: return null
+        return ImageDimensions(info.displayWidth, info.displayHeight)
+    }
+
     fun decodePreviewBitmap(file: File, maxDim: Int = MAX_PREVIEW_DIMENSION): Bitmap? {
         return try {
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, opts)
-
-            val origW = opts.outWidth
-            val origH = opts.outHeight
-            if (origW <= 0 || origH <= 0) return null
+            val info = probeInfo(file) ?: return null
+            val origW = info.rawWidth
+            val origH = info.rawHeight
 
             var inSample = 1
             while ((origW / inSample) > maxDim || (origH / inSample) > maxDim) {
@@ -50,21 +73,56 @@ object ImagePreviewEngine {
                 inSampleSize = inSample
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+            val rawBmp = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
+            ExifOrientationTransform.applyToBitmap(rawBmp, info.exifOrientation, recycleSource = true)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to decode preview bitmap: ${e.message}", e)
             null
         }
     }
 
-    fun decodeFullResolution(file: File): Bitmap? {
-        val dims = probeDimensions(file)
-        val origW = dims?.width ?: 0
-        val origH = dims?.height ?: 0
+    /**
+     * Decodes a full-resolution bitmap ONLY at 1:1 (inSampleSize=1) when the uncompressed buffer
+     * plus working headroom safely fits in the Java heap. Returns null when strip/tile export
+     * is required rather than silently downsampling.
+     */
+    fun decodeFullResolutionExact(file: File): Bitmap? {
+        val info = probeInfo(file) ?: return null
+        val pixelBytes = info.rawWidth.toLong() * info.rawHeight.toLong() * 4L
+        val maxBudgetBytes = safeHeapBudgetBytes()
+        if (pixelBytes > maxBudgetBytes) {
+            Log.i(
+                TAG,
+                "Exact 1:1 bitmap (${info.displayWidth}x${info.displayHeight}, ${pixelBytes / (1024 * 1024)} MiB) " +
+                    "exceeds heap budget (${maxBudgetBytes / (1024 * 1024)} MiB); caller should use strip export."
+            )
+            return null
+        }
+        return try {
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val rawBmp = BitmapFactory.decodeFile(file.absolutePath, opts) ?: return null
+            ExifOrientationTransform.applyToBitmap(rawBmp, info.exifOrientation, recycleSource = true)
+        } catch (oom: OutOfMemoryError) {
+            Log.w(TAG, "OutOfMemoryError decoding exact 1:1 bitmap; deferring to strip path", oom)
+            System.gc()
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error decoding exact 1:1 bitmap: ${e.message}", e)
+            null
+        }
+    }
 
-        // Only downsample upfront if the raw uncompressed bitmap exceeds 70% of maximum heap
+    fun decodeFullResolution(file: File): Bitmap? {
+        val info = probeInfo(file)
+        val origW = info?.rawWidth ?: 0
+        val origH = info?.rawHeight ?: 0
+        val orientation = info?.exifOrientation ?: ExifInterface.ORIENTATION_NORMAL
+
         var initialSample = 1
-        val maxBudgetBytes = (Runtime.getRuntime().maxMemory() * 0.70).toLong().coerceAtLeast(64L * 1024 * 1024)
+        val maxBudgetBytes = safeHeapBudgetBytes()
         if (origW > 0 && origH > 0) {
             while (initialSample <= 16) {
                 val estW = origW / initialSample
@@ -77,7 +135,6 @@ object ImagePreviewEngine {
             }
         }
 
-        // Progressive decode with retry fallback loop on OOM up to inSampleSize = 16
         var currentSample = initialSample.coerceAtLeast(1)
         while (currentSample <= 16) {
             try {
@@ -85,15 +142,16 @@ object ImagePreviewEngine {
                     inSampleSize = currentSample
                     inPreferredConfig = Bitmap.Config.ARGB_8888
                 }
-                val bmp = BitmapFactory.decodeFile(file.absolutePath, opts)
-                if (bmp != null) {
+                val rawBmp = BitmapFactory.decodeFile(file.absolutePath, opts)
+                if (rawBmp != null) {
+                    val oriented = ExifOrientationTransform.applyToBitmap(rawBmp, orientation, recycleSource = true)
                     if (currentSample > 1) {
                         Log.w(
                             TAG,
-                            "Decoded export bitmap with inSampleSize=$currentSample (${bmp.width}x${bmp.height}) to protect memory budget."
+                            "Decoded bitmap with inSampleSize=$currentSample (${oriented.width}x${oriented.height}) to protect memory budget."
                         )
                     }
-                    return bmp
+                    return oriented
                 }
             } catch (oom: OutOfMemoryError) {
                 Log.w(TAG, "OutOfMemoryError decoding at inSampleSize=$currentSample; triggering GC and retrying with downsampling", oom)
@@ -105,6 +163,13 @@ object ImagePreviewEngine {
             currentSample *= 2
         }
         return null
+    }
+
+    internal fun safeHeapBudgetBytes(): Long {
+        val runtime = Runtime.getRuntime()
+        val maxMem = runtime.maxMemory()
+        // Reserve room for at least one transform buffer + encoder scratch alongside the decoded frame.
+        return (maxMem * 0.45).toLong().coerceAtLeast(48L * 1024 * 1024)
     }
 
     fun renderPreview(

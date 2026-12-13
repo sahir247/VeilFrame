@@ -26,7 +26,11 @@ data class PiiScanSummary(
     val detections: List<PiiDetection>,
     val successfulEngines: Set<String>,
     val failedEngines: Map<String, String>,
-    val isFullySuccessful: Boolean = failedEngines.isEmpty()
+    val isFullySuccessful: Boolean = failedEngines.isEmpty(),
+    val partialCoverage: Boolean = false,
+    val scannedRegions: Int = 1,
+    val totalRegions: Int = 1,
+    val coverageNote: String? = null
 )
 
 object PiiMultiModalDetector {

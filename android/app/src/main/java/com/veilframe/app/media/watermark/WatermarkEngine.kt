@@ -14,49 +14,55 @@ import com.veilframe.app.media.ImageEditState
  */
 object WatermarkEngine {
 
+    internal data class PreparedWatermark(
+        val text: String,
+        val paint: Paint,
+        val baselineX: Float,
+        val baselineY: Float
+    )
+
+    internal fun prepareWatermark(canvasWidth: Int, canvasHeight: Int, state: ImageEditState): PreparedWatermark? {
+        if (state.watermarkText.isBlank() || canvasWidth <= 0 || canvasHeight <= 0) return null
+        val scale = (canvasWidth.toFloat() / 1000f).coerceIn(0.5f, 4.0f)
+        val fontSizePx = state.watermarkSize.toFloat() * scale
+        val normOpacity = if (state.watermarkOpacity > 1.0f) {
+            (state.watermarkOpacity / 100f).coerceIn(0.05f, 1.0f)
+        } else {
+            state.watermarkOpacity.coerceIn(0.05f, 1.0f)
+        }
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = parseColor(state.watermarkColor)
+            alpha = (normOpacity * 255f).toInt().coerceIn(0, 255)
+            textSize = fontSizePx
+            style = Paint.Style.FILL
+            typeface = resolveTypeface(state.watermarkFont)
+            setShadowLayer(4f * scale, 2f * scale, 2f * scale, Color.argb((normOpacity * 160f).toInt(), 0, 0, 0))
+        }
+        val text = state.watermarkText
+        val textWidth = textPaint.measureText(text)
+        val textBounds = Rect()
+        textPaint.getTextBounds(text, 0, text.length, textBounds)
+        val textHeight = textBounds.height().toFloat()
+        val margin = 28f * scale
+        val (x, y) = computeCoordinates(
+            position = state.watermarkPosition,
+            canvasWidth = canvasWidth.toFloat(),
+            canvasHeight = canvasHeight.toFloat(),
+            textWidth = textWidth,
+            textHeight = textHeight,
+            margin = margin
+        )
+        return PreparedWatermark(text, textPaint, x, y)
+    }
+
     fun applyWatermark(src: Bitmap, state: ImageEditState): Bitmap {
-        if (state.watermarkText.isBlank()) return src
+        val prepared = prepareWatermark(src.width, src.height, state) ?: return src
 
         return try {
             val config = src.config ?: Bitmap.Config.ARGB_8888
             val mutableBmp = src.copy(config, true) ?: return src
             val canvas = Canvas(mutableBmp)
-
-            val scale = (mutableBmp.width.toFloat() / 1000f).coerceIn(0.5f, 4.0f)
-            val fontSizePx = state.watermarkSize.toFloat() * scale
-
-            val normOpacity = if (state.watermarkOpacity > 1.0f) {
-                (state.watermarkOpacity / 100f).coerceIn(0.05f, 1.0f)
-            } else {
-                state.watermarkOpacity.coerceIn(0.05f, 1.0f)
-            }
-
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = parseColor(state.watermarkColor)
-                alpha = (normOpacity * 255f).toInt().coerceIn(0, 255)
-                textSize = fontSizePx
-                style = Paint.Style.FILL
-                typeface = resolveTypeface(state.watermarkFont)
-                setShadowLayer(4f * scale, 2f * scale, 2f * scale, Color.argb((normOpacity * 160f).toInt(), 0, 0, 0))
-            }
-
-            val text = state.watermarkText
-            val textWidth = textPaint.measureText(text)
-            val textBounds = Rect()
-            textPaint.getTextBounds(text, 0, text.length, textBounds)
-            val textHeight = textBounds.height().toFloat()
-
-            val margin = 28f * scale
-            val (x, y) = computeCoordinates(
-                position = state.watermarkPosition,
-                canvasWidth = mutableBmp.width.toFloat(),
-                canvasHeight = mutableBmp.height.toFloat(),
-                textWidth = textWidth,
-                textHeight = textHeight,
-                margin = margin
-            )
-
-            canvas.drawText(text, x, y, textPaint)
+            canvas.drawText(prepared.text, prepared.baselineX, prepared.baselineY, prepared.paint)
             mutableBmp
         } catch (_: Exception) {
             src

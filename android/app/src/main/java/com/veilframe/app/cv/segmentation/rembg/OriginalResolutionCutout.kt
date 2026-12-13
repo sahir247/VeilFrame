@@ -11,33 +11,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
-/** Output-to-source coordinates for the eight TIFF/EXIF orientation values. */
-internal class ExifRasterGeometry(private val rawWidth: Int, private val rawHeight: Int, orientation: Int) {
-    private val o = if (orientation in 1..8) orientation else 1
-    val width = if (o in 5..8) rawHeight else rawWidth
-    val height = if (o in 5..8) rawWidth else rawHeight
-
-    fun rawX(x: Int, y: Int): Int = when (o) {
-        2, 3 -> rawWidth - 1 - x
-        5, 6 -> y
-        7, 8 -> rawWidth - 1 - y
-        else -> x
-    }
-    fun rawY(x: Int, y: Int): Int = when (o) {
-        3, 4 -> rawHeight - 1 - y
-        5, 8 -> x
-        6, 7 -> rawHeight - 1 - x
-        else -> y
-    }
-
-    fun strip(y: Int, rows: Int): Rect {
-        require(y >= 0 && rows > 0 && y + rows <= height)
-        val last = y + rows - 1
-        val xs = intArrayOf(rawX(0, y), rawX(width - 1, y), rawX(0, last), rawX(width - 1, last))
-        val ys = intArrayOf(rawY(0, y), rawY(width - 1, y), rawY(0, last), rawY(width - 1, last))
-        return Rect(xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-    }
-}
+internal typealias ExifRasterGeometry = com.veilframe.app.media.transform.ExifRasterGeometry
 
 /** Bounded original-color region decoding and row-wise transparent PNG encoding. */
 internal object OriginalResolutionCutout {

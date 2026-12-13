@@ -4,6 +4,7 @@ import android.graphics.RectF
 import com.veilframe.app.privacy.PiiClass
 import com.veilframe.app.privacy.PiiDetection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,5 +70,37 @@ class ImagePiiRegionScannerTest {
                 PiiDetection(RectF(3f, 0f, 3f, 9f), PiiClass.TEXT_PII, 1f), tile, 20, 20
             )
         }
+    }
+
+    @Test fun large48MpGridIsCappedAndCandidateRegionsTakePriority() {
+        val tiles = ImagePiiRegionScanner.planUnboundedGridTiles(8000, 6000)
+        assertTrue("Expected >35 tiles for 48MP, got ${tiles.size}", tiles.size > 35)
+        // Candidate near bottom-right corner must select the bottom-right intersecting tile(s) first
+        val cornerCandidate = PiiDetection(RectF(7700f, 5700f, 7900f, 5900f), PiiClass.FACE, 0.72f)
+        val selected = ImagePiiRegionScanner.selectPriorityTiles(
+            tiles,
+            listOf(cornerCandidate),
+            ImagePiiRegionScanner.MAX_SCAN_TILES
+        )
+        assertEquals(ImagePiiRegionScanner.MAX_SCAN_TILES, selected.size)
+        assertTrue(
+            "Priority budget must include candidate-intersecting tile",
+            selected.any { RectF.intersects(RectF(it.rect), cornerCandidate.rect) }
+        )
+    }
+
+    @Test fun unboundedLargeGridDoesNotCrashStage2PlannerAndEngineHealthToleratesSingleTileFailure() {
+        val massive = ImagePiiRegionScanner.planUnboundedGridTiles(25_000, 25_000)
+        assertTrue(massive.size > ImagePiiRegionScanner.MAX_TILES)
+        val capped = ImagePiiRegionScanner.selectPriorityTiles(massive, emptyList())
+        assertEquals(ImagePiiRegionScanner.MAX_SCAN_TILES, capped.size)
+
+        val (ok, fatal) = ImagePiiRegionScanner.aggregateEngineHealth(
+            successCounts = mapOf("NCNN_FACE" to 3, "OCR_TEXT" to 1),
+            globalFailures = mapOf("OCR_TEXT" to "Empty tile error", "BARCODE_MLKIT" to "Init crash")
+        )
+        assertTrue("OCR_TEXT succeeded globally so transient tile error must not poison fatal failures", !fatal.containsKey("OCR_TEXT"))
+        assertTrue("BARCODE_MLKIT had zero successes so it must remain fatal", fatal.containsKey("BARCODE_MLKIT"))
+        assertEquals(setOf("NCNN_FACE", "OCR_TEXT"), ok)
     }
 }

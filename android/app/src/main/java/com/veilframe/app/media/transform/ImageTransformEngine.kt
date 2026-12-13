@@ -98,7 +98,9 @@ object ImageTransformEngine {
         state: ImageEditState,
         origFullW: Int = src.width,
         origFullH: Int = src.height,
-        useFullRes: Boolean = false
+        useFullRes: Boolean = false,
+        sourceExifOrientation: Int = androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL,
+        mutateInputAllowed: Boolean = false
     ): Bitmap {
         // Export may not silently omit a user-selected crop, blur, resize or
         // color transform. Preview rendering can degrade visually and report a
@@ -111,18 +113,30 @@ object ImageTransformEngine {
         }
         var complete=false
         try {
+            // -1. Bake EXIF orientation before coordinates/crops if caller supplied an unrotated raster.
+            val normalizedOrientation = ExifOrientationTransform.normalizeCode(sourceExifOrientation)
+            var displayFullW = origFullW
+            var displayFullH = origFullH
+            if (normalizedOrientation != androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL) {
+                adopt(ExifOrientationTransform.applyToBitmap(result, normalizedOrientation, recycleSource = false))
+                val (dw, dh) = ExifOrientationTransform.displayDimensions(origFullW, origFullH, normalizedOrientation)
+                displayFullW = dw
+                displayFullH = dh
+            }
+
             // 0. Layer C Isolated Redaction (AI PII Auto-Redactor)
             if (state.piiDetections.isNotEmpty()) {
                 val scaledDetections = PiiNcnnEngine.scaleDetections(
                     detections = state.piiDetections,
-                    srcW = origFullW,
-                    srcH = origFullH,
+                    srcW = displayFullW,
+                    srcH = displayFullH,
                     dstW = result.width,
                     dstH = result.height
                 )
-                // Preview callers can pass a mutable borrowed original. Redaction
-                // must never alter that original or contaminate subsequent edits.
-                adopt(requireNotNull(src.copy(Bitmap.Config.ARGB_8888,true)) { "Cannot allocate redaction bitmap" })
+                val ownsMutableResult = (result !== src && result.isMutable) || (mutateInputAllowed && result.isMutable)
+                if (!ownsMutableResult) {
+                    adopt(requireNotNull(result.copy(Bitmap.Config.ARGB_8888, true)) { "Cannot allocate redaction bitmap" })
+                }
                 adopt(PiiNcnnEngine.applyRedaction(result, scaledDetections, state.piiRedactionStyle))
             }
 
@@ -225,15 +239,15 @@ object ImageTransformEngine {
             val targetWidth: Int
             val targetHeight: Int
             if (state.cropAspect.contains("Passport", ignoreCase = true) && state.resizeWidth <= 0 && state.resizeScale == 100) {
-                targetWidth = if (useFullRes) 600 else (600f * (result.width.toFloat() / origFullW.toFloat().coerceAtLeast(1f))).toInt().coerceIn(16, 600)
+                targetWidth = if (useFullRes) 600 else (600f * (result.width.toFloat() / displayFullW.toFloat().coerceAtLeast(1f))).toInt().coerceIn(16, 600)
                 targetHeight = targetWidth
             } else if (state.resizeWidth > 0 && state.resizeHeight > 0) {
                 if (useFullRes) {
                     targetWidth = state.resizeWidth.coerceIn(16, 16384)
                     targetHeight = state.resizeHeight.coerceIn(16, 16384)
                 } else {
-                    val ratioW = result.width.toFloat() / origFullW.toFloat().coerceAtLeast(1f)
-                    val ratioH = result.height.toFloat() / origFullH.toFloat().coerceAtLeast(1f)
+                    val ratioW = result.width.toFloat() / displayFullW.toFloat().coerceAtLeast(1f)
+                    val ratioH = result.height.toFloat() / displayFullH.toFloat().coerceAtLeast(1f)
                     targetWidth = (state.resizeWidth * ratioW).toInt().coerceIn(16, 16384)
                     targetHeight = (state.resizeHeight * ratioH).toInt().coerceIn(16, 16384)
                 }
@@ -274,35 +288,7 @@ object ImageTransformEngine {
             // 5. Color filter
             if (state.filter != "Default" && state.filter != "None") {
                 try {
-                    val colorMatrix = com.veilframe.app.media.preview.VideoColorFilterHelper.getColorMatrix(state.filter)
-                        ?: when (state.filter) {
-                            "Grayscale" -> ColorMatrix().apply { setSaturation(0f) }
-                            "Sepia" -> ColorMatrix(floatArrayOf(
-                                0.393f, 0.769f, 0.189f, 0f, 0f,
-                                0.349f, 0.686f, 0.168f, 0f, 0f,
-                                0.272f, 0.534f, 0.131f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            ))
-                            "Cool" -> ColorMatrix(floatArrayOf(
-                                0.8f, 0f, 0f, 0f, 0f,
-                                0f, 0.9f, 0f, 0f, 0f,
-                                0f, 0f, 1.2f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            ))
-                            "Warm" -> ColorMatrix(floatArrayOf(
-                                1.2f, 0f, 0f, 0f, 0f,
-                                0f, 1.0f, 0f, 0f, 0f,
-                                0f, 0f, 0.8f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            ))
-                            "Vintage" -> ColorMatrix(floatArrayOf(
-                                0.9f, 0f, 0f, 0f, 10f,
-                                0f, 0.8f, 0f, 0f, 10f,
-                                0f, 0.6f, 0f, 0f, 20f,
-                                0f, 0f, 0f, 1f, 0f
-                            ))
-                            else -> null
-                        }
+                    val colorMatrix = resolveColorMatrix(state.filter)
 
                     if (colorMatrix == null && useFullRes) {
                         throw IllegalArgumentException("Unsupported export color filter: ${state.filter}")
@@ -332,5 +318,38 @@ object ImageTransformEngine {
         } finally {
             if(!complete && result!==src && !result.isRecycled) result.recycle()
         }
+    }
+
+    internal fun resolveColorMatrix(filter: String): ColorMatrix? {
+        if (filter == "Default" || filter == "None") return null
+        return com.veilframe.app.media.preview.VideoColorFilterHelper.getColorMatrix(filter)
+            ?: when (filter) {
+                "Grayscale" -> ColorMatrix().apply { setSaturation(0f) }
+                "Sepia" -> ColorMatrix(floatArrayOf(
+                    0.393f, 0.769f, 0.189f, 0f, 0f,
+                    0.349f, 0.686f, 0.168f, 0f, 0f,
+                    0.272f, 0.534f, 0.131f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                "Cool" -> ColorMatrix(floatArrayOf(
+                    0.8f, 0f, 0f, 0f, 0f,
+                    0f, 0.9f, 0f, 0f, 0f,
+                    0f, 0f, 1.2f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                "Warm" -> ColorMatrix(floatArrayOf(
+                    1.2f, 0f, 0f, 0f, 0f,
+                    0f, 1.0f, 0f, 0f, 0f,
+                    0f, 0f, 0.8f, 0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                "Vintage" -> ColorMatrix(floatArrayOf(
+                    0.9f, 0f, 0f, 0f, 10f,
+                    0f, 0.8f, 0f, 0f, 10f,
+                    0f, 0.6f, 0f, 0f, 20f,
+                    0f, 0f, 0f, 1f, 0f
+                ))
+                else -> null
+            }
     }
 }
