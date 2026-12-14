@@ -355,7 +355,10 @@ internal object PptxSmartArtLayout {
             leafNomPt=pt
         }
         val leafFontRules=parseRules(one(node,"ruleLst"),setOf("primFontSz","secFontSz"),null,allowSelf=true)
-        val leafMinPt=leafFontRules.lastOrNull { it.type=="primFontSz" }?.floorVal
+        val leafRole=if(transition) "sibTrans" else point?.let { attr(it,"type") ?: "node" }
+        val leafMinPt=leafFontRules.lastOrNull {
+            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,leafRole)
+        }?.floorVal
         val mergedFont=inheritedFont.mergeChild(FontSpec(leafNomPt,leafMinPt))
         val alg=one(node,"alg")
         val type=attr(alg,"type")
@@ -388,7 +391,8 @@ internal object PptxSmartArtLayout {
 
     /** Composite layout nodes are local coordinate systems; child
      * constraints refer to the parent frame or a named sibling. */
-    private fun compositeSlots(node: Element,box: Box,inheritedFont: FontSpec=FontSpec()): List<CompositeSlot> {
+    private fun compositeSlots(node: Element,box: Box,inheritedFont: FontSpec=FontSpec(),
+        contextRole: String?="doc"): List<CompositeSlot> {
         allowed(node,setOf("alg","presOf","shape","constrLst","ruleLst","layoutNode"))
         empty(one(node,"presOf"));empty(one(node,"shape"))
         if(attr(one(node,"shape"),"type")!=null || attr(one(node,"presOf"),"axis")!=null)
@@ -398,6 +402,15 @@ internal object PptxSmartArtLayout {
         empty(alg)
         val nodes=children(node).filter { it.namespaceURI==D && it.localName=="layoutNode" }
         val names=nodes.map { identity(it,"name") }
+        val roles=nodes.associate { child ->
+            val pres=one(child,"presOf")
+            val role=when(attr(pres,"axis")) {
+                "ch" -> attr(pres,"ptType").takeIf { it in setOf("node","asst","sibTrans","parTrans","doc") }
+                "self" -> contextRole
+                else -> if(attr(one(child,"alg"),"type")=="composite") contextRole else null
+            }
+            identity(child,"name") to role
+        }
         val nominalFonts=mutableMapOf<String,Double>()
         var selfNominalFont: Double?=null
         val equations=buildList {
@@ -446,9 +459,13 @@ internal object PptxSmartArtLayout {
         val minFonts=mutableMapOf<String,Double>()
         var selfMinFont: Double?=null
         for(r in allRules) if(r.type=="primFontSz" && r.floorVal!=null) {
-            if(r.forName.isNotEmpty()) minFonts[r.forName]=r.floorVal else selfMinFont=r.floorVal
+            if(r.scope=="self" && matchesRulePoint(r.ptType,contextRole)) selfMinFont=r.floorVal
+            else if(r.scope in setOf("ch","des")) for(nm in names) {
+                if((r.forName.isEmpty() || r.forName==nm) && matchesRulePoint(r.ptType,roles[nm]))
+                    minFonts[nm]=r.floorVal
+            }
         }
-        val positions=PptxSmartArtConstraints.solveAdaptive(box.w,box.h,names,equations,spatialRules)
+        val positions=PptxSmartArtConstraints.solveAdaptive(box.w,box.h,names,equations,spatialRules,roles)
         val baseFont=inheritedFont.mergeChild(FontSpec(selfNominalFont,selfMinFont))
         return nodes.mapIndexed { i,child ->
             val nm=names[i]
@@ -461,7 +478,7 @@ internal object PptxSmartArtLayout {
     private fun expandComposite(node: Element,point: Element,box: Box,index: Int,depth: Int,
         output: MutableList<Item>,inheritedFont: FontSpec=FontSpec()) {
         require(depth in 1..8 && output.size<1024) { "SmartArt composite expansion budget exceeded" }
-        for((child,placed,slotFont) in compositeSlots(node,box,inheritedFont)) {
+        for((child,placed,slotFont) in compositeSlots(node,box,inheritedFont,attr(point,"type") ?: "node")) {
             if(attr(one(child,"alg"),"type")=="composite")
                 expandComposite(child,point,placed,index,depth+1,output,slotFont)
             else {
