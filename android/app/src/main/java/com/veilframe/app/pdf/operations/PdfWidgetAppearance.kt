@@ -375,8 +375,9 @@ internal object PdfWidgetAppearance {
                         cs.moveTo(x, bw); cs.lineTo(x, chrome.boxH - bw); cs.stroke()
                     }
                 }
+                val firstCell = PdfWidgetSelection.combStart(maxLen, cellPlans.size, align)
                 for ((i, plan) in cellPlans.withIndex()) {
-                    val cellX = bw + i * cellW
+                    val cellX = bw + (firstCell + i) * cellW
                     val cellPad = minOf(1f, (cellW - 2f).coerceAtLeast(0.25f) / 2f)
                     val spareH = (innerH - 2f * cellPad - plan.totalHeight).coerceAtLeast(0f)
                     PdfPlainFreeTextAppearance.paintTextLayout(
@@ -439,16 +440,15 @@ internal object PdfWidgetAppearance {
         val da = resolveDa(document, field, widget, chrome.boxH, padding, isMultiline = false)
         val align = field.q.also { if (it !in 0..2) fail(field, "unsupported combo alignment") }
         val style = PdfRichFreeText.Style(da.font, da.size, da.color, align)
-        val selectedExport = field.value.firstOrNull().orEmpty()
-        val exports = field.optionsExportValues
+        val values = field.value.orEmpty()
+        if (values.size > 1) fail(field, "multiple combo values")
         val displays = field.optionsDisplayValues
-        val display = if (selectedExport.isEmpty()) "" else {
-            val idx = exports.indexOf(selectedExport).takeIf { it >= 0 } ?: displays.indexOf(selectedExport)
-            when {
-                idx >= 0 && idx < displays.size -> displays[idx]
-                field.isEdit -> selectedExport
-                else -> fail(field, "combo value not in declared options")
-            }
+        val exports = field.optionsExportValues.ifEmpty { displays }
+        val display = try {
+            PdfWidgetSelection.comboDisplay(exports, displays, values.firstOrNull(),
+                field.selectedOptionsIndex.orEmpty(), field.isEdit)
+        } catch (e: IllegalArgumentException) {
+            fail(field, e.message ?: "invalid combo selection")
         }
         val stream = newStream(document, widget)
         val plan = if (display.isNotBlank()) {
@@ -487,16 +487,13 @@ internal object PdfWidgetAppearance {
         val exports = field.optionsExportValues.ifEmpty { displays }
         if (displays.size > 512 || displays.size != exports.size) fail(field, "invalid listbox options")
 
-        val selectedIndices = mutableSetOf<Int>()
-        for (i in field.selectedOptionsIndex.orEmpty()) {
-            if (i !in displays.indices) fail(field, "listbox selected index out of range")
-            selectedIndices.add(i)
+        val selectedIndices = try {
+            PdfWidgetSelection.selectedIndices(exports, displays, field.value.orEmpty(),
+                field.selectedOptionsIndex.orEmpty())
+        } catch (e: IllegalArgumentException) {
+            fail(field, e.message ?: "invalid listbox selection")
         }
-        for (v in field.value.orEmpty()) {
-            val idx = exports.indexOf(v).takeIf { it >= 0 } ?: displays.indexOf(v)
-            if (idx >= 0) selectedIndices.add(idx)
-            else if (displays.isNotEmpty()) fail(field, "listbox selected value missing from options")
-        }
+        if (!field.isMultiSelect && selectedIndices.size > 1) fail(field, "multiple selections on single-select listbox")
 
         val innerW = chrome.boxW - 2f * padding
         val innerH = chrome.boxH - 2f * padding
