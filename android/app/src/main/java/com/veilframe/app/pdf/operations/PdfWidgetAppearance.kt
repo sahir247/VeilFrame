@@ -288,8 +288,12 @@ internal object PdfWidgetAppearance {
 
     private fun textPadding(chrome: WidgetChrome): Float {
         val factor = if (chrome.border.style in setOf("B", "I")) 2.5f else 1.5f
-        return maxOf(2f, chrome.border.width * factor)
+        return maxOf(2f, chrome.border.width * factor, contentInset(chrome))
     }
+
+    private fun contentInset(chrome: WidgetChrome): Float =
+        PdfWidgetBorderGeometry.contentInset(chrome.boxW, chrome.boxH,
+            chrome.border.radiusX, chrome.border.radiusY, chrome.border.width)
 
     internal fun hasShapedAnnotationImage(stream: PDFormXObject, depth: Int = 0): Boolean {
         if (depth > 8) return false
@@ -376,8 +380,9 @@ internal object PdfWidgetAppearance {
             }
             if (raw.any { it.isISOControl() }) fail(field, "control char in comb field")
             val bw = chrome.border.width
-            val innerW = chrome.boxW - 2f * bw
-            val innerH = chrome.boxH - 2f * bw
+            val inset = contentInset(chrome)
+            val innerW = chrome.boxW - 2f * inset
+            val innerH = chrome.boxH - 2f * inset
             if (innerW <= 0f || innerH <= 4f) fail(field, "comb widget box too small")
             val cellW = innerW / maxLen
             if (cellW < 3f) fail(field, "comb cell width too narrow")
@@ -406,17 +411,17 @@ internal object PdfWidgetAppearance {
                     PdfPlainFreeTextAppearance.paintInk(cs, chrome.bc, stroke = true)
                     cs.setLineWidth(minOf(bw, 1f))
                     for (k in 1 until maxLen) {
-                        val x = bw + k * cellW
-                        cs.moveTo(x, bw); cs.lineTo(x, chrome.boxH - bw); cs.stroke()
+                        val x = inset + k * cellW
+                        cs.moveTo(x, inset); cs.lineTo(x, chrome.boxH - inset); cs.stroke()
                     }
                 }
                 val firstCell = PdfWidgetSelection.combStart(maxLen, cellPlans.size, align)
                 for ((i, plan) in cellPlans.withIndex()) {
-                    val cellX = bw + (firstCell + i) * cellW
+                    val cellX = inset + (firstCell + i) * cellW
                     val cellPad = minOf(1f, (cellW - 2f).coerceAtLeast(0.25f) / 2f)
                     val spareH = (innerH - 2f * cellPad - plan.totalHeight).coerceAtLeast(0f)
                     PdfPlainFreeTextAppearance.paintTextLayout(
-                        document, cs, plan, cellX, cellW, cellPad, chrome.boxH - bw - cellPad - spareH / 2f
+                        document, cs, plan, cellX, cellW, cellPad, chrome.boxH - inset - cellPad - spareH / 2f
                     )
                 }
             }
@@ -556,11 +561,11 @@ internal object PdfWidgetAppearance {
         PDAppearanceContentStream(stream, true).use { cs ->
             applyRotation(cs, widget.rectangle, chrome.rotation)
             paintChromeBox(cs, chrome)
-            val bw = chrome.border.width
+            val inset = contentInset(chrome)
             for ((idx, rowTop, plan) in visiblePlans) {
                 if (idx in selectedIndices) {
                     cs.setNonStrokingColor(0.60f, 0.76f, 0.86f)
-                    cs.addRect(bw, rowTop - rowHeight, chrome.boxW - 2f * bw, rowHeight)
+                    cs.addRect(inset, rowTop - rowHeight, chrome.boxW - 2f * inset, rowHeight)
                     cs.fill()
                 }
                 if (plan != null) {
