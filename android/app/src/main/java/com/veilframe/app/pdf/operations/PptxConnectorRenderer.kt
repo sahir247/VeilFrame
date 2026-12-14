@@ -131,6 +131,31 @@ internal object PptxConnectorRenderer {
         else -> throw IOException("Unknown connector endpoint")
     }
 
+    /** Office gradient bounds include the endpoint-specific circle, even
+     * where the painted decoration is much smaller than that circle. */
+    internal fun gradientEndpointRadius(width: Float,end: PptxStrokeStyle.End): Float {
+        require(width.isFinite() && width>=0f)
+        fun index(size: String)=when(size) { "sm" -> 0; "med" -> 1; "lg" -> 2; else -> throw IOException("Invalid endpoint size") }
+        val wi=index(end.width);val li=index(end.length)
+        val w=doubleArrayOf(2.0,3.0,5.0)[wi];val l=doubleArrayOf(2.0,3.0,5.0)[li]
+        val scale=when(end.type) {
+            "none" -> 1.0
+            "triangle" -> hypot(w/2,l)*1.8
+            "stealth" -> hypot(w/2,l)*1.8
+            "diamond" -> maxOf(w,l)
+            "oval" -> maxOf(w,l)
+            "arrow" -> {
+                val aw=doubleArrayOf(2.5,3.5,5.0)[wi]
+                val al=doubleArrayOf(2.0,3.0,4.5)[li]
+                val inset=arrayOf(doubleArrayOf(.94,1.30,1.87),doubleArrayOf(.76,.99,1.38),
+                    doubleArrayOf(.64,.78,1.03))[li][wi]
+                hypot(aw/2,al+inset)+4.6*inset
+            }
+            else -> throw IOException("Unknown connector endpoint")
+        }
+        return (width*scale/2).toFloat()
+    }
+
     fun draw(canvas: Canvas,x1: Float,y1: Float,x2: Float,y2: Float,
         spec: PptxStrokeStyle.Spec,color: Int,gradient: PptxTablePaint.Fill?=null) {
         if(spec.width<=0f) return
@@ -174,6 +199,12 @@ internal object PptxConnectorRenderer {
             postTranslate(x1,y1)
         })
         val bounds=android.graphics.RectF(minOf(x1,x2),minOf(y1,y2),maxOf(x1,x2),maxOf(y1,y2))
+        if(gradient!=null && (spec.head.type!="none" || spec.tail.type!="none")) {
+            val hr=gradientEndpointRadius(spec.width,spec.head)
+            val tr=gradientEndpointRadius(spec.width,spec.tail)
+            bounds.set(minOf(bounds.left,x1-hr,x2-tr),minOf(bounds.top,y1-hr,y2-tr),
+                maxOf(bounds.right,x1+hr,x2+tr),maxOf(bounds.bottom,y1+hr,y2+tr))
+        }
         if(bounds.width()==0f) bounds.inset(-spec.width/2,0f)
         if(bounds.height()==0f) bounds.inset(0f,-spec.width/2)
         PptxTablePaint.withShader(bounds,gradient,contour=ink) { shader ->
