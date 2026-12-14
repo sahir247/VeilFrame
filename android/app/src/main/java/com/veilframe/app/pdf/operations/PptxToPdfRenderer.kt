@@ -374,7 +374,9 @@ internal object PptxToPdfRenderer {
                         val gradientFill=inheritedAppearance?.gradientFill
                         val fillColor = diagramStyle?.fill ?: inheritedAppearance?.fillColor
                         if (fillColor != null || gradientFill!=null) {
-                            inheritedAppearance?.shadows?.takeIf { it.isNotEmpty() }?.let { effects ->
+                            val effects=inheritedAppearance?.shadows.orEmpty()
+                            val extrusion=inheritedAppearance?.extrusion
+                            if(effects.isNotEmpty() || extrusion!=null) {
                                 val silhouette=if(custom!=null) android.graphics.Path().apply {
                                     for(part in custom.filter { it.fill }) {
                                         val p=PptxCustomGeometry.materialize(part,bounds)
@@ -385,6 +387,7 @@ internal object PptxToPdfRenderer {
                                 } else PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
                                 val sourceFill=gradientFill ?: PptxTablePaint.Fill.Solid(requireNotNull(fillColor))
                                 for(sh in effects) PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds)
+                                if(extrusion!=null) PptxObliqueExtrusion.draw(canvas,silhouette,extrusion)
                             }
                             val fillPaint = Paint().apply {
                                 color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
