@@ -241,4 +241,44 @@ class PptxTableStyleTest {
         assertNull(PptxTablePaint.Fill.Linear(varying,0,true).uniformAlpha)
         assertNull(PptxTablePaint.Fill.Pattern("pct50",0x80123456.toInt(),0xff654321.toInt(),1f).uniformAlpha)
     }
+    @Test fun referenceHatchCoveragePreservesAntialiasedSamplesAndAlpha() {
+        assertEquals(54,DrawingMlHatchSamples.names.size)
+        assertEquals(setOf(0,64,234),DrawingMlHatchSamples.coverage("dnDiag").toSet())
+        assertArrayEquals(DrawingMlHatchSamples.coverage("cross"),DrawingMlHatchSamples.coverage("lgGrid"))
+        assertEquals(listOf(2,4,8,16,24,30,32,40,48,56,60,62),
+            listOf(5,10,20,25,30,40,50,60,70,75,80,90).map { n ->
+                DrawingMlHatchSamples.coverage("pct"+n).count { it==255 }
+            })
+        assertEquals(0xffbfbfbf.toInt(),PptxTablePaint.patternPixel(0xff000000.toInt(),-1,64))
+        assertEquals(0xff151515.toInt(),PptxTablePaint.patternPixel(0xff000000.toInt(),-1,234))
+        assertEquals(0x40ff0000,PptxTablePaint.patternPixel(0xffff0000.toInt(),0,64))
+    }
+
+    @Test fun siblingEffectGraphPreservesOrderAndRejectsDependentChains() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="sib">
+            <a:cont type="sib"><a:outerShdw sx="-50000" sy="150000" kx="600000" algn="tr" rotWithShape="0">
+            <a:srgbClr val="000000"/></a:outerShdw></a:cont>
+            <a:glow rad="25400"><a:srgbClr val="112233"/></a:glow>
+            </a:effectDag></a:spPr>""")
+        val effects=PptxTablePaint.shadows(root,{null},{null},2f)
+        assertEquals(2,effects.size)
+        assertEquals(-.5f,effects[0].sx,0f)
+        assertEquals(1.5f,effects[0].sy,0f)
+        assertEquals(kotlin.math.tan(Math.PI/18).toFloat(),effects[0].kx,0.0001f)
+        assertEquals("tr",effects[0].alignment)
+        assertFalse(effects[0].rotates)
+        assertEquals(4f,effects[1].radius,0f)
+        val tree=xml("""<a:effectDag xmlns:a="$a" type="tree"><a:outerShdw/><a:glow/></a:effectDag>""")
+        assertThrows(IOException::class.java) { PptxTablePaint.independentEffects(tree) }
+    }
+
+    @Test fun obliqueExtrusionParsesSavedDepthAndColor() {
+        val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"/></a:scene3d>""")
+        val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000"><a:extrusionClr>
+            <a:srgbClr val="123456"/></a:extrusionClr></a:sp3d>""")
+        val spec=PptxObliqueExtrusion.parse(scene,shape,{null},2f,null)!!
+        assertEquals(20f,spec.dx,0f)
+        assertEquals(0f,spec.dy,0f)
+        assertEquals(0xff123456.toInt(),spec.color)
+    }
 }
