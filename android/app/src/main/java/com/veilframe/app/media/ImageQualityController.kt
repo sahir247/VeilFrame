@@ -16,6 +16,7 @@ import com.veilframe.app.databinding.LayoutImageQualityBinding
 import com.veilframe.app.ui.motion.VeilFrameInteraction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -41,6 +42,7 @@ class ImageQualityController(
 ) : ToolWorkStateContract {
     private val requests = ImageQualityRequestGate()
     private var loading = false
+    private var decodeJob: Job? = null
     private var analyzing = false
     private var activeAnalysis: CvJob<*>? = null
     private var selectedBitmap: Bitmap? = null
@@ -54,6 +56,8 @@ class ImageQualityController(
 
     override fun discardAndReleaseAllResources() {
         requests.advance()
+        decodeJob?.cancel()
+        decodeJob = null
         activeAnalysis?.cancel("image quality source retired")
         activeAnalysis = null
         loading = false
@@ -113,7 +117,7 @@ class ImageQualityController(
         currentSourceUri = uri
         loading = true
         updateUi()
-        scope.launch(Dispatchers.IO) {
+        decodeJob = scope.launch(Dispatchers.IO) {
             // B5: shared sampled-decode policy (MediaDecoder) — the ONE place
             // working-resolution decisions are made. Downsampled metrics are
             // DISCLOSED in the report, never presented as full-res forensics.
@@ -134,6 +138,7 @@ class ImageQualityController(
             try {
                 withContext(Dispatchers.Main) {
                     if (!requests.isCurrent(request)) return@withContext
+                    decodeJob = null
                     loading = false
                     if (sampled != null) {
                         selectedBitmap = sampled

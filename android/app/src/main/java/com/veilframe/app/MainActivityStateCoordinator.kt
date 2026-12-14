@@ -154,7 +154,11 @@ object MainActivityStateCoordinator {
             if (pendingSeamlessSettingsRestore) pendingSeamlessSettingsScrollY
             else binding.layoutSettingsPanel.scrollSettings.scrollY
         )
-        outState.putString(KEY_SCREEN_STATE, activity.navigationController.currentScreen.name)
+        val activeScreen = activity.navigationController.currentScreen
+        androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java]
+            .replace(if (activeScreen == ScreenState.MARKDOWN_VIEWER && registry.isMarkdownViewerControllerInitialized)
+                registry.markdownViewerController.snapshotDraft() else null)
+        outState.putString(KEY_SCREEN_STATE, activeScreen.name)
         outState.putStringArrayList(KEY_NAVIGATION_HISTORY, activity.navigationController.saveHistory().encode())
         outState.putString(KEY_TOOL_MODE, activity.toolSessionManager.currentToolMode.name)
 
@@ -387,9 +391,14 @@ object MainActivityStateCoordinator {
             ScreenState.MARKDOWN_VIEWER -> {
                 val mdUriStr = savedInstanceState.getString(KEY_MARKDOWN_URI)
                 val mdFilePath = savedInstanceState.getString(KEY_MARKDOWN_FILE_PATH)
+                val draft = androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java].consume()
                 when {
-                    mdUriStr != null -> registry.openMarkdownViewer(mdUriStr.toUri())
+                    draft != null && registry.isMarkdownViewerControllerInitialized -> {
+                        nav.showMarkdownViewerScreen()
+                        registry.markdownViewerController.restoreDraft(draft)
+                    }
                     mdFilePath != null -> registry.openMarkdownViewer(File(mdFilePath))
+                    mdUriStr != null -> registry.openMarkdownViewer(mdUriStr.toUri())
                     else -> nav.showMarkdownViewerScreen()
                 }
             }

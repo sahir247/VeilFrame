@@ -340,17 +340,15 @@ class MainWorkspaceRegistry(
         if (discardPdfInactive && ::pdfSuiteCoordinator.isInitialized) {
             pdfSuiteCoordinator.discardInactiveResources()
         }
-        if (navigationController.currentScreen == ScreenState.TOOL) {
-            toolSessionManager.saveCurrentToolState()
-        }
-        toolModeOverride?.let { toolSessionManager.currentToolMode = it }
         block()
+        toolModeOverride?.let { toolSessionManager.currentToolMode = it }
     }
 
     fun openTool(toolMode: ToolMode) = prepareWorkspaceNavigation {
-        toolSessionManager.configureToolUI(toolMode)
-        toolSessionManager.restoreToolState(toolSessionManager.currentState)
-        navigationController.showToolScreen()
+        navigationController.showToolScreen {
+            toolSessionManager.configureToolUI(toolMode)
+            toolSessionManager.restoreToolState(toolSessionManager.currentState)
+        }
         consoleLogController.log("[UI] Opened ${toolSessionManager.getToolTitle(toolMode)} workspace.")
     }
 
@@ -532,7 +530,13 @@ class MainWorkspaceRegistry(
         if (isVideoStudioControllerInitialized) videoStudioController.release()
         if (::videoPlayerController.isInitialized) videoPlayerController.release()
         if (isImageUpscalerControllerInitialized) imageUpscalerController.release()
-        if (isMarkdownViewerControllerInitialized) markdownViewerController.clear()
+        if (isMarkdownViewerControllerInitialized) {
+            if (activity.isChangingConfigurations && currentScreenOrNull() == ScreenState.MARKDOWN_VIEWER) {
+                androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java]
+                    .replace(markdownViewerController.snapshotDraft())
+            }
+            markdownViewerController.clear()
+        }
         if (isBackgroundRemoverControllerInitialized) backgroundRemoverController.cleanup()
         if (isPdfSignatureControllerInitialized) pdfSignatureController.discardAndReleaseAllResources()
         if (isPdfUnlockControllerInitialized) pdfUnlockController.discardAndReleaseAllResources()

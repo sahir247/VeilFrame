@@ -911,14 +911,13 @@ class MainNavigationController(
         beforeTransition = beforeTransition
     )
 
-    fun showToolScreen() {
+    fun showToolScreen(prepareMode: () -> Unit = {}) {
         if (!suppressNextTransitionAnimation && !isRestoringState) {
             predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
         }
         onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
+        if (currentScreen == ScreenState.TOOL && !isNavigatingBack) onSaveActiveToolState()
+        prepareMode()
         recordNavigationTo(ScreenState.TOOL)
 
         binding.toolbarHome.visibility = View.GONE

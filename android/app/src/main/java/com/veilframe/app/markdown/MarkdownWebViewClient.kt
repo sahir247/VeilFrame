@@ -37,13 +37,14 @@ class MarkdownWebViewClient(
         val uri = request.url
 
         // 1. Intercept relative Markdown document resources (e.g. images)
-        if (uri.path == "/__vf_resource__") {
+        if (uri.path == "/__vf_resource__" && MarkdownResourceAdmission.isLocalOrigin(uri.scheme, uri.host, uri.port)) {
             val relativePath = uri.getQueryParameter("path")
             val baseUri = uri.getQueryParameter("base")
             if (!relativePath.isNullOrBlank()) {
                 val response = resourceResolver.resolveResource(relativePath, baseUri)
                 if (response != null) return response
             }
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
         }
 
         // 2. Intercept bundled assets (CSS, JS, Fonts)
@@ -53,13 +54,14 @@ class MarkdownWebViewClient(
     @Deprecated("Deprecated in Java")
     override fun shouldInterceptRequest(view: WebView, url: String): WebResourceResponse? {
         val uri = url.toUri()
-        if (uri.path == "/__vf_resource__") {
+        if (uri.path == "/__vf_resource__" && MarkdownResourceAdmission.isLocalOrigin(uri.scheme, uri.host, uri.port)) {
             val relativePath = uri.getQueryParameter("path")
             val baseUri = uri.getQueryParameter("base")
             if (!relativePath.isNullOrBlank()) {
                 val response = resourceResolver.resolveResource(relativePath, baseUri)
                 if (response != null) return response
             }
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), java.io.ByteArrayInputStream(byteArrayOf()))
         }
         return assetLoader.shouldInterceptRequest(uri)
     }
@@ -73,7 +75,8 @@ class MarkdownWebViewClient(
             return true // Block top-frame navigation into virtual resource endpoints (e.g. local SVGs)
         }
         // Route external links to device browser
-        return MarkdownSecurityPolicy.handleExternalLink(context, url)
+        MarkdownSecurityPolicy.handleExternalLink(context, url)
+        return true
     }
 
     @Deprecated("Deprecated in Java")
@@ -84,7 +87,8 @@ class MarkdownWebViewClient(
         if (url.startsWith("https://appassets.androidplatform.net/")) {
             return true
         }
-        return MarkdownSecurityPolicy.handleExternalLink(context, url)
+        MarkdownSecurityPolicy.handleExternalLink(context, url)
+        return true
     }
 
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {

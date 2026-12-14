@@ -84,6 +84,11 @@ class MarkdownViewerController(
     }
 
     private fun beginDocument(ready: Boolean): Long {
+        pendingRenderTask = null
+        resourceResolver.setDocumentBase(null)
+        hasPromptedNetworkAccess = false
+        networkAccessConsent = false
+        MarkdownSecurityPolicy.setNetworkAccessEnabled(binding.wvMarkdown.settings, false)
         documentReady=ready
         // Programmatic editor updates cannot dirty the new document.
         state.isEditMode=false
@@ -120,6 +125,7 @@ class MarkdownViewerController(
         setupToolbar()
         setupModeSwitcher()
         setupEditor()
+        binding.etMarkdownSource.isSaveEnabled = false
         setupSearch()
         setupErrorView()
     }
@@ -365,19 +371,49 @@ class MarkdownViewerController(
     }
 
     fun switchToWriteMode() {
+        if (state.isEditMode) return
         if(!documentReady) {
             Toast.makeText(activity,"Open a readable document first",Toast.LENGTH_SHORT).show()
             return
         }
-        state.isEditMode = true
         binding.wvMarkdown.visibility = View.GONE
         binding.layoutMarkdownEditor.visibility = View.VISIBLE
         binding.layoutMarkdownError.visibility = View.GONE
 
         binding.etMarkdownSource.setText(state.rawMarkdown)
         binding.etMarkdownSource.setSelection(binding.etMarkdownSource.text.length)
+        state.isEditMode = true
 
         binding.btnMarkdownSaveAs.visibility = View.VISIBLE
+    }
+
+    internal fun snapshotDraft(): MarkdownDraft? = if (!documentReady) null else MarkdownDraft(
+        state.documentUri, state.documentFile, state.documentTitle, visibleContent(), state.isEditMode,
+        state.isModified, binding.etMarkdownSource.selectionStart, binding.etMarkdownSource.selectionEnd
+    )
+
+    internal fun restoreDraft(draft: MarkdownDraft) {
+        beginDocument(true)
+        state.documentUri = draft.uri
+        state.documentFile = draft.file
+        state.documentTitle = draft.title
+        state.rawMarkdown = draft.content
+        state.isModified = draft.modified
+        binding.tvMarkdownTitle.text = draft.title
+        binding.etMarkdownSource.setText(draft.content)
+        if (draft.editing) {
+            binding.toggleMarkdownMode.check(R.id.btnMarkdownTabWrite)
+            switchToWriteMode()
+            val start = draft.selectionStart.coerceIn(0, draft.content.length)
+            val end = draft.selectionEnd.coerceIn(0, draft.content.length)
+            binding.etMarkdownSource.setSelection(minOf(start, end), maxOf(start, end))
+        } else {
+            binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
+            switchToPreviewMode()
+            loadMarkdown(draft.content, draft.uri, getDocumentKey())
+        }
+        state.isModified = draft.modified
+        binding.progressMarkdownLoading.visibility = View.GONE
     }
 
     fun createNewDocument() {
@@ -468,6 +504,7 @@ class MarkdownViewerController(
         documentEpoch.advance()
         state.rawMarkdown=content
         state.documentUri = newUri
+        resourceResolver.setDocumentBase(newUri.toString())
         state.documentFile = null
         state.documentTitle = newName
         state.isModified = false
@@ -625,11 +662,14 @@ class MarkdownViewerController(
 
     override fun loadMarkdown(content: String, baseUri: Uri?, documentId: String?) {
         state.rawMarkdown = content
+        resourceResolver.setDocumentBase(baseUri?.toString())
         checkAndPromptRemoteContent(content)
         val sanitized = MarkdownSecurityPolicy.sanitizeMarkdown(content)
         val safeBaseUri = baseUri?.toString() ?: ""
 
-        val execute = {
+        val generation = documentEpoch.current
+        val execute: () -> Unit = execute@{
+            if (!documentEpoch.matches(generation)) return@execute
             state.lifecycleState = ViewerLifecycleState.RENDERING
             Log.d(TAG, "[MARKDOWN] Render started")
             binding.progressMarkdownLoading.visibility = View.VISIBLE
@@ -839,7 +879,7 @@ class MarkdownViewerController(
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 20 -> {
-                    createNewDocument()
+                    confirmDocumentReplacement { createNewDocument() }
                     true
                 }
                 10 -> {
@@ -851,7 +891,7 @@ class MarkdownViewerController(
                     true
                 }
                 12 -> {
-                    onOpenMarkdownFileRequest()
+                    confirmDocumentReplacement(onOpenMarkdownFileRequest)
                     true
                 }
                 21 -> {
@@ -908,14 +948,29 @@ class MarkdownViewerController(
         popup.show()
     }
 
+    private fun confirmDocumentReplacement(action: () -> Unit) {
+        if (saving()) {
+            Toast.makeText(activity, "Save in progress", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!state.isModified) { action(); return }
+        AlertDialog.Builder(activity)
+            .setTitle("Unsaved changes")
+            .setMessage("Discard current edits before opening another document?")
+            .setPositiveButton("Discard") { _, _ -> action() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun checkAndPromptRemoteContent(content: String) {
         if (!hasPromptedNetworkAccess && !networkAccessConsent && MarkdownSecurityPolicy.hasRemoteImageResources(content)) {
             hasPromptedNetworkAccess = true
+            val generation = documentEpoch.current
             AlertDialog.Builder(activity)
                 .setTitle("Load Remote Images & Badges?")
                 .setMessage("This Markdown document contains external web images or badges (such as shields.io badges). VeilFrame keeps documents offline by default to protect your privacy. Would you like to enable internet access to load these external images?")
                 .setPositiveButton("Allow") { _, _ ->
-                    enableInternetAccess()
+                    if (documentEpoch.matches(generation) && documentReady) enableInternetAccess()
                 }
                 .setNegativeButton("Keep Offline", null)
                 .show()
