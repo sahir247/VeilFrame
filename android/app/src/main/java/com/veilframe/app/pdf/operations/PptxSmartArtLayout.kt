@@ -653,7 +653,9 @@ internal object PptxSmartArtLayout {
         val hierRules=parseRules(one(root,"ruleLst"),
             setOf("w","h","sibSp","sp","primFontSz","secFontSz"),setOf(identity(top,"name")),allowSelf=true)
         val hierSpatialRules=hierRules.filter { it.type in setOf("w","h","sibSp","sp") }.mapIndexed { idx,r -> idx to r }
-        val hierFont=FontSpec(hierNominalFontPt,hierRules.lastOrNull { it.type=="primFontSz" }?.floorVal)
+        val hierFont=FontSpec(hierNominalFontPt,hierRules.lastOrNull {
+            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,"doc")
+        }?.floorVal)
         fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
             val childIds=childrenOf(id)
@@ -697,36 +699,54 @@ internal object PptxSmartArtLayout {
         val defaultGap=minOf(dw,dh)*.1
         val baseSib=siblingGap ?: defaultGap
         val baseLvl=levelGap ?: defaultGap
-        fun hierParams(alphas: DoubleArray): DoubleArray {
-            val rulesByIdx=hierSpatialRules.mapIndexed { idx,pair -> idx to pair.second }
-            return doubleArrayOf(
-                relaxScalar(dw,rulesByIdx.filter { it.second.type=="w" },alphas,1.0),
-                relaxScalar(dh,rulesByIdx.filter { it.second.type=="h" },alphas,1.0),
-                relaxScalar(baseSib,rulesByIdx.filter { it.second.type=="sibSp" },alphas,0.0),
-                relaxScalar(baseLvl,rulesByIdx.filter { it.second.type=="sp" },alphas,0.0)
-            )
+        val ruleTargetName=identity(top,"name")
+        val depths=java.util.IdentityHashMap<Element,Int>()
+        fun recordDepth(n: PptxSmartArtHierarchy.Node<HierarchyPoint>,depth: Int) {
+            depths[n.value.data]=depth
+            (n.children+n.assistants).forEach { recordDepth(it,depth+1) }
+        }
+        forest.forEach { recordDepth(it,1) }
+        fun matchesHierarchy(r: RuleSpec,p: HierarchyPoint): Boolean {
+            val role=attr(p.data,"type") ?: "node"
+            val depth=depths[p.data] ?: fail("Unknown hierarchy point depth")
+            return matchesRulePoint(r.ptType,role) &&
+                (r.forName.isEmpty() || r.forName==ruleTargetName || r.forName==attr(p.leaf,"name")) &&
+                (r.scope=="des" || r.scope=="ch" && (r.forName==ruleTargetName || depth==1))
+        }
+        fun dimensions(p: HierarchyPoint,alphas: DoubleArray): Pair<Double,Double> {
+            val applicable=hierSpatialRules.filter { matchesHierarchy(it.second,p) }
+            return relaxScalar(dw,applicable.filter { it.second.type=="w" },alphas,1.0) to
+                relaxScalar(dh,applicable.filter { it.second.type=="h" },alphas,1.0)
+        }
+        fun placeHierarchy(alphas: DoubleArray): List<PptxSmartArtHierarchy.Placement<HierarchyPoint>> {
+            val spacing=hierSpatialRules.filter { it.second.scope=="self" && matchesRulePoint(it.second.ptType,"doc") }
+            val sib=relaxScalar(baseSib,spacing.filter { it.second.type=="sibSp" },alphas,0.0)
+            val lvl=relaxScalar(baseLvl,spacing.filter { it.second.type=="sp" },alphas,0.0)
+            return PptxSmartArtHierarchy.place(forest,frame.width,frame.height,dw,dh,sib,lvl,a) { p ->
+                dimensions(p,alphas)
+            }
         }
         val placed=if(hierSpatialRules.isEmpty()) {
             PptxSmartArtHierarchy.place(forest,frame.width,frame.height,dw,dh,baseSib,baseLvl,a)
         } else {
             PptxSmartArtConstraints.solveWithRules(hierSpatialRules.size) { alphas ->
-                val p=hierParams(alphas)
                 runCatching {
-                    val boxes=PptxSmartArtHierarchy.place(forest,frame.width,frame.height,p[0],p[1],p[2],p[3],a)
-                    val firstBox=boxes.first().box
-                    if(firstBox.w>=p[0]*(1.0-1e-6) && firstBox.h>=p[1]*(1.0-1e-6)) boxes else null
+                    val boxes=placeHierarchy(alphas)
+                    if(boxes.all { p ->
+                        val (w,h)=dimensions(p.value,alphas)
+                        p.box.w>=w*(1.0-1e-6) && p.box.h>=h*(1.0-1e-6)
+                    }) boxes else null
                 }.getOrNull()
-            } ?: run {
-                val p=hierParams(DoubleArray(hierSpatialRules.size))
-                PptxSmartArtHierarchy.place(forest,frame.width,frame.height,p[0],p[1],p[2],p[3],a)
-            }
+            } ?: placeHierarchy(DoubleArray(hierSpatialRules.size))
         }
         val result=mutableListOf<Item>()
         for((index,p) in placed.withIndex()) {
             val value=p.value
+            val pointFloor=hierRules.lastOrNull { it.type=="primFontSz" && matchesHierarchy(it,value) }?.floorVal
+            val pointFont=hierFont.mergeChild(FontSpec(minPt=pointFloor))
             if(attr(one(value.leaf,"alg"),"type")=="composite")
-                expandComposite(value.leaf,value.data,p.box,index,1,result,hierFont)
-            else result.add(leafItem(value.leaf,value.data,p.box,index,false,inheritedFont=hierFont))
+                expandComposite(value.leaf,value.data,p.box,index,1,result,pointFont)
+            else result.add(leafItem(value.leaf,value.data,p.box,index,false,inheritedFont=pointFont))
         }
         for(point in content) if(one(point,"t")!=null &&
             result.count { it.point===point && it.paintText }!=1) fail("hierarchy text mapping is missing or ambiguous")
