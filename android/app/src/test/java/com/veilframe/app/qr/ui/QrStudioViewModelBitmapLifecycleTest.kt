@@ -53,6 +53,28 @@ class QrStudioViewModelBitmapLifecycleTest {
     }
 
     @Test
+    fun replacedAnimatedLogoAndBackdropAreRetiredWhileExportOwnsThem() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        val first = createTestBitmap()
+        val second = createTestBitmap()
+        val replacement = createTestBitmap()
+        val backdrop = createTestBitmap()
+        vm.updateLogoAnimatedFrames(listOf(first, second))
+        vm.updateBackdropImage(backdrop)
+        vm.incrementActiveExportCount()
+        try {
+            vm.updateLogoAnimatedFrames(listOf(replacement))
+            vm.updateBackdropImage(null)
+            assertTrue(vm.isBitmapQueuedForRetirement(first))
+            assertTrue(vm.isBitmapQueuedForRetirement(second))
+            assertTrue(vm.isBitmapQueuedForRetirement(backdrop))
+        } finally {
+            vm.decrementActiveExportCount()
+            vm.terminateSession()
+        }
+    }
+
+    @Test
     fun testReplacingSourceImageDuringActiveRenderDefersRecycling() {
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)

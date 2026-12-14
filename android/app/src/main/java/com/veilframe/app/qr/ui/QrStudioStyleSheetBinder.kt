@@ -570,7 +570,7 @@ internal fun QrStudioController.bindGenerateStyleControls(view: View) {
         override fun onNothingSelected(p: AdapterView<*>?) {}
     }
 
-    removeBgBtn.setOnClickListener { vm.removeBackgroundImage() }
+    removeBgBtn.setOnClickListener { retireMediaImport(QrMediaSlot.BACKGROUND); vm.removeBackgroundImage() }
     bgOpacitySlider.addOnChangeListener { _, value, fromUser ->
         if (fromUser) {
             vm.updateBackgroundImageAlpha(value / 100f)
@@ -578,7 +578,7 @@ internal fun QrStudioController.bindGenerateStyleControls(view: View) {
         }
     }
 
-    removeLogoBtn.setOnClickListener { vm.removeLogo() }
+    removeLogoBtn.setOnClickListener { retireMediaImport(QrMediaSlot.LOGO); vm.removeLogo() }
     logoSizeSlider.addOnChangeListener { _, value, fromUser ->
         if (fromUser) {
             vm.updateLogoFraction(value / 100f)
@@ -586,7 +586,7 @@ internal fun QrStudioController.bindGenerateStyleControls(view: View) {
         }
     }
 
-    removeSourceBtn.setOnClickListener { vm.removeSourceImage() }
+    removeSourceBtn.setOnClickListener { retireMediaImport(QrMediaSlot.SOURCE); vm.removeSourceImage() }
     sourceContrastSlider.addOnChangeListener { _, value, fromUser ->
         if (fromUser) {
             vm.updateSourceImageContrast(value)

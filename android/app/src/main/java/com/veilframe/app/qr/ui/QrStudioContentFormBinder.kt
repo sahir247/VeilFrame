@@ -143,8 +143,8 @@ internal fun QrStudioController.bindGenerateContentAndExport(view: View = bindin
         (activity as? MainActivity)?.launchers?.launchQrLogoPicker()
     }
     clearAnimBtn?.setOnClickListener {
-        lastAnimatedSourceUri = null
-        lastAnimatedLogoUri = null
+        retireMediaImport(QrMediaSlot.SOURCE)
+        retireMediaImport(QrMediaSlot.LOGO)
         vm.clearAnimation()
         Toast.makeText(activity, "Animation cleared", Toast.LENGTH_SHORT).show()
     }

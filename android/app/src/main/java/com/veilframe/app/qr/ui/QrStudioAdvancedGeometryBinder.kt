@@ -221,7 +221,7 @@ internal fun QrStudioController.bindGenerateAdvancedControls(view: View) {
     resampleBackdropImgBtn?.setOnClickListener {
         (activity as? MainActivity)?.launchers?.launchQrResampleBackdropPicker()
     }
-    resampleBackdropImgRemoveBtn?.setOnClickListener { vm.removeResampleBackdropImage() }
+    resampleBackdropImgRemoveBtn?.setOnClickListener { retireMediaImport(QrMediaSlot.RESAMPLE_BACKDROP); vm.removeResampleBackdropImage() }
     resampleBackdropScaleSpinner?.adapter = createDropdownAdapter(scaleOptions)
     val currentResampleScaleIdx = scaleEnums.indexOf(vm.state.value.resampleBackdropScaleMode).coerceAtLeast(0)
     resampleBackdropScaleSpinner?.setSelection(currentResampleScaleIdx)
@@ -586,7 +586,7 @@ internal fun QrStudioController.bindGenerateAdvancedControls(view: View) {
     backdropImageBtn?.setOnClickListener {
         (activity as? MainActivity)?.launchers?.launchQrBackdropPicker()
     }
-    backdropImageRemoveBtn?.setOnClickListener { vm.updateBackdropImage(null) }
+    backdropImageRemoveBtn?.setOnClickListener { retireMediaImport(QrMediaSlot.BACKDROP); vm.updateBackdropImage(null) }
 
     backdropRadiusSlider?.value = vm.state.value.backdropCornerRadius.coerceIn(0.0f, 64.0f)
     backdropRadiusLabel?.text = String.format(Locale.US, "Frame Corner Radius: %.0fdp", vm.state.value.backdropCornerRadius)

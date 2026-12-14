@@ -107,8 +107,13 @@ class QrStudioController(
     // =========================================================================
     internal var previewAnimJob: Job? = null
     internal var activePreviewFrames: List<QrFrame>? = null
-    internal var lastAnimatedSourceUri: Uri? = null
-    internal var lastAnimatedLogoUri: Uri? = null
+    internal val mediaRequests = QrMediaRequestGate()
+    internal var lastAnimatedSourceUri: Uri?
+        get() = vm.animatedSourceUri
+        set(value) { vm.animatedSourceUri = value }
+    internal var lastAnimatedLogoUri: Uri?
+        get() = vm.animatedLogoUri
+        set(value) { vm.animatedLogoUri = value }
     internal var isProgrammaticUiUpdate = false
     internal var isUpdatingUpiAmount = false
     internal val MAX_UPI_AMOUNT = 100000f
@@ -182,141 +187,89 @@ class QrStudioController(
         }
     }
 
-    fun handleLogoSelected(uri: Uri) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = activity
-            val kind = AnimatedMediaHelper.detectMediaKind(ctx, uri)
-            val isAnimatedCandidate = kind == AnimatedMediaHelper.MediaKind.GIF ||
-                kind == AnimatedMediaHelper.MediaKind.WEBP ||
-                kind == AnimatedMediaHelper.MediaKind.VIDEO
+    fun handleLogoSelected(uri: Uri) = importMedia(QrMediaSlot.LOGO, uri)
+    fun handleSourceSelected(uri: Uri) = importMedia(QrMediaSlot.SOURCE, uri)
+    fun handleBackdropSelected(uri: Uri) = importMedia(QrMediaSlot.BACKDROP, uri)
+    fun handleBgImageSelected(uri: Uri) = importMedia(QrMediaSlot.BACKGROUND, uri)
+    fun handleResampleBackdropSelected(uri: Uri) = importMedia(QrMediaSlot.RESAMPLE_BACKDROP, uri)
 
-            if (isAnimatedCandidate) {
-                val maxFrames = vm.state.value.maxAnimationFrames
-                val frames = AnimatedMediaHelper.extractFrames(ctx, uri, maxFrames = maxFrames)
-                if (frames.size > 1) {
-                    withContext(Dispatchers.Main) {
-                        lastAnimatedLogoUri = uri
-                        vm.updateLogoAnimatedFrames(frames.map { it.bitmap }, frames.map { it.durationMs })
-                        val label = when (kind) {
-                            AnimatedMediaHelper.MediaKind.GIF -> "GIF"
-                            AnimatedMediaHelper.MediaKind.WEBP -> "WebP"
-                            else -> "video"
+    private fun importMedia(slot: QrMediaSlot, uri: Uri) {
+        if (destroyed || currentMode != Mode.GENERATE) return
+        val request = mediaRequests.begin(slot)
+        val limit = vm.state.value.maxAnimationFrames
+        activity.lifecycleScope.launch(Dispatchers.IO) {
+            var frames = emptyList<QrFrame>()
+            var bitmap: Bitmap? = null
+            var adopted = false
+            try {
+                val animatedSlot = slot == QrMediaSlot.LOGO || slot == QrMediaSlot.SOURCE
+                if (animatedSlot) {
+                    val kind = AnimatedMediaHelper.detectMediaKind(activity, uri)
+                    if (kind != AnimatedMediaHelper.MediaKind.STATIC_IMAGE) {
+                        frames = AnimatedMediaHelper.extractFrames(activity, uri, maxFrames = limit)
+                    }
+                }
+                if (frames.isEmpty()) {
+                    val size = if (slot == QrMediaSlot.LOGO) 512 else 1024
+                    bitmap = decodeSampledBitmapFromUri(activity, uri, size, size)
+                }
+                withContext(Dispatchers.Main) {
+                    if (destroyed || !mediaRequests.isCurrent(slot, request)) return@withContext
+                    val first = frames.firstOrNull()?.bitmap ?: bitmap
+                    if (first == null) {
+                        Toast.makeText(activity, "Could not load media: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
+                        return@withContext
+                    }
+                    // Transfer ownership before any ViewModel mutation. Only the ViewModel
+                    // may retire adopted bitmaps, including during render/export cancellation.
+                    adopted = true
+                    when (slot) {
+                        QrMediaSlot.LOGO -> {
+                            lastAnimatedLogoUri = uri.takeIf { frames.size > 1 }
+                            if (frames.size > 1) vm.updateLogoAnimatedFrames(frames.map { it.bitmap }, frames.map { it.durationMs })
+                            else vm.updateLogo(first)
                         }
-                        Toast.makeText(activity, "Imported animated logo $label (${frames.size} frames)", Toast.LENGTH_SHORT).show()
-                    }
-                    return@launch
-                } else if (frames.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        lastAnimatedLogoUri = null
-                        vm.updateLogo(frames[0].bitmap)
-                    }
-                    return@launch
-                }
-            }
-
-            val bmp = decodeSampledBitmapFromUri(ctx, uri, 512, 512)
-            withContext(Dispatchers.Main) {
-                if (bmp != null) {
-                    lastAnimatedLogoUri = null
-                    vm.updateLogo(bmp)
-                } else {
-                    Toast.makeText(activity, "Could not load logo: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    fun handleBackdropSelected(uri: Uri) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
-            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
-            withContext(Dispatchers.Main) {
-                if (bmp != null) {
-                    vm.updateBackdropImage(bmp)
-                } else {
-                    Toast.makeText(activity, "Could not load backdrop: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    fun handleSourceSelected(uri: Uri) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = activity
-            val kind = AnimatedMediaHelper.detectMediaKind(ctx, uri)
-            val isAnimatedCandidate = kind == AnimatedMediaHelper.MediaKind.GIF ||
-                kind == AnimatedMediaHelper.MediaKind.WEBP ||
-                kind == AnimatedMediaHelper.MediaKind.VIDEO
-
-            if (isAnimatedCandidate) {
-                val maxFrames = vm.state.value.maxAnimationFrames
-                val frames = AnimatedMediaHelper.extractFrames(ctx, uri, maxFrames = maxFrames)
-                if (frames.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        lastAnimatedSourceUri = uri
-                        vm.updateAnimatedFrames(frames)
-                        val label = when (kind) {
-                            AnimatedMediaHelper.MediaKind.GIF -> "GIF"
-                            AnimatedMediaHelper.MediaKind.WEBP -> "WebP"
-                            else -> "video"
+                        QrMediaSlot.SOURCE -> {
+                            lastAnimatedSourceUri = uri.takeIf { frames.size > 1 }
+                            if (frames.isNotEmpty()) vm.updateAnimatedFrames(frames)
+                            else vm.updateSourceImage(first)
                         }
-                        Toast.makeText(activity, "Imported $label (${frames.size} frames)", Toast.LENGTH_SHORT).show()
+                        QrMediaSlot.BACKDROP -> vm.updateBackdropImage(first)
+                        QrMediaSlot.BACKGROUND -> vm.updateBackgroundImage(first)
+                        QrMediaSlot.RESAMPLE_BACKDROP -> vm.updateResampleBackdropImage(first)
                     }
-                    return@launch
+                    if (frames.size > 1) Toast.makeText(activity, "Imported animation (${frames.size} frames)", Toast.LENGTH_SHORT).show()
                 }
-            }
-
-            val bmp = decodeSampledBitmapFromUri(ctx, uri, 1024, 1024)
-            withContext(Dispatchers.Main) {
-                if (bmp != null) {
-                    lastAnimatedSourceUri = null
-                    vm.updateSourceImage(bmp)
-                } else {
-                    Toast.makeText(activity, "Could not load media: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (!destroyed && mediaRequests.isCurrent(slot, request)) {
+                        Toast.makeText(activity, "Could not load media", Toast.LENGTH_SHORT).show()
+                    }
                 }
-            }
-        }
-    }
-
-    fun handleBgImageSelected(uri: Uri) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
-            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
-            withContext(Dispatchers.Main) {
-                if (bmp != null) {
-                    vm.updateBackgroundImage(bmp)
-                } else {
-                    Toast.makeText(activity, "Could not load background: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
+            } finally {
+                if (!adopted) {
+                    bitmap?.recycle()
+                    frames.map { it.bitmap }.distinct().forEach { if (!it.isRecycled) it.recycle() }
+                }
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    mediaRequests.finish(slot, request)
                 }
             }
         }
     }
 
-    fun handleResampleBackdropSelected(uri: Uri) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
-            val bmp = decodeSampledBitmapFromUri(activity, uri, 1024, 1024)
-            withContext(Dispatchers.Main) {
-                if (bmp != null) {
-                    vm.updateResampleBackdropImage(bmp)
-                } else {
-                    Toast.makeText(activity, "Could not load image: unsupported or corrupt file", Toast.LENGTH_SHORT).show()
-                }
-            }
+    internal fun retireMediaImport(slot: QrMediaSlot) {
+        mediaRequests.retire(slot)
+        when (slot) {
+            QrMediaSlot.LOGO -> lastAnimatedLogoUri = null
+            QrMediaSlot.SOURCE -> lastAnimatedSourceUri = null
+            else -> Unit
         }
     }
 
-    private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
-        val (height: Int, width: Int) = options.outHeight to options.outWidth
-        var inSampleSize = 1
-        if (height > reqHeight || width > reqWidth) {
-            val halfHeight: Int = height / 2
-            val halfWidth: Int = width / 2
-            while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
-                inSampleSize *= 2
-            }
-        }
-        return inSampleSize
-    }
-
-    private fun decodeSampledBitmapFromUri(
+    internal fun decodeSampledBitmapFromUri(
         context: Context,
         uri: Uri,
         reqWidth: Int,
@@ -325,20 +278,24 @@ class QrStudioController(
         return try {
             val cr = context.contentResolver
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            cr.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, bounds)
-            } ?: return null
+            val input = cr.openInputStream(uri) ?: return null
+            input.use { BitmapFactory.decodeStream(it, null, bounds) }
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
             val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = calculateInSampleSize(bounds, reqWidth, reqHeight)
+                inSampleSize = qrMediaSampleSize(bounds.outWidth, bounds.outHeight, reqWidth, reqHeight)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            cr.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.w("QrStudioController", "Failed to decode sampled bitmap for $uri", e)
+            val decoded = cr.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) } ?: return null
+            // Reject an unexpectedly larger second provider read rather than retain it.
+            if (decoded.width > reqWidth || decoded.height > reqHeight) {
+                decoded.recycle()
+                null
+            } else decoded
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
             null
         }
     }
@@ -475,9 +432,10 @@ class QrStudioController(
     }
 
     override val isProcessing: Boolean
-        get() = vm.state.value.isExporting
+        get() = vm.state.value.isExporting || mediaRequests.hasPending
 
     override fun discardAndReleaseAllResources() {
+        mediaRequests.retireAll()
         previewAnimJob?.cancel()
         previewAnimJob = null
         activePreviewFrames = null
@@ -536,6 +494,7 @@ class QrStudioController(
     fun onDestroy(preserveDraft: Boolean = false) {
         if (destroyed) return
         destroyed = true
+        mediaRequests.retireAll()
         try {
             if (preserveDraft) {
                 previewAnimJob?.cancel()

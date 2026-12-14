@@ -199,6 +199,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val isLoading: Boolean get() = isRenderingPreview || isExporting
     }
 
+    // In-memory only: allow changing animation frame limits after recreation.
+    internal var animatedSourceUri: Uri? = null
+    internal var animatedLogoUri: Uri? = null
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -682,6 +685,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun terminateSession() {
+        animatedSourceUri = null
+        animatedLogoUri = null
         val currentGen = renderGeneration.incrementAndGet()
         generateJob?.cancel()
         generateJob = null
@@ -1470,12 +1475,17 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLogoAnimatedFrames(frames: List<Bitmap>, delays: List<Int> = emptyList()) {
-        _state.value = _state.value.copy(
+        val previous = _state.value
+        _state.value = previous.copy(
             logo = frames.firstOrNull(),
             logoAnimatedFrames = frames,
             logoFrameDelaysMs = delays,
             repairNotice = null
         )
+        val generation = renderGeneration.get()
+        (listOfNotNull(previous.logo) + previous.logoAnimatedFrames).distinct().forEach { old ->
+            if (frames.none { it === old }) retireBitmap(old, generation, BitmapOwnership.USER_SUPPLIED)
+        }
         regenerate(debounceMs = 0)
     }
 
@@ -1771,7 +1781,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateBackdropImage(image: Bitmap?) {
+        val previous = _state.value.backdropImage
         _state.value = _state.value.copy(backdropImage = image)
+        if (previous !== image) retireBitmap(previous, renderGeneration.get(), BitmapOwnership.USER_SUPPLIED)
         regenerate(debounceMs = 0)
     }
 
