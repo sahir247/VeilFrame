@@ -207,7 +207,7 @@ internal object PptxConnectorRenderer {
         }
         if(bounds.width()==0f) bounds.inset(-spec.width/2,0f)
         if(bounds.height()==0f) bounds.inset(0f,-spec.width/2)
-        PptxTablePaint.withShader(bounds,gradient,contour=ink) { shader ->
+        PptxTablePaint.withShader(bounds,gradient,contour=ink,canvas=canvas) { shader ->
             canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color=color;style=Paint.Style.FILL
                 this.shader=shader
@@ -250,7 +250,7 @@ internal object PptxConnectorRenderer {
         if(spec.width<=0f) return
         val ink=curvedInk(path,spec,color)
         val bounds=gradientBounds ?: android.graphics.RectF().also { path.computeBounds(it,true) }
-        PptxTablePaint.withShader(bounds,gradient,contour=ink) { shader ->
+        PptxTablePaint.withShader(bounds,gradient,contour=ink,canvas=canvas) { shader ->
             canvas.drawPath(ink,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 this.color=color;style=Paint.Style.FILL
                 this.shader=shader
