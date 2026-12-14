@@ -59,6 +59,14 @@ internal object PptxVerticalText {
         return start to available
     }
 
+    internal fun safeVerticalBreak(text: String,index: Int): Boolean {
+        if(index<=0 || index>=text.length) return true
+        val before=text.codePointBefore(index);val after=text.codePointAt(index)
+        fun joins(cp: Int)=cp in setOf(0x180e,0x200c,0x200d,0x202f,0x2060) ||
+            cp in 0x180b..0x180d || cp==0x180f
+        return !joins(before) && !joins(after) && !Character.isHighSurrogate(text[index-1])
+    }
+
     private fun layout(text: CharSequence,paint: TextPaint,start: Int,end: Int,height: Float,
         orientation: TextOrientation = TextOrientation.Mixed): VerticalTextLayout =
         VerticalTextLayout(text,start,end,paint,height,orientation).also {
@@ -221,11 +229,20 @@ internal object PptxVerticalText {
                     start=newline+1
                     continue
                 }
-                val iterator=android.icu.text.BreakIterator.getLineInstance(java.util.Locale.ROOT)
-                iterator.setText(section.toString())
+                val source=section.toString()
+                val mongolian=source.codePoints().anyMatch { Character.UnicodeScript.of(it)==Character.UnicodeScript.MONGOLIAN }
+                val locale=if(mongolian) java.util.Locale.forLanguageTag("mn-Mong") else java.util.Locale.ROOT
+                val iterator=android.icu.text.BreakIterator.getLineInstance(locale)
+                iterator.setText(source)
+                val graphemes=android.icu.text.BreakIterator.getCharacterInstance(locale)
+                graphemes.setText(source)
                 val ends=mutableListOf<Int>()
                 var next=iterator.next()
-                while(next!=android.icu.text.BreakIterator.DONE) { ends.add(next); next=iterator.next() }
+                while(next!=android.icu.text.BreakIterator.DONE) {
+                    if(graphemes.isBoundary(next) && safeVerticalBreak(source,next)) ends.add(next)
+                    next=iterator.next()
+                }
+                if(ends.lastOrNull()!=source.length) ends.add(source.length)
                 var offset=0
                 var boundary=0
                 while(offset<section.length) {
