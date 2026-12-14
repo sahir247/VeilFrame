@@ -318,6 +318,20 @@ internal object PdfWidgetAppearance {
         throw last ?: PdfTextFitException("Widget text cannot fit")
     }
 
+    /** Clip fitted glyph ink to the chrome's content box. This is not a
+     * license to truncate overflowing values during irreversible flattening. */
+    private fun paintClippedText(document: PDDocument,cs: PDAppearanceContentStream,
+        plan: PdfPlainFreeTextAppearance.TextPlan,boxX: Float,boxW: Float,
+        padding: Float,startTop: Float,clipBottom: Float,clipTop: Float) {
+        require(boxW>2f*padding && clipTop>clipBottom)
+        cs.saveGraphicsState()
+        try {
+            cs.addRect(boxX+padding,clipBottom,boxW-2f*padding,clipTop-clipBottom)
+            cs.clip()
+            PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,boxX,boxW,padding,startTop)
+        } finally { cs.restoreGraphicsState() }
+    }
+
     private fun textPadding(chrome: WidgetChrome): Float {
         val factor = if (chrome.border.style in setOf("B", "I")) 2.5f else 1.5f
         return maxOf(2f, chrome.border.width * factor, contentInset(chrome))
@@ -396,8 +410,9 @@ internal object PdfWidgetAppearance {
                 paintChromeBox(cs, chrome)
                 if (plan != null) {
                     val spareH = (chrome.boxH - 2f * padding - plan.totalHeight).coerceAtLeast(0f)
-                    PdfPlainFreeTextAppearance.paintTextLayout(
-                        document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f
+                    paintClippedText(
+                        document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f,
+                        padding, chrome.boxH-padding
                     )
                 }
             }
@@ -453,8 +468,9 @@ internal object PdfWidgetAppearance {
                     val cellX = inset + (firstCell + i) * cellW
                     val cellPad = minOf(1f, (cellW - 2f).coerceAtLeast(0.25f) / 2f)
                     val spareH = (innerH - 2f * cellPad - plan.totalHeight).coerceAtLeast(0f)
-                    PdfPlainFreeTextAppearance.paintTextLayout(
-                        document, cs, plan, cellX, cellW, cellPad, chrome.boxH - inset - cellPad - spareH / 2f
+                    paintClippedText(
+                        document, cs, plan, cellX, cellW, cellPad, chrome.boxH - inset - cellPad - spareH / 2f,
+                        inset+cellPad,chrome.boxH-inset-cellPad
                     )
                 }
             }
@@ -486,7 +502,8 @@ internal object PdfWidgetAppearance {
                     val spareH = (chrome.boxH - 2f * padding - plan.totalHeight).coerceAtLeast(0f)
                     chrome.boxH - padding - spareH / 2f
                 }
-                PdfPlainFreeTextAppearance.paintTextLayout(document, cs, plan, 0f, chrome.boxW, padding, startTop)
+                paintClippedText(document, cs, plan, 0f, chrome.boxW, padding, startTop,
+                    padding,chrome.boxH-padding)
             }
         }
         val contextualExpected = plan?.logicalLines?.any { line ->
@@ -533,8 +550,9 @@ internal object PdfWidgetAppearance {
             paintChromeBox(cs, chrome)
             if (plan != null) {
                 val spareH = (chrome.boxH - 2f * padding - plan.totalHeight).coerceAtLeast(0f)
-                PdfPlainFreeTextAppearance.paintTextLayout(
-                    document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f
+                paintClippedText(
+                    document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f,
+                    padding, chrome.boxH-padding
                 )
             }
         }
@@ -638,8 +656,9 @@ internal object PdfWidgetAppearance {
             paintChromeBox(cs, chrome)
             if (plan != null) {
                 val spareH = (chrome.boxH - 2f * padding - plan.totalHeight).coerceAtLeast(0f)
-                PdfPlainFreeTextAppearance.paintTextLayout(
-                    document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f
+                paintClippedText(
+                    document, cs, plan, 0f, chrome.boxW, padding, chrome.boxH - padding - spareH / 2f,
+                    padding, chrome.boxH-padding
                 )
             }
         }
