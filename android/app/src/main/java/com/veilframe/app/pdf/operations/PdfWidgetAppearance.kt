@@ -293,18 +293,24 @@ internal object PdfWidgetAppearance {
     ): PdfPlainFreeTextAppearance.TextPlan {
         // Explicit rich-text sizes remain authoritative. Retry only a typed
         // layout-fit failure, never malformed fonts, styles or native budgets.
-        val sizes = if (autoSize && richXml == null) {
-            (0..7).map { i -> (style.size * Math.pow(0.75, i.toDouble()).toFloat()).coerceAtLeast(4f) }
+        return fitAtCommonSize(style.size, autoSize && richXml == null) { size ->
+            val plan = PdfPlainFreeTextAppearance.prepareTextLayout(
+                document, text, richXml, css, style.copy(size = size), width, height)
+            if (singleLine && (plan.measured.size + plan.shaped.size > 1 || plan.logicalLines.size > 1))
+                throw PdfTextFitException("Single-line widget exceeds visible width")
+            plan
+        }
+    }
+
+    private fun <T> fitAtCommonSize(initial: Float, autoSize: Boolean, build: (Float)->T): T {
+        val sizes = if (autoSize) {
+            (0..7).map { i -> (initial * Math.pow(0.75, i.toDouble()).toFloat()).coerceAtLeast(4f) }
                 .plus(4f).distinct()
-        } else listOf(style.size)
+        } else listOf(initial)
         var last: PdfTextFitException? = null
         for (size in sizes) {
             try {
-                val plan = PdfPlainFreeTextAppearance.prepareTextLayout(
-                    document, text, richXml, css, style.copy(size = size), width, height)
-                if (singleLine && (plan.measured.size + plan.shaped.size > 1 || plan.logicalLines.size > 1))
-                    throw PdfTextFitException("Single-line widget exceeds visible width")
-                return plan
+                return build(size)
             } catch (fit: PdfTextFitException) {
                 last = fit
             }
@@ -425,11 +431,11 @@ internal object PdfWidgetAppearance {
             }
             if (clusters.size > maxLen) fail(field, "comb value exceeds maxLen")
             val cellPad = minOf(1f, (cellW - 2f).coerceAtLeast(0.25f) / 2f)
-            val cellPlans = clusters.map { ch ->
-                val centeredStyle = style.copy(align = 1)
-                PdfPlainFreeTextAppearance.prepareTextLayout(
-                    document, ch, null, null, centeredStyle, cellW - 2f * cellPad, innerH - 2f * cellPad
-                )
+            val cellPlans = fitAtCommonSize(style.size, da.autoSize) { size ->
+                clusters.map { ch ->
+                    prepareWidgetText(document, ch, null, null, style.copy(align = 1, size = size),
+                        cellW - 2f * cellPad, innerH - 2f * cellPad, false, true)
+                }
             }
             PDAppearanceContentStream(stream, true).use { cs ->
                 applyRotation(cs, rect, chrome.rotation)
@@ -561,23 +567,25 @@ internal object PdfWidgetAppearance {
         val innerW = chrome.boxW - 2f * padding
         val innerH = chrome.boxH - 2f * padding
         if (innerW <= 2f || innerH <= 2f) fail(field, "listbox inner box too small")
-        val rowHeight = maxOf(style.size * 1.25f, style.size + 2f)
-        val topIdx = field.topIndex.coerceIn(0, maxOf(0, displays.size - 1))
-        val visiblePlans = mutableListOf<Triple<Int, Float, PdfPlainFreeTextAppearance.TextPlan?>>()
-        var yTop = chrome.boxH - padding
-        for (i in topIdx until displays.size) {
-            if (yTop - rowHeight < padding) break
-            val itemText = displays[i]
-            if (itemText.any { it.isISOControl() }) fail(field, "invalid control char in listbox option")
-            val plan = if (itemText.isNotBlank()) {
-                PdfPlainFreeTextAppearance.prepareTextLayout(
-                    document, itemText, null, null, style, innerW, rowHeight
-                ).also {
-                    if (it.measured.size + it.shaped.size > 1) fail(field, "listbox item overflows width")
-                }
-            } else null
-            visiblePlans.add(Triple(i, yTop, plan))
-            yTop -= rowHeight
+        val topIdx = field.topIndex
+        if (topIdx !in 0..maxOf(0, displays.size - 1)) fail(field, "invalid listbox top index")
+        val (rowHeight, visiblePlans) = fitAtCommonSize(style.size, da.autoSize) { size ->
+            val rowH = maxOf(size * 1.25f, size + 2f)
+            if (displays.isNotEmpty() && rowH > innerH) throw PdfTextFitException("Listbox row exceeds visible height")
+            val plans = mutableListOf<Triple<Int, Float, PdfPlainFreeTextAppearance.TextPlan?>>()
+            var yTop = chrome.boxH - padding
+            for (i in topIdx until displays.size) {
+                if (yTop <= padding) break
+                val itemText = displays[i]
+                if (itemText.any { it.isISOControl() }) fail(field, "invalid control char in listbox option")
+                val plan = if (itemText.isNotBlank()) {
+                    prepareWidgetText(document, itemText, null, null, style.copy(size = size),
+                        innerW, rowH, false, true)
+                } else null
+                plans.add(Triple(i, yTop, plan))
+                yTop -= rowH
+            }
+            rowH to plans
         }
 
         val stream = newStream(document, widget)
@@ -585,6 +593,9 @@ internal object PdfWidgetAppearance {
             applyRotation(cs, widget.rectangle, chrome.rotation)
             paintChromeBox(cs, chrome)
             val inset = contentInset(chrome)
+            cs.saveGraphicsState()
+            cs.addRect(inset, padding, chrome.boxW - 2f * inset, innerH)
+            cs.clip()
             for ((idx, rowTop, plan) in visiblePlans) {
                 if (idx in selectedIndices) {
                     cs.setNonStrokingColor(0.60f, 0.76f, 0.86f)
@@ -598,6 +609,7 @@ internal object PdfWidgetAppearance {
                     )
                 }
             }
+            cs.restoreGraphicsState()
         }
         widget.appearance = PDAppearanceDictionary().apply { setNormalAppearance(stream) }
         widget.cosObject.removeItem(key("AS"))
