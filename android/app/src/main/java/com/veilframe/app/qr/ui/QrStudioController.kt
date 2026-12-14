@@ -108,6 +108,7 @@ class QrStudioController(
     internal var previewAnimJob: Job? = null
     internal var activePreviewFrames: List<QrFrame>? = null
     internal val mediaRequests = QrMediaRequestGate()
+    private val mediaJobs = mutableMapOf<QrMediaSlot, Job>()
     internal var lastAnimatedSourceUri: Uri?
         get() = vm.animatedSourceUri
         set(value) { vm.animatedSourceUri = value }
@@ -196,8 +197,9 @@ class QrStudioController(
     private fun importMedia(slot: QrMediaSlot, uri: Uri) {
         if (destroyed || currentMode != Mode.GENERATE) return
         val request = mediaRequests.begin(slot)
+        mediaJobs.remove(slot)?.cancel()
         val limit = vm.state.value.maxAnimationFrames
-        activity.lifecycleScope.launch(Dispatchers.IO) {
+        mediaJobs[slot] = activity.lifecycleScope.launch(Dispatchers.IO) {
             var frames = emptyList<QrFrame>()
             var bitmap: Bitmap? = null
             var adopted = false
@@ -254,14 +256,22 @@ class QrStudioController(
                     frames.map { it.bitmap }.distinct().forEach { if (!it.isRecycled) it.recycle() }
                 }
                 withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    if (mediaRequests.isCurrent(slot, request)) mediaJobs.remove(slot)
                     mediaRequests.finish(slot, request)
                 }
             }
         }
     }
 
+    private fun retireAllMediaImports() {
+        mediaRequests.retireAll()
+        mediaJobs.values.forEach { it.cancel() }
+        mediaJobs.clear()
+    }
+
     internal fun retireMediaImport(slot: QrMediaSlot) {
         mediaRequests.retire(slot)
+        mediaJobs.remove(slot)?.cancel()
         when (slot) {
             QrMediaSlot.LOGO -> lastAnimatedLogoUri = null
             QrMediaSlot.SOURCE -> lastAnimatedSourceUri = null
@@ -435,7 +445,7 @@ class QrStudioController(
         get() = vm.state.value.isExporting || mediaRequests.hasPending
 
     override fun discardAndReleaseAllResources() {
-        mediaRequests.retireAll()
+        retireAllMediaImports()
         previewAnimJob?.cancel()
         previewAnimJob = null
         activePreviewFrames = null
@@ -494,7 +504,7 @@ class QrStudioController(
     fun onDestroy(preserveDraft: Boolean = false) {
         if (destroyed) return
         destroyed = true
-        mediaRequests.retireAll()
+        retireAllMediaImports()
         try {
             if (preserveDraft) {
                 previewAnimJob?.cancel()
