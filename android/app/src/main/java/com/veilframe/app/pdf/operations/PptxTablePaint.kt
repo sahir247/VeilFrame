@@ -24,6 +24,14 @@ import kotlin.math.sqrt
 internal object PptxTablePaint {
     sealed class Fill {
         abstract val opaque: Boolean
+        /** A single opacity can be applied to the shadow mask without
+         * inventing a spatially varying alpha distribution. */
+        val uniformAlpha: Int? get()=when(this) {
+            is Solid -> color ushr 24
+            is Pattern -> (foreground ushr 24).takeIf { it==(background ushr 24) }
+            is Linear -> stops.map { it.color ushr 24 }.distinct().singleOrNull()
+            is PathGradient -> stops.map { it.color ushr 24 }.distinct().singleOrNull()
+        }
         data class Pattern(val preset: String,val foreground: Int,val background: Int,val scale: Float): Fill() {
             override val opaque get()=(foreground ushr 24)==255 && (background ushr 24)==255
         }
@@ -613,21 +621,29 @@ internal object PptxTablePaint {
         } finally { bitmap.recycle() }
     }
 
+    /** Paint only the blurred, translated shadow mask. Unlike setShadowLayer
+     * with an opaque source, this does not add an artificial black silhouette
+     * beneath translucent artwork. Software bitmap Canvas is the Office target. */
+    internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,sourceAlpha: Int) {
+        require(sourceAlpha in 0..255 && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
+            shadow.dx.isFinite() && shadow.dy.isFinite())
+        if(sourceAlpha==0 || silhouette.isEmpty) return
+        val alpha=((shadow.color ushr 24)*sourceAlpha+127)/255
+        if(alpha==0) return
+        val shifted=Path(silhouette).apply { offset(shadow.dx,shadow.dy) }
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color=(shadow.color and 0x00ffffff) or (alpha shl 24)
+            if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
+        canvas.drawPath(shifted,paint)
+    }
+
     fun draw(canvas: Canvas,bounds: RectF,fill: Fill,shadow: Shadow?=null) {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         if(shadow!=null) {
-            // Only an opaque backdrop may cover the shadow source. A
-            // translucent source would incorrectly reveal that extra paint.
-            require(fill.opaque)
-            if(shadow.radius==0f) {
-                paint.color=shadow.color
-                canvas.drawRect(RectF(bounds).apply { offset(shadow.dx,shadow.dy) },paint)
-            } else {
-                paint.color=0xff000000.toInt()
-                paint.setShadowLayer(shadow.radius,shadow.dx,shadow.dy,shadow.color)
-                canvas.drawRect(bounds,paint)
-                paint.clearShadowLayer()
-            }
+            val alpha=fill.uniformAlpha ?: throw IOException("Variable-alpha table shadow unsupported")
+            val silhouette=Path().apply { addRect(bounds,Path.Direction.CW) }
+            drawShadow(canvas,silhouette,shadow,alpha)
         }
         if(fill is Fill.Solid) {
             paint.color=fill.color
