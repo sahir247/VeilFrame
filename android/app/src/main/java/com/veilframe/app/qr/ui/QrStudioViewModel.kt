@@ -69,6 +69,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
         // Complete Structured Form State (Hydrated on Fragment restoration)
         val activePresetId: Int = com.veilframe.app.R.id.chip_preset_text,
+        val plainTextDraft: String = "",
         val wifiSsid: String = "",
         val wifiPassword: String = "",
         val wifiSecurityPos: Int = 0,
@@ -354,7 +355,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateContent(text: String) {
-        _state.value = _state.value.copy(content = text, repairNotice = null)
+        val current = _state.value
+        _state.value = current.copy(content = text, repairNotice = null,
+            plainTextDraft = if (current.activePresetId == com.veilframe.app.R.id.chip_preset_text) text else current.plainTextDraft)
         regenerate(debounceMs = 250)
     }
 

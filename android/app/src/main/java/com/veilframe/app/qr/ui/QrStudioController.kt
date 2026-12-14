@@ -128,6 +128,15 @@ class QrStudioController(
 
     internal var currentUiState: CameraUiState = CameraUiState.INITIALIZING
     internal val cameraExecutor = Executors.newSingleThreadExecutor()
+    internal val cameraRequests = QrCameraRequestGate()
+    internal var galleryGeneration = 0L
+    internal var boundPreview: Preview? = null
+    internal var boundAnalysis: ImageAnalysis? = null
+    internal var destroyed = false
+        private set
+
+    internal fun acceptsCameraCallback(token: Long): Boolean =
+        !destroyed && currentMode == Mode.SCAN && cameraRequests.isCurrent(token)
     internal var cameraProvider: ProcessCameraProvider? = null
     internal var activeCamera: Camera? = null
     internal var activeQrScanner: QrScanner? = null
@@ -148,17 +157,22 @@ class QrStudioController(
     // =========================================================================
     fun onCameraPermissionResult(isGranted: Boolean) {
         hasRequestedPermissionOnce = true
-        checkPermissionState()
+        if (!destroyed && currentMode == Mode.SCAN) checkPermissionState()
     }
 
     fun handleGalleryDecode(uri: Uri) {
+        if (destroyed || currentMode != Mode.SCAN) return
+        val request = ++galleryGeneration
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val raw = try {
                 decodeGalleryUri(activity, uri)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 null
             }
             withContext(Dispatchers.Main) {
+                if (destroyed || currentMode != Mode.SCAN || request != galleryGeneration) return@withContext
                 if (raw != null) {
                     handleScanResult(raw)
                 } else {
@@ -339,6 +353,9 @@ class QrStudioController(
     }
 
     init {
+        // The ViewModel is the in-memory draft owner. Do not serialize QR payloads or
+        // Wi-Fi passwords through Android's automatic child-view state saving.
+        binding.root.isSaveFromParentEnabled = false
         VeilFrameInteraction.bindWorkspace(binding.root)
         bindHeaderAndModeSwitcher()
         bindGenerateUI()
@@ -516,9 +533,19 @@ class QrStudioController(
         }
     }
 
-    fun onDestroy() {
+    fun onDestroy(preserveDraft: Boolean = false) {
+        if (destroyed) return
+        destroyed = true
         try {
-            discardAndReleaseAllResources()
+            if (preserveDraft) {
+                previewAnimJob?.cancel()
+                previewAnimJob = null
+                activePreviewFrames = null
+                binding.scrollQrGenerate.findViewById<ImageView>(R.id.qr_preview_image)?.setImageDrawable(null)
+                stopCamera()
+            } else {
+                discardAndReleaseAllResources()
+            }
         } finally {
             cameraExecutor.shutdown()
         }

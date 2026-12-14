@@ -226,6 +226,7 @@ internal fun QrStudioController.updateZoomButtonsUi(zoomRatio: Float) {
 }
 
 internal fun QrStudioController.checkPermissionState() {
+    if (destroyed || currentMode != Mode.SCAN) return
     val hasPerm = ContextCompat.checkSelfPermission(
         activity,
         Manifest.permission.CAMERA
@@ -235,6 +236,7 @@ internal fun QrStudioController.checkPermissionState() {
         updateCameraUiState(CameraUiState.INITIALIZING)
         startCamera()
     } else {
+        stopCamera()
         val isPermanent = hasRequestedPermissionOnce &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
 
@@ -261,12 +263,18 @@ internal fun QrStudioController.checkPermissionState() {
 }
 
 internal fun QrStudioController.startCamera() {
+    if (destroyed || currentMode != Mode.SCAN) return
+    stopCamera()
+    val request = cameraRequests.begin()
     val future = ProcessCameraProvider.getInstance(activity)
     future.addListener({
+        if (!acceptsCameraCallback(request)) return@addListener
         try {
             cameraProvider = future.get()
-            bindCameraUseCases()
+            bindCameraUseCases(request)
         } catch (e: Exception) {
+            if (!acceptsCameraCallback(request)) return@addListener
+            stopCamera()
             binding.containerQrScan.findViewById<TextView>(R.id.qr_camera_error_text)?.text = "Camera failed to initialize. Try retrying or picking from gallery."
             updateCameraUiState(CameraUiState.ERROR)
         }
@@ -274,7 +282,8 @@ internal fun QrStudioController.startCamera() {
 }
 
 @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
-internal fun QrStudioController.bindCameraUseCases() {
+internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequests.currentToken) {
+    if (!acceptsCameraCallback(request)) return
     val provider = cameraProvider ?: return
     val previewView = binding.containerQrScan.findViewById<PreviewView>(R.id.qr_camera_preview)
     val preview = Preview.Builder().build().also {
@@ -284,6 +293,7 @@ internal fun QrStudioController.bindCameraUseCases() {
     val scanner = QrScanner(
         onZoomSuggestion = { zoomMultiplier ->
             activity.runOnUiThread {
+                if (!acceptsCameraCallback(request)) return@runOnUiThread
                 binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Move closer or zoom in"
                 val cam = activeCamera ?: return@runOnUiThread
                 val zoomState = cam.cameraInfo.zoomState.value ?: return@runOnUiThread
@@ -298,6 +308,7 @@ internal fun QrStudioController.bindCameraUseCases() {
         },
         onLowLightDetected = { isLow ->
             activity.runOnUiThread {
+                if (!acceptsCameraCallback(request)) return@runOnUiThread
                 if (isLow && !isTorchOn && !isScanningPaused) {
                     binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Too dark? Turn on flash"
                 } else if (!isScanningPaused && binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text == "Too dark? Turn on flash") {
@@ -307,7 +318,7 @@ internal fun QrStudioController.bindCameraUseCases() {
         }
     ) { raw ->
         activity.runOnUiThread {
-            if (!isScanningPaused) {
+            if (acceptsCameraCallback(request) && !isScanningPaused) {
                 handleScanResult(raw)
             }
         }
@@ -325,7 +336,8 @@ internal fun QrStudioController.bindCameraUseCases() {
     val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
     try {
-        provider.unbindAll()
+        boundPreview = preview
+        boundAnalysis = imageAnalysis
         activeCamera = provider.bindToLifecycle(
             activity,
             cameraSelector,
@@ -334,21 +346,40 @@ internal fun QrStudioController.bindCameraUseCases() {
         )
         updateCameraUiState(CameraUiState.READY)
     } catch (e: Exception) {
+        stopCamera()
         binding.containerQrScan.findViewById<TextView>(R.id.qr_camera_error_text)?.text = "Camera failed to initialize. Try retrying or picking from gallery."
         updateCameraUiState(CameraUiState.ERROR)
     }
 }
 
 internal fun QrStudioController.stopCamera() {
+    cameraRequests.retire()
+    ++galleryGeneration
     setTorch(false)
-    cameraProvider?.unbindAll()
-    activeCamera = null
-    activeQrScanner?.close()
-    activeQrScanner = null
+    val preview = boundPreview
+    val analysis = boundAnalysis
+    boundPreview = null
+    boundAnalysis = null
+    try {
+        analysis?.clearAnalyzer()
+        val owned = listOfNotNull(preview, analysis)
+        if (owned.isNotEmpty()) cameraProvider?.unbind(*owned.toTypedArray())
+    } finally {
+        activeCamera = null
+        cameraProvider = null
+        activeQrScanner?.pauseAnalysis()
+        activeQrScanner?.close()
+        activeQrScanner = null
+        isTorchOn = false
+        isScanningPaused = false
+        currentScannedAction = null
+        isPasswordMasked = true
+        binding.containerQrScan.findViewById<TextView>(R.id.qr_result_text)?.text = ""
+    }
 }
 
 internal fun QrStudioController.handleScanResult(raw: String) {
-    if (isScanningPaused) return
+    if (destroyed || currentMode != Mode.SCAN || isScanningPaused) return
     isScanningPaused = true
     activeQrScanner?.pauseAnalysis()
 

@@ -38,6 +38,21 @@ class QrStudioViewModelBitmapLifecycleTest {
         Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
 
     @Test
+    fun plainTextDraftIsSeparateFromStructuredPayloadAndClearedOnDiscard() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        vm.updateContent("plain draft")
+        vm.updateActivePreset(com.veilframe.app.R.id.chip_preset_wifi)
+        vm.updateWifiForm("test", "synthetic-password", 0, false)
+        vm.updateContent("WIFI:T:WPA;S:test;P:synthetic-password;;")
+        assertEquals("plain draft", vm.state.value.plainTextDraft)
+        assertEquals("synthetic-password", vm.state.value.wifiPassword)
+        vm.terminateSession()
+        assertEquals("", vm.state.value.plainTextDraft)
+        assertEquals("", vm.state.value.wifiPassword)
+        assertEquals("", vm.state.value.content)
+    }
+
+    @Test
     fun testReplacingSourceImageDuringActiveRenderDefersRecycling() {
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)

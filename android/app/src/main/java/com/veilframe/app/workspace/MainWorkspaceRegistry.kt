@@ -537,7 +537,9 @@ class MainWorkspaceRegistry(
         if (isPdfSignatureControllerInitialized) pdfSignatureController.discardAndReleaseAllResources()
         if (isPdfUnlockControllerInitialized) pdfUnlockController.discardAndReleaseAllResources()
         if (::pdfSuiteCoordinator.isInitialized) pdfSuiteCoordinator.discardAllResources()
-        if (isQrStudioControllerInitialized) qrStudioController.onDestroy()
+        if (isQrStudioControllerInitialized) qrStudioController.onDestroy(
+            preserveDraft = activity.isChangingConfigurations && currentScreenOrNull() == ScreenState.QR_STUDIO
+        )
         if (isImageQualityControllerInitialized) imageQualityController.discardAndReleaseAllResources()
         if (isProvenanceControllerInitialized) provenanceController.reset()
         workspaceHost.onDestroy()

@@ -213,7 +213,7 @@ internal fun QrStudioController.bindGenerateContentAndExport(view: View = bindin
 
     // Complete Form State Hydration from ViewModel
     val initState = vm.state.value
-    contentInput.setText(initState.content)
+    contentInput.setText(if (initState.activePresetId == R.id.chip_preset_text) initState.content else initState.plainTextDraft)
     wifiSsid.setText(initState.wifiSsid)
     wifiPassword.setText(initState.wifiPassword)
     wifiSecurity.setSelection(initState.wifiSecurityPos.coerceIn(0, secOptions.size - 1))

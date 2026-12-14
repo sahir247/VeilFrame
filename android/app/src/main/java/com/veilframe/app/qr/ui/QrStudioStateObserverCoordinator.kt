@@ -104,11 +104,11 @@ internal fun QrStudioController.observeViewModel() {
                     previewAnimationBadge?.visibility = View.VISIBLE
                     previewImage.visibility = View.VISIBLE
                     previewEmptyState?.visibility = View.GONE
-                    previewImage.contentDescription = "Animated QR code preview with " + animFrames.size + " frames for content: " + state.content + ". " + (if (isScanValid) "Verified scannable" else "Needs adjustment")
+                    previewImage.contentDescription = "Animated QR code preview with " + animFrames.size + " frames. " + (if (isScanValid) "Verified scannable" else "Needs adjustment")
                     if (activePreviewFrames !== animFrames || previewAnimJob?.isActive != true) {
                         activePreviewFrames = animFrames
                         previewAnimJob?.cancel()
-                        previewAnimJob = activity.lifecycleScope.launch {
+                        previewAnimJob = launch {
                             var idx = 0
                             while (isActive && animFrames.isNotEmpty()) {
                                 val frame = animFrames[idx % animFrames.size]
@@ -130,7 +130,7 @@ internal fun QrStudioController.observeViewModel() {
                         previewImage.setImageBitmap(staticBmp)
                         previewImage.visibility = View.VISIBLE
                         previewEmptyState?.visibility = View.GONE
-                        previewImage.contentDescription = "QR code preview for: " + state.content + ", style " + state.style.name + ". " + (if (isScanValid) "Verified scannable" else "Needs adjustment")
+                        previewImage.contentDescription = "QR code preview, style " + state.style.name + ". " + (if (isScanValid) "Verified scannable" else "Needs adjustment")
                     } else {
                         previewImage.setImageBitmap(null)
                         previewImage.visibility = View.GONE
