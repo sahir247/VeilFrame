@@ -211,6 +211,15 @@ class PptxSmartArtCacheTest {
         left.parentNode.replaceChild(nested.importNode(replacement,true),left)
         val nestedResult=PptxSmartArtLayout.reconstruct(data,nested,quick,colors,frame)
         assertEquals("Two",nestedResult.getElementsByTagNameNS(a,"t").item(0).textContent)
+        val root=nested.getElementsByTagNameNS(dgm,"layoutNode").item(0)
+        val rules=xml("""<dgm:ruleLst xmlns:dgm="$dgm">
+            <dgm:rule type="w" for="des" forName="text" ptType="node" max=".005"/>
+            </dgm:ruleLst>""").documentElement
+        root.appendChild(nested.importNode(rules,true))
+        val ruled=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(data,nested,quick,colors,frame),frame)
+        val ruledShapes=ruled.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(180.0,PptxShapeTransform.shape(ruledShapes.item(0))!!.bounds.width,0.001)
+        assertEquals(400.0,PptxShapeTransform.shape(ruledShapes.item(1))!!.bounds.width,0.001)
         assertThrows(java.io.IOException::class.java) {
             PptxSmartArtLayout.reconstruct(data,layout(2),quick,colors,frame)
         }
