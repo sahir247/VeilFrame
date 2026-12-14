@@ -231,4 +231,11 @@ class PptxInheritedStyleTest {
             bitmaps.forEach { if (!it.isRecycled) it.recycle() }
         }
     }
+    @org.junit.Test fun scriptRunsKeepCjkMongolianAndLatinFontSlotsSeparate() {
+        val source="ABC漢字ᠮᠣᠩᠭᠣᠯ\u180B\u202Fᠤᠨ"
+        val segments=PptxInheritedStyle.scriptRuns(source)
+        org.junit.Assert.assertEquals(listOf("latin","ea","cs"),segments.map { it.slot })
+        org.junit.Assert.assertEquals(source,segments.joinToString("") { it.text })
+        org.junit.Assert.assertTrue(segments.last().text.contains("\u180B\u202F"))
+    }
 }
