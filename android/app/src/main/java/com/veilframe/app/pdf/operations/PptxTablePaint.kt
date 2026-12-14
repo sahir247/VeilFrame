@@ -65,15 +65,30 @@ internal object PptxTablePaint {
         require(result in 0..21600000)
         return result
     }
-    fun parse(n: Node,theme: (String)->Int?,placeholder: Int?=null): Fill? {
-        if(n.localName!="gradFill") return PptxTableStyle.solid(n,theme,placeholder)?.let { Fill.Solid(it) }
-        return parseGradientChain(listOf(PptxTableStyle.Fill(n,placeholder)),theme)
+    fun parse(n: Node,theme: (String)->Int?,placeholder: Int?=null,scale: Float=1f): Fill? =
+        parseFillChain(listOf(PptxTableStyle.Fill(n,placeholder)),theme,scale)
+
+    internal fun parseFillChain(layers: List<PptxTableStyle.Fill>,theme: (String)->Int?,scale: Float): Fill? {
+        val first=layers.firstOrNull() ?: return null
+        val same=layers.takeWhile { it.node.localName==first.node.localName }
+        return when(first.node.localName) {
+            "noFill" -> null
+            "gradFill" -> parseGradientChain(same,theme)
+            "pattFill" -> patternChain(same,theme,scale)
+            "solidFill" -> {
+                val source=same.firstOrNull { children(it.node).isNotEmpty() }
+                    ?: throw IOException("Missing solid fill color")
+                PptxTableStyle.solid(source.node,theme,source.placeholder)?.let { Fill.Solid(it) }
+            }
+            else -> throw IOException("Unsupported DrawingML fill: "+first.node.localName)
+        }
     }
 
     /** Preserve both authored colors and a repeating two-color mask.
-     * The geometric subset is intentionally not claimed as exact Office pixel masks. */
+     * Procedural masks cover the schema presets; exact Office bitmap parity is not claimed. */
     internal fun patternChain(layers: List<PptxTableStyle.Fill>,theme: (String)->Int?,scale: Float): Fill.Pattern {
-        require(layers.isNotEmpty() && layers.size<=16 && scale.isFinite() && scale in 0.01f..128f)
+        require(layers.isNotEmpty() && layers.size<=16 && layers.all { it.node.localName=="pattFill" } &&
+            scale.isFinite() && scale in 0.01f..128f)
         val preset=layers.firstNotNullOfOrNull { attr(it.node,"prst") } ?: "pct5"
         // Validate before a shader is ever allocated.
         patternMask(preset)
@@ -105,19 +120,23 @@ internal object PptxTablePaint {
             val x=index%8;val y=index/8
             val down=Math.floorMod(x-y,8);val up=(x+y)%8
             when(preset) {
-                "horz","ltHorz" -> y%4==0
-                "vert","ltVert" -> x%4==0
+                "horz" -> y==0
+                "vert" -> x==0
+                "ltHorz" -> y%4==0
+                "ltVert" -> x%4==0
                 "dkHorz" -> y%4<2
                 "dkVert" -> x%4<2
                 "narHorz" -> y%2==0
                 "narVert" -> x%2==0
                 "dashHorz" -> y%4==0 && (x+y/4*4)%8<4
                 "dashVert" -> x%4==0 && (y+x/4*4)%8<4
-                "cross","smGrid" -> x%4==0 || y%4==0
-                "lgGrid" -> x==0 || y==0
+                "cross","lgGrid" -> x==0 || y==0
+                "smGrid" -> x%4==0 || y%4==0
                 "dotGrid" -> x%4==0 && y%4==0
-                "dnDiag","ltDnDiag" -> down%4==0
-                "upDiag","ltUpDiag" -> up%4==0
+                "dnDiag" -> down==0
+                "upDiag" -> up==0
+                "ltDnDiag" -> down%4==0
+                "ltUpDiag" -> up%4==0
                 "dkDnDiag" -> down%4<2
                 "dkUpDiag" -> up%4<2
                 "wdDnDiag" -> down<3
@@ -127,6 +146,26 @@ internal object PptxTablePaint {
                 "diagCross" -> down%4==0 || up%4==0
                 "smCheck" -> (x/2+y/2)%2==0
                 "lgCheck" -> (x/4+y/4)%2==0
+                // Periodic, deterministic geometric interpretations of the
+                // named GDI+ hatch motifs (not copied renderer pixel tables).
+                "smConfetti" -> (x+3*y)%11==0 || (3*x+y)%13==1
+                "lgConfetti" -> (x in 1..2 && y in 1..2) || (x in 5..6 && y in 4..5) ||
+                    (x==0 && y==7) || (x==7 && y==7)
+                "horzBrick" -> y%4==0 || (x+4*(y/4))%8==0
+                "diagBrick" -> down%4==0 || (up%8==0 && down<4) ||
+                    (up%8==4 && down>=4)
+                "solidDmnd" -> (kotlin.math.abs(x-3)+kotlin.math.abs(y-3))<=3
+                "openDmnd" -> down==0 || up==0
+                "dotDmnd" -> (down==0 || up==0) && x%2==0
+                "plaid" -> x in 0..1 || y in 0..1 || (x>=4 && y>=4 && (x+y)%2==0)
+                "sphere" -> (x-3)*(x-3)+(y-3)*(y-3) in 5..12
+                "weave" -> (x%4==0 && y/4==x/4) || (y%4==0 && x/4!=y/4) ||
+                    ((x+2)%4==0 && y/4!=x/4) || ((y+2)%4==0 && x/4==y/4)
+                "divot" -> (x%4==y%4 && y%4<2) || (x%4+y%4==3 && y%4<2)
+                "shingle" -> down==0 || (y==4 && x<4) || (x==4 && y>=4)
+                "wave" -> y%4==intArrayOf(1,2,2,1,0,3,3,0)[x]
+                "trellis" -> down%4==0 || up%4==0 || (down%4==1 && up%4==1)
+                "zigZag" -> y%4==minOf(x%8,8-x%8)%4
                 else -> throw IOException("Unsupported DrawingML pattern: "+preset)
             }
         }
