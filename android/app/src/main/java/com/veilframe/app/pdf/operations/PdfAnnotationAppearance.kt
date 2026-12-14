@@ -180,15 +180,17 @@ internal object PdfAnnotationAppearance {
                     if(length<maxOf(0.01f,width*20) && (leader!=0f || d.getBoolean(key("Cap"),false)))
                         reject("Line too short for caption or leader geometry")
                     if(d.getBoolean(key("Cap"),false)) {
-                        if(d.containsKey(key("RC"))) reject("Rich line captions unsupported")
+                        val rich=d.containsKey(key("RC"))
                         val text=annotation.contents ?: reject("Missing line caption")
-                        if(text.isBlank() || text.length>1024 || text.any { it.isISOControl() })
+                        if(text.isBlank() || text.length>1024 || text.any { it.isISOControl() && (!rich || it!='\n' && it!='\r') })
                             reject("Unsupported line caption text")
                         val font=com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
-                        val captionWidth=try { font.encode(text);font.getStringWidth(text)*9f/1000f }
+                        val captionWidth=if(rich) 0f else try { font.encode(text);font.getStringWidth(text)*9f/1000f }
                             catch(e: IllegalArgumentException) { throw IOException("Unsupported line caption glyph",e) }
                         val position=d.getNameAsString(key("CP"),"Inline")
                         val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
+                        if(rich && (position!="Top" || leader!=0f))
+                            reject("Rich caption requires Top placement without leader geometry")
                         if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
                             position=="Inline" && co[0]!=0f ||
                             captionWidth+2*abs(co[0])+maxOf(2f,width*20)>=length)
@@ -224,6 +226,9 @@ internal object PdfAnnotationAppearance {
                 else annotation.constructAppearances(document)
             }
             "Line" -> {
+                if(d.getBoolean(key("Cap"),false) && d.containsKey(key("RC"))) {
+                    generateRichTopCaption(document,annotation)
+                } else {
                 // The upstream handler accounts for arrows and leaders but
                 // does not pad for displaced caption text. Expand the source
                 // rectangle conservatively before generating its appearance.
@@ -240,6 +245,7 @@ internal object PdfAnnotationAppearance {
                     annotation.rectangle=bounds(PDRectangle(left,bottom,right-left,top-bottom))
                 }
                 annotation.constructAppearances(document)
+                }
             }
             else -> annotation.constructAppearances(document)
         }
@@ -251,10 +257,90 @@ internal object PdfAnnotationAppearance {
         if(annotation.subtype=="Line" && d.getBoolean(key("Cap"),false)) {
             val parser=PDFStreamParser(appearance)
             parser.parse()
-            if(parser.tokens.none { it is Operator && it.name=="Tj" })
+            if(parser.tokens.none { it is Operator && (it.name=="Tj" ||
+                    d.containsKey(key("RC")) && it.name=="Do") })
                 reject("Line caption missing from generated appearance")
         }
         return appearance
+    }
+
+    /** Overlay the admitted rich-text layout above a captionless native line.
+     * The underlying vector line and endings keep their existing PDFBox appearance. */
+    private fun generateRichTopCaption(document: PDDocument,annotation: PDAnnotation) {
+        val d=annotation.cosObject
+        val points=numbers(array(d,"L") ?: reject("Missing line"),4,4)
+        val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
+        val dx=points[2]-points[0];val dy=points[3]-points[1]
+        val length=kotlin.math.hypot(dx,dy)
+        val ux=dx/length;val uy=dy/length
+        val nx=-uy;val ny=ux
+        val bs=d.getDictionaryObject(key("BS")) as? COSDictionary
+        val border=array(d,"Border")
+        val width=if(bs!=null) scalar(bs,"W",1f,0f,1000f) else
+            border?.let { number(it.getObject(2),"border width") } ?: 1f
+        val usable=length-2f*abs(co[0])-maxOf(4f,width*20f)
+        if(usable<=4f) reject("Rich line caption has no available width")
+        val text=annotation.contents ?: reject("Missing line caption")
+        val rich=PdfPlainFreeTextAppearance.parseRichContent(d.getDictionaryObject(key("RC")))
+        val da=PdfPlainFreeTextAppearance.parseDefaultAppearance(document,d.getString(key("DA")) ?: "/Helv 9 Tf 0 g")
+        val style=PdfRichFreeText.Style(da.font,da.size,da.color,1)
+        val plan=PdfPlainFreeTextAppearance.prepareTextLayout(document,text,rich,d.getString(key("DS")),
+            style,usable,144f)
+        if(plan.totalHeight<=0f || plan.logicalLines.none { line -> line.runs.any { it.text.isNotBlank() } })
+            reject("Empty rich line caption")
+        val old=bounds(annotation.rectangle)
+        val originalCap=d.getDictionaryObject(key("Cap"))
+        var success=false
+        try {
+            d.setBoolean(key("Cap"),false)
+            annotation.constructAppearances(document)
+            val base=annotation.normalAppearanceStream ?: reject("Missing underlying line appearance")
+            val baseRect=bounds(annotation.rectangle)
+            val basePlacement=placement(baseRect,base)
+            val cx=(points[0]+points[2])/2f+ux*co[0]+nx*(co[1]+maxOf(2f,width))
+            val cy=(points[1]+points[3])/2f+uy*co[0]+ny*(co[1]+maxOf(2f,width))
+            val x=cx-ux*usable/2f;val y=cy-uy*usable/2f
+            val corners=listOf(0f,usable).flatMap { u -> listOf(0f,plan.totalHeight).map { v ->
+                (x+ux*u+nx*v) to (y+uy*u+ny*v)
+            } }
+            val left=minOf(baseRect.lowerLeftX,corners.minOf { it.first }-1f)
+            val bottom=minOf(baseRect.lowerLeftY,corners.minOf { it.second }-1f)
+            val right=maxOf(baseRect.upperRightX,corners.maxOf { it.first }+1f)
+            val top=maxOf(baseRect.upperRightY,corners.maxOf { it.second }+1f)
+            val rect=bounds(PDRectangle(left,bottom,right-left,top-bottom))
+            val appearance=PDAppearanceStream(document).apply {
+                resources=com.tom_roush.pdfbox.pdmodel.PDResources()
+                bBox=PDRectangle(rect.width,rect.height)
+            }
+            com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(appearance,true).use { cs ->
+                cs.saveGraphicsState()
+                cs.transform(Matrix(1f,0f,0f,1f,-left,-bottom))
+                cs.transform(basePlacement)
+                cs.drawForm(base)
+                cs.restoreGraphicsState()
+                cs.saveGraphicsState()
+                cs.transform(Matrix(ux,uy,nx,ny,x-left,y-bottom))
+                val opacity=scalar(d,"CA",1f,0f,1f)
+                cs.setGraphicsStateParameters(com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState().apply {
+                    setAlphaSourceFlag(false)
+                    setStrokingAlphaConstant(opacity)
+                    setNonStrokingAlphaConstant(opacity)
+                })
+                PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,usable,0f,plan.totalHeight)
+                cs.restoreGraphicsState()
+            }
+            annotation.rectangle=rect
+            annotation.appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
+                setNormalAppearance(appearance)
+            }
+            success=true
+        } finally {
+            d.setItem(key("Cap"),originalCap)
+            if(!success) {
+                annotation.rectangle=old
+                d.removeItem(key("AP"))
+            }
+        }
     }
 
     /** Explicit native vector appearance for the validated legacy rounded square.
