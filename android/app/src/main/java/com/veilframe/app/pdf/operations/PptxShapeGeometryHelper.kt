@@ -419,7 +419,14 @@ internal object PptxShapeGeometryHelper {
                 ShapeGeom.FREEFORM -> throw java.io.IOException("Custom shape geometry could not be resolved")
             }
         }
-        PptxTablePaint.withShader(RectF(px,py,px+pw,py+ph),gradient,contour=path) { gradShader ->
+        val gradientBounds=RectF(px,py,px+pw,py+ph)
+        // Nonlinear shades are evaluated over the visible outline envelope,
+        // rather than clamping the outer half of a centered stroke.
+        if(stroke!=null && stroke.width>0f && gradient is PptxTablePaint.Fill.PathGradient &&
+            stroke.alignment=="ctr") {
+            gradientBounds.inset(-stroke.width/2f,-stroke.width/2f)
+        }
+        PptxTablePaint.withShader(gradientBounds,gradient,contour=path) { gradShader ->
             val effectiveShader=gradShader ?: paint.shader
             if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color,effectiveShader)
             else {
