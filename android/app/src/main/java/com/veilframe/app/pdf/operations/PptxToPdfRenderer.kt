@@ -383,9 +383,8 @@ internal object PptxToPdfRenderer {
                                             throw java.io.IOException("Cannot construct shape shadow silhouette")
                                     }
                                 } else PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
-                                val sourceAlpha=fillColor?.let { it ushr 24 } ?: gradientFill?.uniformAlpha
-                                    ?: throw java.io.IOException("Variable-alpha shape shadow unsupported")
-                                PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceAlpha)
+                                val sourceFill=gradientFill ?: PptxTablePaint.Fill.Solid(requireNotNull(fillColor))
+                                PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds)
                             }
                             val fillPaint = Paint().apply {
                                 color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
