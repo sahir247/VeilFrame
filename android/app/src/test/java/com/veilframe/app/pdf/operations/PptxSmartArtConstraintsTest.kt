@@ -149,4 +149,11 @@ class PptxSmartArtConstraintsTest {
             PptxSmartArtConstraints.solveAdaptive(200.0,300.0,listOf("spacer","card"),base,rules)
         }
     }
+    @Test fun maximumOnlyRuleCapsResolvedParentReferenceAndKeepsOtherAxis() {
+        val equations=listOf(zero("a","l"),zero("a","t"),e("a","w","","w"),e("a","h","","h"))
+        val rules=listOf(PptxSmartArtConstraints.Rule(k("a","w"),maxVal=300.0))
+        val result=PptxSmartArtConstraints.solveAdaptive(800.0,400.0,listOf("a"),equations,rules)
+        assertEquals(300.0,result.getValue("a").w,0.001)
+        assertEquals(400.0,result.getValue("a").h,0.001)
+    }
 }
