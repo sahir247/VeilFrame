@@ -133,13 +133,12 @@ class PdfMerger {
 
                 when (item.type) {
                     MergeItemType.PDF -> {
-                        context.contentResolver.openInputStream(item.uri)?.use { inputStream ->
-                            PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly()).use { sourceDocument ->
-                                merger.appendDocument(destination, sourceDocument)
+                        loadMergePdf(context, item.uri).use { source ->
+                            check(item.sourceSha256 == null || item.sourceSha256 == source.sha256) {
+                                "Selected PDF changed since inspection: ${item.name}"
                             }
-                        } ?: return@withContext Result.failure(
-                            IllegalStateException("Cannot open PDF file: ${item.uri}")
-                        )
+                            merger.appendDocument(destination, source.document)
+                        }
                     }
                     MergeItemType.IMAGE -> {
                         appendMergeImage(context,destination,item)

@@ -14,7 +14,7 @@ internal data class PdfPageDraft(
         "ROTATE" -> option in setOf("", "90", "180", "270") && rangeText.isEmpty()
         "REORDER" -> option in setOf("", "DRAG", "MANUAL") && rangeText.isEmpty()
         "DELETE" -> option.isEmpty() && rangeText.isEmpty()
-        "MERGE" -> option == "PAGES" && rangeText.isEmpty()
+        "MERGE" -> option in setOf("PAGES", "FILES") && rangeText.isEmpty()
         else -> false
     }
 

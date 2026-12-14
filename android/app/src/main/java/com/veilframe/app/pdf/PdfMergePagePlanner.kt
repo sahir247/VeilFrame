@@ -15,10 +15,9 @@ import kotlinx.coroutines.ensureActive
 internal object PdfMergePagePlanner {
     const val MAX_PREVIEW_PAGES = 10_000
 
-    suspend fun build(context: Context, sources: List<Uri>, name: (Uri) -> String): List<MergePageItem> {
+    suspend fun inspect(context: Context, sources: List<Uri>, name: (Uri) -> String): List<MergeItem> {
         require(sources.isNotEmpty() && sources.size <= MAX_PREVIEW_PAGES) { "Invalid merge source count" }
-        var total = 0L
-        val items = sources.mapIndexed { index, uri ->
+        return sources.mapIndexed { index, uri ->
             currentCoroutineContext().ensureActive()
             val mime = context.contentResolver.getType(uri).orEmpty()
             val image = mime.startsWith("image/") || listOf(".jpg", ".jpeg", ".png", ".webp")
@@ -29,12 +28,18 @@ internal object PdfMergePagePlanner {
                 loadMergePdf(context, uri).use { it.document.numberOfPages to it.sha256 }
             }
             require(count > 0) { "A selected PDF has no pages" }
-            total += count.toLong()
-            require(total <= MAX_PREVIEW_PAGES) { "Page-by-page merge supports at most $MAX_PREVIEW_PAGES pages" }
             MergeItem(id = "doc_$index", uri = uri, name = name(uri),
                 type = if (image) MergeItemType.IMAGE else MergeItemType.PDF, pageCount = count,
                 sourceSha256 = sha256)
         }
+    }
+
+    suspend fun build(context: Context, sources: List<Uri>, name: (Uri) -> String): List<MergePageItem> =
+        pages(inspect(context, sources, name))
+
+    fun pages(items: List<MergeItem>): List<MergePageItem> {
+        val total = items.sumOf { it.pageCount.toLong() }
+        require(total in 1..MAX_PREVIEW_PAGES.toLong()) { "Page-by-page merge supports at most $MAX_PREVIEW_PAGES pages" }
         return PdfMerger().buildPageItems(items).also {
             check(it.size.toLong() == total) { "Incomplete page plan" }
         }

@@ -14,7 +14,7 @@ import java.util.zip.ZipOutputStream
 
 /** Immutable, view-independent operations captured before dispatch to IO. */
 internal sealed interface QuickPdfRequest {
-    data class Merge(val uris: List<Uri>, val plan: List<MergePageItem>?) : QuickPdfRequest
+    data class Merge(val uris: List<Uri>, val plan: List<MergePageItem>?, val inspected: List<MergeItem>? = null) : QuickPdfRequest
     data class SplitAll(val uri: Uri, val expectedPages: Int) : QuickPdfRequest
     data class SplitSelected(val uri: Uri, val pages: List<Int>) : QuickPdfRequest
     data class SplitRanges(val uri: Uri, val ranges: List<PageRange>) : QuickPdfRequest
@@ -114,7 +114,11 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
         when (request) {
             is QuickPdfRequest.Merge -> pdf("merged_document.pdf") {
                 if (request.plan != null) merger.mergePageItems(context, request.plan, it).getOrThrow()
-                else merger.mergePdfs(context, request.uris, it).getOrThrow()
+                else {
+                    val items = requireNotNull(request.inspected) { "Inspect all merge sources before exporting" }
+                    require(items.map { item -> item.uri } == request.uris && items.all { item -> item.sourceSha256 != null })
+                    merger.mergeItems(context, items, it).getOrThrow()
+                }
             }
             is QuickPdfRequest.SplitAll -> archive("${base}_split_pages.zip", request.expectedPages) { zip, sequence ->
                 val result = splitter.splitAllPages(context, request.uri, outputCallback = { page, input ->
