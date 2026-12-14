@@ -174,4 +174,15 @@ class PptxTableStyleTest {
         )
         assertEquals(threeStop,PptxTablePaint.effectiveRenderStops(threeStop))
     }
+    @Test fun mirroredGradientTileRetainsSignedInsetsAndRejectsDegenerateTile() {
+        val stops="""<a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst>"""
+        val fill=PptxTablePaint.parse(xml("""<a:gradFill xmlns:a="$a" flip="x">$stops<a:lin ang="0"/><a:tileRect l="50000" t="-25000"/></a:gradFill>"""),{null}) as PptxTablePaint.Fill.Linear
+        assertEquals(0.5f,fill.tile.width,0f)
+        assertEquals(1.25f,fill.tile.height,0f)
+        assertEquals(-0.25f,fill.tile.top,0f)
+        assertFalse(fill.tile.isDefault)
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxTablePaint.parse(xml("""<a:gradFill xmlns:a="$a">$stops<a:lin/><a:tileRect l="100000"/></a:gradFill>"""),{null})
+        }
+    }
 }
