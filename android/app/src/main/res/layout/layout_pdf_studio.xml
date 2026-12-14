@@ -642,50 +642,15 @@
                     android:layout_marginTop="10dp"
                     android:layout_marginBottom="24dp">
 
-                    <LinearLayout
+                    <com.veilframe.app.ui.tools.CatalogueCardContent
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center_vertical"
-                        android:padding="16dp">
-
-                        <ImageView
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:src="@drawable/ic_signature_valid"
-                            android:importantForAccessibility="no" />
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:orientation="vertical"
-                            android:layout_marginStart="14dp">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_verify_pdf"
-                                android:textStyle="bold"
-                                android:textSize="15sp"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/ui_inspect_digital_signatures_and_certificate"
-                                android:textSize="12sp"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:layout_marginTop="2dp" />
-                        </LinearLayout>
-
-                        <ImageView
-                            android:layout_width="20dp"
-                            android:layout_height="20dp"
-                            android:src="@drawable/ic_arrow_forward"
-                            app:tint="@color/vf_secondary"
-                            android:importantForAccessibility="no" />
-                    </LinearLayout>
+                        app:vfCatalogueIcon="@drawable/ic_signature_valid"
+                        app:vfCatalogueTitle="@string/ui_verify_pdf"
+                        app:vfCatalogueDescription="@string/ui_inspect_digital_signatures_and_certificate"
+                        app:vfCatalogueCompact="false"
+                        app:vfCatalogueFeatured="true"
+                        app:vfCatalogueVerification="true" />
                 </com.google.android.material.card.MaterialCardView>
 
             </LinearLayout>

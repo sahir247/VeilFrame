@@ -17,6 +17,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.doAfterTextChanged
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -1604,7 +1605,7 @@ class PdfQuickToolController(
                     if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source)
                         executeActiveOperation(xlsxPrintLayout = true)
                 }
-                .setNegativeButton("Cancel", null).show()
+                .setNegativeButton("Cancel", null).showWithTypography()
             return
         }
         val rasterSelected = activeMode == QuickMode.COMPRESS && binding.chipCompressFullRender.isChecked
@@ -1620,7 +1621,7 @@ class PdfQuickToolController(
                         selectedUris.firstOrNull() == source && binding.chipCompressFullRender.isChecked) {
                         executeActiveOperation(rasterConfirmed = true)
                     }
-                }.show()
+                }.showWithTypography()
             return
         }
         if (activeMode == QuickMode.SIGN && binding.pdfSignCanvasView.getAllPlacements().isEmpty() &&

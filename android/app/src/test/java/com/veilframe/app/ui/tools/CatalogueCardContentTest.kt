@@ -38,4 +38,24 @@ class CatalogueCardContentTest {
         assertTrue(title.maxLines > 1)
         assertTrue(description.maxLines > 2)
     }
+
+    @Test fun maturityBadgesAndFeaturedCardsUseSharedBody() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VeilFrame)
+        val inflater = LayoutInflater.from(context)
+        val tools = LayoutToolsCatalogueBinding.inflate(inflater)
+        val quality = tools.cardToolImageQuality.findViewById<TextView>(R.id.catalogueContentBadge)
+        val motion = tools.cardToolMotionLab.findViewById<TextView>(R.id.catalogueContentBadge)
+        assertEquals(context.getString(R.string.ui_beta), quality.text.toString())
+        assertEquals(context.getString(R.string.ui_alpha), motion.text.toString())
+        assertEquals(android.view.View.VISIBLE, quality.visibility)
+        assertEquals(android.view.View.VISIBLE, motion.visibility)
+        val hub = tools.cardToolPdfStudio.findViewById<TextView>(R.id.catalogueContentTitle)
+        assertEquals(context.getString(R.string.ui_pdf_studio_hub), hub.text.toString())
+        val pdf = LayoutPdfStudioBinding.inflate(inflater)
+        val signature = pdf.cardStudioSignatureValidator
+        assertEquals(context.getString(R.string.ui_verify_pdf),
+            signature.findViewById<TextView>(R.id.catalogueContentTitle).text.toString())
+        assertEquals(android.view.View.VISIBLE,
+            signature.findViewById<android.view.View>(R.id.catalogueFeaturedArrow).visibility)
+    }
 }

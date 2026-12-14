@@ -15,6 +15,7 @@ import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.OcrEngine
 import com.veilframe.app.pdf.operations.OcrLanguage
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.pdf.operations.TextExtractor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -171,7 +172,7 @@ class PdfExtractTextController(
                 if (owner == generation && activePdfUri == uri) runInPlaceMlKitOcr(scripts[index])
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showWithTypography()
         scriptDialog = dialog
         dialog.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
     }
