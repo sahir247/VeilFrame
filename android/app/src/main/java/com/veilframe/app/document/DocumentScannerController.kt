@@ -123,6 +123,7 @@ class DocumentScannerController(
     private var restoringPageIndex: Int? = null
     internal fun recoveryIdentity(): Pair<String, Int?>? = restoringSessionId?.let { it to restoringPageIndex }
     private var exportJob: Job? = null
+    private val pageJobs = ScannerPageJobs(scope)
 
     // Decoupled live analyzer flow: 60fps UI observation without GC pressure
     private val _scannerState = MutableSharedFlow<ScanResult>(
@@ -258,6 +259,7 @@ class DocumentScannerController(
 
         binding.btnDocPageDelete.setOnClickListener {
             if (!session.isEmpty) {
+                session.currentPage?.let { pageJobs.cancel(it.id); attemptedRecoveryRenders.remove(it.id) }
                 session.removePage(session.activePageIndex)
                 if (session.isEmpty) {
                     val retiredId = session.id
@@ -515,6 +517,7 @@ class DocumentScannerController(
     }
 
     fun release() {
+        pageJobs.cancelAll()
         closeCameraViewfinder()
         previewLoader.clear()
         unregisterThermalGovernor()
@@ -1018,10 +1021,13 @@ class DocumentScannerController(
         val targetVersion = ++page.editVersion
         val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(sourceBitmap.width, sourceBitmap.height, 3)
 
-        scope.launch {
+        pageJobs.replace(page.id) {
             // Step 1: FairScan MobileNetV2 Neural Segmentation (run inside coroutine)
             val segResult = segmentationService.runSegmentation(sourceBitmap)
 
+            val produced = ScannerWorkerOutput<Bitmap> { bitmap ->
+                if (bitmap !== sourceBitmap && !bitmap.isRecycled) bitmap.recycle()
+            }
             val job = com.veilframe.app.cv.core.CvRuntime.engine.submit(
                 name = "doc-first-pipeline",
                 priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
@@ -1068,7 +1074,7 @@ class DocumentScannerController(
                             } else DocumentScanner.DocumentMode.GRAYSCALE
                             val enhancedMat = DocumentScanner.enhance(warpedMat, docMode, ctx)
                             try {
-                                Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat))
+                                Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat).also(produced::record))
                             } finally {
                                 if (enhancedMat !== warpedMat && enhancedMat !== srcMat) enhancedMat.release()
                             }
@@ -1083,7 +1089,7 @@ class DocumentScannerController(
                 }
             }
 
-            job.await().fold(
+            job.awaitScannerResult(produced).fold(
                 onOk = { result ->
                     if (session.pages.any { it === page } && page.editVersion == targetVersion) {
                         if (result != null) {
@@ -1158,6 +1164,8 @@ class DocumentScannerController(
         if (sessionId.isBlank() || sessionId.length > 128 || sessionId in setOf(".", "..") ||
             sessionId.any { it == '/' || it == '\\' || it.isISOControl() }) return
         val generation = ++sessionGeneration
+        pageJobs.cancelAll()
+        exportJob?.cancel()
         attemptedRecoveryRenders.clear()
         restoringSessionId = sessionId
         restoringPageIndex = pageIndex
@@ -1210,8 +1218,9 @@ class DocumentScannerController(
         val borrowed = page.originalBitmapCache?.takeUnless { it.isRecycled }
         val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
             originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
+        persistSession()
         if (session.currentPage === page) updateSelectedPreview()
-        scope.launch {
+        pageJobs.replace(page.id) {
             val dimensions = withContext(Dispatchers.IO) {
                 if (borrowed != null) borrowed.width to borrowed.height else {
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1219,12 +1228,15 @@ class DocumentScannerController(
                     opts.outWidth to opts.outHeight
                 }
             }
-            if (generation != sessionGeneration || session.pages.none { it === page } || page.editVersion != targetVersion) return@launch
+            if (generation != sessionGeneration || session.pages.none { it === page } || page.editVersion != targetVersion) return@replace
             if (dimensions.first <= 0 || dimensions.second <= 0) {
                 Toast.makeText(activity, "Original image unavailable; edits not rendered", Toast.LENGTH_LONG).show()
-                return@launch
+                return@replace
             }
             val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(dimensions.first, dimensions.second, 3)
+            val produced = ScannerWorkerOutput<Bitmap> { bitmap ->
+                if (bitmap !== borrowed && !bitmap.isRecycled) bitmap.recycle()
+            }
             val job = com.veilframe.app.cv.core.CvRuntime.engine.submit(
                 name = "doc-render-page",
                 priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
@@ -1234,14 +1246,14 @@ class DocumentScannerController(
                 com.veilframe.app.cv.core.CvRuntime.requireAvailable()
                 ctx.ensureActive()
                 try {
-                    renderSnapshot.render(activity, ctx, updateCaches = false)
+                    renderSnapshot.render(activity, ctx, updateCaches = false)?.also(produced::record)
                 } finally {
                     renderSnapshot.originalBitmapCache?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
                     renderSnapshot.originalBitmapCache = null
                 }
             }
 
-            job.await().fold(
+            job.awaitScannerResult(produced).fold(
                 onOk = { renderedBmp ->
                     if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion && renderedBmp != null) {
                         page.updateCaches(renderedBmp)
@@ -1295,7 +1307,7 @@ class DocumentScannerController(
                     }
                 }
             }
-            job.await().getOrNull()
+            job.awaitScannerResult().getOrNull()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1305,12 +1317,16 @@ class DocumentScannerController(
     }
 
     private fun runAutoCropOnPage(page: ScannedPage) {
+        if (session.pages.none { it === page }) return
+        attemptedRecoveryRenders.add(page.id)
         val origBmp = page.getOriginalBitmap(activity) ?: return
         val targetVersion = ++page.editVersion
         val pageId = page.id
+        persistSession()
+        if (session.currentPage === page) updateSelectedPreview()
 
         val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(origBmp.width, origBmp.height, 3)
-        scope.launch {
+        pageJobs.replace(page.id) {
             val segResult = segmentationService.runSegmentation(origBmp)
 
             val job = com.veilframe.app.cv.core.CvRuntime.engine.submit(
@@ -1348,7 +1364,7 @@ class DocumentScannerController(
                 }
             }
 
-            job.await().fold(
+            job.awaitScannerResult().fold(
                 onOk = { result ->
                     if (session.pages.any { it === page } && page.editVersion == targetVersion) {
                         if (result != null) {
@@ -1364,7 +1380,6 @@ class DocumentScannerController(
                             Toast.makeText(activity, "No reliable automatic crop detected; existing crop retained", Toast.LENGTH_SHORT).show()
                         }
                         renderPage(page)
-                        persistSession()
                     }
                 },
                 onErr = { err ->
@@ -2080,7 +2095,7 @@ class DocumentScannerController(
     }
 
     val isBusyProcessing: Boolean
-        get() = restoringSessionId != null || importJob?.isActive == true || isCapturing || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
+        get() = restoringSessionId != null || pageJobs.hasPending || importJob?.isActive == true || isCapturing || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
 
     override fun hasPickedMedia(): Boolean = session.pageCount > 0
     override fun hasUnsavedWork(): Boolean = session.pageCount > 0
@@ -2091,6 +2106,7 @@ class DocumentScannerController(
 
     override fun discardAndReleaseAllResources() {
         ++sessionGeneration
+        pageJobs.cancelAll()
         attemptedRecoveryRenders.clear()
         importJob?.cancel()
         restoreJob?.cancel()
@@ -2147,6 +2163,7 @@ class DocumentScannerController(
     }
 
     fun cancelProcessing() {
+        pageJobs.cancelAll()
         scannerJob?.cancel()
         scannerJob = null
         activeAnalysisJob?.cancel()
