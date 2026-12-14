@@ -977,6 +977,37 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun autoSizeTextWidgetFitsLongValueButExplicitSizeDoesNotShrink() {
+        PDDocument().use { doc ->
+            val page=PDPage(); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="fit"; defaultAppearance="/Helv 0 Tf 0 g"
+                cosObject.setString(key("V"),"Long value 1234567890")
+            }
+            val widget=field.widgets.single().apply {
+                rectangle=PDRectangle(20f,20f,100f,36f); this.page=page
+            }
+            page.annotations.add(widget); form.fields.add(field)
+            PdfWidgetAppearance.generate(doc,field,widget)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(widget.normalAppearanceStream!!)
+            parser.parse()
+            val tokens=parser.tokens
+            val tf=tokens.indexOfFirst { it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="Tf" }
+            assertTrue(tf>=2)
+            val size=(tokens[tf-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()
+            assertTrue(size in 4f..10f)
+            field.defaultAppearance="/Helv 30 Tf 0 g"
+            assertThrows(java.io.IOException::class.java) { PdfWidgetAppearance.generate(doc,field,widget) }
+        }
+    }
+
     @Test fun roundedLegacyWidgetBorderGeneratesCurvesAndDashAndFlattens() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)
