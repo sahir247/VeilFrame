@@ -78,6 +78,14 @@ class BackActionResolverTest {
     }
 
     @Test
+    fun `empty or self-referencing tool history falls back to Home`() {
+        assertEquals(BackAction.WorkspacePop(ScreenState.HOME), BackActionResolver.resolve(
+            baseInput(currentScreen = ScreenState.TOOL, workspaceOriginScreen = ScreenState.TOOL)))
+        assertEquals(ScreenState.HOME, BackActionResolver.resolveDestinationForPop(
+            ScreenState.TOOL, true, ScreenState.TOOL, ScreenState.TOOL))
+    }
+
+    @Test
     fun `settings overlay takes priority over workspace pop and inner tool`() {
         val action = BackActionResolver.resolve(
             baseInput(

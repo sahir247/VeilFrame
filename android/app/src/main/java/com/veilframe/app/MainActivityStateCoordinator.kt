@@ -297,10 +297,6 @@ object MainActivityStateCoordinator {
             savedInstanceState.getString(KEY_IMAGE_QUALITY_URI)?.let { uriStr ->
                 if (registry.isImageQualityControllerInitialized) registry.imageQualityController.handleImageSelected(uriStr.toUri())
             }
-            savedInstanceState.getString(KEY_PROVENANCE_URI)?.let { uriStr ->
-                if (targetScreen == ScreenState.PROVENANCE) activity.workspaceHost.getOrInflateProvenance()
-                if (registry.isProvenanceControllerInitialized) registry.provenanceController.handleFileSelected(uriStr.toUri())
-            }
 
             restoreScreenNavigation(activity, savedInstanceState, targetScreen, toolMode, registry)
             // Rebuild the screen first; route entry can mutate the stack as a side effect.
@@ -351,7 +347,13 @@ object MainActivityStateCoordinator {
             ScreenState.BACKGROUND_REMOVER -> registry.openBackgroundRemover()
             ScreenState.IMAGE_QUALITY -> registry.openImageQuality()
             ScreenState.MOTION_LAB -> registry.openMotionLab()
-            ScreenState.PROVENANCE -> registry.openProvenance()
+            ScreenState.PROVENANCE -> {
+                // Opening Provenance resets its controller; restore the source only after activation.
+                registry.openProvenance()
+                savedInstanceState.getString(KEY_PROVENANCE_URI)?.let { source ->
+                    if (registry.isProvenanceControllerInitialized) registry.provenanceController.handleFileSelected(source.toUri())
+                }
+            }
             ScreenState.PDF_SIGNATURE -> registry.openPdfSignature()
             ScreenState.PDF_UNLOCK -> registry.openPdfUnlock()
             ScreenState.PDF_STUDIO -> registry.openPdfStudio()

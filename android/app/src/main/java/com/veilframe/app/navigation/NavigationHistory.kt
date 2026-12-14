@@ -50,7 +50,7 @@ internal data class NavigationHistory(
     companion object {
         private const val LEGACY = "1"
         private const val VERSION = "2"
-        private const val MAX_DEPTH = 128
+        internal const val MAX_DEPTH = 128
         private fun screen(name: String) = ScreenState.entries.firstOrNull { it.name == name }
 
         private fun entry(token: String, withMode: Boolean): NavigationRouteEntry? {

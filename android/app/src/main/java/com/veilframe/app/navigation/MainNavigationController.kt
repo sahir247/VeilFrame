@@ -108,12 +108,16 @@ class MainNavigationController(
 
     internal fun getBackStackForTesting(): List<ScreenState> = screenBackStack.toList()
 
-    internal fun saveHistory(): NavigationHistory = screenBackStack.history(currentScreen, previousScreen, workspaceOriginScreen)
+    internal fun saveHistory(): NavigationHistory {
+        screenBackStack.captureCurrent(activity, currentScreen)
+        return screenBackStack.history(currentScreen, previousScreen, workspaceOriginScreen)
+    }
 
     /** Restore only history: workspace activation has already reconstructed the visible destination. */
     internal fun restoreHistory(history: NavigationHistory) {
         if (history.current != currentScreen || !history.isValid()) return
         screenBackStack.install(history)
+        screenBackStack.captureCurrent(activity, currentScreen)
         previousScreen = history.previous
         workspaceOriginScreen = history.origin
         stackVersion++
@@ -516,7 +520,8 @@ class MainNavigationController(
         val entry = if (screenBackStack.isNotEmpty()) {
             stackVersion++
             screenBackStack.removeLast()
-        } else NavigationRouteEntry(workspaceOriginScreen)
+        } else NavigationRouteEntry(BackActionResolver.resolveDestinationForPop(
+            closingScreen, false, null, workspaceOriginScreen))
         val destination = entry.screen
         if (destination !in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY)) {
             cleanupOutgoingWorkspace(closingScreen)

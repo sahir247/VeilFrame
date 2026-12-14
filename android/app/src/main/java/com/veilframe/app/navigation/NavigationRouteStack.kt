@@ -56,7 +56,15 @@ internal class NavigationRouteStack {
     }
 
     fun addLast(screen: ScreenState) {
-        entries.addLast(current.takeIf { it.screen == screen } ?: NavigationRouteEntry(screen))
+        val entry = current.takeIf { it.screen == screen } ?: NavigationRouteEntry(screen)
+        if (entries.peekLast()?.screen == screen) entries.removeLast()
+        entries.addLast(entry)
+        // Preserve the original anchor and the newest routes within the saved-state budget.
+        if (entries.size > NavigationHistory.MAX_DEPTH) {
+            val anchor = entries.removeFirst()
+            entries.removeFirst()
+            if (entries.peekFirst()?.screen != anchor.screen) entries.addFirst(anchor)
+        }
     }
 
     fun isNotEmpty() = entries.isNotEmpty()

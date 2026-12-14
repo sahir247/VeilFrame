@@ -42,6 +42,27 @@ class NavigationHistoryTest {
         assertNull(NavigationHistory.decode(listOf("2", "TOOL|MISSING", "TOOLS", "TOOLS")))
     }
 
+    @Test fun liveHistoryRetainsAnchorAndRecentRoutesWithinSavedStateBudget() {
+        val stack = NavigationRouteStack()
+        stack.addLast(ScreenState.TOOLS)
+        repeat(300) { index ->
+            stack.addLast(if (index % 2 == 0) ScreenState.PDF_STUDIO else ScreenState.PDF_SIGNATURE)
+        }
+        val history = stack.history(ScreenState.PDF_QUICK_TOOL, ScreenState.PDF_SIGNATURE, ScreenState.TOOLS)
+        assertEquals(ScreenState.TOOLS, history.stack.first())
+        assertEquals(ScreenState.PDF_SIGNATURE, history.stack.last())
+        org.junit.Assert.assertTrue(history.stack.size <= NavigationHistory.MAX_DEPTH)
+        org.junit.Assert.assertTrue(history.isValid())
+        assertEquals(history, NavigationHistory.decode(history.encode()))
+    }
+
+    @Test fun repeatedAdjacentRouteDoesNotInvalidateHistory() {
+        val stack = NavigationRouteStack()
+        stack.addLast(ScreenState.TOOLS)
+        stack.addLast(ScreenState.TOOLS)
+        assertEquals(listOf(ScreenState.TOOLS), stack.toList())
+    }
+
     @Test fun oldHistoryRemainsReadable() {
         val history = NavigationHistory.decode(listOf("1", "PDF_QUICK_TOOL", "PDF_STUDIO", "TOOLS", "TOOLS", "PDF_STUDIO"))
         assertEquals(listOf(null, null), history?.stackModes)

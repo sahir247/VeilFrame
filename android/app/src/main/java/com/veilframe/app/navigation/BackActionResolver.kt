@@ -52,8 +52,9 @@ object BackActionResolver {
         workspaceOriginScreen: ScreenState
     ): ScreenState = when {
         currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY -> ScreenState.HOME
-        hasBackStack -> peekBackStack ?: workspaceOriginScreen
-        else -> workspaceOriginScreen
+        hasBackStack && peekBackStack != null && peekBackStack != currentScreen -> peekBackStack
+        workspaceOriginScreen != currentScreen -> workspaceOriginScreen
+        else -> ScreenState.HOME
     }
 
     fun resolve(input: BackResolutionInput): BackAction = when {
