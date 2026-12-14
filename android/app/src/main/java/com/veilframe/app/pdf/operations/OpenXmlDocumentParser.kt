@@ -1045,8 +1045,7 @@ object OpenXmlDocumentParser {
             if(log!=null) {
                 if(minor!=null || ((minorGrid.first || mark!="none") &&
                         (log !in 2.0..10.0 || log!=kotlin.math.floor(log)))) return null
-            } else if((minor!=null || minorGrid.first || mark!="none") &&
-                (minor==null || major==null || min==null || max==null)) return null
+            } else if(minor!=null && (major==null || min==null || max==null)) return null
             return XlsxCachedChart.ValueAxis(id,pos,min,max,orientation=="maxMin",format,log,major,display,
                 minor,minorGrid.first,mark,displayLabel,majorGrid.first,majorGrid.second,minorGrid.second,
                 majorMark,axisStroke)
