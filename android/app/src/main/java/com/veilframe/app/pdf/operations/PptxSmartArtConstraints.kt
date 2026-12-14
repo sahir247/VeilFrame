@@ -46,7 +46,7 @@ internal object PptxSmartArtConstraints {
     }
 
     fun solveAdaptive(width: Double,height: Double,names: List<String>,equations: List<Equation>,
-        rules: List<Rule>): Map<String,PptxSmartArtLayout.Box> {
+        rules: List<Rule>,pointTypes: Map<String,String?> = names.associateWith { "node" }): Map<String,PptxSmartArtLayout.Box> {
         if(rules.isEmpty()) return solve(width,height,names,equations)
         require(width.isFinite() && height.isFinite() && width>0 && height>0 &&
             names.size in 1..64 && names.distinct().size==names.size && names.all { it.isNotBlank() } &&
@@ -64,6 +64,7 @@ internal object PptxSmartArtConstraints {
                 (r.maxVal==null || r.maxVal.isFinite() && r.maxVal>=0.0) &&
                 (r.floorVal==null || r.maxVal==null || r.maxVal>=r.floorVal)
         })
+        require(pointTypes.keys==names.toSet()) { "Incomplete SmartArt slot role mapping" }
         fun parentRefValue(prop: String)=when(prop) {
             "l","t" -> 0.0
             "r","w" -> width
@@ -80,6 +81,7 @@ internal object PptxSmartArtConstraints {
                 for((idx,r) in rules.withIndex()) {
                     if(r.target.property!=curEq.target.property) continue
                     if(r.target.name.isNotEmpty() && r.target.name!=curEq.target.name) continue
+                    if(!PptxSmartArtLayout.matchesRulePoint(r.ptType,pointTypes[curEq.target.name])) continue
                     val alpha=alphas[idx]
                     val src=curEq.source
                     if(src==null || src.name.isEmpty()) {
