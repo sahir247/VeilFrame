@@ -398,13 +398,8 @@ internal object PptxShapeGeometryHelper {
         return ShapeGeom.RECTANGLE
     }
 
-    internal fun drawShapeGeometry(
-        canvas: android.graphics.Canvas, geom: ShapeGeom,
-        px: Float, py: Float, pw: Float, ph: Float, paint: Paint,
-        stroke: PptxStrokeStyle.Spec?=null,
-        gradient: PptxTablePaint.Fill?=null
-    ) {
-        val path=android.graphics.Path().apply {
+    internal fun shapePath(geom: ShapeGeom,px: Float,py: Float,pw: Float,ph: Float): android.graphics.Path {
+        return android.graphics.Path().apply {
             when(geom) {
                 ShapeGeom.ELLIPSE -> addOval(px,py,px+pw,py+ph,android.graphics.Path.Direction.CW)
                 ShapeGeom.ROUNDED_RECTANGLE -> addRoundRect(px,py,px+pw,py+ph,pw*0.15f,ph*0.15f,android.graphics.Path.Direction.CW)
@@ -419,6 +414,15 @@ internal object PptxShapeGeometryHelper {
                 ShapeGeom.FREEFORM -> throw java.io.IOException("Custom shape geometry could not be resolved")
             }
         }
+    }
+
+    internal fun drawShapeGeometry(
+        canvas: android.graphics.Canvas, geom: ShapeGeom,
+        px: Float, py: Float, pw: Float, ph: Float, paint: Paint,
+        stroke: PptxStrokeStyle.Spec?=null,
+        gradient: PptxTablePaint.Fill?=null
+    ) {
+        val path=shapePath(geom,px,py,pw,ph)
         val gradientBounds=RectF(px,py,px+pw,py+ph)
         // Nonlinear shades are evaluated over the visible outline envelope,
         // rather than clamping the outer half of a centered stroke.
