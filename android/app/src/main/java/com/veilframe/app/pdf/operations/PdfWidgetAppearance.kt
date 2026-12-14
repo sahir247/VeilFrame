@@ -624,18 +624,28 @@ internal object PdfWidgetAppearance {
         val (rowHeight, visiblePlans) = fitAtCommonSize(style.size, da.autoSize) { size ->
             val rowH = maxOf(size * 1.25f, size + 2f)
             if (displays.isNotEmpty() && rowH > innerH) throw PdfTextFitException("Listbox row exceeds visible height")
-            val plans = mutableListOf<Triple<Int, Float, PdfPlainFreeTextAppearance.TextPlan?>>()
-            var yTop = chrome.boxH - padding
-            for (i in topIdx until displays.size) {
-                if (yTop <= padding) break
-                val itemText = displays[i]
-                if (itemText.any { it.isISOControl() }) fail(field, "invalid control char in listbox option")
-                val plan = if (itemText.isNotBlank()) {
-                    prepareWidgetText(document, itemText, null, null, style.copy(size = size),
-                        innerW, rowH, false, true)
-                } else null
-                plans.add(Triple(i, yTop, plan))
-                yTop -= rowH
+            fun planItem(i: Int): PdfPlainFreeTextAppearance.TextPlan? {
+                val itemText=displays[i]
+                if(itemText.any { it.isISOControl() }) fail(field,"invalid control char in listbox option")
+                return if(itemText.isNotBlank()) prepareWidgetText(document,itemText,null,null,
+                    style.copy(size=size),innerW,rowH,false,true) else null
+            }
+            val visibleCount=kotlin.math.ceil(innerH.toDouble()/rowH).toInt()
+                .coerceAtMost(displays.size-topIdx)
+            // Autosizing is a property of the field, not the scroll position.
+            // Check hidden options too, without retaining their layout plans.
+            // Keep the aggregate input bounded before invoking native shaping.
+            if(da.autoSize) {
+                if(displays.sumOf { it.length.toLong() }>32768L)
+                    fail(field,"listbox autosize option text budget exceeded")
+                for(i in displays.indices) {
+                    if(i<topIdx || i>=topIdx+visibleCount) planItem(i)
+                }
+            }
+            val plans=mutableListOf<Triple<Int,Float,PdfPlainFreeTextAppearance.TextPlan?>>()
+            for(i in topIdx until topIdx+visibleCount) {
+                val yTop=chrome.boxH-padding-(i-topIdx)*rowH
+                plans.add(Triple(i,yTop,planItem(i)))
             }
             rowH to plans
         }
