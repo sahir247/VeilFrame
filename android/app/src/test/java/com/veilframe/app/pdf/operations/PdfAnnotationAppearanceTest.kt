@@ -517,6 +517,28 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richInlineCaptionWithVerticalOffsetPreservesGapAndConnector() {
+        PDDocument().use { doc ->
+            for(offset in listOf(-25f,25f)) {
+                val line=annotation("Line").apply {
+                    rectangle=PDRectangle(30f,60f,220f,60f)
+                    contents="Styled caption"
+                    cosObject.setItem(key("L"),floats(40f,80f,240f,100f))
+                    cosObject.setBoolean(key("Cap"),true)
+                    cosObject.setName(key("CP"),"Inline")
+                    cosObject.setItem(key("CO"),floats(4f,offset))
+                    cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Styled</b> caption</p></body>""")
+                }
+                val appearance=PdfAnnotationAppearance.resolve(doc,line)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+                parser.parse()
+                val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+                assertTrue(names.containsAll(listOf("W","Do","S","Tj")))
+                assertTrue(line.cosObject.getBoolean(key("Cap"),false))
+            }
+        }
+    }
+
     @Test fun richLineCaptionsPreserveSignedLeadersAndHorizontalOffset() {
         PDDocument().use { doc ->
             for(position in listOf("Top","Inline")) {
