@@ -259,20 +259,59 @@ internal object PptxTablePaint {
             renderStops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
     }
 
+    /** Sibling containers apply each effect to the same source. A
+     * single-element tree is equivalent; a multi-stage tree needs a
+     * compositing graph and must not be silently treated as siblings. */
+    internal fun independentEffects(container: Node): List<Node> {
+        val result=mutableListOf<Node>()
+        var visited=0
+        fun visit(node: Node,depth: Int) {
+            require(depth<=8 && ++visited<=64) { "DrawingML effect graph budget exceeded" }
+            val type=attr(node,"type") ?: "sib"
+            val parts=children(node)
+            if(type!="sib" && !(type=="tree" && parts.size<=1))
+                throw IOException("Dependent effect tree is unsupported")
+            for(part in parts) when(part.localName) {
+                "cont","effectDag" -> visit(part,depth+1)
+                "outerShdw","glow" -> {
+                    require(result.size<8) { "DrawingML independent effect budget exceeded" }
+                    result.add(part)
+                }
+                else -> throw IOException("Unsupported effect graph node: "+part.localName)
+            }
+        }
+        visit(container,0)
+        return result
+    }
+
     fun shadow(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): Shadow? {
+        val effects=shadows(background,lookup,theme,scale)
+        if(effects.size>1) throw IOException("Multiple effects require list rendering")
+        return effects.singleOrNull()
+    }
+
+    fun shadows(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): List<Shadow> {
         val ref=one(background,"effectRef")
-        val local=one(background,"effectLst")
+        val local=one(background,"effectLst") ?: one(background,"effectDag")
         require(ref==null || local==null)
-        if(one(background,"effectDag")!=null) throw IOException("Unsupported table effect DAG")
         val index=ref?.let { attr(it,"idx")?.toIntOrNull() ?: throw IOException("Invalid table effect index") }
         require(index==null || index in 0..9999)
         val selected=if(index!=null && index!=0) lookup(index) ?: throw IOException("Missing table effect style") else null
-        if(selected!=null && children(selected).any { it.localName!="effectLst" })
-            throw IOException("Unsupported table 3D effects")
-        val effects=children(local ?: one(selected,"effectLst"))
-        if(effects.isEmpty()) return null
-        val sh=effects.singleOrNull()?.takeIf { it.localName=="outerShdw" }
-            ?: throw IOException("Unsupported table background effect")
+        val container=local ?: one(selected,"effectLst") ?: one(selected,"effectDag") ?: return emptyList()
+        val ph=ref?.let { children(it).singleOrNull() }?.let { PptxTableStyle.colorNode(it,theme) }
+        return independentEffects(container).map { sh ->
+            if(sh.localName=="glow") {
+                val emu=attr(sh,"rad")?.toLongOrNull() ?: 0L
+                require(emu in 0..1270000)
+                val radius=(emu/12700f*scale).also { require(it.isFinite() && it in 0f..128f) }
+                val color=PptxTableStyle.colorNode(children(sh).singleOrNull()
+                    ?: throw IOException("Missing glow color"),theme,ph)
+                Shadow(radius,0f,0f,color)
+            } else parseOuterShadow(sh,theme,ph,scale)
+        }
+    }
+
+    private fun parseOuterShadow(sh: Node,theme: (String)->Int?,ph: Int?,scale: Float): Shadow {
         fun scaling(key: String): Float=(attr(sh,key)?.let(::percentage) ?: 1.0).toFloat().also {
             require(it.isFinite() && abs(it) in 0.01f..8f)
         }
@@ -290,8 +329,7 @@ internal object PptxTablePaint {
             require(emu in 0..1270000)
             return (emu/12700f*scale).also { require(it.isFinite() && it in 0f..128f) }
         }
-        val ph=ref?.let { children(it).singleOrNull() }?.let { PptxTableStyle.colorNode(it,theme) }
-        val color=PptxTableStyle.colorNode(children(sh).singleOrNull()
+         val color=PptxTableStyle.colorNode(children(sh).singleOrNull()
             ?: throw IOException("Missing shadow color"),theme,ph)
         val dir=angle(attr(sh,"dir"))/60000.0*Math.PI/180
         val distance=size("dist")
