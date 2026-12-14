@@ -98,8 +98,8 @@ internal object PptxTableRenderer {
         val tableBackground=PptxTableStyle.inheritedFill(background,::fillLookup,theme)?.let {
             PptxTablePaint.parse(it.node,theme,it.placeholder,fontScale)
         }
-        if(shadow!=null && tableBackground?.uniformAlpha==null)
-            throw IOException("Table shadow needs a uniform-alpha background")
+        if(shadow!=null && tableBackground==null)
+            throw IOException("Table shadow needs a background")
         val plan=grid(rows,cols) { r,c ->
             checkpoint()
             table.getCell(r,c)?.let { Span(it.rowSpan,it.gridSpan,it.isMerged) }
