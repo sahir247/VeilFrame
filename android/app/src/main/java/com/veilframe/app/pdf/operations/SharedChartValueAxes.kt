@@ -60,8 +60,28 @@ internal object SharedChartValueAxes {
                     LogChartTicks.minor(base, low, high, axis.reversed) else emptyList()
             }
             val minor=axis.minorUnit ?: run {
-                require(!axis.minorGridlines && axis.minorTickMark=="none")
-                return emptyList()
+                if(!axis.minorGridlines && axis.minorTickMark=="none") return emptyList()
+                // Subdivide the resolved major interval into five equal parts.
+                // This is a bounded automatic presentation policy; Office's
+                // automatic tick density also depends on available plot space.
+                val major=axis.majorUnit
+                if(major==null) return (1 until 20).filter { it%5!=0 }.map { it/20f }
+                val min=java.math.BigDecimal.valueOf(requireNotNull(axis.minimum))
+                val max=java.math.BigDecimal.valueOf(requireNotNull(axis.maximum))
+                val range=max.subtract(min)
+                val step=java.math.BigDecimal.valueOf(major).divide(java.math.BigDecimal(5))
+                val count=range.divideToIntegralValue(step)
+                require(count<=java.math.BigDecimal(80)) { "Automatic minor chart tick count exceeds budget" }
+                val majors=ticks().toSet()
+                return (1..count.intValueExact()).filter { it%5!=0 }.mapNotNull { i ->
+                    val delta=step.multiply(java.math.BigDecimal(i))
+                    if(delta>=range) null else {
+                        val ratio=delta.divide(range,java.math.MathContext.DECIMAL128).toFloat()
+                        (if(axis.reversed) 1f-ratio else ratio).also {
+                            require(it>0f && it<1f && it !in majors) { "Collapsed automatic minor chart tick position" }
+                        }
+                    }
+                }.sorted().also { require(it.distinct().size==it.size) }
             }
             val major=requireNotNull(axis.majorUnit)
             require(axis.logBase==null && minor.isFinite() && minor>0.0 && minor<major)
