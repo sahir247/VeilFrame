@@ -82,4 +82,18 @@ class PptxStrokeStyleTest {
             line("","""<a:headEnd type="triangle"/>""")))
             assertTrue(runCatching { PptxStrokeStyle.parse(n,1f,1f) }.isFailure)
     }
+    @Test fun multiLevelInheritanceResolvesWidthDashCapAndMiterIndependently() {
+        val local=line("","""<a:miter/>""")
+        val layout=line("""cap="rnd" ""","")
+        val master=line("""w="25400" ""","""<a:miter lim="600000"/>""")
+        val theme=line("","""<a:prstDash val="dash"/>""")
+        val result=PptxStrokeStyle.parse(local,1f,1f,inherited=layout,additionalInherited=listOf(master,theme))
+        assertEquals(2f,result.width,0f)
+        assertEquals("rnd",result.cap)
+        assertEquals(6f,result.miter,0f)
+        assertEquals(listOf(6f,8f),result.dash)
+        val blocked=PptxStrokeStyle.parse(local,1f,1f,inherited=line("","""<a:bevel/>"""),
+            additionalInherited=listOf(master,theme))
+        assertEquals(8f,blocked.miter,0f)
+    }
 }
