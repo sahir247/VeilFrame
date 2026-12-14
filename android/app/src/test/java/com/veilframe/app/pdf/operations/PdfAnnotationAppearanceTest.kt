@@ -1114,6 +1114,35 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun automaticListFontSizeIsIndependentOfSavedTopIndex() {
+        PDDocument().use { doc ->
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+            }
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDListBox(form).apply {
+                partialName="listScroll";defaultAppearance="/Helv 0 Tf 0 g"
+                setOptions(listOf("Very long option value","Short","Last"))
+                cosObject.setString(key("V"),"Short")
+            }
+            val widget=field.widgets.single().apply { rectangle=PDRectangle(20f,20f,100f,28f) }
+            val sizes=(0..2).map { top ->
+                field.cosObject.setInt(key("TI"),top)
+                PdfWidgetAppearance.generate(doc,field,widget)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(widget.normalAppearanceStream!!)
+                parser.parse()
+                val i=parser.tokens.indexOfFirst {
+                    it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="Tf"
+                }
+                assertTrue(i>=2)
+                (parser.tokens[i-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()
+            }
+            assertEquals(1,sizes.distinct().size)
+        }
+    }
+
     @Test fun autosizeDetectionUsesPdfOperandsAndWidgetDefaultAppearancePrecedence() {
         for(da in listOf("/Helv 0 Tf 0 g","/Helv\n0.0\tTf 0 g","/Helv +0 Tf 0 g")) {
             assertTrue(da,PdfWidgetAppearance.hasAutomaticFontSize(da))
