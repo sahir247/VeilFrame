@@ -517,6 +517,34 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richLineCaptionsPreserveSignedLeadersAndHorizontalOffset() {
+        PDDocument().use { doc ->
+            for(position in listOf("Top","Inline")) {
+                val line=annotation("Line").apply {
+                    rectangle=PDRectangle(30f,60f,220f,60f)
+                    contents="Styled caption"
+                    cosObject.setItem(key("L"),floats(40f,80f,240f,100f))
+                    cosObject.setBoolean(key("Cap"),true)
+                    cosObject.setName(key("CP"),position)
+                    cosObject.setItem(key("LL"),COSFloat(-15f))
+                    cosObject.setItem(key("LLO"),COSFloat(3f))
+                    cosObject.setItem(key("LLE"),COSFloat(5f))
+                    cosObject.setItem(key("CO"),floats(8f,if(position=="Top") 20f else 0f))
+                    cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><b>Styled</b> caption</p></body>""")
+                }
+                val appearance=PdfAnnotationAppearance.resolve(doc,line)
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+                parser.parse()
+                val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+                assertTrue(names.contains("Do"))
+                assertTrue(names.contains("Tj"))
+                assertTrue(names.contains(if(position=="Inline") "W" else "S"))
+                assertTrue(line.cosObject.getBoolean(key("Cap"),false))
+                assertEquals(-15f,line.cosObject.getFloat(key("LL")),0f)
+            }
+        }
+    }
+
     @Test fun richInlineCaptionClipsNativeLineWithoutOpaqueErasure() {
         PDDocument().use { doc ->
             val line=annotation("Line").apply {
