@@ -756,9 +756,11 @@ internal object PdfContextualFreeText {
                 val natural=h/SCALE
                 val lineHeight=paragraph.lineHeight?.points(paragraph.size) ?: natural
                 if(w !in 1..8192 || h !in 1..8192 || (segments.isNotEmpty() && (count>2_000_000 || count*layerCount>MAX_PIXELS-pixels)) ||
-                    w/SCALE>width+0.02f || !lineHeight.isFinite() || lineHeight<natural || lineHeight>720f)
+                    !lineHeight.isFinite() || lineHeight<natural || lineHeight>720f)
                     fail("Contextual FreeText ink or line spacing exceeds the visible box")
-                if(lineHeight>height-usedHeight) fail("Contextual FreeText exceeds visible height")
+                if(w/SCALE>width+0.02f)
+                    throw PdfTextFitException("Contextual FreeText ink exceeds visible width")
+                if(lineHeight>height-usedHeight) throw PdfTextFitException("Contextual FreeText exceeds visible height")
                 if(segments.isNotEmpty()) pixels+=count*layerCount
                 usedHeight+=lineHeight
                 val lineStyle=if(line.align==3) paragraph.copy(align=
