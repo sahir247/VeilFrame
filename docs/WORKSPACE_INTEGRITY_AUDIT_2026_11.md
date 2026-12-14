@@ -2521,3 +2521,9 @@ Inventory: UI-01/02 theme, UI-03 dynamic typography, UI-04 route arguments/recre
 - No wholesale Compose migration, no native changes, no weakened tests. Exact-head CI and large-font screenshots required.
 
 Phase 30 follow-up: added two Robolectric catalogue inflation assertions for resource labels, original outer click target and multiline text. These tests have not been executed locally; exact-head CI remains required.
+
+## 2026-12-14 — Phase 31: exact-head compilation recovery
+
+- Baseline `5bddd8e9d0a351d1209eefcf8e6b63884472e444`: dependency compatibility, release artifact contracts and all nine Python matrix jobs passed. OpenCV run 49179028867 / job 151287334303 failed at application Kotlin compilation; downstream Android NCNN hardening job 151287343905 was blocked because it requires successful exact-head OpenCV verification. Compiler emitted three errors: unresolved Material namespace colorPrimary in PdfPageThumbnailAdapter, and unresolved ActivityMainBinding.scrollHome extension in RootTabInsetsBinder and ShellThemeStyler.
+- Use AppCompat's owning R.attr.colorPrimary for MaterialColors (preserves semantic theme resolution under non-transitive resource classes); explicitly import the existing scrollHome binding extension in both consumers. No SDK substitution, no changes to workflow contracts, no suppression, no release/merge.
+- References: https://developer.android.com/reference/androidx/appcompat/R.attr ; https://developer.android.com/reference/com/google/android/material/color/MaterialColors ; https://developer.android.com/topic/libraries/view-binding . Exact-head full Android compilation, unit tests and instrumentation still required. Do not add unrelated source churn while these recovery checks are in flight; the remaining Phase 30 UI work is deferred pending the next verified result.

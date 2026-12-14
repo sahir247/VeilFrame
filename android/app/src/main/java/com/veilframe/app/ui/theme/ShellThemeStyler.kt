@@ -9,6 +9,7 @@ import com.google.android.material.navigation.NavigationBarView
 import android.graphics.drawable.ColorDrawable
 import com.veilframe.app.navigation.WorkspaceSurfaceRenderer
 import com.veilframe.app.databinding.ActivityMainBinding
+import com.veilframe.app.databinding.scrollHome
 
 /** Rebind shell colors against the current Activity overlay after each inflation. */
 object ShellThemeStyler {

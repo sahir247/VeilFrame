@@ -326,7 +326,7 @@ class PdfPageThumbnailAdapter(
             val strokeDp = context.resources.displayMetrics.density
             if (isSelected) {
                 binding.cardPageThumbnail.strokeWidth = (2f * strokeDp).toInt()
-                binding.cardPageThumbnail.strokeColor = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorPrimary)
+                binding.cardPageThumbnail.strokeColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
                 binding.cardPageThumbnail.setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainerHigh))
             } else {
                 binding.cardPageThumbnail.strokeWidth = 0

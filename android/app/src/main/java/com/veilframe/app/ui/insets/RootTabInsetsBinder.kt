@@ -3,6 +3,7 @@ package com.veilframe.app.ui.insets
 import android.view.View
 import android.view.ViewGroup
 import com.veilframe.app.databinding.ActivityMainBinding
+import com.veilframe.app.databinding.scrollHome
 
 /** Root pages keep full opaque surfaces for predictive back; their content reserves
  * measured navigation chrome, including while the destination is only a preview. */
