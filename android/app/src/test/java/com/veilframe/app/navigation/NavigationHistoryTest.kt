@@ -27,4 +27,24 @@ class NavigationHistoryTest {
         assertEquals(listOf(ScreenState.TOOLS), restored.stack)
         assertEquals(ScreenState.TOOLS, restored.previous)
     }
+
+    @Test fun nestedModeArgumentsRoundTripAndSurviveNormalization() {
+        val history = NavigationHistory(ScreenState.PDF_QUICK_TOOL, ScreenState.PDF_STUDIO, ScreenState.TOOLS,
+            listOf(ScreenState.TOOLS, ScreenState.TOOL, ScreenState.PDF_STUDIO),
+            "REORDER", listOf(null, "IMAGE_CLEANER", null))
+        assertEquals(history, NavigationHistory.decode(history.encode()))
+        assertEquals(history, history.forRecreation())
+    }
+
+    @Test fun rejectsForeignModeAndUnknownArguments() {
+        assertNull(NavigationHistory.decode(listOf("2", "PDF_QUICK_TOOL|IMAGE_CLEANER", "TOOLS", "TOOLS")))
+        assertNull(NavigationHistory.decode(listOf("2", "HOME|MERGE", "TOOLS", "TOOLS")))
+        assertNull(NavigationHistory.decode(listOf("2", "TOOL|MISSING", "TOOLS", "TOOLS")))
+    }
+
+    @Test fun oldHistoryRemainsReadable() {
+        val history = NavigationHistory.decode(listOf("1", "PDF_QUICK_TOOL", "PDF_STUDIO", "TOOLS", "TOOLS", "PDF_STUDIO"))
+        assertEquals(listOf(null, null), history?.stackModes)
+        assertNull(history?.currentMode)
+    }
 }

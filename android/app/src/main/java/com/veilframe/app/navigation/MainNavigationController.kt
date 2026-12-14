@@ -40,7 +40,7 @@ class MainNavigationController(
         private set
 
     /** Transactional back stack preserving intermediate transitions */
-    private val screenBackStack = java.util.ArrayDeque<ScreenState>()
+    private val screenBackStack = NavigationRouteStack()
 
     private var isNavigatingBack = false
     private var transitionEpoch = 0L
@@ -75,17 +75,14 @@ class MainNavigationController(
         }
     }
 
-    fun isRootScreen(screen: ScreenState): Boolean {
-        return screen == ScreenState.HOME ||
-            screen == ScreenState.TOOLS ||
-            screen == ScreenState.LIBRARY ||
-            screen == ScreenState.TOOL
-    }
+    fun isRootScreen(screen: ScreenState): Boolean =
+        screen in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY, ScreenState.TOOL)
 
     private fun recordNavigationTo(newScreen: ScreenState) {
         if (isNavigatingBack) {
             previousScreen = currentScreen
             currentScreen = newScreen
+            screenBackStack.captureCurrent(activity, newScreen)
             updateBackCallbackState()
             return
         }
@@ -99,6 +96,7 @@ class MainNavigationController(
             currentScreen = newScreen
             updateBackCallbackState()
         }
+        screenBackStack.captureCurrent(activity, newScreen)
     }
 
     internal fun setScreenForTesting(newScreen: ScreenState) {
@@ -110,13 +108,12 @@ class MainNavigationController(
 
     internal fun getBackStackForTesting(): List<ScreenState> = screenBackStack.toList()
 
-    internal fun saveHistory(): NavigationHistory = NavigationHistory(currentScreen, previousScreen, workspaceOriginScreen, screenBackStack.toList())
+    internal fun saveHistory(): NavigationHistory = screenBackStack.history(currentScreen, previousScreen, workspaceOriginScreen)
 
     /** Restore only history: workspace activation has already reconstructed the visible destination. */
     internal fun restoreHistory(history: NavigationHistory) {
         if (history.current != currentScreen || !history.isValid()) return
-        screenBackStack.clear()
-        screenBackStack.addAll(history.stack)
+        screenBackStack.install(history)
         previousScreen = history.previous
         workspaceOriginScreen = history.origin
         stackVersion++
@@ -516,18 +513,18 @@ class MainNavigationController(
 
     private fun popWorkspaceAndNavigate() {
         val closingScreen = currentScreen
-        val destination = if (screenBackStack.isNotEmpty()) {
+        val entry = if (screenBackStack.isNotEmpty()) {
             stackVersion++
             screenBackStack.removeLast()
-        } else {
-            workspaceOriginScreen
-        }
+        } else NavigationRouteEntry(workspaceOriginScreen)
+        val destination = entry.screen
         if (destination !in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY)) {
             cleanupOutgoingWorkspace(closingScreen)
         }
         isNavigatingBack = true
         try {
             previousScreen = currentScreen
+            entry.restoreMode(activity)
             when (destination) {
                 ScreenState.TOOLS -> showToolsScreen()
                 ScreenState.LIBRARY -> showLibraryScreen()
@@ -554,6 +551,7 @@ class MainNavigationController(
                 ScreenState.PDF_FLATTEN -> showPdfFlattenScreen()
                 ScreenState.PDF_IMPOSITION -> showPdfImpositionScreen()
                 ScreenState.PDF_QUICK_TOOL -> showPdfQuickToolScreen()
+                ScreenState.MARKDOWN_VIEWER -> showMarkdownViewerScreen()
                 else -> showHomeScreen()
             }
         } finally {
@@ -682,6 +680,7 @@ class MainNavigationController(
         }
         previousScreen = currentScreen
         currentScreen = targetScreen
+        screenBackStack.captureCurrent(activity, targetScreen)
 
         val safeExitAnimation = !suppressNextTransitionAnimation &&
             outgoingToolView != null &&
