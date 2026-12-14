@@ -1128,21 +1128,29 @@ class DocumentScannerController(
         importJob = scope.launch(Dispatchers.IO) {
             val loadedPages = mutableListOf<ScannedPage>()
             var handedOff = false
+            var rejectedForBudget = 0
+            val budget = ScannerImportBudget.initial(Runtime.getRuntime().maxMemory())
+            var remaining = budget
             try {
                 for (uri in uris) {
                     ensureActive()
                     try {
-                        activity.contentResolver.openInputStream(uri)?.use { stream ->
-                            BitmapFactory.decodeStream(stream)?.let { bmp ->
-                                loadedPages.add(ScannedPage(
-                                    sourceUri = uri, originalBitmapCache = bmp,
-                                    processedBitmapCache = bmp, renderedVersion = -1L,
-                                    persistedRenderVersion = -1L
-                                ))
-                            }
+                        val bmp = ScannerOriginalImport.decode(activity.applicationContext, uri, remaining)
+                        if (bmp != null) {
+                            remaining -= bmp.allocationByteCount.toLong()
+                            loadedPages.add(ScannedPage(
+                                sourceUri = uri, originalBitmapCache = bmp,
+                                processedBitmapCache = bmp, renderedVersion = -1L,
+                                persistedRenderVersion = -1L
+                            ))
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
+                    } catch (_: ScannerImportLimitException) {
+                        rejectedForBudget++
+                    } catch (_: OutOfMemoryError) {
+                        rejectedForBudget++
+                        break
                     } catch (_: Exception) {}
                 }
                 withContext(Dispatchers.Main) {
@@ -1150,7 +1158,8 @@ class DocumentScannerController(
                     session.addPages(loadedPages)
                     handedOff = true
                     if (loadedPages.size != uris.size) {
-                        Toast.makeText(activity, "Imported ${loadedPages.size} of ${uris.size} pages", Toast.LENGTH_LONG).show()
+                        val reason = if (rejectedForBudget > 0) " — some images exceeded the safe full-resolution import budget; try smaller batches or images" else ""
+                        Toast.makeText(activity, "Imported ${loadedPages.size} of ${uris.size} pages$reason", Toast.LENGTH_LONG).show()
                     }
                     if (loadedPages.isEmpty()) return@withContext
                     persistSession()

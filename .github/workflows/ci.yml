@@ -237,10 +237,9 @@ jobs:
           REQUIRED_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -Eeuo pipefail
-          # Prefer a *successful* SDK artifact from this head, then this branch,
-          # then main. A queued exact-head build may fail or be cancelled; a
-          # successful source-identical artifact is stronger evidence.
-          # Never use stale SDK inputs or a failed/cancelled SDK run.
+          # Prefer the exact-head run, including queued or failed runs: it
+          # now gates app-specific connected tests as well as SDK packaging.
+          # Only fall back when no exact-head run exists and inputs match.
           RUNS=$(gh run list --repo "${{ github.repository }}" \
             --workflow "build-opencv-sdk.yml" \
             --branch "$REQUIRED_BRANCH" \
@@ -248,7 +247,7 @@ jobs:
             --json databaseId,headSha,status,conclusion)
 
           RUN_ID=$(printf '%s' "$RUNS" | jq -r --arg sha "$REQUIRED_HEAD_SHA" \
-            '[.[] | select(.headSha == $sha and .status == "completed" and .conclusion == "success")] | first | .databaseId // empty')
+            '[.[] | select(.headSha == $sha)] | first | .databaseId // empty')
           ARTIFACT_SHA="$REQUIRED_HEAD_SHA"
 
           if [ -z "$RUN_ID" ]; then
@@ -260,10 +259,8 @@ jobs:
             ARTIFACT_SHA=$(printf '%s' "$CANDIDATE" | jq -r '.headSha // empty')
           fi
 
-          # App-only PRs may still trigger OpenCV through a changed CI workflow.
-          # Prefer an existing verified artifact over waiting for that build.
-          # Reuse a successful main artifact only after checking its source
-          # tree against this exact PR head for all SDK-defining inputs below.
+          # For changes outside the SDK and app inputs, reuse a successful
+          # main artifact only after verifying its source tree below.
           if [ -z "$RUN_ID" ]; then
             MAIN_RUNS=$(gh run list --repo "${{ github.repository }}" \
               --workflow "build-opencv-sdk.yml" \
@@ -283,7 +280,7 @@ jobs:
 
           git fetch --no-tags --depth=1 origin "$ARTIFACT_SHA"
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
-            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/build-opencv-sdk\.yml|android/opencv-sdk/)' || true)
+            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/(build-opencv-sdk|ci)\.yml|android/(opencv-sdk/|app/|gradle/|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties))' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
             # A recently changed SDK workflow invalidates the historical artifact.
             # Do not fail immediately while a source-identical, exact-head SDK

@@ -18,27 +18,33 @@ internal class ScannerCheckpointWriter<T>(
     private val scope: CoroutineScope,
     private val write: suspend (T) -> Boolean
 ) {
-    private data class Request<T>(val input: T, val completion: CompletableDeferred<Boolean>)
+    private class Ticket {
+        val completion = CompletableDeferred<Boolean>()
+        var successor: Ticket? = null // accessed only under lock
+    }
+    private data class Request<T>(val input: T, val ticket: Ticket)
     private val lock = Any()
     private val pending = mutableMapOf<String, Request<T>>()
     private val running = mutableSetOf<String>()
-    private val latest = mutableMapOf<String, Deferred<Boolean>>()
+    private val latest = mutableMapOf<String, Ticket>()
 
     fun submit(id: String, input: T): Deferred<Boolean> = synchronized(lock) {
-        val completion = pending[id]?.completion ?: CompletableDeferred()
-        pending[id] = Request(input, completion)
-        latest[id] = completion
+        val ticket = pending[id]?.ticket ?: Ticket().also { next ->
+            latest[id]?.successor = next
+        }
+        pending[id] = Request(input, ticket)
+        latest[id] = ticket
         if (running.add(id)) scope.launch { drain(id) }
-        completion
+        ticket.completion
     }
 
     suspend fun awaitLatest(id: String): Boolean? {
         var observed = synchronized(lock) { latest[id] } ?: return null
         while (true) {
-            val saved = observed.await()
-            val newer = synchronized(lock) { latest[id] }
-            if (newer == null || newer === observed) return saved
-            observed = newer
+            val saved = observed.completion.await()
+            // The newer write may already have finished and been removed from latest.
+            // Follow the ticket itself; no snapshot/bitmap is retained by this chain.
+            observed = synchronized(lock) { observed.successor } ?: return saved
         }
     }
 
@@ -54,7 +60,7 @@ internal class ScannerCheckpointWriter<T>(
             val saved = try { write(request.input) }
             catch (_: Exception) { false }
             catch (_: OutOfMemoryError) { false }
-            request.completion.complete(saved)
+            request.ticket.completion.complete(saved)
         }
     }
 }

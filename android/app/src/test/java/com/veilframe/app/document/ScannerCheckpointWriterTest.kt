@@ -52,6 +52,24 @@ class ScannerCheckpointWriterTest {
         waiter.join()
     }
 
+    @Test fun fastSuccessorStillWinsAfterWriterDrainsQueue() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val writer = ScannerCheckpointWriter<Int>(this) {
+            if (it == 1) gate.await()
+            it == 2
+        }
+        writer.submit("doc", 1)
+        runCurrent()
+        val result = CompletableDeferred<Boolean?>()
+        val waiter = launch { result.complete(writer.awaitLatest("doc")) }
+        runCurrent()
+        writer.submit("doc", 2)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(true, result.await())
+        waiter.join()
+    }
+
     @Test fun failedWriteDoesNotBlockNextCheckpoint() = runTest {
         val writer = ScannerCheckpointWriter<Int>(this) {
             if (it == 1) throw java.io.IOException("synthetic failure")
