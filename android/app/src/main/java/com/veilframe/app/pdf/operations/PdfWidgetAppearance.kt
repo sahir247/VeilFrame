@@ -283,7 +283,33 @@ internal object PdfWidgetAppearance {
             if (isMultiline) minOf(12f, avail * 0.7f).coerceAtLeast(4f)
             else (avail * 0.65f).coerceIn(4f, 144f)
         }
-        return parsed.copy(size = size)
+        return parsed.copy(size = size, autoSize = parsed.size == 0f)
+    }
+
+    private fun prepareWidgetText(
+        document: PDDocument, text: String, richXml: String?, css: String?,
+        style: PdfRichFreeText.Style, width: Float, height: Float,
+        autoSize: Boolean, singleLine: Boolean
+    ): PdfPlainFreeTextAppearance.TextPlan {
+        // Explicit rich-text sizes remain authoritative. Retry only a typed
+        // layout-fit failure, never malformed fonts, styles or native budgets.
+        val sizes = if (autoSize && richXml == null) {
+            (0..7).map { i -> (style.size * Math.pow(0.75, i.toDouble()).toFloat()).coerceAtLeast(4f) }
+                .plus(4f).distinct()
+        } else listOf(style.size)
+        var last: PdfTextFitException? = null
+        for (size in sizes) {
+            try {
+                val plan = PdfPlainFreeTextAppearance.prepareTextLayout(
+                    document, text, richXml, css, style.copy(size = size), width, height)
+                if (singleLine && (plan.measured.size + plan.shaped.size > 1 || plan.logicalLines.size > 1))
+                    throw PdfTextFitException("Single-line widget exceeds visible width")
+                return plan
+            } catch (fit: PdfTextFitException) {
+                last = fit
+            }
+        }
+        throw last ?: PdfTextFitException("Widget text cannot fit")
     }
 
     private fun textPadding(chrome: WidgetChrome): Float {
@@ -355,8 +381,9 @@ internal object PdfWidgetAppearance {
             if (field.isMultiline || field.isComb || richXml != null) fail(field, "invalid password field combination")
             if (raw.any { it.isISOControl() }) fail(field, "invalid control char in password field")
             val masked = "*".repeat(raw.codePointCount(0, raw.length))
-            val plan = if (masked.isNotEmpty()) PdfPlainFreeTextAppearance.prepareTextLayout(
-                document, masked, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding
+            val plan = if (masked.isNotEmpty()) prepareWidgetText(
+                document, masked, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding,
+                da.autoSize, singleLine = true
             ) else null
             PDAppearanceContentStream(stream, true).use { cs ->
                 applyRotation(cs, rect, chrome.rotation)
@@ -437,13 +464,10 @@ internal object PdfWidgetAppearance {
         if (!field.isMultiline && '\n' in normalized) fail(field, "line break in single-line widget")
         val plan = if (normalized.isNotBlank() || richXml != null) {
             if (normalized.any { it.isISOControl() && it != '\n' }) fail(field, "invalid control char in widget")
-            PdfPlainFreeTextAppearance.prepareTextLayout(
-                document, normalized, richXml, ds, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding
-            ).also {
-                if (!field.isMultiline && (it.measured.size + it.shaped.size > 1 || it.logicalLines.size > 1)) {
-                    fail(field, "single-line widget overflows onto multiple lines")
-                }
-            }
+            prepareWidgetText(
+                document, normalized, richXml, ds, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding,
+                da.autoSize, singleLine = !field.isMultiline
+            )
         } else null
 
         PDAppearanceContentStream(stream, true).use { cs ->
@@ -493,11 +517,10 @@ internal object PdfWidgetAppearance {
         val stream = newStream(document, widget)
         val plan = if (display.isNotBlank()) {
             if (display.any { it.isISOControl() }) fail(field, "invalid control char in combo value")
-            PdfPlainFreeTextAppearance.prepareTextLayout(
-                document, display, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding
-            ).also {
-                if (it.measured.size + it.shaped.size > 1) fail(field, "combo value overflows line width")
-            }
+            prepareWidgetText(
+                document, display, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding,
+                da.autoSize, singleLine = true
+            )
         } else null
         PDAppearanceContentStream(stream, true).use { cs ->
             applyRotation(cs, widget.rectangle, chrome.rotation)
@@ -543,7 +566,7 @@ internal object PdfWidgetAppearance {
         val visiblePlans = mutableListOf<Triple<Int, Float, PdfPlainFreeTextAppearance.TextPlan?>>()
         var yTop = chrome.boxH - padding
         for (i in topIdx until displays.size) {
-            if (yTop - rowHeight < padding - 0.5f) break
+            if (yTop - rowHeight < padding) break
             val itemText = displays[i]
             if (itemText.any { it.isISOControl() }) fail(field, "invalid control char in listbox option")
             val plan = if (itemText.isNotBlank()) {
@@ -592,8 +615,9 @@ internal object PdfWidgetAppearance {
             if (caption.any { it.isISOControl() && it != '\n' }) fail(field, "invalid control char in button caption")
             val da = resolveDa(document, field, widget, chrome.boxH, padding, false, "/Helv 0 Tf 0 g")
             val style = PdfRichFreeText.Style(da.font, da.size, da.color, 1)
-            PdfPlainFreeTextAppearance.prepareTextLayout(
-                document, caption, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding
+            prepareWidgetText(
+                document, caption, null, null, style, chrome.boxW - 2f * padding, chrome.boxH - 2f * padding,
+                da.autoSize, singleLine = false
             )
         } else null
         val stream = newStream(document, widget)
