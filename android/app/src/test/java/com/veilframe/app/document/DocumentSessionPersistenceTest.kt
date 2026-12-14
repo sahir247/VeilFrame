@@ -12,6 +12,22 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class DocumentSessionPersistenceTest {
     @Test
+    fun reducedImportProvenanceSurvivesManifestReload() {
+        val context = RuntimeEnvironment.getApplication()
+        val session = DocumentSession()
+        val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        try {
+            session.addPage(ScannedPage(originalBitmapCache = bmp,
+                importedSourcePixels = 48_000_000L, renderedVersion = -1L))
+            assertTrue(session.saveToDisk(context))
+            assertEquals(48_000_000L, DocumentSession.loadFromDisk(context, session.id)?.pages?.single()?.importedSourcePixels)
+        } finally {
+            DocumentSession.deleteSession(context, session.id)
+            bmp.recycle()
+        }
+    }
+
+    @Test
     fun olderQueuedSnapshotCannotOverwriteNewerCommittedSession() {
         val context = RuntimeEnvironment.getApplication()
         val session = DocumentSession()

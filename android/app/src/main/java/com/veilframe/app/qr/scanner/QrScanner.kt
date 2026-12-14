@@ -462,6 +462,9 @@ class QrScanner(
     }
 
     companion object {
+        // A timed-out Tasks.await does not stop native ML Kit reading the input.
+        // Allow only one outstanding gallery client, even across picker replacements.
+        private val galleryMlKitBusy = java.util.concurrent.atomic.AtomicBoolean(false)
         /**
          * Transforms upright rectangle coordinates (from [InputImage] coordinate space)
          * back into the raw camera buffer coordinate space.
@@ -553,37 +556,64 @@ class QrScanner(
                 if (!wechatHit.isNullOrEmpty()) return wechatHit
             } catch (_: Throwable) {}
 
-            // Stage 1: Google ML Kit primary/fallback with ROI localization
-            try {
-                val inputImage = InputImage.fromBitmap(bitmap, 0)
-                val options = BarcodeScannerOptions.Builder()
-                    .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
-                    .enableAllPotentialBarcodes()
-                    .build()
-                val client = BarcodeScanning.getClient(options)
-                val task = client.process(inputImage)
-                val barcodes = Tasks.await(task, 2500, TimeUnit.MILLISECONDS)
-                client.close()
+            // Stage 1: ML Kit gets its own leased bitmap; the caller may
+            // recycle the original immediately after this function returns.
+            if (galleryMlKitBusy.compareAndSet(false, true)) {
+                var copy: Bitmap? = null
+                var client: com.google.mlkit.vision.barcode.BarcodeScanner? = null
+                var taskOwnsInput = false
+                try {
+                    val owned = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: throw IllegalStateException("QR input copy unavailable")
+                    copy = owned
+                    val options = BarcodeScannerOptions.Builder()
+                        .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                        .enableAllPotentialBarcodes()
+                        .build()
+                    val scanner = BarcodeScanning.getClient(options)
+                    client = scanner
+                    val task = scanner.process(InputImage.fromBitmap(owned, 0))
+                    task.addOnCompleteListener(java.util.concurrent.Executor { it.run() }) {
+                        try { scanner.close() }
+                        finally {
+                            owned.recycle()
+                            galleryMlKitBusy.set(false)
+                        }
+                    }
+                    taskOwnsInput = true
+                    val barcodes = Tasks.await(task, 2500, TimeUnit.MILLISECONDS)
+                    val direct = barcodes.firstOrNull { it.rawValue != null }?.rawValue
+                    if (direct != null) return direct
 
-                val direct = barcodes.firstOrNull { it.rawValue != null }?.rawValue
-                if (direct != null) return direct
-
-                val candidateBox = barcodes.firstOrNull { it.boundingBox != null }?.boundingBox
-                if (candidateBox != null) {
-                    val candW = candidateBox.right - candidateBox.left
-                    val candH = candidateBox.bottom - candidateBox.top
-                    val padX = (candW * 0.20f).toInt().coerceAtLeast(8)
-                    val padY = (candH * 0.20f).toInt().coerceAtLeast(8)
-                    val cropL = (candidateBox.left - padX).coerceIn(0, bitmap.width - 1)
-                    val cropT = (candidateBox.top - padY).coerceIn(0, bitmap.height - 1)
-                    val cropR = (candidateBox.right + padX).coerceIn(cropL + 1, bitmap.width)
-                    val cropB = (candidateBox.bottom + padY).coerceIn(cropT + 1, bitmap.height)
-                    val roiBitmap = Bitmap.createBitmap(bitmap, cropL, cropT, cropR - cropL, cropB - cropT)
-                    val roiResult = try { decodeInternal(roiBitmap) }
-                    finally { if (roiBitmap !== bitmap) roiBitmap.recycle() }
-                    if (roiResult != null) return roiResult
+                    val candidateBox = barcodes.firstOrNull { it.boundingBox != null }?.boundingBox
+                    if (candidateBox != null) {
+                        val candW = candidateBox.right - candidateBox.left
+                        val candH = candidateBox.bottom - candidateBox.top
+                        val padX = (candW * 0.20f).toInt().coerceAtLeast(8)
+                        val padY = (candH * 0.20f).toInt().coerceAtLeast(8)
+                        val cropL = (candidateBox.left - padX).coerceIn(0, bitmap.width - 1)
+                        val cropT = (candidateBox.top - padY).coerceIn(0, bitmap.height - 1)
+                        val cropR = (candidateBox.right + padX).coerceIn(cropL + 1, bitmap.width)
+                        val cropB = (candidateBox.bottom + padY).coerceIn(cropT + 1, bitmap.height)
+                        val roiBitmap = Bitmap.createBitmap(bitmap, cropL, cropT, cropR - cropL, cropB - cropT)
+                        val roiResult = try { decodeInternal(roiBitmap) }
+                        finally { if (roiBitmap !== bitmap) roiBitmap.recycle() }
+                        if (roiResult != null) return roiResult
+                    }
+                } catch (_: Exception) {
+                    // Timeout/failure falls through to local ZXing; task completion owns cleanup.
+                } catch (_: OutOfMemoryError) {
+                    // Avoid a second unbounded allocation in this optional fallback.
+                } finally {
+                    if (!taskOwnsInput) {
+                        try { client?.close() }
+                        finally {
+                            copy?.recycle()
+                            galleryMlKitBusy.set(false)
+                        }
+                    }
                 }
-            } catch (_: Throwable) {}
+            }
 
             // Stage 1: Try downscaled (<= 1280px)
             val scaledBmp = if (bitmap.width > 1280 || bitmap.height > 1280) {

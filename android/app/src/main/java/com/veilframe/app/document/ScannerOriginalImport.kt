@@ -25,6 +25,13 @@ internal object ScannerImportBudget {
         return pixels <= MAX_PIXELS && pixels <= remaining / 4
     }
 
+    /** Reserve a modest usable working image for subsequent selected pages. */
+    fun pageAllowance(remaining: Long, pagesLeft: Int): Long {
+        if (remaining <= 0 || pagesLeft <= 0) return 0L
+        val reserve = (pagesLeft - 1).toLong() * MIN_REDUCED_PIXELS * 4
+        return maxOf(remaining / pagesLeft, remaining - reserve).coerceAtMost(remaining)
+    }
+
     fun target(width: Int, height: Int, remaining: Long): Pair<Int, Int>? {
         if (width <= 0 || height <= 0 || remaining < 4) return null
         if (accepts(width, height, remaining)) return width to height

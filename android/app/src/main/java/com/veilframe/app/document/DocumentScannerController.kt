@@ -1133,10 +1133,11 @@ class DocumentScannerController(
             val budget = ScannerImportBudget.initial(Runtime.getRuntime().maxMemory())
             var remaining = budget
             try {
-                for (uri in uris) {
+                for ((index, uri) in uris.withIndex()) {
                     ensureActive()
                     try {
-                        val imported = ScannerOriginalImport.decode(activity.applicationContext, uri, remaining)
+                        val allowance = ScannerImportBudget.pageAllowance(remaining, uris.size - index)
+                        val imported = ScannerOriginalImport.decode(activity.applicationContext, uri, allowance)
                         if (imported != null) {
                             val bmp = imported.bitmap
                             remaining -= bmp.allocationByteCount.toLong()

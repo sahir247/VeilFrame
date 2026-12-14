@@ -21,6 +21,14 @@ class ScannerImportBudgetTest {
         assertNull(ScannerImportBudget.target(4000, 3000, 1000))
     }
 
+    @Test fun oversizedFirstPageDoesNotConsumeLaterPageReserve() {
+        val mib = 1024L * 1024
+        val allowance = ScannerImportBudget.pageAllowance(64*mib, 3)
+        assertEquals(64*mib - 8_000_000L, allowance)
+        assertEquals(4_000_000L, ScannerImportBudget.pageAllowance(12_000_000L, 3))
+        assertEquals(64*mib, ScannerImportBudget.pageAllowance(64*mib, 1))
+    }
+
     @Test fun batchBudgetReservesHeapForOtherWork() {
         assertEquals(64L * 1024 * 1024, ScannerImportBudget.initial(256L * 1024 * 1024))
         assertEquals(128L * 1024 * 1024, ScannerImportBudget.initial(1024L * 1024 * 1024))
