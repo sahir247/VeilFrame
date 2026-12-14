@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import com.google.android.material.slider.Slider
 import com.veilframe.app.R
 import com.veilframe.app.databinding.DialogVideoAspectBinding
@@ -277,10 +278,10 @@ class VideoStudioController(
                 if (newItems.isEmpty()) {
                     if (!isAppend && selectedMediaList.isEmpty()) {
                         MaterialAlertDialogBuilder(activity)
-                            .setTitle("Unable to read selected video(s)")
-                            .setMessage("Please ensure the selected files are valid videos.")
-                            .setPositiveButton("OK", null)
-                            .show()
+                            .setTitle(R.string.vf_video_read_failed)
+                            .setMessage(R.string.vf_video_read_failed_message)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .showWithTypography()
                     }
                     return@withContext
                 }

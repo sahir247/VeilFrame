@@ -32,8 +32,8 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPreviewClose"
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 app:icon="@drawable/ic_close"
                 app:iconTint="#FFFFFF"
                 android:contentDescription="@string/ui_close_preview" />

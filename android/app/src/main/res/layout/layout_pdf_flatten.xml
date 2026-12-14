@@ -211,10 +211,10 @@
                         android:layout_marginBottom="16dp"
                         app:cardCornerRadius="18dp">
 
-                        <FrameLayout
+                        <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                             android:layout_width="match_parent"
-                            android:layout_height="320dp"
-                            android:background="@color/vf_container">
+                            android:layout_height="wrap_content"
+                            android:background="?attr/colorSurfaceContainer">
 
                             <ImageView
                                 android:id="@+id/ivFlattenPreview"
@@ -229,7 +229,7 @@
                                 android:layout_height="36dp"
                                 android:layout_gravity="center"
                                 android:visibility="gone" />
-                        </FrameLayout>
+                        </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
                     </com.google.android.material.card.MaterialCardView>
 
                     <!-- Info Alert Card -->

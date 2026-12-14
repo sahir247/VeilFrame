@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import com.arthenica.ffmpegkit.ReturnCode
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 import com.veilframe.app.databinding.DialogVideoTrimBinding
 import com.veilframe.app.databinding.LayoutMotionLabBinding
@@ -403,7 +404,7 @@ class MotionLabController(
                         if (!isProcessing) openTrimDialog()
                     }
                     .setNegativeButton("Later", null)
-                    .show()
+                    .showWithTypography()
             } else if (!restoringCompleted && durationS > WARN_DURATION_S && !skipWarning) {
                 applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
                 MotionLabDialogs.showLongVideoWarningDialog(activity, durationS)
@@ -810,10 +811,10 @@ class MotionLabController(
             binding.tvMotionLabStatus.text = message
             updateControlStates()
             MaterialAlertDialogBuilder(activity)
-                .setTitle("Insufficient Storage")
+                .setTitle(R.string.vf_insufficient_storage)
                 .setMessage(message)
-                .setPositiveButton("OK", null)
-                .show()
+                .setPositiveButton(android.R.string.ok, null)
+                .showWithTypography()
             return
         }
 

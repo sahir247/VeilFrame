@@ -7,6 +7,7 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import androidx.core.view.doOnLayout
+import com.veilframe.app.settings.ThemeSettingsManager
 
 /**
  * Owns coordinates-aware transformational dialog expansion and collapse.
@@ -51,6 +52,7 @@ class MorphDialogController {
         dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dialogView.setBackgroundResource(com.veilframe.app.R.drawable.bg_popup_dialog)
         dialogView.clipToOutline = true
+        ThemeSettingsManager.applyTypography(dialogView)
 
         // Reduced motion check
         if (ExpressiveMotion.isReducedMotion(context)) {

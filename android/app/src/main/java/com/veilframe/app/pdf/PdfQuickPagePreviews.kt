@@ -80,7 +80,7 @@ internal class PdfQuickPagePreviews(
         val current = AlertDialog.Builder(activity).setView(content).create()
         val image = content.findViewById<ImageView>(R.id.ivPreviewFullPage)
         val loading = content.findViewById<ProgressBar>(R.id.pbPreviewLoading)
-        content.findViewById<TextView>(R.id.tvPreviewPageTitle).text = "Page ${pageIndex + 1} Preview"
+        content.findViewById<TextView>(R.id.tvPreviewPageTitle).text = activity.getString(R.string.pdf_preview_page_title, pageIndex + 1)
         content.findViewById<View>(R.id.btnPreviewClose).setOnClickListener { current.dismiss() }
         current.setOnDismissListener {
             if (dialog === current) {
@@ -93,6 +93,7 @@ internal class PdfQuickPagePreviews(
         dialog = current
         loading.visibility = View.VISIBLE
         current.show()
+        com.veilframe.app.settings.ThemeSettingsManager.applyTypography(content)
         current.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         dialogJob = scope.launch(Dispatchers.Main) {
             val bitmap = thumbnails.loadPageThumbnail(uri,pageIndex,1080,useCache = false)

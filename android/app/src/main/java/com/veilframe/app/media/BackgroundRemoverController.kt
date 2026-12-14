@@ -15,6 +15,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 import com.veilframe.app.cv.core.CvPriority
 import com.veilframe.app.cv.core.CvRuntime
@@ -753,8 +754,8 @@ class BackgroundRemoverController(
                 "• MODNet (HD Portrait)\n" +
                 "High-resolution neural portrait matting engine specialized in fine human hair strands, transparent textures, and complex outlines."
             )
-            .setPositiveButton("Got It", null)
-            .show()
+            .setPositiveButton(android.R.string.ok, null)
+            .showWithTypography()
     }
 
     fun showModelManagerDialog(originView: View? = null) {
@@ -1331,7 +1332,7 @@ class BackgroundRemoverController(
                 if (source === sourceImage && matte === originalMatte && strokes === originalStrokes && generation == sourceGeneration) {
                     exportOriginalResolution(source, info, matte, generation, trim, backdrop, strokes, jpeg)
                 }
-            }.show()
+            }.showWithTypography()
     }
 
     private fun exportOriginalResolution(

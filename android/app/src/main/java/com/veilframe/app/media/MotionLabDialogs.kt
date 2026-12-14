@@ -7,6 +7,7 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 
 /**
@@ -40,7 +41,7 @@ internal object MotionLabDialogs {
                         .apply()
                 }
             }
-            .show()
+            .showWithTypography()
     }
 
     fun showCancelConfirmationDialog(
@@ -55,6 +56,6 @@ internal object MotionLabDialogs {
                 onConfirmCancel()
             }
             .setNegativeButton(R.string.ui_motion_keep_running, null)
-            .show()
+            .showWithTypography()
     }
 }

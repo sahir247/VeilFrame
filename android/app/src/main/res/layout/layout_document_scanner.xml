@@ -171,9 +171,9 @@
                     android:paddingBottom="96dp">
 
                     <!-- Large Selected Page Preview -->
-                    <FrameLayout
+                    <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                         android:layout_width="match_parent"
-                        android:layout_height="360dp"
+                        android:layout_height="wrap_content"
                         android:padding="12dp">
 
                         <ImageView
@@ -200,7 +200,7 @@
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:textStyle="bold" />
-                    </FrameLayout>
+                    </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
 
                     <!-- Visual Horizontal Thumbnail Strip -->
                     <androidx.recyclerview.widget.RecyclerView

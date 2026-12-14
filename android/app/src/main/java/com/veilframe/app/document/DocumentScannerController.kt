@@ -1,6 +1,8 @@
 package com.veilframe.app.document
 
 import android.annotation.SuppressLint
+import com.google.android.material.color.MaterialColors
+import com.veilframe.app.settings.ThemeSettingsManager
 import android.content.ContentValues
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
@@ -660,9 +662,9 @@ class DocumentScannerController(
     }
 
     private fun updateZoomButtons(ratio: Float) {
-        binding.btnDocZoomHalf.setTextColor(if (ratio < 0.8f) activity.getColor(R.color.vf_primary) else activity.getColor(R.color.vf_text_secondary))
-        binding.btnDocZoom1x.setTextColor(if (ratio in 0.8f..1.5f) activity.getColor(R.color.vf_primary) else activity.getColor(R.color.vf_text_secondary))
-        binding.btnDocZoom2x.setTextColor(if (ratio > 1.5f) activity.getColor(R.color.vf_primary) else activity.getColor(R.color.vf_text_secondary))
+        binding.btnDocZoomHalf.setTextColor(if (ratio < 0.8f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
+        binding.btnDocZoom1x.setTextColor(if (ratio in 0.8f..1.5f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
+        binding.btnDocZoom2x.setTextColor(if (ratio > 1.5f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
     }
 
     private fun handleTapToFocus(x: Float, y: Float) {
@@ -1400,6 +1402,7 @@ class DocumentScannerController(
             detectionJob?.cancel()
         }
         dialog.show()
+        dialog.window?.decorView?.let(ThemeSettingsManager::applyTypography)
         if (initialCorners == null) requestDetection(false)
     }
 
@@ -1567,6 +1570,7 @@ class DocumentScannerController(
         }
 
         dialog.show()
+        dialog.window?.decorView?.let(ThemeSettingsManager::applyTypography)
     }
 
     private fun executeExport(options: DocumentExportEngine.ExportOptions, isCurrentPageOnly: Boolean) {
@@ -1642,7 +1646,7 @@ class DocumentScannerController(
             val currentPage = session.currentPage
             val bmp = currentPage?.getDisplayBitmap(activity)
             binding.ivDocPagePreview.setImageBitmap(bmp)
-            binding.tvDocPageIndicator.text = "Page ${session.activePageIndex + 1} of ${session.pageCount}"
+            binding.tvDocPageIndicator.text = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
 
             // Sync inline Image Studio controls
             isSyncingFilterChips = true
@@ -1750,7 +1754,7 @@ class DocumentScannerController(
                         setMargins(0, 0, (8 * density).toInt(), 0)
                     }
                     radius = 10 * density
-                    setCardBackgroundColor(activity.getColor(R.color.vf_surface_variant))
+                    setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceVariant))
                     isClickable = true
                     isFocusable = true
                 }
@@ -1780,6 +1784,7 @@ class DocumentScannerController(
                 cardInner.addView(ivThumb)
                 cardInner.addView(tvBadge)
                 card.addView(cardInner)
+                ThemeSettingsManager.applyTypography(card)
                 PageViewHolder(card, ivThumb, tvBadge)
             } else {
                 val addCard = MaterialCardView(parent.context).apply {
@@ -1790,7 +1795,7 @@ class DocumentScannerController(
                     radius = 12 * density
                     strokeWidth = 0
                     cardElevation = 0f
-                    setCardBackgroundColor(activity.getColor(R.color.vf_container))
+                    setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainer))
                     isClickable = true
                     isFocusable = true
                 }
@@ -1808,22 +1813,24 @@ class DocumentScannerController(
                         (24 * density).toInt()
                     )
                     setImageResource(R.drawable.ic_camera)
-                    imageTintList = android.content.res.ColorStateList.valueOf(activity.getColor(R.color.vf_primary))
-                    contentDescription = "Add Page"
+                    imageTintList = android.content.res.ColorStateList.valueOf(MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary))
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
                 val addText = TextView(parent.context).apply {
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     )
-                    text = "+ Add"
+                    setText(R.string.doc_add_page_short)
                     textSize = 10f
                     typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(activity.getColor(R.color.vf_primary))
+                    setTextColor(MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary))
                 }
                 addInner.addView(addIcon)
                 addInner.addView(addText)
                 addCard.addView(addInner)
+                addCard.contentDescription = activity.getString(R.string.doc_add_page_accessibility)
+                ThemeSettingsManager.applyTypography(addCard)
                 AddViewHolder(addCard)
             }
         }
@@ -1834,16 +1841,23 @@ class DocumentScannerController(
                 val isSelected = (position == session.activePageIndex)
                 holder.card.strokeWidth = if (isSelected) (2.5f * density).toInt() else 0
                 if (isSelected) {
-                    holder.card.strokeColor = activity.getColor(R.color.vf_primary)
+                    holder.card.strokeColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
                 }
-                holder.ivThumb.contentDescription = "Page ${position + 1}"
+                holder.card.contentDescription = activity.getString(R.string.doc_page_accessibility, position + 1)
+                holder.card.isSelected = isSelected
+                holder.ivThumb.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 val thumbBmp = page.thumbnailBitmapCache ?: page.getDisplayBitmap(activity)
                 holder.ivThumb.setImageBitmap(thumbBmp)
-                holder.tvBadge.text = "%02d".format(position + 1)
-                holder.tvBadge.setTextColor(if (isSelected) activity.getColor(R.color.vf_primary) else activity.getColor(R.color.vf_text_primary))
-                holder.card.setOnClickListener { onPageClick(position) }
+                holder.tvBadge.text = activity.getString(R.string.doc_page_number, position + 1)
+                holder.tvBadge.setTextColor(if (isSelected) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface))
+                holder.card.setOnClickListener {
+                    val current = holder.bindingAdapterPosition
+                    if (current in 0 until session.pageCount && session.pages[current].id == page.id) onPageClick(current)
+                }
             } else if (holder is AddViewHolder) {
-                holder.card.setOnClickListener { onAddClick() }
+                holder.card.setOnClickListener {
+                    if (holder.bindingAdapterPosition == session.pageCount) onAddClick()
+                }
             }
         }
     }

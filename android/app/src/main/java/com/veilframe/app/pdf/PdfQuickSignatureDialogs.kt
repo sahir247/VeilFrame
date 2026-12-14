@@ -26,6 +26,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.graphics.toColorInt
+import com.veilframe.app.settings.ThemeSettingsManager
 
 internal data class SignatureLibraryWindow(val page: Int,val pages: Int,val start: Int,val endExclusive: Int) {
     companion object {
@@ -77,6 +78,7 @@ internal class PdfQuickSignatureDialogs(
             }
         }
         dialog.show()
+        dialog.window?.decorView?.let(ThemeSettingsManager::applyTypography)
         return true
     }
 
@@ -279,6 +281,7 @@ internal class PdfQuickSignatureDialogs(
                             }
                         }
                     }
+                    ThemeSettingsManager.applyTypography(item)
                     rows.addView(item)
                 }
             }
