@@ -203,4 +203,42 @@ class PptxTableStyleTest {
         assertEquals(32,PptxTablePaint.patternMask("smCheck").count { it })
         assertTrue(PptxTablePaint.patternMask("horz").toList()!=PptxTablePaint.patternMask("vert").toList())
     }
+    @Test fun allSchemaPatternPresetsProduceBoundedNonemptyMasks() {
+        val names=listOf("pct5","pct10","pct20","pct25","pct30","pct40","pct50","pct60","pct70","pct75","pct80","pct90",
+            "horz","vert","ltHorz","ltVert","dkHorz","dkVert","narHorz","narVert","dashHorz","dashVert","cross",
+            "dnDiag","upDiag","ltDnDiag","ltUpDiag","dkDnDiag","dkUpDiag","wdDnDiag","wdUpDiag","dashDnDiag","dashUpDiag",
+            "diagCross","smCheck","lgCheck","smGrid","lgGrid","dotGrid","smConfetti","lgConfetti","horzBrick","diagBrick",
+            "solidDmnd","openDmnd","dotDmnd","plaid","sphere","weave","divot","shingle","wave","trellis","zigZag")
+        assertEquals(54,names.size)
+        for(name in names) {
+            val mask=PptxTablePaint.patternMask(name)
+            assertEquals(name,64,mask.size)
+            assertTrue(name,mask.any { it } && mask.any { !it })
+            assertTrue(name,mask.contentEquals(PptxTablePaint.patternMask(name)))
+        }
+        assertFalse(PptxTablePaint.patternMask("horz").contentEquals(PptxTablePaint.patternMask("ltHorz")))
+        assertFalse(PptxTablePaint.patternMask("dnDiag").contentEquals(PptxTablePaint.patternMask("ltDnDiag")))
+    }
+
+    @Test fun tableFillChainPreservesPartialPatternAndExplicitNoFill() {
+        val local=xml("""<a:pattFill xmlns:a="$a" prst="weave"><a:fgClr><a:srgbClr val="223344"/></a:fgClr></a:pattFill>""")
+        val inherited=xml("""<a:pattFill xmlns:a="$a"><a:bgClr><a:schemeClr val="phClr"/></a:bgClr></a:pattFill>""")
+        val layers=listOf(PptxTableStyle.Fill(local),PptxTableStyle.Fill(inherited,0xff123456.toInt()))
+        val fill=PptxTablePaint.parseFillChain(layers,{null},2f) as PptxTablePaint.Fill.Pattern
+        assertEquals("weave",fill.preset)
+        assertEquals(0xff123456.toInt(),fill.background)
+        assertEquals(2f,fill.scale,0f)
+        val none=PptxTableStyle.Fill(xml("""<a:noFill xmlns:a="$a"/>"""))
+        assertNull(PptxTablePaint.parseFillChain(listOf(none)+layers,{null},2f))
+    }
+
+    @Test fun shadowAlphaIsAdmittedOnlyWhenTheFillHasUniformOpacity() {
+        val flat=PptxTablePaint.Fill.Solid(0x80123456.toInt())
+        assertEquals(128,flat.uniformAlpha)
+        val stops=listOf(PptxTablePaint.Stop(0f,0x80123456.toInt()),PptxTablePaint.Stop(1f,0x80654321.toInt()))
+        assertEquals(128,PptxTablePaint.Fill.Linear(stops,0,true).uniformAlpha)
+        val varying=stops.dropLast(1)+PptxTablePaint.Stop(1f,0xff654321.toInt())
+        assertNull(PptxTablePaint.Fill.Linear(varying,0,true).uniformAlpha)
+        assertNull(PptxTablePaint.Fill.Pattern("pct50",0x80123456.toInt(),0xff654321.toInt(),1f).uniformAlpha)
+    }
 }
