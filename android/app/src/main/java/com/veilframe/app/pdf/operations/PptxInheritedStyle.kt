@@ -197,16 +197,7 @@ internal object PptxInheritedStyle {
                     PptxTableStyle.solid(source.node,theme,source.placeholder) to null
                 }
                 "gradFill" -> null to PptxTablePaint.parseGradientChain(same,theme)
-                // Existing pattern fallback is retained; actual pattern
-                // rasterization is a separate renderer feature.
-                "pattFill" -> {
-                    val source=same.firstNotNullOfOrNull { layer ->
-                        one(layer.node,"fgClr",drawingNs)?.let { fg ->
-                            children(fg,drawingNs).singleOrNull()?.let { PptxTableStyle.colorNode(it,theme,layer.placeholder) }
-                        }
-                    }
-                    source to null
-                }
+                "pattFill" -> null to PptxTablePaint.patternChain(same,theme,fontScale)
                 else -> throw java.io.IOException("Unsupported inherited shape fill: "+first.node.localName)
             }
         }
@@ -221,7 +212,7 @@ internal object PptxInheritedStyle {
             // Resolve a style reference only when it can supply missing
             // same-family data or is the first actual fill.
             val first=firstOrNull()?.node?.localName
-            if(first==null || first=="gradFill" || first=="solidFill") {
+            if(first==null || first=="gradFill" || first=="solidFill" || first=="pattFill") {
                 styleNodes.firstOrNull { one(it,"fillRef",drawingNs)!=null }?.let { style ->
                     PptxTableStyle.inheritedFill(style,fLookup,theme)?.let { add(it) }
                 }
@@ -331,6 +322,7 @@ internal object PptxInheritedStyle {
 
     private fun fillColorFallback(fill: PptxTablePaint.Fill): Int = when (fill) {
         is PptxTablePaint.Fill.Solid -> fill.color
+        is PptxTablePaint.Fill.Pattern -> fill.background
         is PptxTablePaint.Fill.Linear -> fill.stops.first().color
         is PptxTablePaint.Fill.PathGradient -> fill.stops.first().color
     }
