@@ -113,6 +113,9 @@ class DocumentScannerController(
     @Volatile private var sessionGeneration = 0L
     private var importJob: Job? = null
     private var restoreJob: Job? = null
+    private var restoringSessionId: String? = null
+    private var restoringPageIndex: Int? = null
+    internal fun recoveryIdentity(): Pair<String, Int?>? = restoringSessionId?.let { it to restoringPageIndex }
     private var exportJob: Job? = null
 
     // Decoupled live analyzer flow: 60fps UI observation without GC pressure
@@ -460,6 +463,7 @@ class DocumentScannerController(
     // =========================================================================
 
     fun openCameraViewfinder() {
+        if (restoringSessionId != null) return
         if (ContextCompat.checkSelfPermission(activity, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             onRequestCameraPermission()
             return
@@ -1049,7 +1053,7 @@ class DocumentScannerController(
     }
 
     fun handlePhotosImported(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+        if (uris.isEmpty() || restoringSessionId != null) return
         val generation = sessionGeneration
         importJob?.cancel()
         importJob = scope.launch(Dispatchers.IO) {
@@ -1091,24 +1095,41 @@ class DocumentScannerController(
         }
     }
 
-    fun resumeSession(sessionId: String) {
+    fun resumeSession(sessionId: String, pageIndex: Int? = null) {
+        if (sessionId.isBlank() || sessionId.length > 128 || sessionId in setOf(".", "..") ||
+            sessionId.any { it == '/' || it == '\\' || it.isISOControl() }) return
         val generation = ++sessionGeneration
+        restoringSessionId = sessionId
+        restoringPageIndex = pageIndex
+        closeCameraViewfinder()
+        binding.btnDocEmptyCamera.isEnabled = false
+        binding.btnDocEmptyImport.isEnabled = false
+        binding.cardDocActionDock.isEnabled = false
+        binding.btnDocExportPdf.isEnabled = false
         importJob?.cancel()
         restoreJob?.cancel()
         restoreJob = scope.launch(Dispatchers.IO) {
-            val loaded = DocumentSession.loadFromDisk(activity, sessionId)
+            val loaded = try { DocumentSession.loadFromDisk(activity, sessionId) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
             withContext(Dispatchers.Main) {
                 if (generation != sessionGeneration) return@withContext
+                restoringSessionId = null
+                restoringPageIndex = null
+                binding.btnDocEmptyCamera.isEnabled = true
+                binding.btnDocEmptyImport.isEnabled = true
+                binding.cardDocActionDock.isEnabled = true
                 if (loaded != null && !loaded.isEmpty) {
                     session.replaceAllPages(loaded.pages)
                     session.id = loaded.id
                     session.title = loaded.title
                     session.createdAt = loaded.createdAt
                     session.lastModifiedAt = loaded.lastModifiedAt
-                    session.selectPage(loaded.activePageIndex)
+                    session.selectPage(pageIndex?.takeIf { it in 0 until loaded.pageCount } ?: loaded.activePageIndex)
                     updateUi()
                     Toast.makeText(activity, "Resumed document with ${session.pageCount} pages", Toast.LENGTH_SHORT).show()
                 } else {
+                    updateUi()
                     Toast.makeText(activity, "Saved document could not be restored", Toast.LENGTH_LONG).show()
                 }
             }
@@ -1688,8 +1709,11 @@ class DocumentScannerController(
         if (thumbnailAdapter == null) {
             thumbnailAdapter = DocumentThumbnailAdapter(
                 onPageClick = { index ->
-                    session.selectPage(index)
-                    updateUi()
+                    if (restoringSessionId == null) {
+                        session.selectPage(index)
+                        persistSession()
+                        updateUi()
+                    }
                 },
                 onAddClick = {
                     openCameraViewfinder()
@@ -1897,7 +1921,7 @@ class DocumentScannerController(
     }
 
     val isBusyProcessing: Boolean
-        get() = isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
+        get() = restoringSessionId != null || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
 
     override fun hasPickedMedia(): Boolean = session.pageCount > 0
     override fun hasUnsavedWork(): Boolean = session.pageCount > 0
@@ -1910,6 +1934,11 @@ class DocumentScannerController(
         ++sessionGeneration
         importJob?.cancel()
         restoreJob?.cancel()
+        restoringSessionId = null
+        restoringPageIndex = null
+        binding.btnDocEmptyCamera.isEnabled = true
+        binding.btnDocEmptyImport.isEnabled = true
+        binding.cardDocActionDock.isEnabled = true
         exportJob?.cancel()
         cancelProcessing()
         // Existing autosaved documents remain recoverable; a fresh session must not

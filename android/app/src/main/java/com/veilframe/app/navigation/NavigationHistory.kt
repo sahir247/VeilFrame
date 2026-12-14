@@ -13,6 +13,21 @@ internal data class NavigationHistory(
             stack.lastOrNull() != current &&
             stack.zipWithNext().none { (a, b) -> a == b }
 
+    fun forRecreation(): NavigationHistory {
+        fun normalize(screen: ScreenState): ScreenState = when (screen) {
+            ScreenState.DOCUMENT_SCANNER_CAMERA, ScreenState.DOCUMENT_SCANNER_PAGES,
+            ScreenState.DOCUMENT_SCANNER_EDITOR, ScreenState.DOCUMENT_SCANNER_EXPORT -> ScreenState.DOCUMENT_SCANNER_ENTRY
+            else -> screen
+        }
+        val target = normalize(current)
+        val normalized = stack.map(::normalize).fold(mutableListOf<ScreenState>()) { result, screen ->
+            if (result.lastOrNull() != screen) result.add(screen)
+            result
+        }
+        while (normalized.lastOrNull() == target) normalized.removeAt(normalized.lastIndex)
+        return copy(current = target, previous = normalized.lastOrNull() ?: normalize(previous), stack = normalized)
+    }
+
     fun encode(): ArrayList<String> = arrayListOf(VERSION, current.name, previous.name, origin.name).apply {
         if (isValid()) addAll(stack.map { it.name })
         else add("invalid")

@@ -18,4 +18,13 @@ class NavigationHistoryTest {
         assertNull(NavigationHistory.decode(listOf("1", "PDF_STUDIO", "TOOLS", "TOOLS", "TOOLS", "TOOLS")))
         assertNull(NavigationHistory.decode(listOf("1", "PDF_STUDIO", "TOOLS", "PDF_STUDIO")))
     }
+
+    @Test fun scannerTransientScreensCollapseToRecoverableEntry() {
+        val history = NavigationHistory(ScreenState.DOCUMENT_SCANNER_EDITOR, ScreenState.DOCUMENT_SCANNER_PAGES,
+            ScreenState.TOOLS, listOf(ScreenState.TOOLS, ScreenState.DOCUMENT_SCANNER_ENTRY, ScreenState.DOCUMENT_SCANNER_PAGES))
+        val restored = history.forRecreation()
+        assertEquals(ScreenState.DOCUMENT_SCANNER_ENTRY, restored.current)
+        assertEquals(listOf(ScreenState.TOOLS), restored.stack)
+        assertEquals(ScreenState.TOOLS, restored.previous)
+    }
 }

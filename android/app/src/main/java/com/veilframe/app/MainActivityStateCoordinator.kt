@@ -39,6 +39,7 @@ object MainActivityStateCoordinator {
     private const val KEY_UPSCALER_URI = "key_upscaler_uri"
     private const val KEY_MOTION_LAB_URI = "key_motion_lab_uri"
     private const val KEY_DOC_SCANNER_SESSION_ID = "key_doc_scanner_session_id"
+    private const val KEY_DOC_SCANNER_PAGE_INDEX = "key_doc_scanner_page_index"
     private const val KEY_BG_REMOVER_URI = "key_bg_remover_uri"
     private const val KEY_IMAGE_QUALITY_URI = "key_image_quality_uri"
     private const val KEY_PROVENANCE_URI = "key_provenance_uri"
@@ -183,7 +184,12 @@ object MainActivityStateCoordinator {
         if (registry.isMotionLabControllerInitialized) {
             registry.motionLabController.currentSourceUri?.let { outState.putString(KEY_MOTION_LAB_URI, it.toString()) }
         }
-        if (registry.isDocScannerControllerInitialized && !registry.docScannerController.session.isEmpty) {
+        val scannerRecovery = if (registry.isDocScannerControllerInitialized) registry.docScannerController.recoveryIdentity() else null
+        if (scannerRecovery != null) {
+            outState.putString(KEY_DOC_SCANNER_SESSION_ID, scannerRecovery.first)
+            scannerRecovery.second?.let { outState.putInt(KEY_DOC_SCANNER_PAGE_INDEX, it) }
+        } else if (registry.isDocScannerControllerInitialized && !registry.docScannerController.session.isEmpty) {
+            outState.putInt(KEY_DOC_SCANNER_PAGE_INDEX, registry.docScannerController.session.activePageIndex)
             val saved = registry.docScannerController.session.saveToDisk(activity)
             if (saved || File(
                     DocumentSession.getSessionDirectory(activity, registry.docScannerController.session.sessionId),
@@ -281,7 +287,8 @@ object MainActivityStateCoordinator {
                 ) {
                     activity.workspaceHost.getOrInflateDocScanner()
                 }
-                if (registry.isDocScannerControllerInitialized) registry.docScannerController.resumeSession(sessionId)
+                if (registry.isDocScannerControllerInitialized) registry.docScannerController.resumeSession(sessionId,
+                    savedInstanceState.getInt(KEY_DOC_SCANNER_PAGE_INDEX, -1).takeIf { it >= 0 })
             }
             savedInstanceState.getString(KEY_BG_REMOVER_URI)?.let { uriStr ->
                 if (targetScreen == ScreenState.BACKGROUND_REMOVER) activity.workspaceHost.getOrInflateBackgroundRemover()
@@ -298,7 +305,7 @@ object MainActivityStateCoordinator {
             restoreScreenNavigation(activity, savedInstanceState, targetScreen, toolMode, registry)
             // Rebuild the screen first; route entry can mutate the stack as a side effect.
             // Then install the original validated logical history, not synthetic entry history.
-            NavigationHistory.decode(savedInstanceState.getStringArrayList(KEY_NAVIGATION_HISTORY))?.let(nav::restoreHistory)
+            NavigationHistory.decode(savedInstanceState.getStringArrayList(KEY_NAVIGATION_HISTORY))?.forRecreation()?.let(nav::restoreHistory)
 
             if (savedInstanceState.getBoolean(KEY_SETTINGS_OPEN, false) || pendingSeamlessSettingsRestore) {
                 val scrollY = if (pendingSeamlessSettingsRestore) {

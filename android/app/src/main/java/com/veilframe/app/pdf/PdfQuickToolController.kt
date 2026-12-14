@@ -1645,6 +1645,7 @@ class PdfQuickToolController(
         val operationUris = selectedUris.toList()
         val operationFileName = primaryDocName
         val officeIdentity = officePreviewIdentity
+        val expectedSourceHash = primarySourceHash
         val operationBase = primaryDocName.removeSuffix(".pdf")
         val generation = selectionGeneration
         val interleaved = operationMode == QuickMode.MERGE && binding.chipMergeModePages.isChecked
@@ -1748,7 +1749,7 @@ class PdfQuickToolController(
         }
         activeJob = launchTransient(ExecutionGeneration(generation)) {
             try {
-                quickExecutor.execute(request,operationBase) { success,file,name,handoff ->
+                quickExecutor.execute(request, operationBase, expectedSourceHash) { success,file,name,handoff ->
                     finishDiskExecution(success,file,name,origText,handoff)
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

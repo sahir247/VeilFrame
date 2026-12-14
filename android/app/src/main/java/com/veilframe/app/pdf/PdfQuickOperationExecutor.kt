@@ -45,6 +45,48 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
     private val office by lazy { OfficeConverter() }
 
     suspend fun execute(request: QuickPdfRequest, displayStem: String,
+        expectedSourceHash: String? = null,
+        publish: suspend (Boolean, File, String, PdfQuickExportStage.Handoff) -> Unit) {
+        val source = when (request) {
+            is QuickPdfRequest.SplitAll -> request.uri
+            is QuickPdfRequest.SplitSelected -> request.uri
+            is QuickPdfRequest.SplitRanges -> request.uri
+            is QuickPdfRequest.Delete -> request.uri
+            is QuickPdfRequest.Rotate -> request.uri
+            is QuickPdfRequest.Reorder -> request.uri
+            is QuickPdfRequest.Compress -> request.uri
+            is QuickPdfRequest.Lock -> request.uri
+            is QuickPdfRequest.SignCanvas -> request.uri
+            is QuickPdfRequest.SignRelative -> request.uri
+            is QuickPdfRequest.PdfImages -> request.uri
+            else -> null
+        }
+        if (source == null) {
+            executeVerified(request, displayStem, publish)
+            return
+        }
+        val expected = requireNotNull(expectedSourceHash) { "Inspect the PDF again before exporting" }
+        PdfExecutionSource.open(context, source, expected).use { snapshot ->
+            val uri = snapshot.uri
+            val verified = when (request) {
+                is QuickPdfRequest.SplitAll -> request.copy(uri = uri)
+                is QuickPdfRequest.SplitSelected -> request.copy(uri = uri)
+                is QuickPdfRequest.SplitRanges -> request.copy(uri = uri)
+                is QuickPdfRequest.Delete -> request.copy(uri = uri)
+                is QuickPdfRequest.Rotate -> request.copy(uri = uri)
+                is QuickPdfRequest.Reorder -> request.copy(uri = uri)
+                is QuickPdfRequest.Compress -> request.copy(uri = uri)
+                is QuickPdfRequest.Lock -> request.copy(uri = uri)
+                is QuickPdfRequest.SignCanvas -> request.copy(uri = uri)
+                is QuickPdfRequest.SignRelative -> request.copy(uri = uri)
+                is QuickPdfRequest.PdfImages -> request.copy(uri = uri)
+                else -> error("Unexpected verified operation")
+            }
+            executeVerified(verified, displayStem, publish)
+        }
+    }
+
+    private suspend fun executeVerified(request: QuickPdfRequest, displayStem: String,
         publish: suspend (Boolean, File, String, PdfQuickExportStage.Handoff) -> Unit) {
         val base = QuickPdfExportIntegrity.safeStem(displayStem)
         suspend fun pdf(name: String, generate: suspend (OutputStream) -> Unit) {
