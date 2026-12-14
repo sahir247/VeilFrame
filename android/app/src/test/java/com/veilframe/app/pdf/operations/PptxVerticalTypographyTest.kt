@@ -136,4 +136,13 @@ class PptxVerticalTypographyTest {
             bmp.recycle()
         }
     }
+    @org.junit.Test fun nativeVerticalBreaksNeverSplitMongolianSelectorsOrSurrogatePairs() {
+        val source="ᠮ\u180bᠣ\u202fᠤ"
+        org.junit.Assert.assertFalse(PptxVerticalText.safeVerticalBreak(source,1))
+        org.junit.Assert.assertFalse(PptxVerticalText.safeVerticalBreak(source,2))
+        org.junit.Assert.assertFalse(PptxVerticalText.safeVerticalBreak(source,3))
+        org.junit.Assert.assertFalse(PptxVerticalText.safeVerticalBreak(source,4))
+        org.junit.Assert.assertFalse(PptxVerticalText.safeVerticalBreak("😀漢",1))
+        org.junit.Assert.assertTrue(PptxVerticalText.safeVerticalBreak("漢字",1))
+    }
 }
