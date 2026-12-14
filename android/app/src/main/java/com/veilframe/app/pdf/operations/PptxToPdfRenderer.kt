@@ -374,6 +374,28 @@ internal object PptxToPdfRenderer {
                         val gradientFill=inheritedAppearance?.gradientFill
                         val fillColor = diagramStyle?.fill ?: inheritedAppearance?.fillColor
                         if (fillColor != null || gradientFill!=null) {
+                            inheritedAppearance?.shadow?.let { sh ->
+                                val silhouette=if(custom!=null) android.graphics.Path().apply {
+                                    for(part in custom.filter { it.fill }) {
+                                        val p=PptxCustomGeometry.materialize(part,bounds)
+                                        if(isEmpty) set(p)
+                                        else if(!op(p,android.graphics.Path.Op.UNION))
+                                            throw java.io.IOException("Cannot construct shape shadow silhouette")
+                                    }
+                                } else PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
+                                if(!silhouette.isEmpty) {
+                                    val shadowPaint=Paint(Paint.ANTI_ALIAS_FLAG)
+                                    if(sh.radius==0f) {
+                                        shadowPaint.color=sh.color
+                                        val shifted=android.graphics.Path(silhouette).apply { offset(sh.dx,sh.dy) }
+                                        canvas.drawPath(shifted,shadowPaint)
+                                    } else {
+                                        shadowPaint.color=android.graphics.Color.BLACK
+                                        shadowPaint.setShadowLayer(sh.radius,sh.dx,sh.dy,sh.color)
+                                        canvas.drawPath(silhouette,shadowPaint)
+                                    }
+                                }
+                            }
                             val fillPaint = Paint().apply {
                                 color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
                             }
