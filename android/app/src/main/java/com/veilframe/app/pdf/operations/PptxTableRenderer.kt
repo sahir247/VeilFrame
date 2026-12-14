@@ -92,13 +92,13 @@ internal object PptxTableRenderer {
             return if(lines!=null && index in 1..lines.sizeOfLnArray()) lines.getLnArray(index-1).domNode else null
         }
         val background=one(style,"tblBg")
-        val shadow=PptxTablePaint.shadow(background,{ index ->
+        val shadows=PptxTablePaint.shadows(background,{ index ->
             format?.effectStyleLst?.domNode?.let { PptxTableStyle.children(it).getOrNull(index-1) }
         },theme,fontScale)
         val tableBackground=PptxTableStyle.inheritedFill(background,::fillLookup,theme)?.let {
             PptxTablePaint.parse(it.node,theme,it.placeholder,fontScale)
         }
-        if(shadow!=null && tableBackground==null)
+        if(shadows.isNotEmpty() && tableBackground==null)
             throw IOException("Table shadow needs a background")
         val plan=grid(rows,cols) { r,c ->
             checkpoint()
@@ -156,7 +156,13 @@ internal object PptxTableRenderer {
             }
             Visual(physical,cell,RectF(xs[physical.col],ys[physical.row],xs[physical.col+physical.cols],ys[physical.row+physical.rows]),color,borders,PptxTableStyle.textStyle(layers,theme))
         }
-        tableBackground?.let { PptxTablePaint.draw(canvas,bounds,it,shadow) }
+        tableBackground?.let { fill ->
+            if(shadows.isNotEmpty()) {
+                val silhouette=android.graphics.Path().apply { addRect(bounds,android.graphics.Path.Direction.CW) }
+                for(shadow in shadows) PptxTablePaint.drawShadow(canvas,silhouette,shadow,fill,bounds)
+            }
+            PptxTablePaint.draw(canvas,bounds,fill)
+        }
         for(v in visuals) {
             checkpoint()
             v.fill?.let { PptxTablePaint.draw(canvas,v.box,it) }
