@@ -303,7 +303,10 @@ internal object PdfAnnotationAppearance {
             reject("Inline rich caption reflow exceeds one line")
         if(plan.totalHeight<=0f || plan.logicalLines.none { line -> line.runs.any { it.text.isNotBlank() } })
             reject("Empty rich line caption")
-        val old=bounds(annotation.rectangle)
+        val sourceRect=bounds(annotation.rectangle)
+        // The pinned handler mutates its rectangle in place. Snapshot the
+        // numeric bounds, not the mutable wrapper, for failure rollback.
+        val old=PDRectangle(sourceRect.lowerLeftX,sourceRect.lowerLeftY,sourceRect.width,sourceRect.height)
         val originalCap=d.getDictionaryObject(key("Cap"))
         var success=false
         try {
@@ -389,6 +392,7 @@ internal object PdfAnnotationAppearance {
                 PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,textWidth,0f,plan.totalHeight)
                 cs.restoreGraphicsState()
             }
+            verifyGeneratedInk(appearance)
             annotation.rectangle=rect
             annotation.appearance=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceDictionary().apply {
                 setNormalAppearance(appearance)
