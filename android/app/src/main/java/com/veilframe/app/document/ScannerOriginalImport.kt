@@ -38,8 +38,14 @@ internal object ScannerImportBudget {
         val cap = minOf(MAX_PIXELS, remaining / 4)
         if (cap < MIN_REDUCED_PIXELS) return null
         val factor = sqrt(cap.toDouble() / (width.toLong() * height))
-        val w = (width * factor).toInt().coerceAtLeast(1)
-        val h = (height * factor).toInt().coerceAtLeast(1)
+        var w = (width * factor).toInt().coerceAtLeast(1)
+        var h = (height * factor).toInt().coerceAtLeast(1)
+        // A very narrow source can round its short axis up to one pixel.
+        // Keep the long axis inside the pixel budget rather than rejecting it.
+        if (w.toLong() * h > cap) {
+            if (w >= h) w = minOf(w.toLong(), cap / h).toInt()
+            else h = minOf(h.toLong(), cap / w).toInt()
+        }
         return (w to h).takeIf { accepts(w, h, remaining) }
     }
 }
