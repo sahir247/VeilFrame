@@ -1114,6 +1114,23 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun autosizeDetectionUsesPdfOperandsAndWidgetDefaultAppearancePrecedence() {
+        for(da in listOf("/Helv 0 Tf 0 g","/Helv\n0.0\tTf 0 g","/Helv +0 Tf 0 g")) {
+            assertTrue(da,PdfWidgetAppearance.hasAutomaticFontSize(da))
+        }
+        assertFalse(PdfWidgetAppearance.hasAutomaticFontSize("/Helv 10 Tf 0 g"))
+        assertFalse(PdfWidgetAppearance.hasAutomaticFontSize("/Helv 10 Tf % 0 Tf\n0 g"))
+        PDDocument().use { doc ->
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc)
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                defaultAppearance="/Helv 10 Tf 0 g"
+            }
+            val widget=field.widgets.single()
+            widget.cosObject.setString(key("DA"),"/Helv 0.0 Tf 0 g")
+            assertTrue(PdfWidgetAppearance.handles(field,widget))
+        }
+    }
+
     @Test fun autoSizeTextWidgetFitsLongValueButExplicitSizeDoesNotShrink() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)
@@ -1139,7 +1156,13 @@ class PdfAnnotationAppearanceTest {
             val tf=tokens.indexOfFirst { it is com.tom_roush.pdfbox.contentstream.operator.Operator && it.name=="Tf" }
             assertTrue(tf>=2)
             val size=(tokens[tf-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue()
-            assertTrue(size in 4f..10f)
+            assertTrue(size in 4f..12f)
+            val width=com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+                .getStringWidth(field.valueAsString)/1000f
+            // The fit is constrained by the actual value width, and should
+            // no longer underfill by the previous coarse 25 percent step.
+            assertTrue(size*width<=100f)
+            assertTrue((size+0.5f)*width>=90f)
             field.defaultAppearance="/Helv 30 Tf 0 g"
             assertThrows(java.io.IOException::class.java) { PdfWidgetAppearance.generate(doc,field,widget) }
         }
