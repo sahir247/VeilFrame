@@ -26,6 +26,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.DiffUtil
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
@@ -1422,8 +1424,10 @@ class DocumentScannerController(
         val generation = sessionGeneration
         scope.launch(Dispatchers.IO) {
             val saved = session.saveToDisk(activity, snapshot)
-            if (!saved) withContext(Dispatchers.Main) {
-                if (generation == sessionGeneration) Toast.makeText(activity, "Document changes could not be saved for recovery. Keep this session open or export your document.", Toast.LENGTH_LONG).show()
+            withContext(Dispatchers.Main) {
+                if (generation != sessionGeneration) return@withContext
+                if (saved && !session.isEmpty) renderThumbnailStrip()
+                else if (!saved) Toast.makeText(activity, "Document changes could not be saved for recovery. Keep this session open or export your document.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1637,6 +1641,8 @@ class DocumentScannerController(
             binding.containerDocPreview.visibility = View.GONE
             binding.btnDocExportPdf.isEnabled = false
             binding.cardDocActionDock.visibility = View.GONE
+            binding.ivDocPagePreview.setImageDrawable(null)
+            thumbnailAdapter?.submitList(emptyList())
         } else {
             binding.containerDocEmptyState.visibility = View.GONE
             binding.containerDocPreview.visibility = View.VISIBLE
@@ -1725,24 +1731,35 @@ class DocumentScannerController(
             )
             binding.rvDocThumbnails.adapter = thumbnailAdapter
         }
-        thumbnailAdapter?.notifyDataSetChanged()
-        if (session.activePageIndex in 0 until session.pageCount) {
-            binding.rvDocThumbnails.scrollToPosition(session.activePageIndex)
+        val owner = session.id
+        val active = session.activePageIndex
+        val rows = session.pages.mapIndexed { index, page ->
+            ScannerThumbnailRow(
+                sessionId = owner, pageId = page.id, index = index, selected = index == active,
+                renderedVersion = page.renderedVersion, persistedVersion = page.persistedRenderVersion,
+                cached = page.thumbnailBitmapCache?.takeUnless { it.isRecycled },
+                path = page.thumbnailPath ?: page.processedImagePath ?: page.originalImagePath
+            )
+        } + ScannerThumbnailRow(sessionId = owner, pageId = null, index = session.pageCount)
+        val adapter = thumbnailAdapter ?: return
+        val shouldScroll = adapter.currentList.firstOrNull { it.selected }?.pageId != rows.firstOrNull { it.selected }?.pageId
+        adapter.submitList(rows) {
+            if (shouldScroll && session.id == owner && session.activePageIndex == active &&
+                active in 0 until session.pageCount) {
+                binding.rvDocThumbnails.scrollToPosition(active)
+            }
         }
     }
 
     private inner class DocumentThumbnailAdapter(
         private val onPageClick: (Int) -> Unit,
         private val onAddClick: () -> Unit
-    ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    ) : ListAdapter<ScannerThumbnailRow, RecyclerView.ViewHolder>(ScannerThumbnailRowDiff) {
 
         private val density = activity.resources.displayMetrics.density
 
-        override fun getItemViewType(position: Int): Int {
-            return if (position < session.pageCount) 0 else 1
-        }
-
-        override fun getItemCount(): Int = session.pageCount + 1
+        override fun getItemViewType(position: Int): Int =
+            if (getItem(position).pageId != null) 0 else 1
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             return if (viewType == 0) {
@@ -1836,9 +1853,12 @@ class DocumentScannerController(
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val row = getItem(position)
             if (holder is PageViewHolder) {
-                val page = session.pages[position]
-                val isSelected = (position == session.activePageIndex)
+                holder.thumbnailJob?.cancel()
+                holder.thumbnailJob = null
+                holder.ivThumb.setImageDrawable(null)
+                val isSelected = row.selected
                 holder.card.strokeWidth = if (isSelected) (2.5f * density).toInt() else 0
                 if (isSelected) {
                     holder.card.strokeColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
@@ -1846,19 +1866,49 @@ class DocumentScannerController(
                 holder.card.contentDescription = activity.getString(R.string.doc_page_accessibility, position + 1)
                 holder.card.isSelected = isSelected
                 holder.ivThumb.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                val thumbBmp = page.thumbnailBitmapCache ?: page.getDisplayBitmap(activity)
-                holder.ivThumb.setImageBitmap(thumbBmp)
+                val cached = row.cached?.takeUnless { it.isRecycled }
+                if (cached != null) holder.ivThumb.setImageBitmap(cached)
+                else {
+                    holder.ivThumb.setImageResource(R.drawable.ic_camera)
+                    if (!row.path.isNullOrBlank()) {
+                        holder.thumbnailJob = scope.launch(Dispatchers.Main) {
+                            val decoded = withContext(Dispatchers.IO) {
+                                ScannerThumbnailDecoder.decode(row.path)
+                            }
+                            val current = holder.bindingAdapterPosition
+                            if (current != RecyclerView.NO_POSITION && current < itemCount &&
+                                getItem(current) == row && decoded != null) {
+                                holder.ivThumb.setImageBitmap(decoded)
+                            } else decoded?.recycle()
+                        }
+                    }
+                }
                 holder.tvBadge.text = activity.getString(R.string.doc_page_number, position + 1)
                 holder.tvBadge.setTextColor(if (isSelected) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface))
                 holder.card.setOnClickListener {
                     val current = holder.bindingAdapterPosition
-                    if (current in 0 until session.pageCount && session.pages[current].id == page.id) onPageClick(current)
+                    if (current != RecyclerView.NO_POSITION && current < itemCount &&
+                        getItem(current).pageId == row.pageId && session.id == row.sessionId) {
+                        val live = session.pages.indexOfFirst { it.id == row.pageId }
+                        if (live >= 0) onPageClick(live)
+                    }
                 }
             } else if (holder is AddViewHolder) {
                 holder.card.setOnClickListener {
-                    if (holder.bindingAdapterPosition == session.pageCount) onAddClick()
+                    val current = holder.bindingAdapterPosition
+                    if (current != RecyclerView.NO_POSITION && current < itemCount &&
+                        getItem(current).pageId == null && session.id == row.sessionId) onAddClick()
                 }
             }
+        }
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            if (holder is PageViewHolder) {
+                holder.thumbnailJob?.cancel()
+                holder.thumbnailJob = null
+                holder.ivThumb.setImageDrawable(null)
+            }
+            super.onViewRecycled(holder)
         }
     }
 
@@ -1866,7 +1916,9 @@ class DocumentScannerController(
         val card: MaterialCardView,
         val ivThumb: ImageView,
         val tvBadge: TextView
-    ) : RecyclerView.ViewHolder(card)
+    ) : RecyclerView.ViewHolder(card) {
+        var thumbnailJob: Job? = null
+    }
 
     private class AddViewHolder(
         val card: MaterialCardView
