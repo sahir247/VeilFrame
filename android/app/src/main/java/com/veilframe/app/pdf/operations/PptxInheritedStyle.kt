@@ -165,9 +165,6 @@ internal object PptxInheritedStyle {
         }
     }
 
-    private fun parseGradientSafe(fillNode: Node, theme: (String) -> Int?, placeholder: Int? = null): PptxTablePaint.Fill? =
-        runCatching { PptxTablePaint.parse(fillNode, theme, placeholder) }.getOrNull()
-
     internal fun resolveAppearance(
         shape: XSLFSimpleShape,
         slide: XSLFSlide,
@@ -273,71 +270,62 @@ internal object PptxInheritedStyle {
         val master = if (showMaster) layout?.slideMaster else null
         val sheets = listOfNotNull<XSLFSheet>(slide, layout, master)
         val fLookup = fillLookup(slide)
-        for (sheet in sheets) {
-            val cSld = one(sheet.xmlObject.domNode, "cSld", presNs) ?: continue
-            val bg = one(cSld, "bg", presNs) ?: continue
-            val bgPr = one(bg, "bgPr", presNs)
-            if (bgPr != null) {
-                PptxPictureRenderer.reference(bg)?.let { reference ->
-                    val bytes = PptxPictureRenderer.read(sheet, reference, checkpoint)
-                    PptxPictureRenderer.draw(canvas, bytes, reference.crop, RectF(0f, 0f, width, height))
-                    return
+        val rect=RectF(0f,0f,width,height)
+        fun renderBackground(node: Node,placeholder: Int?=null) {
+            when(node.localName) {
+                "noFill" -> Unit
+                "solidFill" -> {
+                    val color=PptxTableStyle.solid(node,theme,placeholder)
+                        ?: throw java.io.IOException("Missing slide background color")
+                    canvas.drawColor(color)
                 }
-                val direct = runCatching { PptxTableStyle.directFill(bgPr) }.getOrNull()
-                if (direct != null) {
-                    when (direct.localName) {
-                        "noFill" -> return
-                        "solidFill" -> runCatching { PptxTableStyle.solid(direct, theme) }.getOrNull()
-                            ?.let { canvas.drawColor(it); return }
-                        "gradFill" -> parseGradientSafe(direct, theme)?.let { fill ->
-                            val rect = RectF(0f, 0f, width, height)
-                            PptxTablePaint.withShader(rect, fill, canvas=canvas) { shader ->
-                                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                    style = Paint.Style.FILL
-                                    if (shader != null) this.shader = shader else color = fillColorFallback(fill)
-                                }
-                                canvas.drawRect(rect, p)
-                            }
-                            return
+                "gradFill","pattFill" -> {
+                    val fill=if(node.localName=="gradFill") {
+                        PptxTablePaint.parseGradientChain(listOf(PptxTableStyle.Fill(node,placeholder)),theme)
+                    } else {
+                        // Match the slide's physical coordinate scale, rather
+                        // than keeping a fixed device-pixel pattern period.
+                        val points=slide.slideShow.pageSize.width.toFloat()
+                        PptxTablePaint.patternChain(listOf(PptxTableStyle.Fill(node,placeholder)),theme,width/points)
+                    }
+                    PptxTablePaint.withShader(rect,fill,canvas=canvas) { shader ->
+                        val p=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            style=Paint.Style.FILL
+                            this.shader=shader ?: throw java.io.IOException("Missing background shader")
                         }
+                        canvas.drawRect(rect,p)
                     }
                 }
-            }
-            val bgRef = one(bg, "bgRef", drawingNs) ?: one(bg, "bgRef", presNs)
-            if (bgRef != null) {
-                val phColor = children(bgRef, drawingNs).firstOrNull()
-                    ?.let { runCatching { PptxTableStyle.colorNode(it, theme) }.getOrNull() }
-                val idx = attr(bgRef, "idx")?.toIntOrNull()
-                if (idx != null) {
-                    if (idx == 0 || idx == 1000) return
-                    val entry = fLookup(idx)
-                    if (entry != null) {
-                        when (entry.localName) {
-                            "solidFill" -> runCatching { PptxTableStyle.solid(entry, theme, phColor) }.getOrNull()
-                                ?.let { canvas.drawColor(it); return }
-                            "gradFill" -> parseGradientSafe(entry, theme, phColor)?.let { fill ->
-                                val rect = RectF(0f, 0f, width, height)
-                                PptxTablePaint.withShader(rect, fill, canvas=canvas) { shader ->
-                                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                        style = Paint.Style.FILL
-                                        if (shader != null) this.shader = shader else color = fillColorFallback(fill)
-                                    }
-                                    canvas.drawRect(rect, p)
-                                }
-                                return
-                            }
-                        }
-                    }
-                }
+                else -> throw java.io.IOException("Unsupported slide background fill: "+node.localName)
             }
         }
-    }
-
-    private fun fillColorFallback(fill: PptxTablePaint.Fill): Int = when (fill) {
-        is PptxTablePaint.Fill.Solid -> fill.color
-        is PptxTablePaint.Fill.Pattern -> fill.background
-        is PptxTablePaint.Fill.Linear -> fill.stops.first().color
-        is PptxTablePaint.Fill.PathGradient -> fill.stops.first().color
+        for(sheet in sheets) {
+            val cSld=one(sheet.xmlObject.domNode,"cSld",presNs) ?: continue
+            val bg=one(cSld,"bg",presNs) ?: continue
+            val bgPr=one(bg,"bgPr",presNs)
+            val bgRef=one(bg,"bgRef",drawingNs) ?: one(bg,"bgRef",presNs)
+            if(bgPr!=null && bgRef!=null) throw java.io.IOException("Ambiguous slide background")
+            if(bgPr!=null) {
+                PptxPictureRenderer.reference(bg)?.let { reference ->
+                    val bytes=PptxPictureRenderer.read(sheet,reference,checkpoint)
+                    PptxPictureRenderer.draw(canvas,bytes,reference.crop,rect)
+                    return
+                }
+                val direct=PptxTableStyle.directFill(bgPr)
+                    ?: throw java.io.IOException("Missing explicit slide background fill")
+                renderBackground(direct)
+                return
+            }
+            if(bgRef!=null) {
+                val idx=attr(bgRef,"idx")?.toIntOrNull()
+                    ?: throw java.io.IOException("Invalid slide background style index")
+                if(idx==0 || idx==1000) return
+                val phColor=children(bgRef,drawingNs).singleOrNull()?.let { PptxTableStyle.colorNode(it,theme) }
+                val entry=fLookup(idx) ?: throw java.io.IOException("Unresolved slide background style")
+                renderBackground(entry,phColor)
+                return
+            }
+        }
     }
 
     private fun masterTextStyleNode(slide: XSLFSlide, phType: String?): Node? {
