@@ -1093,7 +1093,7 @@ internal object PptxSmartArtLayout {
                     if(spacer) {
                         if(one(point,"t")!=null || one(point,"spPr")!=null || one(point,"prSet")!=null)
                             fail("invisible transition contains explicit data or styling")
-                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true,inheritedFont=pointFont(name,"node")))
+                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true,inheritedFont=pointFont(requireNotNull(transitionName),"sibTrans")))
                 }
             }
             return render(items,qs,cs)
