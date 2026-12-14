@@ -146,7 +146,7 @@ internal object PptxInheritedStyle {
         val lineColor: Int?,
         val gradientLine: PptxTablePaint.Fill?,
         val stroke: PptxStrokeStyle.Spec?,
-        val shadow: PptxTablePaint.Shadow?=null
+        val shadows: List<PptxTablePaint.Shadow> = emptyList()
     )
 
     private fun fillLookup(slide: XSLFSlide): (Int) -> Node? {
@@ -248,10 +248,10 @@ internal object PptxInheritedStyle {
             one(it,"effectLst",drawingNs)!=null || one(it,"effectDag",drawingNs)!=null
         }
         val effectSource=directEffects ?: styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
-        val shadow=if(!isPicture && (fillColor!=null || gradientFill!=null) && effectSource!=null)
-            runCatching { PptxTablePaint.shadow(effectSource,effectLookup,theme,fontScale) }.getOrNull()
-        else null
-        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadow)
+        val shadows=if(!isPicture && (fillColor!=null || gradientFill!=null) && effectSource!=null)
+            runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale) }.getOrDefault(emptyList())
+        else emptyList()
+        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadows)
     }
 
     internal fun drawSlideBackground(
