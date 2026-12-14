@@ -21,10 +21,12 @@ internal object SharedChartValueAxes {
             // Validate the exact saved tick grid even if a caller only uses
             // this scale to position marks.
             require(axis.majorTickMark in setOf("none","in","out","cross"))
-            if(axis.majorUnit!=null) ticks()
+            if(axis.majorUnit!=null) savedTicks()
+            if(axis.logBase!=null) LogChartTicks.major(axis.logBase, low, high, axis.reversed)
             if(axis.minorUnit!=null || axis.minorGridlines || axis.minorTickMark!="none") minorTicks()
         }
-        fun ticks(): List<Float> = savedTicks()?.map { it.first } ?: (0..4).map { it/4f }
+        private val logarithmicTicks by lazy { axis.logBase?.let { LogChartTicks.major(it, low, high, axis.reversed) } }
+        fun ticks(): List<Float> = savedTicks()?.map { it.first } ?: logarithmicTicks?.map { it.first } ?: (0..4).map { it/4f }
 
         // Geometry is a Float, but the saved major-unit label is not. Do not
         // reconstruct large or high-precision tick values from rounded positions.
@@ -52,6 +54,11 @@ internal object SharedChartValueAxes {
         /** Exact linear minor grid; exclude major marks before Float projection. */
         fun minorTicks(): List<Float> {
             require(axis.minorTickMark in setOf("none","in","out","cross"))
+            axis.logBase?.let { base ->
+                require(axis.minorUnit == null && axis.majorUnit == null) { "Explicit logarithmic tick units unsupported" }
+                return if (axis.minorGridlines || axis.minorTickMark != "none")
+                    LogChartTicks.minor(base, low, high, axis.reversed) else emptyList()
+            }
             val minor=axis.minorUnit ?: run {
                 require(!axis.minorGridlines && axis.minorTickMark=="none")
                 return emptyList()
@@ -94,7 +101,8 @@ internal object SharedChartValueAxes {
             require(ratio.isFinite() && ratio in 0f..1f)
             val normalized=low+(high-low)*(if(axis.reversed) 1-ratio else ratio)
             val exact=savedTicks()?.firstOrNull { it.first==ratio }?.second
-            val raw=exact?.toDouble() ?: axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
+            val raw=exact?.toDouble() ?: logarithmicTicks?.firstOrNull { it.first == ratio }?.second
+                ?: axis.logBase?.let { Math.pow(it,normalized) } ?: (normalized*unit)
             val display=axis.displayUnit
             if(!raw.isFinite()) {
                 require(display==null) { "Display-unit tick value exceeds budget" }

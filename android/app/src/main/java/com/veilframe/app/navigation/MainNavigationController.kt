@@ -911,7 +911,9 @@ class MainNavigationController(
         beforeTransition = beforeTransition
     )
 
-    fun showToolScreen(prepareMode: () -> Unit = {}) {
+    fun showToolScreen() = showToolScreen {}
+
+    fun showToolScreen(prepareMode: () -> Unit) {
         if (!suppressNextTransitionAnimation && !isRestoringState) {
             predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
         }

@@ -404,17 +404,17 @@ internal object PptxChartRenderer {
                 val sySpec=chart.scatterAxes?.y
                 val xt=requireNotNull(xAxis)
                 val yt=requireNotNull(yAxis)
-                val explicitX=sxSpec?.majorUnit!=null
-                val explicitY=sySpec?.majorUnit!=null
+                val explicitX=sxSpec?.majorUnit!=null || sxSpec?.logBase!=null
+                val explicitY=sySpec?.majorUnit!=null || sySpec?.logBase!=null
                 val xTicks=if(explicitX) xt.ticks() else listOf(0f,1f)
                 val yTicks=if(explicitY) yt.ticks() else listOf(0f,1f)
-                if(sxSpec?.majorGridlines==true && sxSpec.majorGridStroke!=null) {
+                if(sxSpec?.majorGridlines==true && (sxSpec.majorGridStroke!=null || sxSpec.logBase!=null)) {
                     for(ratio in xt.ticks()) {
                         val x=left+ratio*pw
                         styledLine(x,top,x,bottom,sxSpec.majorGridStroke,0xffd8dde2.toInt(),1f)
                     }
                 }
-                if(sySpec?.majorGridlines==true && sySpec.majorGridStroke!=null) {
+                if(sySpec?.majorGridlines==true && (sySpec.majorGridStroke!=null || sySpec.logBase!=null)) {
                     for(ratio in yt.ticks()) {
                         val y=bottom-ratio*ph
                         styledLine(left,y,right,y,sySpec.majorGridStroke,0xffd8dde2.toInt(),1f)

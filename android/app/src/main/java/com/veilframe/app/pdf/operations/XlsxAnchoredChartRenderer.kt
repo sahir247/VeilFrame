@@ -186,8 +186,8 @@ internal object XlsxAnchoredChartRenderer {
             }
             if(xy!=null) {
                 val sxSpec=chart.scatterAxes?.x
-                val ticks=if(sxSpec?.majorUnit!=null) xy.first.ticks() else listOf(0f,1f)
-                if(sxSpec?.majorGridlines==true && sxSpec.majorGridStroke!=null) {
+                val ticks=if(sxSpec?.majorUnit!=null || sxSpec?.logBase!=null) xy.first.ticks() else listOf(0f,1f)
+                if(sxSpec?.majorGridlines==true && (sxSpec.majorGridStroke!=null || sxSpec.logBase!=null)) {
                     for(ratio in xy.first.ticks()) {
                         val x=x0+ratio*w
                         painter.line(x,y0,x,y0+h,sxSpec.majorGridStroke,0xD8DDE2,0.35f)

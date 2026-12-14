@@ -125,6 +125,7 @@ class MarkdownViewerController(
         setupToolbar()
         setupModeSwitcher()
         setupEditor()
+        binding.root.isSaveFromParentEnabled = false
         binding.etMarkdownSource.isSaveEnabled = false
         setupSearch()
         setupErrorView()

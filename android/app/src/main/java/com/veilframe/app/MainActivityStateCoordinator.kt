@@ -53,6 +53,23 @@ object MainActivityStateCoordinator {
     private const val KEY_PDF_PAGE_HASHES = "key_pdf_page_hashes"
     private const val KEY_SETTINGS_OPEN = "key_settings_open"
     private const val KEY_SETTINGS_SCROLL_Y = "key_settings_scroll_y"
+    private const val KEY_SOURCE_RESELECT = "key_source_reselect"
+
+    private fun saveSource(bundle: Bundle, key: String, source: String) {
+        if (WorkspaceSavedSources.acceptSingle(source)) bundle.putString(key, source)
+        else bundle.putBoolean(KEY_SOURCE_RESELECT, true)
+    }
+
+    private fun saveSources(bundle: Bundle, key: String, sources: List<String>) {
+        if (WorkspaceSavedSources.acceptList(sources)) bundle.putStringArrayList(key, ArrayList(sources))
+        else bundle.putBoolean(KEY_SOURCE_RESELECT, true)
+    }
+
+    private fun source(bundle: Bundle, key: String): String? =
+        bundle.getString(key)?.takeIf(WorkspaceSavedSources::acceptSingle)
+
+    private fun sources(bundle: Bundle, key: String): List<String>? =
+        bundle.getStringArrayList(key)?.takeIf(WorkspaceSavedSources::acceptList)
 
     private var pendingSeamlessSettingsRestore: Boolean = false
     private var pendingSeamlessSettingsScrollY: Int = 0
@@ -164,27 +181,23 @@ object MainActivityStateCoordinator {
 
         val toolState = activity.toolSessionManager.currentState
         toolState.selectedUri?.let { uri ->
-            outState.putString(KEY_SELECTED_FILE_URI, uri.toString())
+            saveSource(outState, KEY_SELECTED_FILE_URI, uri.toString())
             outState.putBoolean(KEY_IS_FOLDER_SELECTED, toolState.isFolderSelected)
         }
 
         if (registry.isImageStudioControllerInitialized && registry.imageStudioController.selectedMediaList.isNotEmpty()) {
-            outState.putStringArrayList(
-                KEY_STUDIO_IMAGE_URIS,
-                ArrayList(registry.imageStudioController.selectedMediaList.map { it.uri.toString() })
-            )
+            saveSources(outState, KEY_STUDIO_IMAGE_URIS,
+                registry.imageStudioController.selectedMediaList.map { it.uri.toString() })
         }
         if (registry.isVideoStudioControllerInitialized && registry.videoStudioController.selectedMediaList.isNotEmpty()) {
-            outState.putStringArrayList(
-                KEY_STUDIO_VIDEO_URIS,
-                ArrayList(registry.videoStudioController.selectedMediaList.map { it.uri.toString() })
-            )
+            saveSources(outState, KEY_STUDIO_VIDEO_URIS,
+                registry.videoStudioController.selectedMediaList.map { it.uri.toString() })
         }
         if (registry.isImageUpscalerControllerInitialized) {
-            registry.imageUpscalerController.selectedUri?.let { outState.putString(KEY_UPSCALER_URI, it.toString()) }
+            registry.imageUpscalerController.selectedUri?.let { saveSource(outState, KEY_UPSCALER_URI, it.toString()) }
         }
         if (registry.isMotionLabControllerInitialized) {
-            registry.motionLabController.currentSourceUri?.let { outState.putString(KEY_MOTION_LAB_URI, it.toString()) }
+            registry.motionLabController.currentSourceUri?.let { saveSource(outState, KEY_MOTION_LAB_URI, it.toString()) }
         }
         val scannerRecovery = if (registry.isDocScannerControllerInitialized) registry.docScannerController.recoveryIdentity() else null
         if (scannerRecovery != null) {
@@ -202,24 +215,24 @@ object MainActivityStateCoordinator {
             }
         }
         if (registry.isBackgroundRemoverControllerInitialized) {
-            registry.backgroundRemoverController.currentSourceUri?.let { outState.putString(KEY_BG_REMOVER_URI, it.toString()) }
+            registry.backgroundRemoverController.currentSourceUri?.let { saveSource(outState, KEY_BG_REMOVER_URI, it.toString()) }
         }
         if (registry.isImageQualityControllerInitialized) {
-            registry.imageQualityController.currentSourceUri?.let { outState.putString(KEY_IMAGE_QUALITY_URI, it.toString()) }
+            registry.imageQualityController.currentSourceUri?.let { saveSource(outState, KEY_IMAGE_QUALITY_URI, it.toString()) }
         }
         if (registry.isProvenanceControllerInitialized) {
-            registry.provenanceController.currentSourceUri?.let { outState.putString(KEY_PROVENANCE_URI, it.toString()) }
+            registry.provenanceController.currentSourceUri?.let { saveSource(outState, KEY_PROVENANCE_URI, it.toString()) }
         }
         if (registry.isMarkdownViewerControllerInitialized) {
-            registry.markdownViewerController.currentDocumentUri?.let { outState.putString(KEY_MARKDOWN_URI, it.toString()) }
-            registry.markdownViewerController.currentDocumentFile?.let { outState.putString(KEY_MARKDOWN_FILE_PATH, it.absolutePath) }
+            registry.markdownViewerController.currentDocumentUri?.let { saveSource(outState, KEY_MARKDOWN_URI, it.toString()) }
+            registry.markdownViewerController.currentDocumentFile?.let { saveSource(outState, KEY_MARKDOWN_FILE_PATH, it.absolutePath) }
         }
         if (activity.pdfSuiteCoordinator.isQuickToolControllerInitialized) {
             val quick = activity.pdfSuiteCoordinator.quickToolController
             outState.putString(KEY_PDF_QUICK_MODE, quick.currentMode.name)
             if (activity.navigationController.currentScreen == ScreenState.PDF_QUICK_TOOL) {
                 val sources = quick.snapshotSourceUris().map { it.toString() }
-                if (sources.size <= 64 && sources.all { it.length <= 2048 }) {
+                if (sources.size <= 64 && WorkspaceSavedSources.acceptList(sources)) {
                     outState.putStringArrayList(KEY_PDF_QUICK_SOURCES, ArrayList(sources))
                     quick.snapshotPageDraft()?.let { draft ->
                         outState.putInt(KEY_PDF_PAGE_COUNT, draft.count)
@@ -228,7 +241,7 @@ object MainActivityStateCoordinator {
                         outState.putString(KEY_PDF_PAGE_RANGE, draft.rangeText)
                         outState.putStringArrayList(KEY_PDF_PAGE_HASHES, ArrayList(draft.sourceHashes))
                     }
-                }
+                } else outState.putBoolean(KEY_SOURCE_RESELECT, true)
             }
         }
     }
@@ -249,7 +262,7 @@ object MainActivityStateCoordinator {
                 ?: ToolMode.VIDEO_CLEANER
             activity.toolSessionManager.currentToolMode = toolMode
 
-            savedInstanceState.getString(KEY_SELECTED_FILE_URI)?.let { toolUriStr ->
+            source(savedInstanceState, KEY_SELECTED_FILE_URI)?.let { toolUriStr ->
                 val uri = toolUriStr.toUri()
                 if (savedInstanceState.getBoolean(KEY_IS_FOLDER_SELECTED, false)) {
                     activity.handleFolderSelected(uri)
@@ -258,23 +271,23 @@ object MainActivityStateCoordinator {
                 }
             }
 
-            savedInstanceState.getStringArrayList(KEY_STUDIO_IMAGE_URIS)?.let { uriStrings ->
+            sources(savedInstanceState, KEY_STUDIO_IMAGE_URIS)?.let { uriStrings ->
                 val uris = uriStrings.map { it.toUri() }
                 if (uris.isNotEmpty() && registry.isImageStudioControllerInitialized) {
                     registry.imageStudioController.handleImagesSelected(uris)
                 }
             }
-            savedInstanceState.getStringArrayList(KEY_STUDIO_VIDEO_URIS)?.let { uriStrings ->
+            sources(savedInstanceState, KEY_STUDIO_VIDEO_URIS)?.let { uriStrings ->
                 val uris = uriStrings.map { it.toUri() }
                 if (uris.isNotEmpty() && registry.isVideoStudioControllerInitialized) {
                     registry.videoStudioController.handleVideosSelected(uris)
                 }
             }
-            savedInstanceState.getString(KEY_UPSCALER_URI)?.let { uriStr ->
+            source(savedInstanceState, KEY_UPSCALER_URI)?.let { uriStr ->
                 if (targetScreen == ScreenState.IMAGE_UPSCALER) activity.workspaceHost.getOrInflateImageUpscaler()
                 if (registry.isImageUpscalerControllerInitialized) registry.imageUpscalerController.handleImageSelected(uriStr.toUri())
             }
-            savedInstanceState.getString(KEY_MOTION_LAB_URI)?.let { uriStr ->
+            source(savedInstanceState, KEY_MOTION_LAB_URI)?.let { uriStr ->
                 if (targetScreen == ScreenState.MOTION_LAB) activity.workspaceHost.getOrInflateMotionLab()
                 if (registry.isMotionLabControllerInitialized) registry.motionLabController.setSource(uriStr.toUri())
             }
@@ -292,15 +305,18 @@ object MainActivityStateCoordinator {
                 if (registry.isDocScannerControllerInitialized) registry.docScannerController.resumeSession(sessionId,
                     savedInstanceState.getInt(KEY_DOC_SCANNER_PAGE_INDEX, -1).takeIf { it >= 0 })
             }
-            savedInstanceState.getString(KEY_BG_REMOVER_URI)?.let { uriStr ->
+            source(savedInstanceState, KEY_BG_REMOVER_URI)?.let { uriStr ->
                 if (targetScreen == ScreenState.BACKGROUND_REMOVER) activity.workspaceHost.getOrInflateBackgroundRemover()
                 if (registry.isBackgroundRemoverControllerInitialized) registry.backgroundRemoverController.handleImageSelected(uriStr.toUri())
             }
-            savedInstanceState.getString(KEY_IMAGE_QUALITY_URI)?.let { uriStr ->
+            source(savedInstanceState, KEY_IMAGE_QUALITY_URI)?.let { uriStr ->
                 if (registry.isImageQualityControllerInitialized) registry.imageQualityController.handleImageSelected(uriStr.toUri())
             }
 
             restoreScreenNavigation(activity, savedInstanceState, targetScreen, toolMode, registry)
+            if (savedInstanceState.getBoolean(KEY_SOURCE_RESELECT, false)) {
+                android.widget.Toast.makeText(activity, "Some sources exceeded the restoration limit; select them again", android.widget.Toast.LENGTH_LONG).show()
+            }
             // Rebuild the screen first; route entry can mutate the stack as a side effect.
             // Then install the original validated logical history, not synthetic entry history.
             NavigationHistory.decode(savedInstanceState.getStringArrayList(KEY_NAVIGATION_HISTORY))?.forRecreation()?.let(nav::restoreHistory)
@@ -352,7 +368,7 @@ object MainActivityStateCoordinator {
             ScreenState.PROVENANCE -> {
                 // Opening Provenance resets its controller; restore the source only after activation.
                 registry.openProvenance()
-                savedInstanceState.getString(KEY_PROVENANCE_URI)?.let { source ->
+                source(savedInstanceState, KEY_PROVENANCE_URI)?.let { source ->
                     if (registry.isProvenanceControllerInitialized) registry.provenanceController.handleFileSelected(source.toUri())
                 }
             }
@@ -370,7 +386,7 @@ object MainActivityStateCoordinator {
                     ?: PdfQuickToolController.QuickMode.MERGE
                 registry.openPdfQuickTool(restoredMode)
                 val sources = savedInstanceState.getStringArrayList(KEY_PDF_QUICK_SOURCES)
-                if (sources != null && sources.size in 1..64 && sources.all { it.length <= 2048 }) {
+                if (sources != null && sources.size in 1..64 && WorkspaceSavedSources.acceptList(sources)) {
                     val uris = sources.map { it.toUri() }
                     if (uris.all { it.scheme == "content" } && activity.pdfSuiteCoordinator.isQuickToolControllerInitialized) {
                         val persisted = activity.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
@@ -389,8 +405,8 @@ object MainActivityStateCoordinator {
                 }
             }
             ScreenState.MARKDOWN_VIEWER -> {
-                val mdUriStr = savedInstanceState.getString(KEY_MARKDOWN_URI)
-                val mdFilePath = savedInstanceState.getString(KEY_MARKDOWN_FILE_PATH)
+                val mdUriStr = source(savedInstanceState, KEY_MARKDOWN_URI)
+                val mdFilePath = source(savedInstanceState, KEY_MARKDOWN_FILE_PATH)
                 val draft = androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java].consume()
                 when {
                     draft != null && registry.isMarkdownViewerControllerInitialized -> {
