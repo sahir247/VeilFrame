@@ -146,7 +146,8 @@ internal object PptxInheritedStyle {
         val lineColor: Int?,
         val gradientLine: PptxTablePaint.Fill?,
         val stroke: PptxStrokeStyle.Spec?,
-        val shadows: List<PptxTablePaint.Shadow> = emptyList()
+        val shadows: List<PptxTablePaint.Shadow> = emptyList(),
+        val extrusion: PptxObliqueExtrusion.Spec?=null
     )
 
     private fun fillLookup(slide: XSLFSlide): (Int) -> Node? {
@@ -251,7 +252,17 @@ internal object PptxInheritedStyle {
         val shadows=if(!isPicture && (fillColor!=null || gradientFill!=null) && effectSource!=null)
             runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale) }.getOrDefault(emptyList())
         else emptyList()
-        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadows)
+        val styleEffect=styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
+            ?.let { one(it,"effectRef",drawingNs) }
+            ?.let { attr(it,"idx")?.toIntOrNull() }
+            ?.takeIf { it>0 }?.let(effectLookup)
+        val properties=chain.nodes.mapNotNull { one(it,"spPr",presNs) }+listOfNotNull(styleEffect)
+        val scene=properties.firstNotNullOfOrNull { one(it,"scene3d",drawingNs) }
+        val shape3d=properties.firstNotNullOfOrNull { one(it,"sp3d",drawingNs) }
+        val extrusion=if(!isPicture && (fillColor!=null || gradientFill!=null))
+            runCatching { PptxObliqueExtrusion.parse(scene,shape3d,theme,fontScale,fillColor) }.getOrNull()
+        else null
+        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadows,extrusion)
     }
 
     internal fun drawSlideBackground(
