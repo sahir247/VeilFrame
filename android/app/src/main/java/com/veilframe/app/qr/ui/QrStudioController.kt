@@ -517,8 +517,11 @@ class QrStudioController(
     }
 
     fun onDestroy() {
-        discardAndReleaseAllResources()
-        cameraExecutor.shutdown()
+        try {
+            discardAndReleaseAllResources()
+        } finally {
+            cameraExecutor.shutdown()
+        }
     }
 
     companion object {

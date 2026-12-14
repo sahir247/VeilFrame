@@ -1,7 +1,6 @@
 package com.veilframe.app.media
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import android.view.View
@@ -10,13 +9,15 @@ import androidx.appcompat.app.AppCompatActivity
 import com.veilframe.app.cv.analysis.ImageQualityAnalyzer
 import com.veilframe.app.cv.core.BitmapBridge
 import com.veilframe.app.cv.core.CvRuntime
+import com.veilframe.app.cv.core.CvJob
+import com.veilframe.app.navigation.ToolWorkStateContract
+import kotlinx.coroutines.CancellationException
 import com.veilframe.app.databinding.LayoutImageQualityBinding
 import com.veilframe.app.ui.motion.VeilFrameInteraction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.opencv.core.Mat
 
 /**
  * Controller orchestrating the Image Quality Forensics workspace:
@@ -37,10 +38,36 @@ class ImageQualityController(
     private val onPickImageRequest: () -> Unit,
     private val onShareReportRequest: (String) -> Unit,
     private val onNavigateBack: () -> Unit
-) {
+) : ToolWorkStateContract {
+    private val requests = ImageQualityRequestGate()
+    private var loading = false
+    private var analyzing = false
+    private var activeAnalysis: CvJob<*>? = null
     private var selectedBitmap: Bitmap? = null
     private var lastReportSummary: String = ""
     var currentSourceUri: Uri? = null
+        private set
+
+    override val isProcessing: Boolean get() = loading || analyzing
+    override fun hasPickedMedia(): Boolean = currentSourceUri != null
+    override fun hasUnsavedWork(): Boolean = false
+
+    override fun discardAndReleaseAllResources() {
+        requests.advance()
+        activeAnalysis?.cancel("image quality source retired")
+        activeAnalysis = null
+        loading = false
+        analyzing = false
+        currentSourceUri = null
+        // Do not recycle a displayed bitmap or a bitmap still referenced by native work.
+        // Clear the view and owner references; worker-local references retain it until exit.
+        selectedBitmap = null
+        sourceWidth = 0
+        sourceHeight = 0
+        lastReportSummary = ""
+        binding.ivQualityPreview.setImageDrawable(null)
+        updateUi()
+    }
 
     /** Original source dimensions (before working-resolution sampling). */
     private var sourceWidth: Int = 0
@@ -69,7 +96,7 @@ class ImageQualityController(
         }
 
         binding.btnQualityExportReport.setOnClickListener {
-            if (lastReportSummary.isNotEmpty()) {
+            if (binding.btnQualityExportReport.isEnabled && lastReportSummary.isNotEmpty()) {
                 onShareReportRequest(lastReportSummary)
             } else {
                 Toast.makeText(activity, "Run diagnostics first", Toast.LENGTH_SHORT).show()
@@ -81,7 +108,11 @@ class ImageQualityController(
     }
 
     fun handleImageSelected(uri: Uri) {
+        discardAndReleaseAllResources()
+        val request = requests.advance()
         currentSourceUri = uri
+        loading = true
+        updateUi()
         scope.launch(Dispatchers.IO) {
             // B5: shared sampled-decode policy (MediaDecoder) — the ONE place
             // working-resolution decisions are made. Downsampled metrics are
@@ -99,28 +130,50 @@ class ImageQualityController(
                 null
             }
 
-            withContext(Dispatchers.Main) {
-                if (sampled != null) {
-                    selectedBitmap = sampled
-                    sourceWidth = origW
-                    sourceHeight = origH
-                    lastReportSummary = ""
-                    updateUi()
-                    runDiagnostics()
-                } else {
-                    Toast.makeText(activity, "Could not open image", Toast.LENGTH_SHORT).show()
+            var adopted = false
+            try {
+                withContext(Dispatchers.Main) {
+                    if (!requests.isCurrent(request)) return@withContext
+                    loading = false
+                    if (sampled != null) {
+                        selectedBitmap = sampled
+                        adopted = true
+                        sourceWidth = origW
+                        sourceHeight = origH
+                        updateUi()
+                        runDiagnostics()
+                    } else {
+                        currentSourceUri = null
+                        updateUi()
+                        Toast.makeText(activity, "Could not open image", Toast.LENGTH_SHORT).show()
+                    }
                 }
+            } finally {
+                // An unadopted decode has never been displayed or submitted to native work.
+                if (!adopted) sampled?.recycle()
             }
         }
     }
 
     private fun runDiagnostics() {
         val bmp = selectedBitmap ?: return
+        if (loading || analyzing) return
+        val request = requests.advance()
+        val originalWidth = sourceWidth
+        val originalHeight = sourceHeight
+        analyzing = true
+        lastReportSummary = ""
+        binding.btnQualityAnalyze.isEnabled = false
+        binding.btnQualityExportReport.isEnabled = false
+        binding.containerQualityMetrics.visibility = View.GONE
         Toast.makeText(activity, "Analyzing image forensics...", Toast.LENGTH_SHORT).show()
 
         // A2: governed execution — INTERACTIVE lane + memory admission.
         val estimate = CvRuntime.estimateBytes(bmp.width, bmp.height, 3)
         scope.launch {
+            var submitted: CvJob<*>? = null
+            try {
+            if (!requests.isCurrent(request)) return@launch
             val job = CvRuntime.engine.submit(
                 name = "image-quality-analysis",
                 priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
@@ -137,13 +190,17 @@ class ImageQualityController(
                 }
             }
 
-            val sampledNote = if (bmp.width != sourceWidth || bmp.height != sourceHeight) {
+            submitted = job
+            activeAnalysis = job
+            val sampledNote = if (bmp.width != originalWidth || bmp.height != originalHeight) {
                 "\nWorking Resolution: ${bmp.width} x ${bmp.height} (sampled from source — metrics reflect the working resolution)"
             } else {
                 ""
             }
 
-            job.await().fold(
+            val outcome = job.await()
+            if (!requests.isCurrent(request)) return@launch
+            outcome.fold(
                 onOk = { report ->
                     val overallScore = report.overall
                     val scoreLabel = when {
@@ -161,7 +218,7 @@ class ImageQualityController(
                     lastReportSummary = """
                         VeilFrame Image Quality Diagnostic Report
                         ─────────────────────────────────────────
-                        Resolution: $sourceWidth x $sourceHeight
+                        Resolution: $originalWidth x $originalHeight
                         Overall Score: $overallScore / 100 ($scoreLabel)
                         $sharpnessText
                         $noiseText
@@ -179,13 +236,7 @@ class ImageQualityController(
                 onErr = { err ->
                     // CV-3 honest failure: dash score, reason shown, export stays disabled.
                     Log.e(TAG, "Quality analysis failed [${err.code}]", err.cause)
-                    lastReportSummary = """
-                        VeilFrame Image Quality Diagnostic Report
-                        ─────────────────────────────────────────
-                        Resolution: $sourceWidth x $sourceHeight
-                        Status: ANALYSIS FAILED — [${err.code}] ${err.message}
-                        No metrics were produced. VeilFrame never fabricates quality scores.
-                    """.trimIndent()
+                    lastReportSummary = ""
 
                     binding.containerQualityMetrics.visibility = View.VISIBLE
                     binding.tvQualityScoreValue.text = "—"
@@ -197,6 +248,22 @@ class ImageQualityController(
                     Toast.makeText(activity, "Analysis failed: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (requests.isCurrent(request)) {
+                    lastReportSummary = ""
+                    Log.e(TAG, "Quality analysis could not start or complete", failure)
+                    Toast.makeText(activity, "Analysis unavailable", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                submitted?.cancel("image quality analysis owner finished")
+                if (requests.isCurrent(request)) {
+                    activeAnalysis = null
+                    analyzing = false
+                    binding.btnQualityAnalyze.isEnabled = selectedBitmap != null
+                }
+            }
         }
     }
 
@@ -211,7 +278,7 @@ class ImageQualityController(
             binding.containerQualityEmpty.visibility = View.GONE
             binding.ivQualityPreview.visibility = View.VISIBLE
             binding.ivQualityPreview.setImageBitmap(selectedBitmap)
-            binding.btnQualityAnalyze.isEnabled = true
+            binding.btnQualityAnalyze.isEnabled = !loading && !analyzing
         }
     }
 }

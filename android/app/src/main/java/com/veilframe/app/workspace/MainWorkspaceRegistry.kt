@@ -500,6 +500,7 @@ class MainWorkspaceRegistry(
         if (isBackgroundRemoverControllerInitialized && !isBgRemoverProcessing) backgroundRemoverController.cleanup()
         if (isMotionLabControllerInitialized && !isMotionLabRunning) motionLabController.reset()
         if (isProvenanceControllerInitialized) provenanceController.reset()
+        if (isImageQualityControllerInitialized) imageQualityController.discardAndReleaseAllResources()
         if (isMarkdownViewerControllerInitialized) markdownViewerController.clear()
         if (isPdfSignatureControllerInitialized && !isPdfSigProcessing) pdfSignatureController.discardAndReleaseAllResources()
         if (isPdfUnlockControllerInitialized && !isPdfUnlockProcessing) pdfUnlockController.discardAndReleaseAllResources()
@@ -536,7 +537,8 @@ class MainWorkspaceRegistry(
         if (isPdfSignatureControllerInitialized) pdfSignatureController.discardAndReleaseAllResources()
         if (isPdfUnlockControllerInitialized) pdfUnlockController.discardAndReleaseAllResources()
         if (::pdfSuiteCoordinator.isInitialized) pdfSuiteCoordinator.discardAllResources()
-        if (isQrStudioControllerInitialized) qrStudioController.discardAndReleaseAllResources()
+        if (isQrStudioControllerInitialized) qrStudioController.onDestroy()
+        if (isImageQualityControllerInitialized) imageQualityController.discardAndReleaseAllResources()
         if (isProvenanceControllerInitialized) provenanceController.reset()
         workspaceHost.onDestroy()
     }
@@ -553,6 +555,7 @@ class MainWorkspaceRegistry(
             ScreenState.MOTION_LAB -> if (isMotionLabControllerInitialized) motionLabController else null
             ScreenState.QR_STUDIO -> if (isQrStudioControllerInitialized) qrStudioController else null
             ScreenState.PROVENANCE -> if (isProvenanceControllerInitialized) provenanceController else null
+            ScreenState.IMAGE_QUALITY -> if (isImageQualityControllerInitialized) imageQualityController else null
             ScreenState.DOCUMENT_SCANNER_ENTRY,
             ScreenState.DOCUMENT_SCANNER_CAMERA,
             ScreenState.DOCUMENT_SCANNER_PAGES,
