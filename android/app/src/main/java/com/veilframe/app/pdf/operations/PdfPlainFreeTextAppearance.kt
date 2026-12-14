@@ -20,13 +20,16 @@ import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAppearanceStream
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import java.io.IOException
 
+/** A valid layout that does not fit the available box at the requested size. */
+internal class PdfTextFitException(message: String): IOException(message)
+
 /** Explicit plain FreeText: no arbitrary DA operators, font substitution or clipping. */
 internal object PdfPlainFreeTextAppearance {
     private fun key(s: String)=COSName.getPDFName(s)
     private fun fail(message: String): Nothing=throw IOException(message)
     private fun num(v: Any?)=(v as? COSNumber)?.floatValue()?.takeIf { it.isFinite() }
         ?: fail("Invalid FreeText appearance number")
-    internal data class ParsedDA(val font: PDFont,val size: Float,val color: List<Float>)
+    internal data class ParsedDA(val font: PDFont,val size: Float,val color: List<Float>,val autoSize: Boolean=false)
     internal fun baseFont(name: String)=when(name) {
         "Helv","Helvetica" -> PDType1Font.HELVETICA
         "HeBo","Helvetica-Bold" -> PDType1Font.HELVETICA_BOLD
@@ -246,7 +249,7 @@ internal object PdfPlainFreeTextAppearance {
         val totalHeight=(heights.sum()+shaped.sumOf { it.advanceHeight.toDouble() }).toFloat()
         if(measured.size+shaped.size>512 || measured.any { it.widths.sum()>maxTextWidth } ||
             totalHeight>maxTextHeight)
-            fail("FreeText contents exceed the visible box; refusing to clip")
+            throw PdfTextFitException("FreeText contents exceed the visible box; refusing to clip")
         return TextPlan(logicalLines,shaped,shapedByParagraph,measured,heights,totalHeight)
     }
 
