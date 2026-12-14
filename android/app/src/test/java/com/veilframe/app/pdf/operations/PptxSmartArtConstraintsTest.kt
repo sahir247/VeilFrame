@@ -156,4 +156,12 @@ class PptxSmartArtConstraintsTest {
         assertEquals(300.0,result.getValue("a").w,0.001)
         assertEquals(400.0,result.getValue("a").h,0.001)
     }
+    @Test fun flatRuleSelectorsDoNotApplyDataNodeRulesToTransitions() {
+        assertTrue(PptxSmartArtLayout.matchesRulePoint("all","sibTrans"))
+        assertTrue(PptxSmartArtLayout.matchesRulePoint("node","node"))
+        assertFalse(PptxSmartArtLayout.matchesRulePoint("node","sibTrans"))
+        assertFalse(PptxSmartArtLayout.matchesRulePoint("asst","node"))
+        assertTrue(PptxSmartArtLayout.matchesRulePoint("sibTrans","sibTrans"))
+        assertFalse(PptxSmartArtLayout.matchesRulePoint("sibTrans","node"))
+    }
 }
