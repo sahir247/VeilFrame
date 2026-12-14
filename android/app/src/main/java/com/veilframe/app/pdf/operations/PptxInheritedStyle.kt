@@ -287,7 +287,7 @@ internal object PptxInheritedStyle {
                             ?.let { canvas.drawColor(it); return }
                         "gradFill" -> parseGradientSafe(direct, theme)?.let { fill ->
                             val rect = RectF(0f, 0f, width, height)
-                            PptxTablePaint.withShader(rect, fill) { shader ->
+                            PptxTablePaint.withShader(rect, fill, canvas=canvas) { shader ->
                                 val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                     style = Paint.Style.FILL
                                     if (shader != null) this.shader = shader else color = fillColorFallback(fill)
@@ -313,7 +313,7 @@ internal object PptxInheritedStyle {
                                 ?.let { canvas.drawColor(it); return }
                             "gradFill" -> parseGradientSafe(entry, theme, phColor)?.let { fill ->
                                 val rect = RectF(0f, 0f, width, height)
-                                PptxTablePaint.withShader(rect, fill) { shader ->
+                                PptxTablePaint.withShader(rect, fill, canvas=canvas) { shader ->
                                     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                         style = Paint.Style.FILL
                                         if (shader != null) this.shader = shader else color = fillColorFallback(fill)
