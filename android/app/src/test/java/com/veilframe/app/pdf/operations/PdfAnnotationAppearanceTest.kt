@@ -517,6 +517,28 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun richInlineCaptionClipsNativeLineWithoutOpaqueErasure() {
+        PDDocument().use { doc ->
+            val line=annotation("Line").apply {
+                rectangle=PDRectangle(30f,60f,220f,60f)
+                contents="Red bold"
+                cosObject.setItem(key("L"),floats(40f,80f,240f,100f))
+                cosObject.setBoolean(key("Cap"),true)
+                cosObject.setName(key("CP"),"Inline")
+                cosObject.setString(key("RC"),"""<body xmlns="http://www.w3.org/1999/xhtml"><p><span style="color:#ff0000">Red </span><b>bold</b></p></body>""")
+            }
+            val appearance=PdfAnnotationAppearance.resolve(doc,line)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(appearance)
+            parser.parse()
+            val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertTrue(names.contains("W"))
+            assertTrue(names.contains("Do"))
+            assertTrue(names.contains("Tj"))
+            assertFalse(names.any { it in setOf("f","f*","B","B*") })
+            assertTrue(line.cosObject.getBoolean(key("Cap"),false))
+        }
+    }
+
     @Test fun richTopCaptionRetainsLineAndAuthoredTextOperators() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)
