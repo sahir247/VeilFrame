@@ -145,7 +145,8 @@ internal object PptxInheritedStyle {
         val gradientFill: PptxTablePaint.Fill?,
         val lineColor: Int?,
         val gradientLine: PptxTablePaint.Fill?,
-        val stroke: PptxStrokeStyle.Spec?
+        val stroke: PptxStrokeStyle.Spec?,
+        val shadow: PptxTablePaint.Shadow?=null
     )
 
     private fun fillLookup(slide: XSLFSlide): (Int) -> Node? {
@@ -244,7 +245,19 @@ internal object PptxInheritedStyle {
             } else PptxStrokeStyle.Spec(defaultStrokeWidth)
         } else null
 
-        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke)
+        val effectList=slide.theme?.xmlObject?.themeElements?.fmtScheme?.effectStyleLst?.domNode
+        val effectLookup: (Int)->Node?={ index -> children(effectList,drawingNs).getOrNull(index-1) }
+        val directEffects=chain.nodes.mapNotNull { one(it,"spPr",presNs) }.firstOrNull {
+            one(it,"effectLst",drawingNs)!=null || one(it,"effectDag",drawingNs)!=null
+        }
+        val effectSource=directEffects ?: styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
+        val opaqueFill=fillColor?.let { (it ushr 24)==255 } ?: (gradientFill?.opaque==true)
+        // Only an opaque filled silhouette can cover the temporary shadow
+        // source without changing alpha. Other effect combinations remain open.
+        val shadow=if(!isPicture && opaqueFill && effectSource!=null)
+            runCatching { PptxTablePaint.shadow(effectSource,effectLookup,theme,fontScale) }.getOrNull()
+        else null
+        return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadow)
     }
 
     internal fun drawSlideBackground(
