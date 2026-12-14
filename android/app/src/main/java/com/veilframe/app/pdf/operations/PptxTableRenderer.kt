@@ -56,7 +56,8 @@ internal object PptxTableRenderer {
         require(logical>=0 && span>0 && logical+span<=cols)
         return if(rtl) cols-logical-span else logical
     }
-    private data class Border(val color: Int?,val style: PptxStrokeStyle.Spec?,val priority: Int)
+    private data class Border(val color: Int?,val style: PptxStrokeStyle.Spec?,val priority: Int,
+        val paint: PptxTablePaint.Fill?=null)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun prefer(a: Border?,b: Border?,aAnchor: Boolean,bAnchor: Boolean): Border? {
         if(a!=null && b!=null && a.priority!=b.priority) return if(a.priority>b.priority) a else b
@@ -95,7 +96,7 @@ internal object PptxTableRenderer {
             format?.effectStyleLst?.domNode?.let { PptxTableStyle.children(it).getOrNull(index-1) }
         },theme,fontScale)
         val tableBackground=PptxTableStyle.inheritedFill(background,::fillLookup,theme)?.let {
-            PptxTablePaint.parse(it.node,theme,it.placeholder)
+            PptxTablePaint.parse(it.node,theme,it.placeholder,fontScale)
         }
         if(shadow!=null && tableBackground?.opaque!=true)
             throw IOException("Table shadow needs an opaque background")
@@ -113,14 +114,14 @@ internal object PptxTableRenderer {
             val properties=one(cell.xmlObject.domNode,"tcPr")
             val layers=PptxTableStyle.layers(style,entry.row,entry.col,rows,cols,flags)
             val localFill=PptxTableStyle.directFill(properties)
-            val inheritedFill=if(localFill==null) layers.asReversed().firstNotNullOfOrNull {
-                PptxTableStyle.inheritedFill(it.cell,::fillLookup,theme)
-            } else null
-            val color=when {
-                localFill!=null -> PptxTablePaint.parse(localFill,theme)
-                inheritedFill!=null -> PptxTablePaint.parse(inheritedFill.node,theme,inheritedFill.placeholder)
-                else -> null
+            val fillLayers=buildList {
+                localFill?.let { add(PptxTableStyle.Fill(it)) }
+                if(localFill?.localName!="noFill") for(layer in layers.asReversed()) {
+                    PptxTableStyle.inheritedFill(layer.cell,::fillLookup,theme)?.let { add(it) }
+                    if(size>=2 && last().node.localName!=first().node.localName) break
+                }
             }
+            val color=PptxTablePaint.parseFillChain(fillLayers,theme,fontScale)
             val borders=mutableMapOf<String,Border>()
             for(edge in listOf("lnL","lnR","lnT","lnB","lnTlToBr","lnBlToTr")) {
                 val direct=one(properties,edge)
@@ -135,15 +136,20 @@ internal object PptxTableRenderer {
                 val localLineFill=PptxTableStyle.directFill(direct)
                 val chosenFill=localLineFill ?: PptxTableStyle.directFill(inherited?.first?.node)
                 if(chosenFill!=null) {
-                    val ink=PptxTableStyle.solid(chosenFill,theme,
-                        if(localLineFill!=null) null else inherited?.first?.placeholder)
+                    val paint=PptxTablePaint.parseFillChain(buildList {
+                        localLineFill?.let { add(PptxTableStyle.Fill(it)) }
+                        inherited?.first?.let { source ->
+                            PptxTableStyle.directFill(source.node)?.let { add(PptxTableStyle.Fill(it,source.placeholder)) }
+                        }
+                    },theme,fontScale)
+                    val ink=(paint as? PptxTablePaint.Fill.Solid)?.color
                     val priority=if(direct!=null) 100 else inherited?.second ?: 0
-                    val stroke=if(ink==null) null else PptxStrokeStyle.parse(
+                    val stroke=if(paint==null) null else PptxStrokeStyle.parse(
                         direct ?: requireNotNull(inherited).first.node,fontScale,fontScale,
                         straightConnector=true,inherited=inherited?.first?.node).also {
                             require(it.head.type=="none" && it.tail.type=="none") { "Decorated table border unsupported" }
                         }
-                    borders[edge]=Border(ink,stroke,priority)
+                    borders[edge]=Border(ink,stroke,priority,paint?.takeUnless { it is PptxTablePaint.Fill.Solid })
                 } else if(direct!=null) {
                     throw IOException("Unresolved explicit table border")
                 }
@@ -166,11 +172,11 @@ internal object PptxTableRenderer {
             if(r in 0 until rows && c in 0 until cols) owners[r*cols+c] else null
         fun anchor(v: Visual?,r: Int,c: Int)=v?.entry?.let { it.row==r && it.col==c }==true
         fun line(b: Border?,x1: Float,y1: Float,x2: Float,y2: Float) {
-            val color=b?.color ?: return
-            val style=b.style ?: return
+            val style=b?.style ?: return
+            val color=b.color ?: if(b.paint!=null) 0xff000000.toInt() else return
             if(style.width>0f && (x1!=x2 || y1!=y2)) {
-                if(style.compound=="sng") canvas.drawLine(x1,y1,x2,y2,style.paint(color))
-                else PptxConnectorRenderer.draw(canvas,x1,y1,x2,y2,style,color)
+                if(style.compound=="sng" && b.paint==null) canvas.drawLine(x1,y1,x2,y2,style.paint(color))
+                else PptxConnectorRenderer.draw(canvas,x1,y1,x2,y2,style,color,b.paint)
             }
         }
         // Coalesce identical adjacent segments so merged edges/dashes stay continuous.
