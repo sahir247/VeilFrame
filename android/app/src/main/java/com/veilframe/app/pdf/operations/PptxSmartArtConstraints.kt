@@ -82,29 +82,25 @@ internal object PptxSmartArtConstraints {
                     if(r.target.name.isNotEmpty() && r.target.name!=curEq.target.name) continue
                     val alpha=alphas[idx]
                     val src=curEq.source
-                    if(src==null) {
-                        val floor=r.floorVal ?: (r.factor?.let { curEq.constant*it } ?: 0.0)
-                        val upper=r.maxVal?.let { minOf(curEq.constant,it) } ?: curEq.constant
-                        val relaxed=if(floor<=upper) floor+alpha*(upper-floor) else minOf(upper,curEq.constant)
-                        curEq=curEq.copy(constant=relaxed)
-                    } else if(r.factor!=null) {
-                        val floorF=minOf(curEq.factor,r.factor)
-                        val relaxedF=floorF+alpha*(curEq.factor-floorF)
-                        curEq=curEq.copy(factor=relaxedF)
-                    } else if(r.floorVal!=null) {
-                        if(src.name.isEmpty()) {
-                            val ref=parentRefValue(src.property)
-                            if(ref>0.0) {
-                                val base=ref*curEq.factor
-                                val floor=minOf(base,r.floorVal)
-                                val upper=r.maxVal?.let { minOf(base,it) } ?: base
-                                val relaxed=if(floor<=upper) floor+alpha*(upper-floor) else minOf(upper,base)
-                                curEq=curEq.copy(factor=relaxed/ref)
-                            }
-                        } else {
+                    if(src==null || src.name.isEmpty()) {
+                        // A parent reference is already known; resolve it
+                        // before applying absolute bounds, including max-only rules.
+                        val nominal=if(src==null) curEq.constant else parentRefValue(src.property)*curEq.factor+curEq.constant
+                        val upper=r.maxVal?.let { minOf(nominal,it) } ?: nominal
+                        val floor=minOf(upper,r.floorVal ?: (r.factor?.let { nominal*it } ?: upper))
+                        val resolved=floor+alpha*(upper-floor)
+                        curEq=curEq.copy(source=null,factor=1.0,constant=resolved)
+                    } else {
+                        if(r.factor!=null) {
+                            val floorF=minOf(curEq.factor,r.factor)
+                            curEq=curEq.copy(factor=floorF+alpha*(curEq.factor-floorF))
+                        } else if(r.floorVal!=null) {
                             curEq=curEq.copy(factor=alpha*curEq.factor)
-                            if(alpha<1.0) out.add(Equation(curEq.target,null,0.0,r.floorVal,"gte"))
                         }
+                        // Sibling values are unknown until the coupled solve;
+                        // bounds must participate in it rather than be ignored.
+                        r.floorVal?.let { out.add(Equation(curEq.target,null,0.0,it,"gte")) }
+                        r.maxVal?.let { out.add(Equation(curEq.target,null,0.0,it,"lte")) }
                     }
                 }
                 out.add(curEq)
