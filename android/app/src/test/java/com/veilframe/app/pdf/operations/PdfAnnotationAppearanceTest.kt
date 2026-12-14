@@ -1114,6 +1114,43 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun mixedWidgetsRefreshThroughOneConsistentAppearancePipeline() {
+        PDDocument().use { doc ->
+            val page=PDPage();doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="shared";defaultAppearance="/Helv 10 Tf 0 g"
+                cosObject.setString(key("V"),"Shared text")
+            }
+            val ordinary=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget().apply {
+                rectangle=PDRectangle(20f,20f,120f,36f);this.page=page
+            }
+            val automatic=com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationWidget().apply {
+                rectangle=PDRectangle(20f,70f,120f,36f);this.page=page
+                cosObject.setString(key("DA"),"/Helv 0 Tf 0 g")
+            }
+            field.widgets=listOf(ordinary,automatic)
+            page.annotations.addAll(listOf(ordinary,automatic));form.fields.add(field)
+            assertFalse(PdfWidgetAppearance.handles(field,ordinary))
+            assertTrue(PdfWidgetAppearance.handles(field,automatic))
+            assertEquals(1,PdfFlattener().flattenForms(doc))
+            assertTrue(page.annotations.isEmpty())
+            for(widget in listOf(ordinary,automatic)) {
+                val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(widget.normalAppearanceStream!!)
+                parser.parse()
+                val ops=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+                assertTrue(ops.contains("W"))
+                assertTrue(ops.contains("Tj"))
+            }
+        }
+    }
+
     @Test fun automaticListFontSizeIsIndependentOfSavedTopIndex() {
         PDDocument().use { doc ->
             val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
