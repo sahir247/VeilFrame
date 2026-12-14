@@ -60,7 +60,9 @@ internal object PdfWidgetAppearance {
     private data class BorderSpec(
         val width: Float,
         val style: String,
-        val dash: FloatArray?
+        val dash: FloatArray?,
+        val radiusX: Float = 0f,
+        val radiusY: Float = 0f
     )
 
     private data class WidgetChrome(
@@ -87,6 +89,7 @@ internal object PdfWidgetAppearance {
         if (mk != null && mk.getInt(key("R"), 0) != 0) return true
         val bs = widget.cosObject.getDictionaryObject(key("BS")) as? COSDictionary
         if (bs != null && bs.getNameAsString(key("S"), "S") in setOf("B", "I", "U", "D")) return true
+        if (bs == null && widget.cosObject.containsKey(key("Border"))) return true
         return false
     }
 
@@ -125,6 +128,8 @@ internal object PdfWidgetAppearance {
         val style: String
         val rawWidth: Float
         var dash: FloatArray? = null
+        var radiusX = 0f
+        var radiusY = 0f
         if (bs != null) {
             if (bs.keySet().any { it.name !in setOf("Type", "W", "S", "D") }) {
                 fail(field, "unsupported BS key")
@@ -133,7 +138,9 @@ internal object PdfWidgetAppearance {
             if (style !in setOf("S", "D", "B", "I", "U")) fail(field, "unsupported border style")
             rawWidth = if (bs.containsKey(key("W"))) number(bs.getDictionaryObject(key("W")), field, "BS/W") else 1f
             if (style == "D") {
-                val dArr = bs.getDictionaryObject(key("D")) as? COSArray
+                val rawDash = bs.getDictionaryObject(key("D"))
+                val dArr = rawDash as? COSArray
+                if (rawDash != null && dArr == null) fail(field, "invalid BS dash array")
                 dash = if (dArr != null) {
                     if (dArr.size() !in 1..16) fail(field, "invalid BS dash pattern")
                     FloatArray(dArr.size()) { i ->
@@ -147,7 +154,9 @@ internal object PdfWidgetAppearance {
             if (borderArr.size() !in setOf(3, 4)) fail(field, "invalid Border length")
             val rx = number(borderArr.getObject(0), field, "Border rx")
             val ry = number(borderArr.getObject(1), field, "Border ry")
-            if (rx != 0f || ry != 0f) fail(field, "rounded Border corner radius unsupported")
+            if (rx < 0f || ry < 0f || rx > 14400f || ry > 14400f) fail(field, "invalid Border corner radius")
+            radiusX = rx
+            radiusY = ry
             rawWidth = number(borderArr.getObject(2), field, "Border width")
             if (borderArr.size() == 4) {
                 val dArr = borderArr.getObject(3) as? COSArray ?: fail(field, "invalid Border dash")
@@ -168,7 +177,11 @@ internal object PdfWidgetAppearance {
         val caption = mk?.getString(key("CA"))
         val boxW = if (rotation == 90 || rotation == 270) rect.height else rect.width
         val boxH = if (rotation == 90 || rotation == 270) rect.width else rect.height
-        return WidgetChrome(rotation, bg, bc, BorderSpec(effectiveW, style, dash), caption, boxW, boxH)
+        // Border radii live in the annotation coordinate system; swap axes for
+        // the quarter-turn local appearance coordinate system.
+        val rotated = rotation == 90 || rotation == 270
+        return WidgetChrome(rotation, bg, bc, BorderSpec(effectiveW, style, dash,
+            if (rotated) radiusY else radiusX, if (rotated) radiusX else radiusY), caption, boxW, boxH)
     }
 
     private fun applyRotation(cs: PDAppearanceContentStream, rect: PDRectangle, rotation: Int) {
@@ -184,7 +197,7 @@ internal object PdfWidgetAppearance {
         val h = chrome.boxH
         if (chrome.bg.isNotEmpty()) {
             PdfPlainFreeTextAppearance.paintInk(cs, chrome.bg, stroke = false)
-            cs.addRect(0f, 0f, w, h)
+            paintRoundedPath(cs, 0f, 0f, w, h, chrome.border.radiusX, chrome.border.radiusY)
             cs.fill()
         }
         val bw = chrome.border.width
@@ -205,7 +218,9 @@ internal object PdfWidgetAppearance {
                     cs.stroke()
                 }
             } else if (w > bw && h > bw) {
-                cs.addRect(bw / 2f, bw / 2f, w - bw, h - bw)
+                paintRoundedPath(cs, bw / 2f, bw / 2f, w - bw, h - bw,
+                    (chrome.border.radiusX - bw / 2f).coerceAtLeast(0f),
+                    (chrome.border.radiusY - bw / 2f).coerceAtLeast(0f))
                 cs.stroke()
             }
             cs.setLineDashPattern(floatArrayOf(), 0f)
@@ -224,6 +239,26 @@ internal object PdfWidgetAppearance {
             cs.lineTo(w - 2f * bw, h - 2f * bw); cs.lineTo(w - 2f * bw, 2f * bw); cs.lineTo(2f * bw, 2f * bw)
             cs.closePath(); cs.fill()
         }
+    }
+
+    private fun paintRoundedPath(cs: PDAppearanceContentStream, x: Float, y: Float,
+                                 w: Float, h: Float, requestedX: Float, requestedY: Float) {
+        val (rx, ry) = PdfWidgetBorderGeometry.radii(w, h, requestedX, requestedY)
+        if (rx == 0f || ry == 0f) { cs.addRect(x, y, w, h); return }
+        val right = x + w
+        val top = y + h
+        val kx = rx * 0.55228475f
+        val ky = ry * 0.55228475f
+        cs.moveTo(x + rx, y)
+        cs.lineTo(right - rx, y)
+        cs.curveTo(right - rx + kx, y, right, y + ry - ky, right, y + ry)
+        cs.lineTo(right, top - ry)
+        cs.curveTo(right, top - ry + ky, right - rx + kx, top, right - rx, top)
+        cs.lineTo(x + rx, top)
+        cs.curveTo(x + rx - kx, top, x, top - ry + ky, x, top - ry)
+        cs.lineTo(x, y + ry)
+        cs.curveTo(x, y + ry - ky, x + rx - kx, y, x + rx, y)
+        cs.closePath()
     }
 
     private fun resolveDa(

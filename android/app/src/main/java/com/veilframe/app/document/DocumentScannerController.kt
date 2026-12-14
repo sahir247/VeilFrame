@@ -146,6 +146,7 @@ class DocumentScannerController(
     private var imageCapture: ImageCapture? = null
     private var ownedCameraCases: List<UseCase> = emptyList()
     private val previewLoader = ScannerPagePreviewLoader(scope, binding.ivDocPagePreview)
+    private val attemptedRecoveryRenders = mutableSetOf<String>()
     private var camera: Camera? = null
     private var isFlashOn = false
     private var isBackCamera = true
@@ -1069,7 +1070,7 @@ class DocumentScannerController(
                             try {
                                 Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat))
                             } finally {
-                                if (enhancedMat !== warpedMat) enhancedMat.release()
+                                if (enhancedMat !== warpedMat && enhancedMat !== srcMat) enhancedMat.release()
                             }
                         } finally {
                             if (warpedMat !== srcMat) warpedMat.release()
@@ -1157,6 +1158,7 @@ class DocumentScannerController(
         if (sessionId.isBlank() || sessionId.length > 128 || sessionId in setOf(".", "..") ||
             sessionId.any { it == '/' || it == '\\' || it.isISOControl() }) return
         val generation = ++sessionGeneration
+        attemptedRecoveryRenders.clear()
         restoringSessionId = sessionId
         restoringPageIndex = pageIndex
         closeCameraViewfinder()
@@ -1201,13 +1203,28 @@ class DocumentScannerController(
 
     private fun renderPage(page: ScannedPage, onComplete: (() -> Unit)? = null) {
         if (session.pages.none { it === page }) return
-        val origBmp = page.getOriginalBitmap(activity) ?: return
+        attemptedRecoveryRenders.add(page.id)
         val targetVersion = ++page.editVersion
+        val generation = sessionGeneration
         val pageId = page.id
-        val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) })
-
-        val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(origBmp.width, origBmp.height, 3)
+        val borrowed = page.originalBitmapCache?.takeUnless { it.isRecycled }
+        val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
+            originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
+        if (session.currentPage === page) updateSelectedPreview()
         scope.launch {
+            val dimensions = withContext(Dispatchers.IO) {
+                if (borrowed != null) borrowed.width to borrowed.height else {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(renderSnapshot.originalImagePath, opts)
+                    opts.outWidth to opts.outHeight
+                }
+            }
+            if (generation != sessionGeneration || session.pages.none { it === page } || page.editVersion != targetVersion) return@launch
+            if (dimensions.first <= 0 || dimensions.second <= 0) {
+                Toast.makeText(activity, "Original image unavailable; edits not rendered", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(dimensions.first, dimensions.second, 3)
             val job = com.veilframe.app.cv.core.CvRuntime.engine.submit(
                 name = "doc-render-page",
                 priority = com.veilframe.app.cv.core.CvPriority.INTERACTIVE,
@@ -1216,23 +1233,28 @@ class DocumentScannerController(
             ) { ctx ->
                 com.veilframe.app.cv.core.CvRuntime.requireAvailable()
                 ctx.ensureActive()
-                renderSnapshot.render(activity, ctx, updateCaches = false)
+                try {
+                    renderSnapshot.render(activity, ctx, updateCaches = false)
+                } finally {
+                    renderSnapshot.originalBitmapCache?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
+                    renderSnapshot.originalBitmapCache = null
+                }
             }
 
             job.await().fold(
                 onOk = { renderedBmp ->
-                    if (session.pages.any { it === page } && page.editVersion == targetVersion && renderedBmp != null) {
+                    if (generation == sessionGeneration && session.pages.any { it === page } && page.editVersion == targetVersion && renderedBmp != null) {
                         page.updateCaches(renderedBmp)
                         persistSession()
                         updateUi()
                         if (session.currentPage?.id == pageId) onComplete?.invoke()
                     } else {
-                        renderedBmp?.takeUnless { it === origBmp || it.isRecycled }?.recycle()
+                        renderedBmp?.takeUnless { it === borrowed || it.isRecycled }?.recycle()
                     }
                 },
                 onErr = { err ->
                     android.util.Log.w("VeilFrame.DocScanner", "Render failed for page $pageId: ${err.message}")
-                    if (session.currentPage?.id == pageId && page.editVersion == targetVersion) {
+                    if (generation == sessionGeneration && session.currentPage === page && page.editVersion == targetVersion) {
                         Toast.makeText(activity, "Page edits not applied: ${err.message}", Toast.LENGTH_LONG).show()
                         updateUi()
                     }
@@ -1480,7 +1502,10 @@ class DocumentScannerController(
             val saved = session.saveToDisk(activity, snapshot)
             withContext(Dispatchers.Main) {
                 if (generation != sessionGeneration) return@withContext
-                if (saved && !session.isEmpty) updateUi()
+                if (saved && !session.isEmpty) {
+                    renderThumbnailStrip()
+                    updateSelectedPreview()
+                }
                 else if (!saved) Toast.makeText(activity, "Document changes could not be saved for recovery. Keep this session open or export your document.", Toast.LENGTH_LONG).show()
             }
         }
@@ -1689,6 +1714,14 @@ class DocumentScannerController(
         }
     }
 
+    private fun updateSelectedPreview() {
+        val page = session.currentPage ?: run { previewLoader.clear(); return }
+        val indicator = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
+        previewLoader.show(session.id, page) { status ->
+            binding.tvDocPageIndicator.text = if (status.isEmpty()) indicator else "$indicator • $status"
+        }
+    }
+
     private fun updateUi() {
         if (session.isEmpty) {
             binding.containerDocEmptyState.visibility = View.VISIBLE
@@ -1704,11 +1737,15 @@ class DocumentScannerController(
             binding.cardDocActionDock.visibility = View.VISIBLE
 
             val currentPage = session.currentPage
-            val indicator = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
-            binding.tvDocPageIndicator.text = indicator
-            if (currentPage != null) previewLoader.show(session.id, currentPage) { status ->
-                binding.tvDocPageIndicator.text = if (status.isEmpty()) indicator else "$indicator • $status"
-            } else previewLoader.clear()
+            updateSelectedPreview()
+            // Restored pages may have a valid original but no committed render (e.g.
+            // interruption during an edit). Regenerate once on first selection, not
+            // on every UI refresh or failure. Existing live edit jobs own other pages.
+            if (currentPage != null && currentPage.originalBitmapCache == null &&
+                (currentPage.persistedRenderVersion != currentPage.editVersion || currentPage.processedImagePath == null) &&
+                attemptedRecoveryRenders.add(currentPage.id)) {
+                renderPage(currentPage)
+            }
 
             // Sync inline Image Studio controls
             isSyncingFilterChips = true
@@ -2054,6 +2091,7 @@ class DocumentScannerController(
 
     override fun discardAndReleaseAllResources() {
         ++sessionGeneration
+        attemptedRecoveryRenders.clear()
         importJob?.cancel()
         restoreJob?.cancel()
         restoringSessionId = null

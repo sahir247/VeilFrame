@@ -977,6 +977,40 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun roundedLegacyWidgetBorderGeneratesCurvesAndDashAndFlattens() {
+        PDDocument().use { doc ->
+            val page=PDPage(); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val field=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="rounded"; defaultAppearance="/Helv 10 Tf 0 g"
+                cosObject.setString(key("V"),"Sample")
+            }
+            val widget=field.widgets.single().apply {
+                rectangle=PDRectangle(20f,20f,120f,30f); this.page=page
+                cosObject.setItem(key("MK"),COSDictionary().apply {
+                    setItem(key("BC"),floats(0f)); setItem(key("BG"),floats(1f))
+                })
+                cosObject.setItem(key("Border"),floats(8f,5f,2f).apply { add(floats(3f,2f)) })
+            }
+            page.annotations.add(widget); form.fields.add(field)
+            assertTrue(PdfWidgetAppearance.handles(field,widget))
+            PdfWidgetAppearance.generate(doc,field,widget)
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(widget.normalAppearanceStream!!)
+            parser.parse()
+            val names=parser.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertEquals(8,names.count { it=="c" })
+            assertTrue(names.contains("d"))
+            form.setNeedAppearances(false)
+            assertEquals(1,PdfFlattener().flattenForms(doc))
+        }
+    }
+
     @Test fun missingAppearanceButtonsAndChoiceWidgetsGenerateAndFlatten() {
         PDDocument().use { doc ->
             val page=PDPage(PDRectangle(612f,792f)); doc.addPage(page)
