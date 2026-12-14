@@ -96,4 +96,19 @@ class PptxStrokeStyleTest {
             additionalInherited=listOf(master,theme))
         assertEquals(8f,blocked.miter,0f)
     }
+    @Test fun inheritedGradientUsesWholeStopListAndCompatibleShadeAttributes() {
+        fun gradient(body: String)=DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse("""<a:gradFill xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">$body</a:gradFill>""".byteInputStream()).documentElement
+        val local=gradient("""<a:lin ang="5400000"/>""")
+        val theme=gradient("""<a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs></a:gsLst><a:lin ang="0" scaled="0"/>""")
+        val resolved=PptxTablePaint.parseGradientChain(listOf(PptxTableStyle.Fill(local),
+            PptxTableStyle.Fill(theme,0xff123456.toInt()))) { null } as PptxTablePaint.Fill.Linear
+        assertEquals(5400000,resolved.angle)
+        assertFalse(resolved.scaled)
+        assertEquals(0xff123456.toInt(),resolved.stops.first().color)
+        val malformed=gradient("""<a:gsLst/><a:lin/>""")
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxTablePaint.parseGradientChain(listOf(PptxTableStyle.Fill(malformed),PptxTableStyle.Fill(theme))) { null }
+        }
+    }
 }
