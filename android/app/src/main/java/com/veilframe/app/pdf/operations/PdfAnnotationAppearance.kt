@@ -189,10 +189,10 @@ internal object PdfAnnotationAppearance {
                             catch(e: IllegalArgumentException) { throw IOException("Unsupported line caption glyph",e) }
                         val position=d.getNameAsString(key("CP"),"Inline")
                         val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
-                        if(rich && (leader!=0f || position=="Inline" && co.any { it!=0f }))
-                            reject("Rich caption leader or displaced inline geometry unsupported")
+                        if(rich && position=="Inline" && co[1]!=0f)
+                            reject("Vertically displaced rich inline caption unsupported")
                         if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
-                            position=="Inline" && co[0]!=0f ||
+                            !rich && position=="Inline" && co[0]!=0f ||
                             captionWidth+2*abs(co[0])+maxOf(2f,width*20)>=length)
                             reject("Unsupported or overflowing line caption placement")
                     }
@@ -312,7 +312,12 @@ internal object PdfAnnotationAppearance {
             val base=annotation.normalAppearanceStream ?: reject("Missing underlying line appearance")
             val baseRect=bounds(annotation.rectangle)
             val basePlacement=placement(baseRect,base)
-            val normalOffset=if(inline) -plan.totalHeight/2f else co[1]+maxOf(2f,width)
+            // PDFBox 2.0.27.0 places the shaft at signed LLO + LL,
+            // not at the original endpoint axis when leaders are present.
+            val leader=scalar(d,"LL",0f,-1000f,1000f)
+            val leaderOffset=scalar(d,"LLO",0f,0f,1000f)*(if(leader<0f) -1f else 1f)
+            val shaftOffset=leader+leaderOffset
+            val normalOffset=shaftOffset+if(inline) -plan.totalHeight/2f else co[1]+maxOf(2f,width)
             val cx=(points[0]+points[2])/2f+ux*co[0]+nx*normalOffset
             val cy=(points[1]+points[3])/2f+uy*co[0]+ny*normalOffset
             val x=cx-ux*textWidth/2f;val y=cy-uy*textWidth/2f
@@ -344,7 +349,8 @@ internal object PdfAnnotationAppearance {
                     val vMin=projections.minOf { it.second }-2f
                     val vMax=projections.maxOf { it.second }+2f
                     val halfGap=textWidth/2f+maxOf(1f,width)
-                    val gapStart=length/2f-halfGap;val gapEnd=length/2f+halfGap
+                    val gapCenter=length/2f+co[0]
+                    val gapStart=gapCenter-halfGap;val gapEnd=gapCenter+halfGap
                     if(gapStart<=0f || gapEnd>=length) reject("Inline caption obscures line endings")
                     fun strip(from: Float,to: Float) {
                         fun px(u: Float,v: Float)=points[0]+ux*u+nx*v-left
@@ -370,6 +376,16 @@ internal object PdfAnnotationAppearance {
                     setStrokingAlphaConstant(opacity)
                     setNonStrokingAlphaConstant(opacity)
                 })
+                if(!inline && co[1]!=0f) {
+                    // The vertical offset carries a connector from the
+                    // shaft midpoint to the displaced caption, as PDFBox
+                    // and Acrobat do for plain line captions.
+                    cs.setStrokingColor(annotation.color ?: reject("Missing rich caption line color"))
+                    cs.setLineWidth(width)
+                    cs.moveTo(textWidth/2f-co[0],-co[1]-maxOf(2f,width))
+                    cs.lineTo(textWidth/2f-co[0],-maxOf(2f,width))
+                    cs.stroke()
+                }
                 PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,textWidth,0f,plan.totalHeight)
                 cs.restoreGraphicsState()
             }
