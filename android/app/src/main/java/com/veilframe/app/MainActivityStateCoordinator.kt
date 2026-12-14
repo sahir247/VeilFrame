@@ -29,7 +29,6 @@ import androidx.core.view.isVisible
 object MainActivityStateCoordinator {
 
     private const val KEY_SCREEN_STATE = "key_screen_state"
-    private const val KEY_PREVIOUS_SCREEN_STATE = "key_previous_screen_state"
     private const val KEY_NAVIGATION_HISTORY = "key_navigation_history"
     private const val KEY_TOOL_MODE = "key_tool_mode"
     private const val KEY_SELECTED_FILE_URI = "key_selected_file_uri"
@@ -156,7 +155,6 @@ object MainActivityStateCoordinator {
             else binding.layoutSettingsPanel.scrollSettings.scrollY
         )
         outState.putString(KEY_SCREEN_STATE, activity.navigationController.currentScreen.name)
-        outState.putString(KEY_PREVIOUS_SCREEN_STATE, activity.navigationController.previousScreen.name)
         outState.putStringArrayList(KEY_NAVIGATION_HISTORY, activity.navigationController.saveHistory().encode())
         outState.putString(KEY_TOOL_MODE, activity.toolSessionManager.currentToolMode.name)
 

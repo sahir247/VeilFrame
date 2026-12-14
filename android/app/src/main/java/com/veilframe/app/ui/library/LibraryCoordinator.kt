@@ -13,7 +13,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
 import androidx.recyclerview.widget.ConcatAdapter
-import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutLibraryBinding
@@ -78,7 +77,6 @@ class LibraryCoordinator(
     }
 
     fun init() {
-        binding.root.layoutManager = LinearLayoutManager(activity)
         binding.root.adapter = ConcatAdapter(LibraryHeaderAdapter(header.root), rows)
         header.btnLibraryExploreTools.setOnClickListener { onExploreTools() }
         header.chipGroupLibraryFilter.setOnCheckedStateChangeListener { _, _ -> refresh() }
@@ -109,7 +107,7 @@ class LibraryCoordinator(
             val retry = Build.VERSION.SDK_INT == 29 && error is RecoverableSecurityException
             val sender = when {
                 Build.VERSION.SDK_INT >= 30 -> MediaStore.createDeleteRequest(activity.contentResolver, listOf(uri)).intentSender
-                Build.VERSION.SDK_INT >= 29 && retry -> (error as RecoverableSecurityException).userAction.actionIntent.intentSender
+                Build.VERSION.SDK_INT >= 29 && retry -> error.userAction.actionIntent.intentSender
                 else -> return false
             }
             pendingDelete = uri

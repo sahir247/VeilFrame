@@ -31,7 +31,7 @@ internal object XlsxAnchoredChartRenderer {
         val to = marker(ends[1]) ?: return null
         val rows = to.row-from.row
         val cols = to.col-from.col
-        val offsets = chart.drawingOffsets ?: return null
+        val offsets = chart.drawingOffsets
         val fromX = offsets.fromColEmu/12_700f
         val fromY = offsets.fromRowEmu/12_700f
         val toX = offsets.toColEmu/12_700f

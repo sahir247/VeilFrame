@@ -793,7 +793,6 @@ object QrGenerator {
                 val desc = when (imgSource) {
                     is com.veilframe.app.qr.model.ImageSource.Uri -> "Uri(${imgSource.value})"
                     is com.veilframe.app.qr.model.ImageSource.Resource -> "Resource(id=${imgSource.id})"
-                    else -> imgSource.toString()
                 }
                 return BitmapRenderResult.Failure(QrError.Image.UnmaterializedSource(desc))
             }

@@ -239,7 +239,7 @@ class MainNavigationController(
 
     internal fun resetRootTabGestures() {
         (binding.scrollHome as? RootTabScrollView)?.resetTabGesture()
-        (binding.layoutToolsCatalogue.root as? RootTabScrollView)?.resetTabGesture()
+        binding.layoutToolsCatalogue.root.resetTabGesture()
     }
 
     fun onDestroy() {
@@ -802,7 +802,6 @@ class MainNavigationController(
 
     private fun transitionToTool(
         targetView: View,
-        @Suppress("UNUSED_PARAMETER") wasHome: Boolean,
         onPrepare: () -> Unit = {}
     ) {
         val epoch = ++transitionEpoch
@@ -889,9 +888,6 @@ class MainNavigationController(
             onSaveActiveToolState()
         }
         beforeRecord()
-        val wasHome = currentScreen == ScreenState.HOME ||
-            currentScreen == ScreenState.TOOLS ||
-            currentScreen == ScreenState.LIBRARY
         recordNavigationTo(targetScreen)
 
         binding.toolbarTool.visibility = View.GONE
@@ -900,7 +896,7 @@ class MainNavigationController(
 
         val targetView = resolveTargetView()
         beforeTransition()
-        transitionToTool(targetView, wasHome, onPrepare)
+        transitionToTool(targetView, onPrepare)
     }
 
     private fun openSecondaryWorkspaceScreen(
@@ -923,9 +919,6 @@ class MainNavigationController(
         if (currentScreen == ScreenState.TOOL) {
             onSaveActiveToolState()
         }
-        val wasHome = currentScreen == ScreenState.HOME ||
-            currentScreen == ScreenState.TOOLS ||
-            currentScreen == ScreenState.LIBRARY
         recordNavigationTo(ScreenState.TOOL)
 
         binding.toolbarHome.visibility = View.GONE
@@ -933,7 +926,7 @@ class MainNavigationController(
         binding.cardCleanerActionDock.visibility = View.VISIBLE
         binding.bottomActionDock.visibility = View.VISIBLE
 
-        transitionToTool(binding.scrollTool, wasHome)
+        transitionToTool(binding.scrollTool)
     }
 
     fun showImageStudioScreen() = openWorkspaceScreen(

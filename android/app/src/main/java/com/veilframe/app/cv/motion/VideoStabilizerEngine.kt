@@ -160,7 +160,7 @@ class OpenCvOpticalFlowEstimator(
 
             // Convert corners from MatOfPoint to MatOfPoint2f
             val cornerArray = corners.toArray()
-            val pointList = cornerArray.map { Point(it.x.toDouble(), it.y.toDouble()) }
+            val pointList = cornerArray.map { Point(it.x, it.y) }
             prevPoints.fromList(pointList)
 
             // 2. Track points via Lucas-Kanade optical flow

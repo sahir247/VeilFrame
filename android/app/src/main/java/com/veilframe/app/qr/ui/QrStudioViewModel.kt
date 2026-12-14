@@ -1516,7 +1516,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     return@launchExportJob
                 }
-                val verified = renderResult as QrRenderResult.Success
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
                     QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.JPEG, 95)
                 }
@@ -1881,7 +1881,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     return@launchExportJob
                 }
-                val verified = renderResult as QrRenderResult.Success
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
                     QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.PNG, 100)
                 }
@@ -1978,7 +1978,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     return@launchExportJob
                 }
-                val verified = renderResult as QrRenderResult.Success
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
                     QrExporter.savePdfTyped(getApplication(), bmp, content = content, design = verified.design, matrix = verified.matrix)
                 }
@@ -2206,7 +2206,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     )
                     return@launchExportJob
                 }
-                val verified = renderResult as QrRenderResult.Success
+                val verified = renderResult
                 val shared = QrExporter.shareVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix)
                 if (shared is QrOutputResult.Failure) {
                     _state.value = _state.value.copy(saveResult = "Share failed: ${shared.error.description}", lastSavedUri = null)
