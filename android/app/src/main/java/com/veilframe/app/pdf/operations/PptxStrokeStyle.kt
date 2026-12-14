@@ -54,8 +54,11 @@ internal object PptxStrokeStyle {
         val line=one(element,"spPr",p)?.let { one(it,"ln") } ?: return Spec(defaultWidth)
         return parse(line,scale,defaultWidth,straightConnector || customPath,closedOutline=!straightConnector)
     }
-    fun parse(line: Node,scale: Float,defaultWidth: Float,straightConnector: Boolean=false,inherited: Node?=null,closedOutline: Boolean=false): Spec {
-        fun attribute(key: String): String? = attr(line,key) ?: inherited?.let { attr(it,key) }
+    fun parse(line: Node,scale: Float,defaultWidth: Float,straightConnector: Boolean=false,inherited: Node?=null,closedOutline: Boolean=false,
+        additionalInherited: List<Node> = emptyList()): Spec {
+        val chain=(listOf(line)+listOfNotNull(inherited)+additionalInherited).distinct()
+        require(chain.size<=16) { "Outline inheritance chain exceeds budget" }
+        fun attribute(key: String): String? = chain.firstNotNullOfOrNull { attr(it,key) }
         require(scale.isFinite() && scale>0f && defaultWidth.isFinite() && defaultWidth>=0f)
         val width=attribute("w")?.let {
             val emu=it.toLongOrNull() ?: throw IOException("Invalid outline width")
@@ -70,10 +73,9 @@ internal object PptxStrokeStyle {
         val alignment=attribute("algn") ?: "ctr"
         require(alignment in setOf("ctr","in") && (alignment=="ctr" || closedOutline)) { "Inset open outline unsupported" }
         fun endpoint(name: String): End {
-            val local=one(line,name)
-            val base=inherited?.let { one(it,name) }
-            if(local==null && base==null) return End()
-            fun endAttr(key: String)=local?.let { attr(it,key) } ?: base?.let { attr(it,key) }
+            val ends=chain.mapNotNull { one(it,name) }
+            if(ends.isEmpty()) return End()
+            fun endAttr(key: String)=ends.firstNotNullOfOrNull { attr(it,key) }
             val result=End(endAttr("type") ?: "none",endAttr("w") ?: "med",endAttr("len") ?: "med")
             require(result.type in setOf("none","triangle","stealth","diamond","oval","arrow") &&
                 result.width in setOf("sm","med","lg") && result.length in setOf("sm","med","lg")) {
@@ -86,24 +88,20 @@ internal object PptxStrokeStyle {
         if(!straightConnector && ((!closedOutline && compound!="sng") || head.type!="none" || tail.type!="none"))
             throw IOException("Decorated/compound non-straight outline unsupported")
         fun joinsOf(n: Node)=children(n).filter { it.namespaceURI in a && it.localName in setOf("miter","round","bevel") }
-        val localJoins=joinsOf(line)
-        val baseJoins=inherited?.let(::joinsOf).orEmpty()
-        require(localJoins.size<=1 && baseJoins.size<=1) { "Ambiguous outline join" }
-        val localJoin=localJoins.singleOrNull()
-        val baseJoin=baseJoins.singleOrNull()
+        val joins=chain.mapNotNull { node ->
+            joinsOf(node).also { require(it.size<=1) { "Ambiguous outline join" } }.singleOrNull()
+        }
         // Office's hard-coded join is round. An explicit miter inherits its
         // missing limit only from another miter; Office's base limit is 800%.
-        val join=localJoin?.localName ?: baseJoin?.localName ?: "round"
+        val join=joins.firstOrNull()?.localName ?: "round"
         val miter=if(join=="miter") {
-            val limit=localJoin?.let { attr(it,"lim") } ?:
-                baseJoin?.takeIf { it.localName=="miter" }?.let { attr(it,"lim") }
+            val limit=joins.takeWhile { it.localName=="miter" }.firstNotNullOfOrNull { attr(it,"lim") }
             limit?.let(::percentage) ?: 8f
         } else 8f
         require(miter>=1f) { "Invalid outline miter limit" }
-        val localPreset=one(line,"prstDash")
-        val localCustom=one(line,"custDash")
-        val preset=if(localPreset==null && localCustom==null) inherited?.let { one(it,"prstDash") } else localPreset
-        val custom=if(localPreset==null && localCustom==null) inherited?.let { one(it,"custDash") } else localCustom
+        val dashPair=chain.map { one(it,"prstDash") to one(it,"custDash") }.firstOrNull { it.first!=null || it.second!=null }
+        val preset=dashPair?.first
+        val custom=dashPair?.second
         require(preset==null || custom==null) { "Ambiguous outline dashing" }
         val ratios=if(custom!=null) {
             val stops=children(custom)
