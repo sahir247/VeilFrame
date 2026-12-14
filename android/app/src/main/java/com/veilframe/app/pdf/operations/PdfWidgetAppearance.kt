@@ -83,14 +83,35 @@ internal object PdfWidgetAppearance {
         if (field.cosObject.containsKey(key("RV")) || widget.cosObject.containsKey(key("RV")) ||
             field.cosObject.containsKey(key("DS"))) return true
         if (PdfPlainFreeTextAppearance.requiresContextual(field.valueAsString.orEmpty())) return true
-        val da = field.defaultAppearance ?: widget.cosObject.getString(key("DA")) ?: ""
-        if (da.contains(" 0 Tf")) return true
+        val da = widget.cosObject.getString(key("DA"))?.takeIf { it.isNotBlank() }
+            ?: field.defaultAppearance.orEmpty()
+        if (hasAutomaticFontSize(da) || field.isMultiline) return true
         val mk = widget.cosObject.getDictionaryObject(key("MK")) as? COSDictionary
         if (mk != null && mk.getInt(key("R"), 0) != 0) return true
         val bs = widget.cosObject.getDictionaryObject(key("BS")) as? COSDictionary
         if (bs != null && bs.getNameAsString(key("S"), "S") in setOf("B", "I", "U", "D")) return true
         if (bs == null && widget.cosObject.containsKey(key("Border"))) return true
         return false
+    }
+
+    /** Parse operands instead of matching a particular PDF whitespace or
+     * numeric spelling. Malformed DA is left to the strict generator. */
+    internal fun hasAutomaticFontSize(da: String): Boolean {
+        if(da.length !in 1..2048 || da.any { it.code>127 }) return false
+        return runCatching {
+            val parser=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(da.toByteArray(Charsets.US_ASCII))
+            parser.parse()
+            val args=mutableListOf<Any>()
+            var auto=false
+            for(token in parser.tokens) {
+                if(token is com.tom_roush.pdfbox.contentstream.operator.Operator) {
+                    if(token.name=="Tf" && args.size==2 && args[0] is COSName &&
+                        (args[1] as? COSNumber)?.floatValue()==0f) auto=true
+                    args.clear()
+                } else args.add(token)
+            }
+            auto
+        }.getOrDefault(false)
     }
 
     private fun inspectChrome(field: PDField, widget: PDAnnotationWidget): WidgetChrome {
@@ -303,17 +324,30 @@ internal object PdfWidgetAppearance {
     }
 
     private fun <T> fitAtCommonSize(initial: Float, autoSize: Boolean, build: (Float)->T): T {
-        val sizes = if (autoSize) {
-            (0..7).map { i -> (initial * Math.pow(0.75, i.toDouble()).toFloat()).coerceAtLeast(4f) }
-                .plus(4f).distinct()
-        } else listOf(initial)
-        var last: PdfTextFitException? = null
-        for (size in sizes) {
-            try {
-                return build(size)
-            } catch (fit: PdfTextFitException) {
-                last = fit
+        if(!autoSize) return build(initial)
+        require(initial.isFinite() && initial>=4f)
+        // Find a fitting bracket first. A bounded refinement then avoids
+        // dropping directly to a 25% smaller font for a tiny overflow.
+        val sizes=(0..7).map { i ->
+            (initial*Math.pow(0.75,i.toDouble()).toFloat()).coerceAtLeast(4f)
+        }.plus(4f).distinct()
+        var upper: Float?=null
+        var last: PdfTextFitException?=null
+        for(size in sizes) {
+            val fitted=try { build(size) } catch(fit: PdfTextFitException) {
+                last=fit;upper=size;continue
             }
+            var hi=upper ?: return fitted
+            var lo=size
+            var best=fitted
+            repeat(6) {
+                if(hi-lo>0.1f) {
+                    val mid=(lo+hi)/2f
+                    try { best=build(mid);lo=mid }
+                    catch(fit: PdfTextFitException) { hi=mid }
+                }
+            }
+            return best
         }
         throw last ?: PdfTextFitException("Widget text cannot fit")
     }
