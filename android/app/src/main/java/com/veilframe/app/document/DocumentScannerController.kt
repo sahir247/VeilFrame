@@ -248,8 +248,15 @@ class DocumentScannerController(
         }
 
         binding.btnDocPageDuplicate.setOnClickListener {
-            session.duplicatePage(session.activePageIndex, activity)
-            persistSession()
+            val duplicate = session.duplicatePage(session.activePageIndex, activity)
+            if (duplicate == null) {
+                Toast.makeText(activity, "Original image unavailable; page not duplicated", Toast.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
+            // Schedule a separate render if the original has no current in-memory
+            // appearance. Do not call getDisplayBitmap or render on Main.
+            if (duplicate.renderedVersion != duplicate.editVersion) renderPage(duplicate)
+            else persistSession()
             updateUi()
             Toast.makeText(activity, "Page duplicated", Toast.LENGTH_SHORT).show()
         }

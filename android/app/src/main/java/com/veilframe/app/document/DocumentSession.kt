@@ -555,33 +555,28 @@ class DocumentSession(
 
     fun duplicatePage(index: Int, context: Context): ScannedPage? {
         val src = synchronized(_pages) { _pages.getOrNull(index) } ?: return null
-        val origBmp = src.getOriginalBitmap(context) ?: return null
-        val copyOrig = origBmp.copy(origBmp.config ?: Bitmap.Config.ARGB_8888, true)
-        val copyProc = src.getDisplayBitmap(context)?.let {
-            it.copy(it.config ?: Bitmap.Config.ARGB_8888, true)
+        // The original is immutable. Share its same-session durable identity or
+        // strong bitmap reference rather than allocating another full-size image.
+        val sourcePath = ownedSessionFile(getSessionDirectory(context, id), src.originalImagePath)?.absolutePath.orEmpty()
+        val sourceBitmap = src.originalBitmapCache?.takeUnless { it.isRecycled }
+        if (sourcePath.isEmpty() && sourceBitmap == null) return null
+        val rendered = src.processedBitmapCache?.takeIf {
+            !it.isRecycled && src.renderedVersion == src.editVersion
         }
-        val newPage = ScannedPage(
-            originalBitmapCache = copyOrig,
-            importedSourcePixels = src.importedSourcePixels,
-            processedBitmapCache = copyProc,
-            renderedVersion = if (src.renderedVersion == src.editVersion && copyProc != null) 0L else -1L,
-            persistedRenderVersion = -1L,
-            rotationDegrees = src.rotationDegrees,
-            mode = src.mode,
+        val newPage = src.copy(
+            id = UUID.randomUUID().toString(),
+            sourceUri = null,
+            originalImagePath = sourcePath,
+            originalBitmapCache = sourceBitmap,
+            // Render paths are revision-owned; never alias a disposable disk cache.
+            processedImagePath = null,
+            thumbnailPath = null,
+            processedBitmapCache = rendered,
+            thumbnailBitmapCache = null,
             corners = src.corners?.map { org.opencv.core.Point(it.x, it.y) },
-            exposureStops = src.exposureStops,
-            contrast = src.contrast,
-            saturation = src.saturation,
-            adjustSharpen = src.adjustSharpen,
-            adjustDenoise = src.adjustDenoise,
-            warmth = src.warmth,
-            filterPreset = src.filterPreset,
-            watermarkText = src.watermarkText,
-            watermarkPosition = src.watermarkPosition,
-            watermarkSize = src.watermarkSize,
-            watermarkColor = src.watermarkColor,
-            watermarkOpacity = src.watermarkOpacity,
-            watermarkFont = src.watermarkFont
+            editVersion = 0L,
+            renderedVersion = if (rendered != null) 0L else -1L,
+            persistedRenderVersion = -1L
         )
         insertPage(index + 1, newPage)
         return newPage

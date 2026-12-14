@@ -28,6 +28,35 @@ class DocumentSessionPersistenceTest {
     }
 
     @Test
+    fun duplicateSharesImmutableOriginalButNotEditMetadataOrRenderPaths() {
+        val context = RuntimeEnvironment.getApplication()
+        val session = DocumentSession()
+        val bmp = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+        try {
+            val src = ScannedPage(originalBitmapCache = bmp, renderedVersion = -1L,
+                corners = listOf(org.opencv.core.Point(0.0, 0.0), org.opencv.core.Point(3.0, 0.0),
+                    org.opencv.core.Point(3.0, 3.0), org.opencv.core.Point(0.0, 3.0)))
+            session.addPage(src)
+            assertTrue(session.saveToDisk(context))
+            val copy = requireNotNull(session.duplicatePage(0, context))
+            assertNotEquals(src.id, copy.id)
+            assertSame(bmp, copy.originalBitmapCache)
+            assertEquals(src.originalImagePath, copy.originalImagePath)
+            assertNull(copy.processedImagePath)
+            copy.corners!![0].x = 1.0
+            assertEquals(0.0, src.corners!![0].x, 0.0)
+            session.removePage(0)
+            assertTrue(session.saveToDisk(context))
+            val restored = requireNotNull(DocumentSession.loadFromDisk(context, session.id))
+            assertEquals(copy.id, restored.pages.single().id)
+            assertEquals(copy.originalImagePath, restored.pages.single().originalImagePath)
+        } finally {
+            DocumentSession.deleteSession(context, session.id)
+            bmp.recycle()
+        }
+    }
+
+    @Test
     fun olderQueuedSnapshotCannotOverwriteNewerCommittedSession() {
         val context = RuntimeEnvironment.getApplication()
         val session = DocumentSession()
