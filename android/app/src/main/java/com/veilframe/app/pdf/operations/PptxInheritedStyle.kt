@@ -184,73 +184,61 @@ internal object PptxInheritedStyle {
         val fLookup = fillLookup(slide)
         val lLookup = lineLookup(slide)
 
-        var fillColor: Int? = null
-        var gradientFill: PptxTablePaint.Fill? = null
-        if (!isPicture) {
-            var resolvedDirectFill = false
-            for (node in chain.nodes) {
-                val spPr = one(node, "spPr", presNs) ?: continue
-                val direct = runCatching { PptxTableStyle.directFill(spPr) }.getOrNull() ?: continue
-                resolvedDirectFill = true
-                when (direct.localName) {
-                    "noFill" -> { /* transparent */ }
-                    "solidFill" -> fillColor = runCatching { PptxTableStyle.solid(direct, theme) }.getOrNull()
-                    "gradFill" -> gradientFill = parseGradientSafe(direct, theme)
-                    "pattFill" -> {
-                        val fg = one(direct, "fgClr", drawingNs)?.let { children(it, drawingNs).firstOrNull() }
-                        fillColor = fg?.let { runCatching { PptxTableStyle.colorNode(it, theme) }.getOrNull() }
-                    }
+        // Fill families are atomic choices. Merge omitted properties only
+        // through consecutive sources of the same family; noFill terminates.
+        fun paint(layers: List<PptxTableStyle.Fill>): Pair<Int?,PptxTablePaint.Fill?> {
+            val first=layers.firstOrNull() ?: return null to null
+            val same=layers.takeWhile { it.node.localName==first.node.localName }
+            return when(first.node.localName) {
+                "noFill" -> null to null
+                "solidFill" -> {
+                    val source=same.firstOrNull { children(it.node,drawingNs).isNotEmpty() }
+                        ?: throw java.io.IOException("Missing inherited solid color")
+                    PptxTableStyle.solid(source.node,theme,source.placeholder) to null
                 }
-                break
-            }
-            if (!resolvedDirectFill) {
-                for (node in chain.nodes) {
-                    val styleNode = one(node, "style", presNs) ?: continue
-                    val fillRef = one(styleNode, "fillRef", drawingNs) ?: continue
-                    val inherited = runCatching { PptxTableStyle.inheritedFill(styleNode, fLookup, theme) }.getOrNull()
-                    if (inherited != null) {
-                        when (inherited.node.localName) {
-                            "noFill" -> { /* idx 0 / 1000 */ }
-                            "solidFill" -> fillColor = runCatching {
-                                PptxTableStyle.solid(inherited.node, theme, inherited.placeholder)
-                            }.getOrNull()
-                            "gradFill" -> gradientFill = parseGradientSafe(inherited.node, theme, inherited.placeholder)
+                "gradFill" -> null to PptxTablePaint.parseGradientChain(same,theme)
+                // Existing pattern fallback is retained; actual pattern
+                // rasterization is a separate renderer feature.
+                "pattFill" -> {
+                    val source=same.firstNotNullOfOrNull { layer ->
+                        one(layer.node,"fgClr",drawingNs)?.let { fg ->
+                            children(fg,drawingNs).singleOrNull()?.let { PptxTableStyle.colorNode(it,theme,layer.placeholder) }
                         }
-                        break
                     }
-                    // Keep index 0 noFill final without falling back to lower chain levels
-                    if (attr(fillRef, "idx")?.toIntOrNull() in setOf(0, 1000)) break
+                    source to null
+                }
+                else -> throw java.io.IOException("Unsupported inherited shape fill: "+first.node.localName)
+            }
+        }
+
+        val styleNodes=chain.nodes.mapNotNull { one(it,"style",presNs) }
+        val fillLayers=if(isPicture) emptyList() else buildList {
+            chain.nodes.forEach { node ->
+                one(node,"spPr",presNs)?.let(PptxTableStyle::directFill)?.let {
+                    add(PptxTableStyle.Fill(it))
+                }
+            }
+            // Resolve a style reference only when it can supply missing
+            // same-family data or is the first actual fill.
+            val first=firstOrNull()?.node?.localName
+            if(first==null || first=="gradFill" || first=="solidFill") {
+                styleNodes.firstOrNull { one(it,"fillRef",drawingNs)!=null }?.let { style ->
+                    PptxTableStyle.inheritedFill(style,fLookup,theme)?.let { add(it) }
                 }
             }
         }
-
-        // Line / Stroke resolution across spPr chain + style/lnRef
-        val lnNodes = chain.nodes.mapNotNull { one(one(it, "spPr", presNs), "ln", drawingNs) }
-        var themeBorder: PptxTableStyle.Border? = null
-        for (node in chain.nodes) {
-            val styleNode = one(node, "style", presNs) ?: continue
-            if (one(styleNode, "lnRef", drawingNs) == null) continue
-            themeBorder = runCatching { PptxTableStyle.inheritedBorder(styleNode, lLookup, theme) }.getOrNull()
-            break
+        val (fillColor,gradientFill)=paint(fillLayers)
+        val lnNodes=chain.nodes.mapNotNull { one(one(it,"spPr",presNs),"ln",drawingNs) }
+        val themeBorder=styleNodes.firstOrNull { one(it,"lnRef",drawingNs)!=null }?.let {
+            PptxTableStyle.inheritedBorder(it,lLookup,theme)
         }
-        val directLineWithFill = lnNodes.firstOrNull { ln ->
-            runCatching { PptxTableStyle.directFill(ln) }.getOrNull() != null
-        }
-        val lineFillNode = directLineWithFill?.let { runCatching { PptxTableStyle.directFill(it) }.getOrNull() }
-            ?: themeBorder?.node?.let { runCatching { PptxTableStyle.directFill(it) }.getOrNull() }
-        val linePlaceholder = if (directLineWithFill != null) null else themeBorder?.placeholder
-
-        var lineColor: Int? = null
-        var gradientLine: PptxTablePaint.Fill? = null
-        if (lineFillNode != null) {
-            when (lineFillNode.localName) {
-                "noFill" -> { /* explicit no stroke */ }
-                "solidFill" -> lineColor = runCatching {
-                    PptxTableStyle.solid(lineFillNode, theme, linePlaceholder)
-                }.getOrNull()
-                "gradFill" -> gradientLine = parseGradientSafe(lineFillNode, theme, linePlaceholder)
+        val lineLayers=buildList {
+            lnNodes.forEach { ln -> PptxTableStyle.directFill(ln)?.let { add(PptxTableStyle.Fill(it)) } }
+            themeBorder?.let { border ->
+                PptxTableStyle.directFill(border.node)?.let { add(PptxTableStyle.Fill(it,border.placeholder)) }
             }
         }
+        val (lineColor,gradientLine)=paint(lineLayers)
         val stroke = if (lineColor != null || gradientLine != null) {
             val orderedLn = (lnNodes + listOfNotNull(themeBorder?.node)).distinct()
             val primaryLn = orderedLn.firstOrNull()
