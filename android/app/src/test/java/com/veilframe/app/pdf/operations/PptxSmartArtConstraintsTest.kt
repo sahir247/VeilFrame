@@ -164,4 +164,13 @@ class PptxSmartArtConstraintsTest {
         assertTrue(PptxSmartArtLayout.matchesRulePoint("sibTrans","sibTrans"))
         assertFalse(PptxSmartArtLayout.matchesRulePoint("sibTrans","node"))
     }
+    @Test fun compositeAdaptiveRulesOnlyCapSlotsOfMatchingPointRole() {
+        val base=listOf(zero("node","l"),zero("node","t"),e("node","w","","w"),e("node","h","","h"),
+            zero("assistant","l"),zero("assistant","t"),e("assistant","w","","w"),e("assistant","h","","h"))
+        val rules=listOf(PptxSmartArtConstraints.Rule(k("","w"),ptType="asst",maxVal=200.0))
+        val result=PptxSmartArtConstraints.solveAdaptive(800.0,400.0,listOf("node","assistant"),base,rules,
+            mapOf("node" to "node","assistant" to "asst"))
+        assertEquals(800.0,result.getValue("node").w,0.001)
+        assertEquals(200.0,result.getValue("assistant").w,0.001)
+    }
 }
