@@ -196,8 +196,7 @@ internal object PptxTablePaint {
         }
         val box=Focus(inset("l"),inset("t"),1f-inset("r"),1f-inset("b"))
         require(box.left<=box.right && box.top<=box.bottom) { "Inverted gradient focus rectangle" }
-        if(kind=="shape" && !tile.isDefault) throw IOException("Contour-dependent tiled gradient unsupported")
-        return Fill.PathGradient(stops,kind,box,tile,rotates)
+         return Fill.PathGradient(stops,kind,box,tile,rotates)
     }
 
     // The projection of the rectangle onto the gradient direction defines
@@ -389,13 +388,41 @@ internal object PptxTablePaint {
         return ex*ex+ey*ey
     }
 
+    private fun contourFraction(px: Float,py: Float,bounds: RectF,focus: Focus,segs: FloatArray): Float {
+        val fl=bounds.left+focus.left*bounds.width()
+        val fr=bounds.left+focus.right*bounds.width()
+        val ft=bounds.top+focus.top*bounds.height()
+        val fb=bounds.top+focus.bottom*bounds.height()
+        val dFocus=kotlin.math.hypot(px-px.coerceIn(fl,fr),py-py.coerceIn(ft,fb))
+        if(dFocus<=1e-5f) return 0f
+        require(segs.isNotEmpty())
+        var minSq=Float.POSITIVE_INFINITY
+        var i=0
+        while(i+3<segs.size) {
+            minSq=minOf(minSq,pointToSegmentDistSq(px,py,segs[i],segs[i+1],segs[i+2],segs[i+3]))
+            i+=4
+        }
+        return (dFocus/(dFocus+kotlin.math.sqrt(minSq))).coerceIn(0f,1f)
+    }
+
     /** One mirrored tile, bounded independently of the painted shape area.
      * The local shader matrix preserves fractional origin and dimensions. */
-    private fun withTiledShader(bounds: RectF,fill: Fill,tile: Tile,shade: String,block: (Shader?)->Unit) {
+    private fun withTiledShader(bounds: RectF,fill: Fill,tile: Tile,shade: String,contour: Path?,block: (Shader?)->Unit) {
         val tw=bounds.width()*tile.width;val th=bounds.height()*tile.height
         require(tw.isFinite() && th.isFinite() && tw>0f && th>0f)
-        val w=kotlin.math.ceil(tw.toDouble()).toInt().coerceIn(16,1024)
-        val h=kotlin.math.ceil(th.toDouble()).toInt().coerceIn(16,1024)
+        val shape=(fill as? Fill.PathGradient)?.kind=="shape"
+        val maxDim=if(shape) 256 else 1024
+        val w=kotlin.math.ceil(tw.toDouble()).toInt().coerceIn(16,maxDim)
+        val h=kotlin.math.ceil(th.toDouble()).toInt().coerceIn(16,maxDim)
+        val segments=if(shape) {
+            val source=contour ?: Path().apply { addRect(bounds,Path.Direction.CW) }
+            val mapped=Path(source)
+            val tx=Matrix().apply {
+                setRectToRect(bounds,RectF(0f,0f,tw,th),Matrix.ScaleToFit.FILL)
+            }
+            mapped.transform(tx)
+            contourSegments(mapped).also { require(it.isNotEmpty()) { "Empty tiled gradient contour" } }
+        } else floatArrayOf()
         val stops=when(fill) {
             is Fill.Linear -> fill.stops
             is Fill.PathGradient -> fill.stops
@@ -405,6 +432,7 @@ internal object PptxTablePaint {
         val lut=IntArray(4097) { colorAt(renderStops,it/4096f) }
         val e=(fill as? Fill.Linear)?.let { endpoints(0f,0f,tw,th,it.angle,it.scaled) }
         val pixels=IntArray(w*h)
+        val localBounds=RectF(0f,0f,tw,th)
         for(y in 0 until h) for(x in 0 until w) {
             val nx=(x+0.5f)/w;val ny=(y+0.5f)/h
             val t=if(e!=null) {
@@ -412,7 +440,9 @@ internal object PptxTablePaint {
                 ((nx*tw-e[0])*dx+(ny*th-e[1])*dy)/(dx*dx+dy*dy)
             } else {
                 val pg=fill as Fill.PathGradient
-                if(pg.kind=="circle") circleFraction(nx,ny,pg.focus,tw/th) else pathFraction(nx,ny,pg.focus)
+                if(pg.kind=="circle") circleFraction(nx,ny,pg.focus,tw/th)
+                else if(shape) contourFraction(nx*tw,ny*th,localBounds,pg.focus,segments)
+                else pathFraction(nx,ny,pg.focus)
             }
             pixels[y*w+x]=lut[kotlin.math.round(t.coerceIn(0f,1f)*4096).toInt()]
         }
@@ -465,7 +495,7 @@ internal object PptxTablePaint {
             is Fill.PathGradient -> fill.tile
             else -> Tile()
         }
-        if(!tile.isDefault) { withTiledShader(bounds,fill,tile,shade,block);return }
+        if(!tile.isDefault) { withTiledShader(bounds,fill,tile,shade,contour,block);return }
         if(fill is Fill.Linear) { block(linearShader(bounds,fill,shade)); return }
         val pg=fill as Fill.PathGradient
         val baseStops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
