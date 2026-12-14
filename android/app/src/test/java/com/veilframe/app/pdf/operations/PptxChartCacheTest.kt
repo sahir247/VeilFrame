@@ -467,8 +467,22 @@ class PptxChartCacheTest {
         for((a,b) in reverse.minorTicks().zip(listOf(.2f,.3f,.5f,.6f,.8f,.9f)))
             assertEquals(a,b,.00001f)
         for(bad in listOf(axis.copy(minorUnit=.001),axis.copy(minorUnit=3.0),
-            axis.copy(minorUnit=null),axis.copy(minorTickMark="bad")))
+            axis.copy(minorTickMark="bad")))
             assertThrows(IllegalArgumentException::class.java) { SharedChartValueAxes.Scale(bad,10.0,0.0,1.0) }
+    }
+
+    @Test fun automaticLinearMinorTicksSubdivideResolvedMajorIntervals() {
+        val axis=XlsxCachedChart.ValueAxis("2","l",0.0,10.0,minorGridlines=true)
+        val scale=SharedChartValueAxes.Scale(axis,10.0,0.0,1.0)
+        assertEquals(16,scale.minorTicks().size)
+        assertTrue(scale.minorTicks().none { it in scale.ticks() })
+        val saved=SharedChartValueAxes.Scale(axis.copy(majorUnit=3.0),10.0,0.0,1.0)
+        assertEquals(13,saved.minorTicks().size)
+        assertEquals(.06f,saved.minorTicks().first(),.00001f)
+        assertEquals(.96f,saved.minorTicks().last(),.00001f)
+        val reversed=SharedChartValueAxes.Scale(axis.copy(majorUnit=3.0,reversed=true),10.0,0.0,1.0)
+        assertEquals(.04f,reversed.minorTicks().first(),.00001f)
+        assertEquals(.94f,reversed.minorTicks().last(),.00001f)
     }
 
     @Test fun explicitMajorUnitsPreserveNonDivisibleAndReversedTickGrids() {
