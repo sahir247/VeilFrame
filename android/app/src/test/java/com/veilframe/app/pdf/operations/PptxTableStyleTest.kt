@@ -185,4 +185,22 @@ class PptxTableStyleTest {
             PptxTablePaint.parse(xml("""<a:gradFill xmlns:a="$a">$stops<a:lin/><a:tileRect l="100000"/></a:gradFill>"""),{null})
         }
     }
+    @Test fun fixedGradientAndContourTilePreserveTransformAndSignedBounds() {
+        val stops="""<a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst>"""
+        val fill=PptxTablePaint.parse(xml("""<a:gradFill xmlns:a="$a" rotWithShape="0">$stops<a:path path="shape"/><a:tileRect l="25000" r="25000"/></a:gradFill>"""),{null}) as PptxTablePaint.Fill.PathGradient
+        assertFalse(fill.rotates)
+        assertEquals(0.5f,fill.tile.width,0f)
+        assertEquals("shape",fill.kind)
+    }
+
+    @Test fun patternKeepsBothAuthoredColorsAndDeterministicCoverage() {
+        val local=xml("""<a:pattFill xmlns:a="$a" prst="pct25"><a:fgClr><a:srgbClr val="112233"/></a:fgClr></a:pattFill>""")
+        val theme=xml("""<a:pattFill xmlns:a="$a" prst="pct50"><a:bgClr><a:schemeClr val="phClr"/></a:bgClr></a:pattFill>""")
+        val pattern=PptxTablePaint.patternChain(listOf(PptxTableStyle.Fill(local),PptxTableStyle.Fill(theme,0xffabcdef.toInt())),{null},1f)
+        assertEquals(0xff112233.toInt(),pattern.foreground)
+        assertEquals(0xffabcdef.toInt(),pattern.background)
+        assertEquals(16,PptxTablePaint.patternMask(pattern.preset).count { it })
+        assertEquals(32,PptxTablePaint.patternMask("smCheck").count { it })
+        assertTrue(PptxTablePaint.patternMask("horz").toList()!=PptxTablePaint.patternMask("vert").toList())
+    }
 }
