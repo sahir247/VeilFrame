@@ -414,6 +414,39 @@ internal object PptxInheritedStyle {
         }
     }
 
+    internal data class ScriptRun(val text: String,val slot: String)
+    /** DrawingML keeps separate Latin, East Asian and complex-script fonts.
+     * Keep combining marks and join controls attached to the preceding run. */
+    internal fun scriptRuns(text: String): List<ScriptRun> {
+        if(text.isEmpty()) return listOf(ScriptRun("","latin"))
+        fun slot(cp: Int): String?=when(Character.UnicodeScript.of(cp)) {
+            Character.UnicodeScript.COMMON,Character.UnicodeScript.INHERITED,Character.UnicodeScript.UNKNOWN -> null
+            Character.UnicodeScript.HAN,Character.UnicodeScript.HIRAGANA,Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL,Character.UnicodeScript.BOPOMOFO,Character.UnicodeScript.YI -> "ea"
+            Character.UnicodeScript.ARABIC,Character.UnicodeScript.HEBREW,Character.UnicodeScript.MONGOLIAN,
+            Character.UnicodeScript.DEVANAGARI,Character.UnicodeScript.BENGALI,Character.UnicodeScript.GUJARATI,
+            Character.UnicodeScript.GURMUKHI,Character.UnicodeScript.TAMIL,Character.UnicodeScript.TELUGU,
+            Character.UnicodeScript.KANNADA,Character.UnicodeScript.MALAYALAM,Character.UnicodeScript.THAI,
+            Character.UnicodeScript.LAO,Character.UnicodeScript.KHMER,Character.UnicodeScript.MYANMAR,
+            Character.UnicodeScript.TIBETAN,Character.UnicodeScript.SINHALA -> "cs"
+            else -> "latin"
+        }
+        val result=mutableListOf<ScriptRun>()
+        var start=0;var index=0;var current: String?=null
+        while(index<text.length) {
+            val cp=text.codePointAt(index)
+            val next=slot(cp)
+            if(next!=null && current!=null && next!=current) {
+                result.add(ScriptRun(text.substring(start,index),current))
+                start=index
+            }
+            if(next!=null) current=next
+            index+=Character.charCount(cp)
+        }
+        result.add(ScriptRun(text.substring(start),current ?: "latin"))
+        return result
+    }
+
     internal data class ResolvedRun(
         val color: Int,
         val sizePt: Float,
@@ -437,7 +470,8 @@ internal object PptxInheritedStyle {
         tableColorOverride: Int? = null,
         tableBoldOverride: Boolean? = null,
         tableItalicOverride: Boolean? = null,
-        tableFontRefOverride: String? = null
+        tableFontRefOverride: String? = null,
+        fontSlot: String = "latin"
     ): ResolvedRun {
         val pNode = paragraph.xmlObject.domNode
         val rNode = run.xmlObject.domNode
@@ -471,25 +505,29 @@ internal object PptxInheritedStyle {
         val superscript = baselineVal?.let { it > 0 } ?: run.isSuperscript
         val subscript = baselineVal?.let { it < 0 } ?: run.isSubscript
 
+        require(fontSlot in setOf("latin","ea","cs"))
         val directFamily = rPrChain.firstNotNullOfOrNull { rPr ->
-            val raw = attr(one(rPr, "latin", drawingNs), "typeface")
-                ?: attr(one(rPr, "ea", drawingNs), "typeface")
-                ?: attr(one(rPr, "cs", drawingNs), "typeface")
-            resolveFontToken(raw, ctx.fontScheme)
+            val raw=attr(one(rPr,fontSlot,drawingNs),"typeface")
+            resolveFontToken(raw,ctx.fontScheme)
         }
-        val refKind = tableFontRefOverride ?: ctx.styleFontRefIdx
-        val refFamily = when (refKind) {
-            "major" -> ctx.fontScheme?.majorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
-            "minor" -> ctx.fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
+        fun themeFamily(major: Boolean): String? {
+            val fonts=if(major) ctx.fontScheme?.majorFont else ctx.fontScheme?.minorFont
+            return when(fontSlot) {
+                "ea" -> fonts?.ea?.typeface
+                "cs" -> fonts?.cs?.typeface
+                else -> fonts?.latin?.typeface
+            }?.takeIf { it.isNotBlank() }
+        }
+        val refKind=tableFontRefOverride ?: ctx.styleFontRefIdx
+        val refFamily=when(refKind) {
+            "major" -> themeFamily(true)
+            "minor" -> themeFamily(false)
             else -> null
         }
-        val fallbackThemeFamily = when {
-            directFamily != null || refFamily != null -> null
-            ctx.chain.placeholderType in setOf("title", "ctrTitle") ->
-                ctx.fontScheme?.majorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
-            else -> ctx.fontScheme?.minorFont?.latin?.typeface?.takeIf { it.isNotBlank() }
-        }
-        val family = directFamily ?: refFamily ?: run.fontFamily?.takeUnless { it.startsWith("+") } ?: fallbackThemeFamily
+        val fallbackThemeFamily=themeFamily(ctx.chain.placeholderType in setOf("title","ctrTitle"))
+        val family=directFamily ?: refFamily ?:
+            (if(fontSlot=="latin") run.fontFamily?.takeUnless { it.startsWith("+") } else null) ?:
+            fallbackThemeFamily
 
         return ResolvedRun(color, sizePt, family, bold, italic, underline, strike, superscript, subscript)
     }
