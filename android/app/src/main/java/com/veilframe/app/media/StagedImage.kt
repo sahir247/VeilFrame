@@ -27,10 +27,12 @@ internal object StagedImage {
                     while (true) {
                         cc.ensureActive()
                         val count = source.read(buffer)
+                        cc.ensureActive() // provider reads may block through cancellation
                         if (count < 0) break
                         if (count == 0) throw IOException("Provider returned no data")
                         if (count > budget - total) throw LimitExceeded()
                         target.write(buffer, 0, count)
+                        cc.ensureActive()
                         total += count
                     }
                     if (total == 0L) return null
