@@ -24,6 +24,9 @@ import kotlin.math.sqrt
 internal object PptxTablePaint {
     sealed class Fill {
         abstract val opaque: Boolean
+        data class Pattern(val preset: String,val foreground: Int,val background: Int,val scale: Float): Fill() {
+            override val opaque get()=(foreground ushr 24)==255 && (background ushr 24)==255
+        }
         data class Solid(val color: Int): Fill() {
             override val opaque get()=(color ushr 24)==255
         }
@@ -65,6 +68,83 @@ internal object PptxTablePaint {
     fun parse(n: Node,theme: (String)->Int?,placeholder: Int?=null): Fill? {
         if(n.localName!="gradFill") return PptxTableStyle.solid(n,theme,placeholder)?.let { Fill.Solid(it) }
         return parseGradientChain(listOf(PptxTableStyle.Fill(n,placeholder)),theme)
+    }
+
+    /** Preserve both authored colors and a repeating two-color mask.
+     * The geometric subset is intentionally not claimed as exact Office pixel masks. */
+    internal fun patternChain(layers: List<PptxTableStyle.Fill>,theme: (String)->Int?,scale: Float): Fill.Pattern {
+        require(layers.isNotEmpty() && layers.size<=16 && scale.isFinite() && scale in 0.01f..128f)
+        val preset=layers.firstNotNullOfOrNull { attr(it.node,"prst") } ?: "pct5"
+        // Validate before a shader is ever allocated.
+        patternMask(preset)
+        fun color(name: String,default: Int): Int {
+            val source=layers.firstOrNull { one(it.node,name)!=null } ?: return default
+            val child=children(one(source.node,name)).singleOrNull() ?: throw IOException("Invalid pattern color")
+            return PptxTableStyle.colorNode(child,theme,source.placeholder)
+        }
+        return Fill.Pattern(preset,color("fgClr",0xff000000.toInt()),color("bgClr",0xffffffff.toInt()),scale)
+    }
+
+    internal fun patternMask(preset: String): BooleanArray {
+        val density=if(preset.startsWith("pct")) preset.removePrefix("pct").toIntOrNull() else null
+        if(density!=null) {
+            require(density in setOf(5,10,20,25,30,40,50,60,70,75,80,90))
+            // Ordered 8x8 threshold mask: deterministic area coverage.
+            fun rank(x: Int,y: Int): Int {
+                var result=0
+                for(bit in 0..2) {
+                    val xb=(x shr bit) and 1;val yb=(y shr bit) and 1
+                    result=result*4+((xb xor yb)*2+yb)
+                }
+                return result
+            }
+            val count=kotlin.math.round(density*64/100f).toInt()
+            return BooleanArray(64) { rank(it%8,it/8)<count }
+        }
+        return BooleanArray(64) { index ->
+            val x=index%8;val y=index/8
+            val down=Math.floorMod(x-y,8);val up=(x+y)%8
+            when(preset) {
+                "horz","ltHorz" -> y%4==0
+                "vert","ltVert" -> x%4==0
+                "dkHorz" -> y%4<2
+                "dkVert" -> x%4<2
+                "narHorz" -> y%2==0
+                "narVert" -> x%2==0
+                "dashHorz" -> y%4==0 && (x+y/4*4)%8<4
+                "dashVert" -> x%4==0 && (y+x/4*4)%8<4
+                "cross","smGrid" -> x%4==0 || y%4==0
+                "lgGrid" -> x==0 || y==0
+                "dotGrid" -> x%4==0 && y%4==0
+                "dnDiag","ltDnDiag" -> down%4==0
+                "upDiag","ltUpDiag" -> up%4==0
+                "dkDnDiag" -> down%4<2
+                "dkUpDiag" -> up%4<2
+                "wdDnDiag" -> down<3
+                "wdUpDiag" -> up<3
+                "dashDnDiag" -> down%4==0 && y%4<2
+                "dashUpDiag" -> up%4==0 && y%4<2
+                "diagCross" -> down%4==0 || up%4==0
+                "smCheck" -> (x/2+y/2)%2==0
+                "lgCheck" -> (x/4+y/4)%2==0
+                else -> throw IOException("Unsupported DrawingML pattern: "+preset)
+            }
+        }
+    }
+
+    private fun withPattern(bounds: RectF,fill: Fill.Pattern,shade: String,block: (Shader?)->Unit) {
+        val mask=patternMask(fill.preset)
+        val fg=PptxCustomGeometry.shadeColor(fill.foreground,shade)
+        val bg=PptxCustomGeometry.shadeColor(fill.background,shade)
+        val bitmap=Bitmap.createBitmap(IntArray(mask.size) { if(mask[it]) fg else bg },8,8,Bitmap.Config.ARGB_8888)
+        try {
+            val shader=BitmapShader(bitmap,Shader.TileMode.REPEAT,Shader.TileMode.REPEAT)
+            shader.setLocalMatrix(Matrix().apply {
+                setScale(fill.scale,fill.scale)
+                postTranslate(bounds.left,bounds.top)
+            })
+            block(shader)
+        } finally { bitmap.recycle() }
     }
 
     /** Merge omitted gradient properties, never mix stop lists or shade types.
@@ -376,6 +456,7 @@ internal object PptxTablePaint {
 
     private fun withLocalShader(bounds: RectF,fill: Fill?,shade: String,contour: Path?,block: (Shader?)->Unit) {
         if(fill==null || fill is Fill.Solid) { block(null); return }
+        if(fill is Fill.Pattern) { withPattern(bounds,fill,shade,block);return }
         if(!bounds.width().isFinite() || !bounds.height().isFinite() || bounds.width()<=0f || bounds.height()<=0f) {
             block(null); return
         }
