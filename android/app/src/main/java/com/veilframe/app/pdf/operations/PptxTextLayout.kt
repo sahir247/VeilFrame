@@ -240,10 +240,12 @@ internal object PptxTextLayout {
                 typeface = resolvedCustom ?: createStyledTypeface(run.family ?: "sans-serif", run.bold, run.italic)
                 textSize = run.size
             }
+            val mongolian=value.codePoints().anyMatch { Character.UnicodeScript.of(it)==Character.UnicodeScript.MONGOLIAN }
             if (!value.codePoints().allMatch { cp ->
                     val type = Character.getType(cp)
                     when {
-                        cp == 0x200c || cp == 0x200d || Character.isWhitespace(cp) -> true
+                        cp == 0x200c || cp == 0x200d || Character.isWhitespace(cp) ||
+                            mongolian && cp in setOf(0x180e,0x202f) -> true
                         !Character.isDefined(cp) || Character.isISOControl(cp) ||
                             type == Character.SURROGATE.toInt() -> false
                         type == Character.NON_SPACING_MARK.toInt() ||
