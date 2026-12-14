@@ -56,6 +56,7 @@ class PredictiveBackNavigationRegressionTest {
     private lateinit var workspaceHost: WorkspaceHost
     private lateinit var navController: MainNavigationController
     private var previousAnimatorScale: Float = 1.0f
+    private val modeEvents = mutableListOf<String>()
 
     @Before
     fun setUp() {
@@ -82,7 +83,7 @@ class PredictiveBackNavigationRegressionTest {
             activity = activity,
             binding = binding,
             workspaceHost = workspaceHost,
-            onSaveActiveToolState = {},
+            onSaveActiveToolState = { modeEvents.add("save") },
             onPauseVideoPlayback = {},
             onHomeScreenEntered = {},
             onMarkdownBackPressed = { false },
@@ -100,6 +101,14 @@ class PredictiveBackNavigationRegressionTest {
             Settings.Global.ANIMATOR_DURATION_SCALE,
             previousAnimatorScale
         )
+    }
+
+    @Test
+    fun outgoingLegacyControlsAreSavedBeforeReplacementModeConfiguration() {
+        navController.showToolScreen { modeEvents.add("first") }
+        modeEvents.clear()
+        navController.showToolScreen { modeEvents.add("second") }
+        assertEquals(listOf("save", "second"), modeEvents)
     }
 
     @Test

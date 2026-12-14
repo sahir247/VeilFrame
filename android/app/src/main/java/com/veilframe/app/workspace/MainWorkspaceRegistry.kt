@@ -535,7 +535,7 @@ class MainWorkspaceRegistry(
                 androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java]
                     .replace(markdownViewerController.snapshotDraft())
             }
-            markdownViewerController.clear()
+            markdownViewerController.release()
         }
         if (isBackgroundRemoverControllerInitialized) backgroundRemoverController.cleanup()
         if (isPdfSignatureControllerInitialized) pdfSignatureController.discardAndReleaseAllResources()

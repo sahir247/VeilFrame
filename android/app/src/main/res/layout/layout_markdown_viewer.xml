@@ -247,8 +247,8 @@
         android:layout_weight="1">
 
         <!-- 1. Offline Markdown WebView Surface -->
-        <WebView
-            android:id="@+id/wvMarkdown"
+        <FrameLayout
+            android:id="@+id/markdownWebSurface"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:background="@color/vf_bg_dark" />
