@@ -275,7 +275,10 @@ class PdfFlattener {
                     (form.needAppearances || widget.normalAppearanceStream==null)
             }
             if(pendingWidgets.isEmpty()) continue
-            if(pendingWidgets.all { PdfWidgetAppearance.handles(field,it) }) {
+            // A field refresh is field-wide in PDFBox. If even one widget
+            // needs the custom generator, do not let a mixed ordinary refresh
+            // overwrite it (or a non-pending sibling's saved appearance).
+            if(pendingWidgets.any { PdfWidgetAppearance.handles(field,it) }) {
                 for(widget in pendingWidgets) {
                     PdfWidgetAppearance.generate(document,field,widget)
                 }
