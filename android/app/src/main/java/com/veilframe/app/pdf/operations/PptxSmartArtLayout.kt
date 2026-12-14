@@ -1013,7 +1013,14 @@ internal object PptxSmartArtLayout {
         val validChildren=setOf(name)+listOfNotNull(transitionName)
         val rootRules=parseRules(one(node,"ruleLst"),
             setOf("w","h","sibSp","sp","primFontSz","secFontSz"),validChildren,allowSelf=true)
-        val rootFont=FontSpec(rootNominalFontPt,rootRules.lastOrNull { it.type=="primFontSz" }?.floorVal)
+        val rootFont=FontSpec(rootNominalFontPt,rootRules.lastOrNull {
+            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,"doc")
+        }?.floorVal)
+        fun pointFont(target: String,role: String): FontSpec = rootFont.mergeChild(FontSpec(minPt=
+            rootRules.lastOrNull { it.type=="primFontSz" && it.scope in setOf("ch","des") &&
+                (it.forName.isEmpty() || it.forName==target) && matchesRulePoint(it.ptType,role) }?.floorVal))
+        val descendantRules=rootRules.filter { it.scope=="des" &&
+            it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") }
         val rootSpatial=rootRules.filter { it.type in setOf("w","h","sibSp") }.mapIndexed { idx,r -> idx to r }
         val ordered=flatPoints(dm)
         if(iteratorCount(ordered.size,attr(loop,"st"),attr(loop,"cnt"),attr(loop,"step"))!=ordered.size)
@@ -1077,8 +1084,8 @@ internal object PptxSmartArtLayout {
                 param("nodeHorzAlign") ?: "ctr",param("nodeVertAlign") ?: "mid")
             val items=mutableListOf<Item>()
             for((i,entry) in ordered.withIndex()) {
-                if(composite) expandComposite(leaf,entry,boxes[2*i],i,1,items,rootFont,rootRules.filter { it.scope=="des" && it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") })
-                else items.add(leafItem(leaf,entry,boxes[2*i],i,false,inheritedFont=rootFont))
+                if(composite) expandComposite(leaf,entry,boxes[2*i],i,1,items,pointFont(name,"node"),descendantRules)
+                else items.add(leafItem(leaf,entry,boxes[2*i],i,false,inheritedFont=pointFont(name,"node")))
                 if(one(entry,"t")!=null && items.count { it.point===entry && it.paintText }!=1)
                     fail("composite text mapping is missing or ambiguous")
                 if(i<transitions.size) {
@@ -1086,7 +1093,7 @@ internal object PptxSmartArtLayout {
                     if(spacer) {
                         if(one(point,"t")!=null || one(point,"spPr")!=null || one(point,"prSet")!=null)
                             fail("invisible transition contains explicit data or styling")
-                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true,inheritedFont=rootFont))
+                    } else items.add(leafItem(transitionLeaf,point,boxes[2*i+1],i,false,transition=true,inheritedFont=pointFont(name,"node")))
                 }
             }
             return render(items,qs,cs)
@@ -1158,8 +1165,8 @@ internal object PptxSmartArtLayout {
 
         val items=mutableListOf<Item>()
         for((i,entry) in ordered.withIndex()) {
-            if(composite) expandComposite(leaf,entry,boxes[i],i,1,items,rootFont,rootRules.filter { it.scope=="des" && it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") })
-            else items.add(leafItem(leaf,entry,boxes[i],i,false,inheritedFont=rootFont))
+            if(composite) expandComposite(leaf,entry,boxes[i],i,1,items,pointFont(name,"node"),descendantRules)
+            else items.add(leafItem(leaf,entry,boxes[i],i,false,inheritedFont=pointFont(name,"node")))
         }
         // A composite card may have separate shape and text slots, but
         // must not silently drop or duplicate the source content.
