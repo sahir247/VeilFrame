@@ -189,8 +189,8 @@ internal object PdfAnnotationAppearance {
                             catch(e: IllegalArgumentException) { throw IOException("Unsupported line caption glyph",e) }
                         val position=d.getNameAsString(key("CP"),"Inline")
                         val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
-                        if(rich && (position!="Top" || leader!=0f))
-                            reject("Rich caption requires Top placement without leader geometry")
+                        if(rich && (leader!=0f || position=="Inline" && co.any { it!=0f }))
+                            reject("Rich caption leader or displaced inline geometry unsupported")
                         if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
                             position=="Inline" && co[0]!=0f ||
                             captionWidth+2*abs(co[0])+maxOf(2f,width*20)>=length)
@@ -227,7 +227,7 @@ internal object PdfAnnotationAppearance {
             }
             "Line" -> {
                 if(d.getBoolean(key("Cap"),false) && d.containsKey(key("RC"))) {
-                    generateRichTopCaption(document,annotation)
+                    generateRichLineCaption(document,annotation)
                 } else {
                 // The upstream handler accounts for arrows and leaders but
                 // does not pad for displaced caption text. Expand the source
@@ -258,7 +258,8 @@ internal object PdfAnnotationAppearance {
             val parser=PDFStreamParser(appearance)
             parser.parse()
             if(parser.tokens.none { it is Operator && (it.name=="Tj" ||
-                    d.containsKey(key("RC")) && it.name=="Do") })
+                    d.containsKey(key("RC")) && it.name=="TJ") } &&
+                !(d.containsKey(key("RC")) && PdfWidgetAppearance.hasShapedAnnotationImage(appearance)))
                 reject("Line caption missing from generated appearance")
         }
         return appearance
@@ -266,7 +267,7 @@ internal object PdfAnnotationAppearance {
 
     /** Overlay the admitted rich-text layout above a captionless native line.
      * The underlying vector line and endings keep their existing PDFBox appearance. */
-    private fun generateRichTopCaption(document: PDDocument,annotation: PDAnnotation) {
+    private fun generateRichLineCaption(document: PDDocument,annotation: PDAnnotation) {
         val d=annotation.cosObject
         val points=numbers(array(d,"L") ?: reject("Missing line"),4,4)
         val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
@@ -284,8 +285,22 @@ internal object PdfAnnotationAppearance {
         val rich=PdfPlainFreeTextAppearance.parseRichContent(d.getDictionaryObject(key("RC")))
         val da=PdfPlainFreeTextAppearance.parseDefaultAppearance(document,d.getString(key("DA")) ?: "/Helv 9 Tf 0 g")
         val style=PdfRichFreeText.Style(da.font,da.size,da.color,1)
-        val plan=PdfPlainFreeTextAppearance.prepareTextLayout(document,text,rich,d.getString(key("DS")),
+        val inline=d.getNameAsString(key("CP"),"Inline")=="Inline"
+        val initialPlan=PdfPlainFreeTextAppearance.prepareTextLayout(document,text,rich,d.getString(key("DS")),
             style,usable,144f)
+        val textWidth=if(inline) {
+            if(initialPlan.measured.size+initialPlan.shaped.size!=1 || initialPlan.logicalLines.size!=1)
+                reject("Inline rich caption must fit one line")
+            val measured=initialPlan.measured.singleOrNull()?.widths?.sum()
+                ?: initialPlan.shaped.single().width
+            if(!measured.isFinite() || measured<=0f || measured+1f>usable)
+                reject("Inline rich caption exceeds available width")
+            measured+1f
+        } else usable
+        val plan=if(inline) PdfPlainFreeTextAppearance.prepareTextLayout(document,text,rich,d.getString(key("DS")),
+            style,textWidth,144f) else initialPlan
+        if(inline && plan.measured.size+plan.shaped.size!=1)
+            reject("Inline rich caption reflow exceeds one line")
         if(plan.totalHeight<=0f || plan.logicalLines.none { line -> line.runs.any { it.text.isNotBlank() } })
             reject("Empty rich line caption")
         val old=bounds(annotation.rectangle)
@@ -297,10 +312,11 @@ internal object PdfAnnotationAppearance {
             val base=annotation.normalAppearanceStream ?: reject("Missing underlying line appearance")
             val baseRect=bounds(annotation.rectangle)
             val basePlacement=placement(baseRect,base)
-            val cx=(points[0]+points[2])/2f+ux*co[0]+nx*(co[1]+maxOf(2f,width))
-            val cy=(points[1]+points[3])/2f+uy*co[0]+ny*(co[1]+maxOf(2f,width))
-            val x=cx-ux*usable/2f;val y=cy-uy*usable/2f
-            val corners=listOf(0f,usable).flatMap { u -> listOf(0f,plan.totalHeight).map { v ->
+            val normalOffset=if(inline) -plan.totalHeight/2f else co[1]+maxOf(2f,width)
+            val cx=(points[0]+points[2])/2f+ux*co[0]+nx*normalOffset
+            val cy=(points[1]+points[3])/2f+uy*co[0]+ny*normalOffset
+            val x=cx-ux*textWidth/2f;val y=cy-uy*textWidth/2f
+            val corners=listOf(0f,textWidth).flatMap { u -> listOf(0f,plan.totalHeight).map { v ->
                 (x+ux*u+nx*v) to (y+uy*u+ny*v)
             } }
             val left=minOf(baseRect.lowerLeftX,corners.minOf { it.first }-1f)
@@ -314,6 +330,34 @@ internal object PdfAnnotationAppearance {
             }
             com.tom_roush.pdfbox.pdmodel.PDAppearanceContentStream(appearance,true).use { cs ->
                 cs.saveGraphicsState()
+                if(inline) {
+                    // Clip the existing line to two disjoint half strips.
+                    // No white erasure: page artwork remains visible in the gap.
+                    val projections=listOf(baseRect.lowerLeftX,baseRect.upperRightX).flatMap { px ->
+                        listOf(baseRect.lowerLeftY,baseRect.upperRightY).map { py ->
+                            val vx=px-points[0];val vy=py-points[1]
+                            (ux*vx+uy*vy) to (nx*vx+ny*vy)
+                        }
+                    }
+                    val uMin=projections.minOf { it.first }-2f
+                    val uMax=projections.maxOf { it.first }+2f
+                    val vMin=projections.minOf { it.second }-2f
+                    val vMax=projections.maxOf { it.second }+2f
+                    val halfGap=textWidth/2f+maxOf(1f,width)
+                    val gapStart=length/2f-halfGap;val gapEnd=length/2f+halfGap
+                    if(gapStart<=0f || gapEnd>=length) reject("Inline caption obscures line endings")
+                    fun strip(from: Float,to: Float) {
+                        fun px(u: Float,v: Float)=points[0]+ux*u+nx*v-left
+                        fun py(u: Float,v: Float)=points[1]+uy*u+ny*v-bottom
+                        cs.moveTo(px(from,vMin),py(from,vMin))
+                        cs.lineTo(px(to,vMin),py(to,vMin))
+                        cs.lineTo(px(to,vMax),py(to,vMax))
+                        cs.lineTo(px(from,vMax),py(from,vMax))
+                        cs.closePath()
+                    }
+                    strip(uMin,gapStart);strip(gapEnd,uMax)
+                    cs.clip()
+                }
                 cs.transform(Matrix(1f,0f,0f,1f,-left,-bottom))
                 cs.transform(basePlacement)
                 cs.drawForm(base)
@@ -326,7 +370,7 @@ internal object PdfAnnotationAppearance {
                     setStrokingAlphaConstant(opacity)
                     setNonStrokingAlphaConstant(opacity)
                 })
-                PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,usable,0f,plan.totalHeight)
+                PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,textWidth,0f,plan.totalHeight)
                 cs.restoreGraphicsState()
             }
             annotation.rectangle=rect
