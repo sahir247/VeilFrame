@@ -3,9 +3,7 @@ package com.veilframe.app.qr.image
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import com.veilframe.app.qr.model.ImageSource
-import com.veilframe.app.qr.model.ImageSourceStyle
 import com.veilframe.app.qr.model.QrDesign
 import androidx.core.net.toUri
 
@@ -19,17 +17,14 @@ object ImageSourceLoader {
      * Calculates optimal sub-sampling factor to decode within required bounds.
      */
     fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
-        val height = options.outHeight
-        val width = options.outWidth
-        var inSampleSize = 1
-        if (height > reqHeight || width > reqWidth) {
-            val halfHeight = height / 2
-            val halfWidth = width / 2
-            while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
-                inSampleSize *= 2
-            }
-        }
-        return inSampleSize
+        require(options.outWidth > 0 && options.outHeight > 0 && reqWidth > 0 && reqHeight > 0)
+        var sample = 1
+        fun fits(): Boolean =
+            (options.outWidth.toLong() + sample - 1) / sample <= reqWidth &&
+                (options.outHeight.toLong() + sample - 1) / sample <= reqHeight
+        while (!fits() && sample < (1 shl 30)) sample *= 2
+        require(fits()) { "Image dimensions exceed decode bounds" }
+        return sample
     }
 
     /**
@@ -47,16 +42,29 @@ object ImageSourceLoader {
         targetWidth: Int = 1024,
         targetHeight: Int = 1024
     ): Bitmap? {
+        if (targetWidth !in 1..4096 || targetHeight !in 1..4096) return null
+        fun admitOwned(bitmap: Bitmap?): Bitmap? {
+            if (bitmap == null) return null
+            if (bitmap.width > targetWidth || bitmap.height > targetHeight ||
+                bitmap.allocationByteCount.toLong() > targetWidth.toLong() * targetHeight * 4) {
+                bitmap.recycle()
+                return null
+            }
+            return bitmap
+        }
         return try {
             when (source) {
                 is ImageSource.Memory -> source.bitmap
                 is ImageSource.Animated -> source.frames.firstOrNull()
                 is ImageSource.Resource -> {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
                     BitmapFactory.decodeResource(context.resources, source.id, opts)
                     val sampleSize = calculateInSampleSize(opts, targetWidth, targetHeight)
-                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                    BitmapFactory.decodeResource(context.resources, source.id, decodeOpts)
+                    val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize; inScaled = false
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    admitOwned(BitmapFactory.decodeResource(context.resources, source.id, decodeOpts))
                 }
                 is ImageSource.Uri -> {
                     val uri = source.value.toUri()
@@ -64,11 +72,14 @@ object ImageSourceLoader {
                         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeStream(stream, null, opts)
                         calculateInSampleSize(opts, targetWidth, targetHeight)
-                    } ?: 1
+                    } ?: return null
 
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-                        BitmapFactory.decodeStream(stream, null, decodeOpts)
+                        val decodeOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize; inScaled = false
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                        admitOwned(BitmapFactory.decodeStream(stream, null, decodeOpts))
                     }
                 }
             }
