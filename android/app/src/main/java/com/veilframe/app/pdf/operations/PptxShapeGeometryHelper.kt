@@ -426,7 +426,7 @@ internal object PptxShapeGeometryHelper {
             stroke.alignment=="ctr") {
             gradientBounds.inset(-stroke.width/2f,-stroke.width/2f)
         }
-        PptxTablePaint.withShader(gradientBounds,gradient,contour=path) { gradShader ->
+        PptxTablePaint.withShader(gradientBounds,gradient,contour=path,canvas=canvas) { gradShader ->
             val effectiveShader=gradShader ?: paint.shader
             if(stroke!=null) PptxClosedOutline.draw(canvas,path,stroke,paint.color,effectiveShader)
             else {
