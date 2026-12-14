@@ -27,10 +27,10 @@ internal object PptxTablePaint {
         data class Solid(val color: Int): Fill() {
             override val opaque get()=(color ushr 24)==255
         }
-        data class Linear(val stops: List<Stop>,val angle: Int,val scaled: Boolean,val tile: Tile=Tile()): Fill() {
+        data class Linear(val stops: List<Stop>,val angle: Int,val scaled: Boolean,val tile: Tile=Tile(),val rotates: Boolean=true): Fill() {
             override val opaque get()=stops.all { (it.color ushr 24)==255 }
         }
-        data class PathGradient(val stops: List<Stop>,val kind: String,val focus: Focus,val tile: Tile=Tile()): Fill() {
+        data class PathGradient(val stops: List<Stop>,val kind: String,val focus: Focus,val tile: Tile=Tile(),val rotates: Boolean=true): Fill() {
             override val opaque get()=stops.all { (it.color ushr 24)==255 }
         }
     }
@@ -76,7 +76,7 @@ internal object PptxTablePaint {
         fun inheritedAttr(key: String)=nodes.firstNotNullOfOrNull { attr(it,key) }
         require(inheritedAttr("flip") in setOf(null,"none","x","y","xy")) { "Invalid gradient flip mode" }
         // MS-OI29500 2.1.1297: Office ignores the authored flip and mirrors both axes.
-        if(!flag(inheritedAttr("rotWithShape"),true)) throw IOException("Non-rotating gradient unsupported")
+        val rotates=flag(inheritedAttr("rotWithShape"),true)
         val tileNode=nodes.firstNotNullOfOrNull { one(it,"tileRect") }
         fun tileInset(key: String): Float {
             val value=attr(tileNode,key)?.let(::percentage) ?: 0.0
@@ -103,7 +103,7 @@ internal object PptxTablePaint {
             Stop(pos.toFloat(),PptxTableStyle.colorNode(color,theme,stopLayer.placeholder))
         }
         require(stops.size in 2..64 && stops.zipWithNext().all { (a,b)->a.fraction<b.fraction })
-        if(first.localName=="lin") return Fill.Linear(stops,angle(shadeAttr("ang")),flag(shadeAttr("scaled"),true),tile)
+        if(first.localName=="lin") return Fill.Linear(stops,angle(shadeAttr("ang")),flag(shadeAttr("scaled"),true),tile,rotates)
         val kind=shadeAttr("path") ?: throw IOException("Missing path gradient type")
         require(kind in setOf("rect","shape","circle")) { "Unsupported path gradient" }
         val focus=same.firstNotNullOfOrNull { one(it,"fillToRect") }
@@ -117,7 +117,7 @@ internal object PptxTablePaint {
         val box=Focus(inset("l"),inset("t"),1f-inset("r"),1f-inset("b"))
         require(box.left<=box.right && box.top<=box.bottom) { "Inverted gradient focus rectangle" }
         if(kind=="shape" && !tile.isDefault) throw IOException("Contour-dependent tiled gradient unsupported")
-        return Fill.PathGradient(stops,kind,box,tile)
+        return Fill.PathGradient(stops,kind,box,tile,rotates)
     }
 
     // The projection of the rectangle onto the gradient direction defines
@@ -347,7 +347,34 @@ internal object PptxTablePaint {
         } finally { bitmap.recycle() }
     }
 
-    internal fun withShader(bounds: RectF,fill: Fill?,shade: String="norm",contour: Path?=null,block: (Shader?)->Unit) {
+    internal fun withShader(bounds: RectF,fill: Fill?,shade: String="norm",contour: Path?=null,
+        canvas: Canvas?=null,block: (Shader?)->Unit) {
+        val fixed=when(fill) {
+            is Fill.Linear -> !fill.rotates
+            is Fill.PathGradient -> !fill.rotates
+            else -> false
+        }
+        if(!fixed) { withLocalShader(bounds,fill,shade,contour,block);return }
+        val target=canvas ?: throw IOException("Non-rotating gradient requires canvas coordinates")
+        @Suppress("DEPRECATION")
+        val transform=target.matrix
+        val inverse=Matrix()
+        if(!transform.invert(inverse)) throw IOException("Singular non-rotating gradient transform")
+        val pageBounds=RectF(bounds)
+        transform.mapRect(pageBounds)
+        val pageContour=contour?.let { Path(it).also { p -> p.transform(transform) } }
+        withLocalShader(pageBounds,fill,shade,pageContour) { shader ->
+            if(shader!=null) {
+                val local=Matrix()
+                shader.getLocalMatrix(local)
+                local.postConcat(inverse)
+                shader.setLocalMatrix(local)
+            }
+            block(shader)
+        }
+    }
+
+    private fun withLocalShader(bounds: RectF,fill: Fill?,shade: String,contour: Path?,block: (Shader?)->Unit) {
         if(fill==null || fill is Fill.Solid) { block(null); return }
         if(!bounds.width().isFinite() || !bounds.height().isFinite() || bounds.width()<=0f || bounds.height()<=0f) {
             block(null); return
@@ -458,7 +485,7 @@ internal object PptxTablePaint {
             return
         }
         paint.color=0xff000000.toInt()
-        withShader(bounds,fill) { shader ->
+        withShader(bounds,fill,canvas=canvas) { shader ->
             paint.shader=shader
             canvas.drawRect(bounds,paint)
         }
