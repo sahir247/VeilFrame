@@ -273,6 +273,14 @@ internal object PptxSmartArtLayout {
         }
     }
 
+    internal fun matchesRulePoint(selector: String, pointType: String?): Boolean = when(selector) {
+        "all" -> true
+        "node" -> pointType=="node"
+        "nonAsst" -> pointType=="node" || pointType=="doc"
+        "asst","parTrans","sibTrans","doc" -> pointType==selector
+        else -> false
+    }
+
     private fun relaxScalar(base: Double,rules: List<Pair<Int,RuleSpec>>,alphas: DoubleArray,minFloor: Double): Double {
         var cur=base
         for((idx,rule) in rules) {
@@ -965,18 +973,20 @@ internal object PptxSmartArtLayout {
         if(iteratorCount(ordered.size,attr(loop,"st"),attr(loop,"cnt"),attr(loop,"step"))!=ordered.size)
             fail("flat iterator omits content; multi-iterator layout unsupported")
         fun applyRootSpatial(baseTw: Double,baseTh: Double,alphas: DoubleArray): DoubleArray {
-            val wNodeRules=rootSpatial.filter { it.second.type=="w" && (it.second.forName.isEmpty() || it.second.forName==name) }
-            val hNodeRules=rootSpatial.filter { it.second.type=="h" && (it.second.forName.isEmpty() || it.second.forName==name) }
-            val gapRules=rootSpatial.filter { it.second.type=="sibSp" }
+            fun targets(r: RuleSpec,target: String,pointType: String): Boolean =
+                (r.forName.isEmpty() || r.forName==target) && matchesRulePoint(r.ptType,pointType)
+            val wNodeRules=rootSpatial.filter { it.second.type=="w" && targets(it.second,name,"node") }
+            val hNodeRules=rootSpatial.filter { it.second.type=="h" && targets(it.second,name,"node") }
+            val gapRules=rootSpatial.filter { it.second.type=="sibSp" && targets(it.second,name,"node") }
             val cw=relaxScalar(dw,wNodeRules,alphas,1.0)
             val ch=relaxScalar(dh,hNodeRules,alphas,1.0)
             val cgap=relaxScalar(gap,gapRules,alphas,0.0)
             val ctw=if(transitionName!=null) {
-                val twRules=rootSpatial.filter { it.second.type=="w" && (it.second.forName.isEmpty() || it.second.forName==transitionName) }
+                val twRules=rootSpatial.filter { it.second.type=="w" && targets(it.second,transitionName,"sibTrans") }
                 relaxScalar(baseTw,twRules,alphas,1.0)
             } else baseTw
             val cth=if(transitionName!=null) {
-                val thRules=rootSpatial.filter { it.second.type=="h" && (it.second.forName.isEmpty() || it.second.forName==transitionName) }
+                val thRules=rootSpatial.filter { it.second.type=="h" && targets(it.second,transitionName,"sibTrans") }
                 relaxScalar(baseTh,thRules,alphas,1.0)
             } else baseTh
             return doubleArrayOf(cw,ch,cgap,ctw,cth)
