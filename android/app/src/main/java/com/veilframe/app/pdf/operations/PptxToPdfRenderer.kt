@@ -179,21 +179,23 @@ internal object PptxToPdfRenderer {
                             work.ensureActive()
                             val level = paragraph.indentLevel
                             val paraProps = PptxInheritedStyle.resolveParagraph(textCtx, paragraph, level)
-                            val runs = paragraph.textRuns.map { run ->
+                            val runs = paragraph.textRuns.flatMap { run ->
                                 val cellStyle=tableText?.let {
                                     PptxTableStyle.runStyle(it,paragraph.xmlObject.domNode,run.xmlObject.domNode,tableColors::get)
                                 }
-                                val rStyle = PptxInheritedStyle.resolveRunStyle(
-                                    textCtx, paragraph, run, level, defaultSize, defaultColor, themeLookup,
-                                    cellStyle?.color, cellStyle?.bold, cellStyle?.italic, cellStyle?.fontRef
-                                )
-                                PptxTextLayout.Run(
-                                    run.rawText.orEmpty(), rStyle.sizePt*fontScale,
-                                    rStyle.color, rStyle.family,
-                                    rStyle.bold, rStyle.italic,
-                                    rStyle.underline, rStyle.strike, rStyle.superscript, rStyle.subscript,
-                                    (run.characterSpacing*fontScale).toFloat()
-                                )
+                                PptxInheritedStyle.scriptRuns(run.rawText.orEmpty()).map { segment ->
+                                    val rStyle = PptxInheritedStyle.resolveRunStyle(
+                                        textCtx, paragraph, run, level, defaultSize, defaultColor, themeLookup,
+                                        cellStyle?.color, cellStyle?.bold, cellStyle?.italic, cellStyle?.fontRef,segment.slot
+                                    )
+                                    PptxTextLayout.Run(
+                                        segment.text, rStyle.sizePt*fontScale,
+                                        rStyle.color, rStyle.family,
+                                        rStyle.bold, rStyle.italic,
+                                        rStyle.underline, rStyle.strike, rStyle.superscript, rStyle.subscript,
+                                        (run.characterSpacing*fontScale).toFloat()
+                                    )
+                                }
                             }.toMutableList()
                             if (runs.isEmpty()) runs.add(PptxTextLayout.Run("",defaultSize*fontScale,defaultColor))
                             val hasText=runs.any { it.text.isNotBlank() }
