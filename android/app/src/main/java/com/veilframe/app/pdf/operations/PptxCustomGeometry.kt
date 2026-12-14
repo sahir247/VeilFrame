@@ -272,7 +272,11 @@ internal object PptxCustomGeometry {
             for(path in closedPaths) union(PptxClosedOutline.ink(path,stroke,paint.color))
             for(path in openPaths) union(PptxConnectorRenderer.curvedInk(path,stroke,paint.color))
             // One composite preserves gaps and avoids extra alpha at intersections.
-            PptxTablePaint.withShader(bounds,gradient,contour=aggregate) { shader ->
+            if(aggregate.isEmpty) return
+            val inkBounds=if(gradient is PptxTablePaint.Fill.PathGradient) RectF().also {
+                aggregate.computeBounds(it,true)
+            } else bounds
+            PptxTablePaint.withShader(inkBounds,gradient,contour=aggregate) { shader ->
                 canvas.drawPath(aggregate,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color=paint.color;style=Paint.Style.FILL;this.shader=shader ?: paint.shader
                 })
@@ -286,7 +290,10 @@ internal object PptxCustomGeometry {
                 throw IOException("Non-solid shaded path fill unsupported")
             }
             val effectiveShade=if(paint.style==Paint.Style.FILL) spec.fillMode else "norm"
-            PptxTablePaint.withShader(bounds,gradient,effectiveShade,path) { gradShader ->
+            val inkBounds=if(stroke!=null && paint.style==Paint.Style.STROKE &&
+                gradient is PptxTablePaint.Fill.PathGradient && stroke.alignment=="ctr")
+                RectF(bounds).apply { inset(-stroke.width/2f,-stroke.width/2f) } else bounds
+            PptxTablePaint.withShader(inkBounds,gradient,effectiveShade,path) { gradShader ->
                 val facePaint=Paint(paint).apply {
                     if(gradShader!=null) shader=gradShader
                     else if(paint.style==Paint.Style.FILL && spec.fillMode!="norm") color=shadeColor(paint.color,spec.fillMode)
