@@ -355,6 +355,8 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
 internal fun QrStudioController.stopCamera() {
     cameraRequests.retire()
     ++galleryGeneration
+    galleryJob?.cancel()
+    galleryJob = null
     setTorch(false)
     val preview = boundPreview
     val analysis = boundAnalysis

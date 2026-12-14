@@ -1129,17 +1129,21 @@ class DocumentScannerController(
             val loadedPages = mutableListOf<ScannedPage>()
             var handedOff = false
             var rejectedForBudget = 0
+            var reducedCount = 0
             val budget = ScannerImportBudget.initial(Runtime.getRuntime().maxMemory())
             var remaining = budget
             try {
                 for (uri in uris) {
                     ensureActive()
                     try {
-                        val bmp = ScannerOriginalImport.decode(activity.applicationContext, uri, remaining)
-                        if (bmp != null) {
+                        val imported = ScannerOriginalImport.decode(activity.applicationContext, uri, remaining)
+                        if (imported != null) {
+                            val bmp = imported.bitmap
                             remaining -= bmp.allocationByteCount.toLong()
+                            if (imported.reduced) reducedCount++
                             loadedPages.add(ScannedPage(
                                 sourceUri = uri, originalBitmapCache = bmp,
+                                importedSourcePixels = if (imported.reduced) imported.sourceWidth.toLong() * imported.sourceHeight else 0L,
                                 processedBitmapCache = bmp, renderedVersion = -1L,
                                 persistedRenderVersion = -1L
                             ))
@@ -1157,9 +1161,10 @@ class DocumentScannerController(
                     if (generation != sessionGeneration) return@withContext
                     session.addPages(loadedPages)
                     handedOff = true
-                    if (loadedPages.size != uris.size) {
-                        val reason = if (rejectedForBudget > 0) " — some images exceeded the safe full-resolution import budget; try smaller batches or images" else ""
-                        Toast.makeText(activity, "Imported ${loadedPages.size} of ${uris.size} pages$reason", Toast.LENGTH_LONG).show()
+                    if (loadedPages.size != uris.size || reducedCount > 0) {
+                        val reduced = if (reducedCount > 0) " • $reducedCount reduced to fit memory (export uses reduced resolution)" else ""
+                        val reason = if (rejectedForBudget > 0) " • Some images still exceed the safe budget; try smaller batches" else ""
+                        Toast.makeText(activity, "Imported ${loadedPages.size} of ${uris.size} pages$reduced$reason", Toast.LENGTH_LONG).show()
                     }
                     if (loadedPages.isEmpty()) return@withContext
                     persistSession()
@@ -1756,7 +1761,8 @@ class DocumentScannerController(
         val page = session.currentPage ?: run { previewLoader.clear(); return }
         val indicator = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
         previewLoader.show(session.id, page) { status ->
-            binding.tvDocPageIndicator.text = if (status.isEmpty()) indicator else "$indicator • $status"
+            val resolution = if (page.importedSourcePixels > 0) " • Reduced import resolution" else ""
+            binding.tvDocPageIndicator.text = indicator + resolution + if (status.isEmpty()) "" else " • $status"
         }
     }
 

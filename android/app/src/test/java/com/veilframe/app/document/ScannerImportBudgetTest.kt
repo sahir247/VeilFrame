@@ -12,6 +12,15 @@ class ScannerImportBudgetTest {
         assertFalse(ScannerImportBudget.accepts(0, 20, 1000))
     }
 
+    @Test fun targetPreservesResolutionWhenPossibleAndReducesOnlyAsNeeded() {
+        assertEquals(4000 to 3000, ScannerImportBudget.target(4000, 3000, 48_000_000))
+        val target = requireNotNull(ScannerImportBudget.target(4000, 3000, 43_200_000))
+        val area = target.first.toLong() * target.second
+        assertTrue(area in 10_790_000L..10_800_000L)
+        assertTrue(kotlin.math.abs(target.first.toDouble() / target.second - 4.0/3) < .001)
+        assertNull(ScannerImportBudget.target(4000, 3000, 1000))
+    }
+
     @Test fun batchBudgetReservesHeapForOtherWork() {
         assertEquals(64L * 1024 * 1024, ScannerImportBudget.initial(256L * 1024 * 1024))
         assertEquals(128L * 1024 * 1024, ScannerImportBudget.initial(1024L * 1024 * 1024))

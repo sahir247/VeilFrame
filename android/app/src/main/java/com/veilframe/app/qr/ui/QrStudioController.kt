@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import com.veilframe.app.qr.scanner.QrScanner
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
@@ -70,7 +71,6 @@ import com.veilframe.app.qr.model.VeilFunctionDataStyle
 import com.veilframe.app.qr.model.VeilFunctionType
 import com.veilframe.app.qr.scanner.PayloadParser
 import com.veilframe.app.qr.scanner.QrAction
-import com.veilframe.app.qr.scanner.QrScanner
 import com.veilframe.app.qr.scanner.action.QrActionExecutor
 import com.veilframe.app.ui.motion.VeilFrameInteraction
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +136,7 @@ class QrStudioController(
     internal val cameraExecutor = Executors.newSingleThreadExecutor()
     internal val cameraRequests = QrCameraRequestGate()
     internal var galleryGeneration = 0L
+    internal var galleryJob: Job? = null
     internal var boundPreview: Preview? = null
     internal var boundAnalysis: ImageAnalysis? = null
     internal var destroyed = false
@@ -169,7 +170,8 @@ class QrStudioController(
     fun handleGalleryDecode(uri: Uri) {
         if (destroyed || currentMode != Mode.SCAN) return
         val request = ++galleryGeneration
-        activity.lifecycleScope.launch(Dispatchers.IO) {
+        galleryJob?.cancel()
+        galleryJob = activity.lifecycleScope.launch(Dispatchers.IO) {
             val raw = try {
                 decodeGalleryUri(activity, uri)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -310,14 +312,8 @@ class QrStudioController(
         }
     }
 
-    private fun decodeGalleryUri(context: Context, uri: Uri): String? {
-        val bitmap = decodeSampledBitmapFromUri(context, uri, 1280, 1280) ?: return null
-        return try {
-            QrScanner.decode(bitmap)
-        } finally {
-            bitmap.recycle()
-        }
-    }
+    private suspend fun decodeGalleryUri(context: Context, uri: Uri): String? =
+        com.veilframe.app.qr.scanner.QrGalleryRecovery.decode(context, uri)
 
     init {
         // The ViewModel is the in-memory draft owner. Do not serialize QR payloads or

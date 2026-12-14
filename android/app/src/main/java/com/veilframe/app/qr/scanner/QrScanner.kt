@@ -579,8 +579,8 @@ class QrScanner(
                     val cropR = (candidateBox.right + padX).coerceIn(cropL + 1, bitmap.width)
                     val cropB = (candidateBox.bottom + padY).coerceIn(cropT + 1, bitmap.height)
                     val roiBitmap = Bitmap.createBitmap(bitmap, cropL, cropT, cropR - cropL, cropB - cropT)
-                    val roiResult = decodeInternal(roiBitmap)
-                    roiBitmap.recycle()
+                    val roiResult = try { decodeInternal(roiBitmap) }
+                    finally { if (roiBitmap !== bitmap) roiBitmap.recycle() }
                     if (roiResult != null) return roiResult
                 }
             } catch (_: Throwable) {}
@@ -611,8 +611,8 @@ class QrScanner(
                     val cropX = (bitmap.width - cropW) / 2
                     val cropY = (bitmap.height - cropH) / 2
                     val centerCrop = Bitmap.createBitmap(bitmap, cropX, cropY, cropW, cropH)
-                    val stage2Result = decodeInternal(centerCrop)
-                    centerCrop.recycle()
+                    val stage2Result = try { decodeInternal(centerCrop) }
+                    finally { if (centerCrop !== bitmap) centerCrop.recycle() }
                     if (stage2Result != null) {
                         return stage2Result
                     }
@@ -629,6 +629,8 @@ class QrScanner(
 
             return null
         }
+
+        internal fun decodeRegionPixels(bmp: Bitmap): String? = decodeInternal(bmp)
 
         private fun decodeInternal(bmp: Bitmap): String? {
             return try {

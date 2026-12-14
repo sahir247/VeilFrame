@@ -70,6 +70,7 @@ data class ScannedPage(
     val id: String = UUID.randomUUID().toString(),
     val sourceUri: Uri? = null,
     var originalImagePath: String = "",
+    val importedSourcePixels: Long = 0L,
     var processedImagePath: String? = null,
     var thumbnailPath: String? = null,
     var rotationDegrees: Int = 0,
@@ -561,6 +562,7 @@ class DocumentSession(
         }
         val newPage = ScannedPage(
             originalBitmapCache = copyOrig,
+            importedSourcePixels = src.importedSourcePixels,
             processedBitmapCache = copyProc,
             renderedVersion = if (src.renderedVersion == src.editVersion && copyProc != null) 0L else -1L,
             persistedRenderVersion = -1L,
@@ -791,6 +793,7 @@ class DocumentSession(
                         put("processedSha256", if (processed.isNotBlank()) checkedDigest(processed) else "")
                         put("thumbnailPath", thumbnail)
                         put("thumbnailSha256", if (thumbnail.isNotBlank()) checkedDigest(thumbnail) else "")
+                        put("importedSourcePixels", page.importedSourcePixels)
                         put("rotationDegrees", page.rotationDegrees)
                         put("mode", page.mode.name)
                         put("exposureStops", page.exposureStops)
@@ -950,6 +953,7 @@ class DocumentSession(
                     val page = ScannedPage(
                         id = pageId,
                         originalImagePath = original.absolutePath,
+                        importedSourcePixels = p.optLong("importedSourcePixels", 0L).coerceAtLeast(0L),
                         processedImagePath = processed?.absolutePath,
                         thumbnailPath = thumbnail?.absolutePath,
                         persistedRenderVersion = if (processed != null) 0L else -1L,

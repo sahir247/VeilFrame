@@ -3,17 +3,19 @@ package com.veilframe.app.document
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import com.veilframe.app.media.StagedImage
+import kotlin.math.sqrt
 import android.net.Uri
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import java.io.File
 import java.io.IOException
 
-internal class ScannerImportLimitException : IOException("Full-resolution import exceeds memory or storage budget")
+internal class ScannerImportLimitException : IOException("Image exceeds safe memory or storage budget")
 
 internal object ScannerImportBudget {
-    const val MAX_ENCODED_BYTES = 128L * 1024 * 1024
     private const val MAX_PIXELS = 32_000_000L
+    private const val MIN_REDUCED_PIXELS = 1_000_000L
 
     fun initial(maxHeap: Long): Long = (maxHeap / 4).coerceIn(0L, 128L * 1024 * 1024)
 
@@ -22,51 +24,66 @@ internal object ScannerImportBudget {
         val pixels = width.toLong() * height
         return pixels <= MAX_PIXELS && pixels <= remaining / 4
     }
+
+    fun target(width: Int, height: Int, remaining: Long): Pair<Int, Int>? {
+        if (width <= 0 || height <= 0 || remaining < 4) return null
+        if (accepts(width, height, remaining)) return width to height
+        val cap = minOf(MAX_PIXELS, remaining / 4)
+        if (cap < MIN_REDUCED_PIXELS) return null
+        val factor = sqrt(cap.toDouble() / (width.toLong() * height))
+        val w = (width * factor).toInt().coerceAtLeast(1)
+        val h = (height * factor).toInt().coerceAtLeast(1)
+        return (w to h).takeIf { accepts(w, h, remaining) }
+    }
 }
 
-/** Full-resolution admission from a single immutable staged provider read. Never downsample an original. */
+/** Exact-resolution first; only use a bounded smaller working original when necessary. */
 internal object ScannerOriginalImport {
-    suspend fun decode(context: Context, uri: Uri, remaining: Long): Bitmap? {
+    data class Result(val bitmap: Bitmap, val sourceWidth: Int, val sourceHeight: Int) {
+        val reduced: Boolean get() = bitmap.width.toLong() * bitmap.height < sourceWidth.toLong() * sourceHeight
+    }
+
+    suspend fun decode(context: Context, uri: Uri, remaining: Long): Result? {
         if (remaining < 4) throw ScannerImportLimitException()
         val cc = currentCoroutineContext()
-        val stage = File.createTempFile("scanner_import_", ".image", context.cacheDir)
+        val stage = try { StagedImage.copy(context, uri) }
+        catch (_: StagedImage.LimitExceeded) { throw ScannerImportLimitException() }
+        if (stage == null) return null
         var decoded: Bitmap? = null
         var handedOff = false
         try {
-            val encodedBudget = minOf(ScannerImportBudget.MAX_ENCODED_BYTES, context.cacheDir.usableSpace / 4)
-            if (encodedBudget <= 0) throw ScannerImportLimitException()
-            val input = context.contentResolver.openInputStream(uri) ?: return null
-            input.use { source ->
-                stage.outputStream().buffered().use { target ->
-                    val buffer = ByteArray(64 * 1024)
-                    var total = 0L
-                    while (true) {
-                        cc.ensureActive()
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        if (count == 0) throw IOException("Provider returned no data")
-                        if (count > encodedBudget - total) throw ScannerImportLimitException()
-                        target.write(buffer, 0, count)
-                        total += count
-                    }
-                }
-            }
-            cc.ensureActive()
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(stage.absolutePath, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            if (!ScannerImportBudget.accepts(bounds.outWidth, bounds.outHeight, remaining)) throw ScannerImportLimitException()
-            val options = BitmapFactory.Options().apply {
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-                inScaled = false
-            }
-            val result = BitmapFactory.decodeFile(stage.absolutePath, options) ?: return null
+            val target = ScannerImportBudget.target(bounds.outWidth, bounds.outHeight, remaining)
+                ?: throw ScannerImportLimitException()
+            cc.ensureActive()
+            val full = target.first == bounds.outWidth && target.second == bounds.outHeight
+            val result = if (full) {
+                BitmapFactory.decodeFile(stage.absolutePath, BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inScaled = false
+                })
+            } else {
+                // ImageDecoder computes a target before allocating the output; its
+                // header dimensions may be EXIF-oriented. Preserve their aspect ratio.
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(stage)) { decoder, info, _ ->
+                    val size = info.size
+                    val safe = ScannerImportBudget.target(size.width, size.height, remaining)
+                        ?: throw ScannerImportLimitException()
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+                    decoder.setTargetSize(safe.first, safe.second)
+                    decoder.setOnPartialImageListener { false }
+                }
+            } ?: return null
             decoded = result
             cc.ensureActive()
-            if (result.width != bounds.outWidth || result.height != bounds.outHeight ||
-                result.allocationByteCount.toLong() > remaining) throw ScannerImportLimitException()
+            if (!ScannerImportBudget.accepts(result.width, result.height, remaining) ||
+                result.allocationByteCount.toLong() > remaining ||
+                (full && (result.width != bounds.outWidth || result.height != bounds.outHeight))) throw ScannerImportLimitException()
             handedOff = true
-            return result
+            return Result(result, bounds.outWidth, bounds.outHeight)
         } finally {
             if (!handedOff) decoded?.takeUnless { it.isRecycled }?.recycle()
             stage.delete()
