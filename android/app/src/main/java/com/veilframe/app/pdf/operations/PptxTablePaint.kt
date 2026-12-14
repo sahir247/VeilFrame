@@ -27,15 +27,20 @@ internal object PptxTablePaint {
         data class Solid(val color: Int): Fill() {
             override val opaque get()=(color ushr 24)==255
         }
-        data class Linear(val stops: List<Stop>,val angle: Int,val scaled: Boolean): Fill() {
+        data class Linear(val stops: List<Stop>,val angle: Int,val scaled: Boolean,val tile: Tile=Tile()): Fill() {
             override val opaque get()=stops.all { (it.color ushr 24)==255 }
         }
-        data class PathGradient(val stops: List<Stop>,val kind: String,val focus: Focus): Fill() {
+        data class PathGradient(val stops: List<Stop>,val kind: String,val focus: Focus,val tile: Tile=Tile()): Fill() {
             override val opaque get()=stops.all { (it.color ushr 24)==255 }
         }
     }
     data class Stop(val fraction: Float,val color: Int)
     data class Focus(val left: Float,val top: Float,val right: Float,val bottom: Float)
+    data class Tile(val left: Float=0f,val top: Float=0f,val right: Float=0f,val bottom: Float=0f) {
+        val isDefault get()=left==0f && top==0f && right==0f && bottom==0f
+        val width get()=1f-left-right
+        val height get()=1f-top-bottom
+    }
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
@@ -69,11 +74,17 @@ internal object PptxTablePaint {
         val nodes=layers.map { it.node }
         require(nodes.all { node -> children(node).all { it.localName in setOf("gsLst","lin","path","tileRect") } })
         fun inheritedAttr(key: String)=nodes.firstNotNullOfOrNull { attr(it,key) }
-        if(inheritedAttr("flip") !in setOf(null,"none") || !flag(inheritedAttr("rotWithShape"),true))
-            throw IOException("Unsupported table gradient transform or path")
-        val tile=nodes.firstNotNullOfOrNull { one(it,"tileRect") }
-        if(listOf("l","t","r","b").any { attr(tile,it)?.let { raw -> percentage(raw)!=0.0 }==true })
-            throw IOException("Nontrivial table gradient tile unsupported")
+        require(inheritedAttr("flip") in setOf(null,"none","x","y","xy")) { "Invalid gradient flip mode" }
+        // MS-OI29500 2.1.1297: Office ignores the authored flip and mirrors both axes.
+        if(!flag(inheritedAttr("rotWithShape"),true)) throw IOException("Non-rotating gradient unsupported")
+        val tileNode=nodes.firstNotNullOfOrNull { one(it,"tileRect") }
+        fun tileInset(key: String): Float {
+            val value=attr(tileNode,key)?.let(::percentage) ?: 0.0
+            require(value in -4.0..1.0) { "Gradient tile inset exceeds budget" }
+            return value.toFloat()
+        }
+        val tile=Tile(tileInset("l"),tileInset("t"),tileInset("r"),tileInset("b"))
+        require(tile.width in 0.015625f..9f && tile.height in 0.015625f..9f) { "Invalid or excessively small gradient tile" }
         val shades=nodes.mapNotNull { node ->
             val lin=one(node,"lin");val path=one(node,"path")
             require(lin==null || path==null) { "Ambiguous gradient geometry" }
@@ -92,7 +103,7 @@ internal object PptxTablePaint {
             Stop(pos.toFloat(),PptxTableStyle.colorNode(color,theme,stopLayer.placeholder))
         }
         require(stops.size in 2..64 && stops.zipWithNext().all { (a,b)->a.fraction<b.fraction })
-        if(first.localName=="lin") return Fill.Linear(stops,angle(shadeAttr("ang")),flag(shadeAttr("scaled"),true))
+        if(first.localName=="lin") return Fill.Linear(stops,angle(shadeAttr("ang")),flag(shadeAttr("scaled"),true),tile)
         val kind=shadeAttr("path") ?: throw IOException("Missing path gradient type")
         require(kind in setOf("rect","shape","circle")) { "Unsupported path gradient" }
         val focus=same.firstNotNullOfOrNull { one(it,"fillToRect") }
@@ -105,7 +116,8 @@ internal object PptxTablePaint {
         }
         val box=Focus(inset("l"),inset("t"),1f-inset("r"),1f-inset("b"))
         require(box.left<=box.right && box.top<=box.bottom) { "Inverted gradient focus rectangle" }
-        return Fill.PathGradient(stops,kind,box)
+        if(kind=="shape" && !tile.isDefault) throw IOException("Contour-dependent tiled gradient unsupported")
+        return Fill.PathGradient(stops,kind,box,tile)
     }
 
     // The projection of the rectangle onto the gradient direction defines
@@ -297,11 +309,55 @@ internal object PptxTablePaint {
         return ex*ex+ey*ey
     }
 
+    /** One mirrored tile, bounded independently of the painted shape area.
+     * The local shader matrix preserves fractional origin and dimensions. */
+    private fun withTiledShader(bounds: RectF,fill: Fill,tile: Tile,shade: String,block: (Shader?)->Unit) {
+        val tw=bounds.width()*tile.width;val th=bounds.height()*tile.height
+        require(tw.isFinite() && th.isFinite() && tw>0f && th>0f)
+        val w=kotlin.math.ceil(tw.toDouble()).toInt().coerceIn(16,1024)
+        val h=kotlin.math.ceil(th.toDouble()).toInt().coerceIn(16,1024)
+        val stops=when(fill) {
+            is Fill.Linear -> fill.stops
+            is Fill.PathGradient -> fill.stops
+            else -> throw IOException("Unexpected tiled paint")
+        }
+        val renderStops=effectiveRenderStops(stops).map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
+        val lut=IntArray(4097) { colorAt(renderStops,it/4096f) }
+        val e=(fill as? Fill.Linear)?.let { endpoints(0f,0f,tw,th,it.angle,it.scaled) }
+        val pixels=IntArray(w*h)
+        for(y in 0 until h) for(x in 0 until w) {
+            val nx=(x+0.5f)/w;val ny=(y+0.5f)/h
+            val t=if(e!=null) {
+                val dx=e[2]-e[0];val dy=e[3]-e[1]
+                ((nx*tw-e[0])*dx+(ny*th-e[1])*dy)/(dx*dx+dy*dy)
+            } else {
+                val pg=fill as Fill.PathGradient
+                if(pg.kind=="circle") circleFraction(nx,ny,pg.focus,tw/th) else pathFraction(nx,ny,pg.focus)
+            }
+            pixels[y*w+x]=lut[kotlin.math.round(t.coerceIn(0f,1f)*4096).toInt()]
+        }
+        val bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
+        try {
+            val shader=BitmapShader(bitmap,Shader.TileMode.MIRROR,Shader.TileMode.MIRROR)
+            shader.setLocalMatrix(Matrix().apply {
+                setScale(tw/w,th/h)
+                postTranslate(bounds.left+bounds.width()*tile.left,bounds.top+bounds.height()*tile.top)
+            })
+            block(shader)
+        } finally { bitmap.recycle() }
+    }
+
     internal fun withShader(bounds: RectF,fill: Fill?,shade: String="norm",contour: Path?=null,block: (Shader?)->Unit) {
         if(fill==null || fill is Fill.Solid) { block(null); return }
         if(!bounds.width().isFinite() || !bounds.height().isFinite() || bounds.width()<=0f || bounds.height()<=0f) {
             block(null); return
         }
+        val tile=when(fill) {
+            is Fill.Linear -> fill.tile
+            is Fill.PathGradient -> fill.tile
+            else -> Tile()
+        }
+        if(!tile.isDefault) { withTiledShader(bounds,fill,tile,shade,block);return }
         if(fill is Fill.Linear) { block(linearShader(bounds,fill,shade)); return }
         val pg=fill as Fill.PathGradient
         val baseStops=if(shade=="norm") pg.stops else pg.stops.map { Stop(it.fraction,PptxCustomGeometry.shadeColor(it.color,shade)) }
