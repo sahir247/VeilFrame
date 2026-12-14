@@ -33,10 +33,22 @@ class QrGalleryRegionDeviceTest {
             Canvas(photo).drawBitmap(code, 2780f, 1780f, null)
             file.outputStream().use { assertTrue(photo.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             assertEquals(payload, QrGalleryRecovery.decode(context, Uri.fromFile(file)))
+            // Exercise the no-scratch-copy path against the same off-center code.
+            assertEquals(payload, QrGalleryRecovery.decodeSeekable(context, Uri.fromFile(file)))
         } finally {
             code.recycle()
             photo.recycle()
             file.delete()
         }
+    }
+    @Test fun directRecoveryRejectsOversizedAndMalformedFiles() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("qr_direct_limit_", ".png", context.cacheDir)
+        try {
+            file.writeBytes(byteArrayOf(1, 2, 3, 4))
+            assertNull(QrGalleryRecovery.decodeSeekable(context, Uri.fromFile(file)))
+            java.io.RandomAccessFile(file, "rw").use { it.setLength(512L * 1024 * 1024 + 1) }
+            assertNull(QrGalleryRecovery.decodeSeekable(context, Uri.fromFile(file)))
+        } finally { file.delete() }
     }
 }
