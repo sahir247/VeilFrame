@@ -306,7 +306,7 @@ internal object PdfRichFreeText {
                     while(next<breaks.size && prefix[breaks[next]]-prefix[from]<=maxWidth) {
                         fit=breaks[next++]
                     }
-                    if(fit<=from) fail("FreeText word exceeds visible box")
+                    if(fit<=from) throw PdfTextFitException("FreeText word exceeds visible box")
                     result.add(Line(slice(from,fit),line.align,line.paragraphStyle))
                     from=fit
                 }
@@ -326,7 +326,7 @@ internal object PdfRichFreeText {
                     fit=candidate
                     end=if(candidate<text.length && text[candidate]==' ') candidate+1 else candidate
                 }
-                if(fit==from) fail("FreeText word exceeds visible box")
+                if(fit==from) throw PdfTextFitException("FreeText word exceeds visible box")
                 result.add(Line(slice(from,fit),line.align,line.paragraphStyle,softWrapped=fit<text.length))
                 from=if(fit<text.length && text[fit]==' ') fit+1 else fit
             }
