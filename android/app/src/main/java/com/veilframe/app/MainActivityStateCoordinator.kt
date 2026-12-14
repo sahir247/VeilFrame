@@ -48,6 +48,8 @@ object MainActivityStateCoordinator {
     private const val KEY_PDF_QUICK_SOURCES = "key_pdf_quick_sources"
     private const val KEY_PDF_PAGE_COUNT = "key_pdf_page_count"
     private const val KEY_PDF_PAGE_DRAFT = "key_pdf_page_draft"
+    private const val KEY_PDF_PAGE_OPTION = "key_pdf_page_option"
+    private const val KEY_PDF_PAGE_RANGE = "key_pdf_page_range"
     private const val KEY_SETTINGS_OPEN = "key_settings_open"
     private const val KEY_SETTINGS_SCROLL_Y = "key_settings_scroll_y"
 
@@ -213,6 +215,8 @@ object MainActivityStateCoordinator {
                     quick.snapshotPageDraft()?.let { draft ->
                         outState.putInt(KEY_PDF_PAGE_COUNT, draft.count)
                         outState.putIntArray(KEY_PDF_PAGE_DRAFT, draft.pages.toIntArray())
+                        outState.putString(KEY_PDF_PAGE_OPTION, draft.option)
+                        outState.putString(KEY_PDF_PAGE_RANGE, draft.rangeText)
                     }
                 }
             }
@@ -359,7 +363,9 @@ object MainActivityStateCoordinator {
                         val persisted = activity.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
                         if (uris.all { it in persisted }) {
                             val draft = savedInstanceState.getIntArray(KEY_PDF_PAGE_DRAFT)?.let { pages ->
-                                PdfPageDraft(savedInstanceState.getInt(KEY_PDF_PAGE_COUNT), pages.toList())
+                                PdfPageDraft(savedInstanceState.getInt(KEY_PDF_PAGE_COUNT), pages.toList(),
+                                    savedInstanceState.getString(KEY_PDF_PAGE_OPTION).orEmpty(),
+                                    savedInstanceState.getString(KEY_PDF_PAGE_RANGE).orEmpty())
                             }
                             activity.pdfSuiteCoordinator.quickToolController.restoreSources(uris, draft)
                         } else {

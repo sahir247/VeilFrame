@@ -1352,6 +1352,20 @@ class ImageStudioController(
                     state.blurBgSubjectCutout?.recycle()
                 }
             }
+        }.also { job ->
+            job.invokeOnCompletion {
+                scope.launch(Dispatchers.Main.immediate) {
+                    // Completion follows rollback/final cleanup. An old generation must
+                    // never reset a newer export's controls or re-enable a released editor.
+                    if (released || generation != activeGeneration || compressionJob !== job) return@launch
+                    compressionJob = null
+                    if (floatingDockController.currentState == FloatingActionState.PROCESSING) {
+                        binding.layoutImgProgress.visibility = View.GONE
+                        binding.btnImgExecute.text = "Compress"
+                        syncFloatingDockState()
+                    }
+                }
+            }
         }
     }
 

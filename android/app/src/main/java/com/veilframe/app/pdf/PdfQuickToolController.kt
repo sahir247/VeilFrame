@@ -93,7 +93,24 @@ class PdfQuickToolController(
             QuickMode.ROTATE -> rotateThumbnailAdapter?.getSelectedPages()?.sorted()
             else -> null
         } ?: return null
-        return PdfPageDraft(primaryDocPages, pages)
+        val option = when (activeMode) {
+            QuickMode.SPLIT -> when (binding.chipGroupSplitMode.checkedChipId) {
+                R.id.chipSplitSelected -> "SELECTED"
+                R.id.chipSplitFixedRanges -> "RANGES"
+                else -> "ALL"
+            }
+            QuickMode.ROTATE -> when (binding.chipGroupRotateAngle.checkedChipId) {
+                R.id.chipRotate180 -> "180"
+                R.id.chipRotate270 -> "270"
+                else -> "90"
+            }
+            QuickMode.REORDER -> if (binding.chipReorderManual.isChecked) "MANUAL" else "DRAG"
+            else -> ""
+        }
+        val range = if (activeMode == QuickMode.SPLIT && option == "RANGES")
+            binding.etSplitRanges.text?.toString().orEmpty() else ""
+        // Preserve a marker for an oversized draft instead of silently changing its meaning.
+        return PdfPageDraft(primaryDocPages, pages, option, if (range.length <= 4096) range else " ".repeat(4097))
     }
 
     internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
@@ -912,7 +929,7 @@ class PdfQuickToolController(
                                 else -> Unit
                             }
                             if (draft != null) {
-                                if (!draft.matches(pageCount, activeMode == QuickMode.REORDER)) {
+                                if (!draft.matches(pageCount, activeMode == QuickMode.REORDER) || !draft.hasValidOptions(activeMode.name)) {
                                     isSourceReady = false
                                     binding.btnQuickToolExecute.isEnabled = false
                                     binding.tvQuickToolDocMeta.setText(R.string.pdf_restore_review_required)
@@ -920,10 +937,33 @@ class PdfQuickToolController(
                                     return@withContext
                                 }
                                 when (activeMode) {
-                                    QuickMode.SPLIT -> splitThumbnailAdapter?.selectPages(draft.pages.toSet())
-                                    QuickMode.REORDER -> rotateThumbnailAdapter?.setPageOrder(draft.pages)
+                                    QuickMode.SPLIT -> {
+                                        when (draft.option) {
+                                            "ALL" -> binding.chipGroupSplitMode.check(R.id.chipSplitAllPages)
+                                            "SELECTED" -> binding.chipGroupSplitMode.check(R.id.chipSplitSelected)
+                                            "RANGES" -> {
+                                                binding.chipGroupSplitMode.check(R.id.chipSplitFixedRanges)
+                                                binding.etSplitRanges.setText(draft.rangeText)
+                                            }
+                                        }
+                                        splitThumbnailAdapter?.selectPages(draft.pages.toSet())
+                                    }
+                                    QuickMode.REORDER -> {
+                                        when (draft.option) {
+                                            "DRAG" -> binding.chipGroupReorderMode.check(R.id.chipReorderDrag)
+                                            "MANUAL" -> binding.chipGroupReorderMode.check(R.id.chipReorderManual)
+                                        }
+                                        rotateThumbnailAdapter?.setPageOrder(draft.pages)
+                                    }
                                     QuickMode.DELETE -> rotateThumbnailAdapter?.restoreDeletionMarks(draft.pages.toSet())
-                                    QuickMode.ROTATE -> rotateThumbnailAdapter?.selectPages(draft.pages.toSet())
+                                    QuickMode.ROTATE -> {
+                                        when (draft.option) {
+                                            "90" -> binding.chipGroupRotateAngle.check(R.id.chipRotate90)
+                                            "180" -> binding.chipGroupRotateAngle.check(R.id.chipRotate180)
+                                            "270" -> binding.chipGroupRotateAngle.check(R.id.chipRotate270)
+                                        }
+                                        rotateThumbnailAdapter?.selectPages(draft.pages.toSet())
+                                    }
                                     else -> Unit
                                 }
                             }
