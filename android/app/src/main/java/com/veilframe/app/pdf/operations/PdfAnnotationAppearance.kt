@@ -189,9 +189,7 @@ internal object PdfAnnotationAppearance {
                             catch(e: IllegalArgumentException) { throw IOException("Unsupported line caption glyph",e) }
                         val position=d.getNameAsString(key("CP"),"Inline")
                         val co=array(d,"CO")?.let { numbers(it,2,2) } ?: listOf(0f,0f)
-                        if(rich && position=="Inline" && co[1]!=0f)
-                            reject("Vertically displaced rich inline caption unsupported")
-                        if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
+                         if(position !in setOf("Inline","Top") || co.any { abs(it)>1000f } ||
                             !rich && position=="Inline" && co[0]!=0f ||
                             captionWidth+2*abs(co[0])+maxOf(2f,width*20)>=length)
                             reject("Unsupported or overflowing line caption placement")
@@ -320,7 +318,7 @@ internal object PdfAnnotationAppearance {
             val leader=scalar(d,"LL",0f,-1000f,1000f)
             val leaderOffset=scalar(d,"LLO",0f,0f,1000f)*(if(leader<0f) -1f else 1f)
             val shaftOffset=leader+leaderOffset
-            val normalOffset=shaftOffset+if(inline) -plan.totalHeight/2f else co[1]+maxOf(2f,width)
+            val normalOffset=shaftOffset+co[1]+if(inline) -plan.totalHeight/2f else maxOf(2f,width)
             val cx=(points[0]+points[2])/2f+ux*co[0]+nx*normalOffset
             val cy=(points[1]+points[3])/2f+uy*co[0]+ny*normalOffset
             val x=cx-ux*textWidth/2f;val y=cy-uy*textWidth/2f
@@ -379,15 +377,20 @@ internal object PdfAnnotationAppearance {
                     setStrokingAlphaConstant(opacity)
                     setNonStrokingAlphaConstant(opacity)
                 })
-                if(!inline && co[1]!=0f) {
-                    // The vertical offset carries a connector from the
-                    // shaft midpoint to the displaced caption, as PDFBox
-                    // and Acrobat do for plain line captions.
-                    cs.setStrokingColor(annotation.color ?: reject("Missing rich caption line color"))
-                    cs.setLineWidth(width)
-                    cs.moveTo(textWidth/2f-co[0],-co[1]-maxOf(2f,width))
-                    cs.lineTo(textWidth/2f-co[0],-maxOf(2f,width))
-                    cs.stroke()
+                if(co[1]!=0f) {
+                    // Draw the connector only outside the caption ink box.
+                    // The shaft midpoint is invariant under horizontal caption offset.
+                    val shaftY=shaftOffset-normalOffset
+                    val endY=if(inline) {
+                        if(shaftY<0f) 0f else if(shaftY>plan.totalHeight) plan.totalHeight else shaftY
+                    } else -maxOf(2f,width)
+                    if(kotlin.math.abs(shaftY-endY)>0.001f) {
+                        cs.setStrokingColor(annotation.color ?: reject("Missing rich caption line color"))
+                        cs.setLineWidth(width)
+                        cs.moveTo(textWidth/2f-co[0],shaftY)
+                        cs.lineTo(textWidth/2f-co[0],endY)
+                        cs.stroke()
+                    }
                 }
                 PdfPlainFreeTextAppearance.paintTextLayout(document,cs,plan,0f,textWidth,0f,plan.totalHeight)
                 cs.restoreGraphicsState()
