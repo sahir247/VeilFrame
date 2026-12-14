@@ -29,6 +29,11 @@ class ScannerImportBudgetTest {
         assertEquals(64*mib, ScannerImportBudget.pageAllowance(64*mib, 1))
     }
 
+    @Test fun narrowSourceRoundingDoesNotExceedBudget() {
+        assertEquals(1_000_000 to 1, ScannerImportBudget.target(Int.MAX_VALUE, 1, 4_000_000))
+        assertEquals(1 to 1_000_000, ScannerImportBudget.target(1, Int.MAX_VALUE, 4_000_000))
+    }
+
     @Test fun batchBudgetReservesHeapForOtherWork() {
         assertEquals(64L * 1024 * 1024, ScannerImportBudget.initial(256L * 1024 * 1024))
         assertEquals(128L * 1024 * 1024, ScannerImportBudget.initial(1024L * 1024 * 1024))
