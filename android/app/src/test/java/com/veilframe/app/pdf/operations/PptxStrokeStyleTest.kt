@@ -111,4 +111,12 @@ class PptxStrokeStyleTest {
             PptxTablePaint.parseGradientChain(listOf(PptxTableStyle.Fill(malformed),PptxTableStyle.Fill(theme))) { null }
         }
     }
+    @Test fun gradientEndpointRadiusFollowsOfficeArrowheadSizeRules() {
+        assertEquals(2f,PptxConnectorRenderer.gradientEndpointRadius(4f,PptxStrokeStyle.End()),0f)
+        assertEquals(10f,PptxConnectorRenderer.gradientEndpointRadius(4f,PptxStrokeStyle.End("diamond","lg","sm")),0f)
+        assertEquals(10f,PptxConnectorRenderer.gradientEndpointRadius(4f,PptxStrokeStyle.End("oval","sm","lg")),0f)
+        val expected=(2*1.8*kotlin.math.hypot(1.5,3.0)).toFloat()
+        assertEquals(expected,PptxConnectorRenderer.gradientEndpointRadius(4f,PptxStrokeStyle.End("triangle")),0.0001f)
+        assertTrue(PptxConnectorRenderer.gradientEndpointRadius(4f,PptxStrokeStyle.End("arrow"))>expected)
+    }
 }
