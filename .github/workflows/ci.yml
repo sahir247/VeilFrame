@@ -49,6 +49,11 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v7
 
+      - name: Compare DrawingML hatch tiles against native Windows GDI+
+        if: matrix.os == 'windows-latest' && matrix.python-version == '3.11'
+        shell: powershell
+        run: ./android/scripts/verify_drawingml_hatches.ps1
+
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v7
         with:
