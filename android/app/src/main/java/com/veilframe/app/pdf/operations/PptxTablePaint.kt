@@ -59,28 +59,45 @@ internal object PptxTablePaint {
     }
     fun parse(n: Node,theme: (String)->Int?,placeholder: Int?=null): Fill? {
         if(n.localName!="gradFill") return PptxTableStyle.solid(n,theme,placeholder)?.let { Fill.Solid(it) }
-        if(children(n).any { it.localName !in setOf("gsLst","lin","path","tileRect") } ||
-            attr(n,"flip") !in setOf(null,"none") || !flag(attr(n,"rotWithShape"),true))
+        return parseGradientChain(listOf(PptxTableStyle.Fill(n,placeholder)),theme)
+    }
+
+    /** Merge omitted gradient properties, never mix stop lists or shade types.
+     * The stop list's own style-reference color supplies phClr. */
+    internal fun parseGradientChain(layers: List<PptxTableStyle.Fill>,theme: (String)->Int?): Fill {
+        require(layers.isNotEmpty() && layers.size<=16 && layers.all { it.node.localName=="gradFill" })
+        val nodes=layers.map { it.node }
+        require(nodes.all { node -> children(node).all { it.localName in setOf("gsLst","lin","path","tileRect") } })
+        fun inheritedAttr(key: String)=nodes.firstNotNullOfOrNull { attr(it,key) }
+        if(inheritedAttr("flip") !in setOf(null,"none") || !flag(inheritedAttr("rotWithShape"),true))
             throw IOException("Unsupported table gradient transform or path")
-        val tile=one(n,"tileRect")
+        val tile=nodes.firstNotNullOfOrNull { one(it,"tileRect") }
         if(listOf("l","t","r","b").any { attr(tile,it)?.let { raw -> percentage(raw)!=0.0 }==true })
             throw IOException("Nontrivial table gradient tile unsupported")
-        val lin=one(n,"lin")
-        val path=one(n,"path")
-        require((lin==null)!=(path==null)) { "Missing or ambiguous table gradient geometry" }
-        val stops=children(one(n,"gsLst")).map { stop ->
+        val shades=nodes.mapNotNull { node ->
+            val lin=one(node,"lin");val path=one(node,"path")
+            require(lin==null || path==null) { "Ambiguous gradient geometry" }
+            lin ?: path
+        }
+        val first=shades.firstOrNull() ?: throw IOException("Missing gradient geometry")
+        val same=shades.takeWhile { it.localName==first.localName }
+        fun shadeAttr(key: String)=same.firstNotNullOfOrNull { attr(it,key) }
+        val stopLayer=layers.firstOrNull { one(it.node,"gsLst")!=null }
+            ?: throw IOException("Missing gradient stop list")
+        val stops=children(one(stopLayer.node,"gsLst")).map { stop ->
             require(stop.localName=="gs")
             val pos=percentage(attr(stop,"pos"))
             require(pos in 0.0..1.0)
-            val c=children(stop).singleOrNull() ?: throw IOException("Missing gradient stop color")
-            Stop(pos.toFloat(),PptxTableStyle.colorNode(c,theme,placeholder))
+            val color=children(stop).singleOrNull() ?: throw IOException("Missing gradient stop color")
+            Stop(pos.toFloat(),PptxTableStyle.colorNode(color,theme,stopLayer.placeholder))
         }
         require(stops.size in 2..64 && stops.zipWithNext().all { (a,b)->a.fraction<b.fraction })
-        if(lin!=null) return Fill.Linear(stops,angle(attr(lin,"ang")),flag(attr(lin,"scaled"),true))
-        val kind=attr(path,"path") ?: throw IOException("Missing path gradient type")
+        if(first.localName=="lin") return Fill.Linear(stops,angle(shadeAttr("ang")),flag(shadeAttr("scaled"),true))
+        val kind=shadeAttr("path") ?: throw IOException("Missing path gradient type")
         require(kind in setOf("rect","shape","circle")) { "Unsupported path gradient" }
-        val focus=one(path,"fillToRect")
-        if(children(path).any { it.localName!="fillToRect" }) throw IOException("Unknown path gradient property")
+        val focus=same.firstNotNullOfOrNull { one(it,"fillToRect") }
+        if(same.any { children(it).any { child -> child.localName!="fillToRect" } })
+            throw IOException("Unknown path gradient property")
         fun inset(key: String): Float {
             val v=attr(focus,key)?.let(::percentage) ?: 0.0
             require(v in 0.0..1.0) { "Unsupported path gradient outset" }
