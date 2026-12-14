@@ -81,4 +81,32 @@ class PptxSmartArtHierarchyTest {
             PptxSmartArtHierarchy.place(listOf(large),1000.0,800.0,100.0,80.0,20.0,30.0,"bCtrCh")
         }
     }
+    @Test fun heterogeneousHierarchyPreservesBoundsRatiosAndDisjointInkAcrossAlignments() {
+        val random=kotlin.random.Random(42)
+        for(alignment in PptxSmartArtHierarchy.alignments) repeat(30) {
+            fun node(id: String,kids: List<PptxSmartArtHierarchy.Node<String>> = emptyList(),
+                assistants: List<PptxSmartArtHierarchy.Node<String>> = emptyList()) =
+                PptxSmartArtHierarchy.Node(id,kids,assistants)
+            val roots=listOf(node("a",listOf(node("b",listOf(node("d"),node("e"))),node("c")),
+                listOf(node("f"),node("g"))),node("h",listOf(node("i"))))
+            val sizes=('a'..'i').associate { it.toString() to
+                (random.nextDouble(40.0,150.0) to random.nextDouble(30.0,120.0)) }
+            val out=PptxSmartArtHierarchy.place(roots,1000.0,1000.0,100.0,60.0,10.0,20.0,alignment) {
+                sizes.getValue(it)
+            }
+            assertEquals(9,out.size)
+            val eps=1e-6
+            for(p in out) {
+                val b=p.box
+                assertTrue(b.x>=-eps && b.y>=-eps && b.x+b.w<=1000+eps && b.y+b.h<=1000+eps)
+                val (w,h)=sizes.getValue(p.value)
+                assertEquals(w/h,b.w/b.h,eps)
+            }
+            for(i in out.indices) for(j in i+1 until out.size) {
+                val a=out[i].box;val b=out[j].box
+                assertTrue(a.x+a.w<=b.x+eps || b.x+b.w<=a.x+eps ||
+                    a.y+a.h<=b.y+eps || b.y+b.h<=a.y+eps)
+            }
+        }
+    }
 }
