@@ -284,8 +284,10 @@ internal object PptxSmartArtLayout {
     private fun relaxScalar(base: Double,rules: List<Pair<Int,RuleSpec>>,alphas: DoubleArray,minFloor: Double): Double {
         var cur=base
         for((idx,rule) in rules) {
-            val floor=maxOf(minFloor,rule.floorVal ?: (rule.factor?.let { cur*it } ?: minFloor))
             val upper=rule.maxVal?.let { minOf(cur,it) } ?: cur
+            // A maximum-only rule caps the nominal value; it does not
+            // authorize arbitrary shrinking during the priority search.
+            val floor=maxOf(minFloor,rule.floorVal ?: (rule.factor?.let { cur*it } ?: upper))
             cur=if(floor<=upper) floor+alphas[idx]*(upper-floor) else minOf(upper,cur)
         }
         return cur
