@@ -440,15 +440,21 @@ class OpenCvSdkBuildConfigurationTest {
     }
 
     @Test
-    fun `ci workflow specifies cmdline-tools latest to prevent sdkmanager xml version mismatch`() {
+    fun `ci workflow uses versioned command line tools and verifies required sdk packages`() {
         val root = findProjectRoot()
-        val workflowFile = File(root, ".github/workflows/build-opencv-sdk.yml")
-        val content = workflowFile.readText()
-
-        assertTrue(
-            "CI workflow must install cmdline-tools;latest to eliminate XML version warning",
-            content.contains("cmdline-tools;latest")
-        )
+        val content = File(root, ".github/workflows/build-opencv-sdk.yml").readText()
+        val setup = content.substringAfter("uses: android-actions/setup-android@v4")
+            .substringBefore("- name:")
+        assertTrue("Use the action's versioned command-line tools", setup.contains("packages: ''"))
+        val install = content.substringAfter("- name: Install and verify required Android SDK packages")
+            .substringBefore("- name:")
+        assertTrue("Install packages using the selected SDK root", install.contains("sdkmanager --sdk_root"))
+        assertTrue("Do not reinstall mutable latest tools", !install.contains("cmdline-tools;latest"))
+        for (required in listOf("android.jar", "platform-tools/adb", "aapt2", "source.properties", "ndk-build", "bin/cmake")) {
+            assertTrue("Verify required SDK file: " + required, install.contains(required))
+        }
+        assertTrue("Fail when the installation is incomplete", install.contains("exit 1"))
+        assertTrue("Verify sdkmanager is executable", install.contains("sdkmanager --version"))
     }
 
     @Test
