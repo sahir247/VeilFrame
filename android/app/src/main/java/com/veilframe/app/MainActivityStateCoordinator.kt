@@ -50,6 +50,7 @@ object MainActivityStateCoordinator {
     private const val KEY_PDF_PAGE_DRAFT = "key_pdf_page_draft"
     private const val KEY_PDF_PAGE_OPTION = "key_pdf_page_option"
     private const val KEY_PDF_PAGE_RANGE = "key_pdf_page_range"
+    private const val KEY_PDF_PAGE_HASHES = "key_pdf_page_hashes"
     private const val KEY_SETTINGS_OPEN = "key_settings_open"
     private const val KEY_SETTINGS_SCROLL_Y = "key_settings_scroll_y"
 
@@ -217,6 +218,7 @@ object MainActivityStateCoordinator {
                         outState.putIntArray(KEY_PDF_PAGE_DRAFT, draft.pages.toIntArray())
                         outState.putString(KEY_PDF_PAGE_OPTION, draft.option)
                         outState.putString(KEY_PDF_PAGE_RANGE, draft.rangeText)
+                        outState.putStringArrayList(KEY_PDF_PAGE_HASHES, ArrayList(draft.sourceHashes))
                     }
                 }
             }
@@ -365,7 +367,8 @@ object MainActivityStateCoordinator {
                             val draft = savedInstanceState.getIntArray(KEY_PDF_PAGE_DRAFT)?.let { pages ->
                                 PdfPageDraft(savedInstanceState.getInt(KEY_PDF_PAGE_COUNT), pages.toList(),
                                     savedInstanceState.getString(KEY_PDF_PAGE_OPTION).orEmpty(),
-                                    savedInstanceState.getString(KEY_PDF_PAGE_RANGE).orEmpty())
+                                    savedInstanceState.getString(KEY_PDF_PAGE_RANGE).orEmpty(),
+                                    savedInstanceState.getStringArrayList(KEY_PDF_PAGE_HASHES).orEmpty())
                             }
                             activity.pdfSuiteCoordinator.quickToolController.restoreSources(uris, draft)
                         } else {

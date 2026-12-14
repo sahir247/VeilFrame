@@ -28,6 +28,7 @@ import com.veilframe.app.databinding.ItemPdfMergeFileBinding
 import com.veilframe.app.databinding.LayoutPdfQuickToolBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.MergePageItem
+import com.veilframe.app.pdf.operations.loadMergePdf
 import com.veilframe.app.pdf.operations.OfficeSourceFormat
 import com.veilframe.app.pdf.operations.PdfFormFiller
 import com.veilframe.app.pdf.operations.PdfMetadataManager
@@ -85,6 +86,16 @@ class PdfQuickToolController(
     val currentMode: QuickMode get() = activeMode
     internal fun snapshotSourceUris(): List<Uri> = selectedUris.toList()
     internal fun snapshotPageDraft(): PdfPageDraft? {
+        pendingRestoredDraft?.let { return it }
+        if (activeMode == QuickMode.MERGE && binding.chipMergeModePages.isChecked) {
+            val items = mergePageAdapter?.getItems().orEmpty()
+            val hashes = mergeSourceHashes(items)
+            // Keep an invalid marker for an unfinished plan; never restore as file-order merge.
+            if (mergePageReadySources != selectedUris.toList() || hashes == null) {
+                return PdfPageDraft(0, emptyList(), "PAGES")
+            }
+            return PdfPageDraft(items.size, items.map { it.overallPageNumber }, "PAGES", sourceHashes = hashes)
+        }
         if (!isSourceReady || primaryDocPages !in 1..10_000) return null
         val pages = when (activeMode) {
             QuickMode.SPLIT -> splitThumbnailAdapter?.getSelectedPages()?.sorted()
@@ -110,13 +121,17 @@ class PdfQuickToolController(
         val range = if (activeMode == QuickMode.SPLIT && option == "RANGES")
             binding.etSplitRanges.text?.toString().orEmpty() else ""
         // Preserve a marker for an oversized draft instead of silently changing its meaning.
-        return PdfPageDraft(primaryDocPages, pages, option, if (range.length <= 4096) range else " ".repeat(4097))
+        return PdfPageDraft(primaryDocPages, pages, option, if (range.length <= 4096) range else " ".repeat(4097),
+            primarySourceHash?.let(::listOf).orEmpty())
     }
 
     internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
     private val selectedUris = mutableListOf<Uri>()
     private var primaryDocName: String = "document.pdf"
     private var primaryDocPages: Int = 1
+    private var primarySourceHash: String? = null
+    private var pendingRestoredDraft: PdfPageDraft? = null
+    private var restoreReviewRequired = false
     private var isExecuting: Boolean = false
     private var isSaved: Boolean = false
     private var isSourceReady: Boolean = false
@@ -209,6 +224,9 @@ class PdfQuickToolController(
         selectedUris.clear()
         primaryDocName = "document.pdf"
         primaryDocPages = 1
+        primarySourceHash = null
+        pendingRestoredDraft = null
+        restoreReviewRequired = false
         isExecuting = false
         isSaved = false
         isSourceReady = false
@@ -632,6 +650,7 @@ class PdfQuickToolController(
                 selectedUris.clear()
                 selectedUris.addAll(newOrder)
                 if (changed) {
+                    if (pendingRestoredDraft != null) rejectRestoredDraft()
                     invalidateMergePagePlan()
                     if (activeMode == QuickMode.MERGE && binding.chipMergeModePages.isChecked)
                         refreshMergePageItems()
@@ -788,7 +807,22 @@ class PdfQuickToolController(
         mergePageAdapter?.setItems(emptyList())
     }
 
-    private fun refreshMergePageItems() {
+    /** Source slots, not URI uniqueness: the same document may intentionally occur twice. */
+    private fun mergeSourceHashes(items: List<MergePageItem>): List<String>? {
+        val bySlot = items.sortedBy { it.overallPageNumber }.distinctBy { it.sourceItem.id }
+        if (bySlot.size != selectedUris.size || bySlot.map { it.sourceItem.uri } != selectedUris) return null
+        return bySlot.map { it.sourceItem.sourceSha256 ?: return null }
+    }
+
+    private fun rejectRestoredDraft() {
+        restoreReviewRequired = true
+        isSourceReady = false
+        binding.btnQuickToolExecute.isEnabled = false
+        binding.tvQuickToolDocMeta.setText(R.string.pdf_restore_review_required)
+        Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
+    }
+
+    private fun refreshMergePageItems(draft: PdfPageDraft? = pendingRestoredDraft) {
         invalidateMergePagePlan()
         if (activeMode != QuickMode.MERGE || !binding.chipMergeModePages.isChecked) return
         binding.btnQuickToolExecute.isEnabled = false
@@ -804,9 +838,23 @@ class PdfQuickToolController(
                 val pageItems = PdfMergePagePlanner.build(activity, sourceUris, ::queryDocumentName)
                 withContext(Dispatchers.Main) {
                     if (isCurrent()) {
-                        mergePageAdapter?.setItems(pageItems)
+                        val restoredItems = if (draft != null) {
+                            val hashes = mergeSourceHashes(pageItems)
+                            if (hashes == null || !draft.hasValidOptions("MERGE") ||
+                                !draft.matches(pageItems.size, true) || !draft.matchesSources(hashes)) {
+                                rejectRestoredDraft()
+                                return@withContext
+                            }
+                            PdfPageSequenceParser.reorderPrefix(pageItems, draft.pages) { it.overallPageNumber }
+                        } else pageItems
+                        if (restoredItems.size != pageItems.size) {
+                            rejectRestoredDraft()
+                            return@withContext
+                        }
+                        mergePageAdapter?.setItems(restoredItems)
                         mergePageReadySources = sourceUris
-                        binding.btnQuickToolExecute.isEnabled = !isExecuting
+                        pendingRestoredDraft = null
+                        binding.btnQuickToolExecute.isEnabled = !isExecuting && isSourceReady && !restoreReviewRequired
                     }
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -856,6 +904,9 @@ class PdfQuickToolController(
 
     private fun handleFilesSelectedInternal(uris: List<Uri>, draft: PdfPageDraft?) {
         if (uris.isEmpty()) return
+        pendingRestoredDraft = draft
+        primarySourceHash = null
+        restoreReviewRequired = false
         formEditor.dismiss()
         pagePreviews.invalidate()
         signatureDialogs.invalidate()
@@ -881,6 +932,11 @@ class PdfQuickToolController(
         thumbnailLoader.clearCache()
 
         if (activeMode == QuickMode.MERGE || activeMode == QuickMode.IMAGE_TO_PDF) {
+            if (draft != null && activeMode == QuickMode.MERGE) {
+                // Restore the page-mode chip before admitting sources; its listener cannot
+                // start a plan while the fresh workspace has no sources.
+                binding.chipGroupMergeMode.check(R.id.chipMergeModePages)
+            }
             selectedUris.addAll(uris)
             isSourceReady = selectedUris.isNotEmpty()
             binding.btnQuickToolExecute.isEnabled = isSourceReady
@@ -911,14 +967,15 @@ class PdfQuickToolController(
                 binding.tvQuickToolDocMeta.text = "Reading document..."
                 launchTransient {
                     try {
-                        val pageCount = activity.contentResolver.openInputStream(uri)?.use { stream ->
-                            PDDocument.load(stream,com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly()).use { doc ->
-                                doc.numberOfPages.also { count -> require(count in 1..10_000) { "Unsupported PDF page count" } }
-                            }
-                        } ?: throw IllegalStateException("Cannot open PDF")
+                        val (pageCount, sourceHash) = loadMergePdf(activity, uri).use { source ->
+                            val count = source.document.numberOfPages
+                            require(count in 1..10_000) { "Unsupported PDF page count" }
+                            count to source.sha256
+                        }
                         withContext(Dispatchers.Main) {
                             if (generation != selectionGeneration || selectedUris.firstOrNull() != uri) return@withContext
                             primaryDocPages = pageCount
+                            primarySourceHash = sourceHash
                             isSourceReady = pageCount > 0
                             binding.btnQuickToolExecute.isEnabled = isSourceReady
                             binding.tvQuickToolDocMeta.text = "$pageCount pages total"
@@ -929,11 +986,9 @@ class PdfQuickToolController(
                                 else -> Unit
                             }
                             if (draft != null) {
-                                if (!draft.matches(pageCount, activeMode == QuickMode.REORDER) || !draft.hasValidOptions(activeMode.name)) {
-                                    isSourceReady = false
-                                    binding.btnQuickToolExecute.isEnabled = false
-                                    binding.tvQuickToolDocMeta.setText(R.string.pdf_restore_review_required)
-                                    Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
+                                if (!draft.matches(pageCount, activeMode == QuickMode.REORDER) ||
+                                    !draft.hasValidOptions(activeMode.name) || !draft.matchesSources(listOf(sourceHash))) {
+                                    rejectRestoredDraft()
                                     return@withContext
                                 }
                                 when (activeMode) {
@@ -967,12 +1022,15 @@ class PdfQuickToolController(
                                     else -> Unit
                                 }
                             }
+                            pendingRestoredDraft = null
                             if (activeMode == QuickMode.SIGN) {
                                 binding.viewSignaturePad.isDrawingEnabled = true
                                 refreshSignPagePreview()
                                 updateSignPlacementIndicator(signPosXPercent, signPosYPercent)
                             }
                         }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
                     } catch (_: Exception) {
                         withContext(Dispatchers.Main) {
                             if (generation == selectionGeneration && selectedUris.firstOrNull() == uri) {
@@ -1509,6 +1567,10 @@ class PdfQuickToolController(
     }
 
     private fun executeActiveOperation(rasterConfirmed: Boolean = false, xlsxPrintLayout: Boolean? = null) {
+        if (restoreReviewRequired || pendingRestoredDraft != null) {
+            Toast.makeText(activity, R.string.pdf_restore_review_required, Toast.LENGTH_LONG).show()
+            return
+        }
         if (activeMode != QuickMode.HTML_TO_PDF && !isSourceReady) {
             Toast.makeText(activity, "Wait for the selected document to finish loading", Toast.LENGTH_SHORT).show()
             return

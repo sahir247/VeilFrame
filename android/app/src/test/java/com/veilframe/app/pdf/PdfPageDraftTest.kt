@@ -25,4 +25,24 @@ class PdfPageDraftTest {
         assertFalse(PdfPageDraft(3, listOf(2, 1)).matches(3, true))
         assertFalse(PdfPageDraft(3, listOf(4)).matches(3, false))
     }
+
+    @Test fun sourceFingerprintMustMatchEveryOrderedSlot() {
+        val a = "a".repeat(64)
+        val b = "b".repeat(64)
+        val draft = PdfPageDraft(3, listOf(3, 1, 2), "PAGES", sourceHashes = listOf(a, b))
+        assertTrue(draft.hasValidOptions("MERGE"))
+        assertTrue(draft.matchesSources(listOf(a, b)))
+        assertFalse(draft.matchesSources(listOf(b, a)))
+        assertFalse(draft.matchesSources(listOf(a, a)))
+        assertFalse(draft.matchesSources(listOf(a)))
+        assertFalse(PdfPageDraft(3, listOf(1)).matchesSources(listOf(a)))
+    }
+
+    @Test fun duplicateSourceSlotsRemainValidButInvalidHashesDoNot() {
+        val hash = "a".repeat(64)
+        assertTrue(PdfPageDraft(2, listOf(1, 2), "PAGES", sourceHashes = listOf(hash, hash))
+            .matchesSources(listOf(hash, hash)))
+        assertFalse(PdfPageDraft(1, listOf(1), sourceHashes = listOf("invalid"))
+            .matchesSources(listOf("invalid")))
+    }
 }
