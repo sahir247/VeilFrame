@@ -998,6 +998,50 @@ class PdfAnnotationAppearanceTest {
         }
     }
 
+    @Test fun combUsesCommonAutoSizeAndListEmitsViewportClip() {
+        PDDocument().use { doc ->
+            val page=PDPage(); doc.addPage(page)
+            val form=com.tom_roush.pdfbox.pdmodel.interactive.form.PDAcroForm(doc).apply {
+                defaultResources=com.tom_roush.pdfbox.pdmodel.PDResources().apply {
+                    put(key("Helv"),com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA)
+                }
+                setNeedAppearances(true)
+            }
+            doc.documentCatalog.acroForm=form
+            val comb=com.tom_roush.pdfbox.pdmodel.interactive.form.PDTextField(form).apply {
+                partialName="combAuto"; maxLen=4; isComb=true; defaultAppearance="/Helv 0 Tf 0 g"
+                cosObject.setString(key("V"),"WiWi")
+            }
+            val cw=comb.widgets.single().apply {
+                rectangle=PDRectangle(20f,20f,40f,36f); this.page=page
+            }
+            PdfWidgetAppearance.generate(doc,comb,cw)
+            val cp=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(cw.normalAppearanceStream!!)
+            cp.parse()
+            val sizes=cp.tokens.mapIndexedNotNull { index, token ->
+                if(token is com.tom_roush.pdfbox.contentstream.operator.Operator && token.name=="Tf")
+                    (cp.tokens[index-1] as com.tom_roush.pdfbox.cos.COSNumber).floatValue() else null
+            }
+            assertTrue(sizes.isNotEmpty())
+            assertEquals(1,sizes.distinct().size)
+            val list=com.tom_roush.pdfbox.pdmodel.interactive.form.PDListBox(form).apply {
+                partialName="listAuto"; defaultAppearance="/Helv 0 Tf 0 g"
+                setOptions(listOf("First","Long option value","Third","Fourth"))
+                cosObject.setString(key("V"),"Long option value")
+                cosObject.setInt(key("TI"),1)
+            }
+            val lw=list.widgets.single().apply {
+                rectangle=PDRectangle(20f,80f,90f,25f); this.page=page
+            }
+            PdfWidgetAppearance.generate(doc,list,lw)
+            val lp=com.tom_roush.pdfbox.pdfparser.PDFStreamParser(lw.normalAppearanceStream!!)
+            lp.parse()
+            val names=lp.tokens.filterIsInstance<com.tom_roush.pdfbox.contentstream.operator.Operator>().map { it.name }
+            assertTrue(names.contains("W"))
+            assertTrue(names.contains("Tj"))
+        }
+    }
+
     @Test fun autoSizeTextWidgetFitsLongValueButExplicitSizeDoesNotShrink() {
         PDDocument().use { doc ->
             val page=PDPage(); doc.addPage(page)
