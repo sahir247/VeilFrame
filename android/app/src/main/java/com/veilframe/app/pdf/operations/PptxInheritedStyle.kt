@@ -257,12 +257,11 @@ internal object PptxInheritedStyle {
             val baseLn = orderedLn.getOrNull(1)
             if (primaryLn != null) {
                 val customPath = one(one(geomOwner, "spPr", presNs), "custGeom", drawingNs) != null
-                runCatching {
-                    PptxStrokeStyle.parse(
+                PptxStrokeStyle.parse(
                         primaryLn, fontScale, defaultStrokeWidth,
-                        straightConnector = customPath, inherited = baseLn, closedOutline = true
+                        straightConnector = customPath, inherited = baseLn, closedOutline = true,
+                        additionalInherited = orderedLn.drop(2)
                     )
-                }.getOrNull() ?: PptxStrokeStyle.Spec(defaultStrokeWidth)
             } else PptxStrokeStyle.Spec(defaultStrokeWidth)
         } else null
 
