@@ -8,7 +8,7 @@ import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.net.toUri
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.document.DocumentSession
+import com.veilframe.app.document.ScannerRecreationStore
 import com.veilframe.app.navigation.ScreenState
 import com.veilframe.app.navigation.NavigationHistory
 import com.veilframe.app.pdf.PdfQuickToolController
@@ -199,21 +199,20 @@ object MainActivityStateCoordinator {
         if (registry.isMotionLabControllerInitialized) {
             registry.motionLabController.currentSourceUri?.let { saveSource(outState, KEY_MOTION_LAB_URI, it.toString()) }
         }
+        val scannerStore = androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java]
         val scannerRecovery = if (registry.isDocScannerControllerInitialized) registry.docScannerController.recoveryIdentity() else null
         if (scannerRecovery != null) {
+            // Keep a retained snapshot for this same pending restoration, if present.
+            scannerStore.retainOnly(scannerRecovery.first)
             outState.putString(KEY_DOC_SCANNER_SESSION_ID, scannerRecovery.first)
             scannerRecovery.second?.let { outState.putInt(KEY_DOC_SCANNER_PAGE_INDEX, it) }
         } else if (registry.isDocScannerControllerInitialized && !registry.docScannerController.session.isEmpty) {
-            outState.putInt(KEY_DOC_SCANNER_PAGE_INDEX, registry.docScannerController.session.activePageIndex)
-            val saved = registry.docScannerController.session.saveToDisk(activity)
-            if (saved || File(
-                    DocumentSession.getSessionDirectory(activity, registry.docScannerController.session.sessionId),
-                    "manifest.json"
-                ).isFile
-            ) {
-                outState.putString(KEY_DOC_SCANNER_SESSION_ID, registry.docScannerController.session.sessionId)
-            }
-        }
+            val scanner = registry.docScannerController
+            scannerStore.replace(scanner.session.snapshotForExport())
+            scanner.requestCheckpoint()
+            outState.putInt(KEY_DOC_SCANNER_PAGE_INDEX, scanner.session.activePageIndex)
+            outState.putString(KEY_DOC_SCANNER_SESSION_ID, scanner.session.sessionId)
+        } else scannerStore.replace(null)
         if (registry.isBackgroundRemoverControllerInitialized) {
             registry.backgroundRemoverController.currentSourceUri?.let { saveSource(outState, KEY_BG_REMOVER_URI, it.toString()) }
         }
@@ -302,8 +301,11 @@ object MainActivityStateCoordinator {
                 ) {
                     activity.workspaceHost.getOrInflateDocScanner()
                 }
-                if (registry.isDocScannerControllerInitialized) registry.docScannerController.resumeSession(sessionId,
-                    savedInstanceState.getInt(KEY_DOC_SCANNER_PAGE_INDEX, -1).takeIf { it >= 0 })
+                if (registry.isDocScannerControllerInitialized) {
+                    val retained = androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java].peek(sessionId)
+                    registry.docScannerController.resumeSession(sessionId,
+                        savedInstanceState.getInt(KEY_DOC_SCANNER_PAGE_INDEX, -1).takeIf { it >= 0 }, retained)
+                }
             }
             source(savedInstanceState, KEY_BG_REMOVER_URI)?.let { uriStr ->
                 if (targetScreen == ScreenState.BACKGROUND_REMOVER) activity.workspaceHost.getOrInflateBackgroundRemover()

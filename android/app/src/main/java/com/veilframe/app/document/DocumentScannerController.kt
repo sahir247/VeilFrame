@@ -123,6 +123,7 @@ class DocumentScannerController(
     private var restoringPageIndex: Int? = null
     internal fun recoveryIdentity(): Pair<String, Int?>? = restoringSessionId?.let { it to restoringPageIndex }
     private var exportJob: Job? = null
+    private var checkpointObserver: Job? = null
     private val pageJobs = ScannerPageJobs(scope)
 
     // Decoupled live analyzer flow: 60fps UI observation without GC pressure
@@ -506,19 +507,22 @@ class DocumentScannerController(
         }, ContextCompat.getMainExecutor(activity))
     }
 
-    fun closeCameraViewfinder() {
+    fun closeCameraViewfinder() = closeCameraViewfinder(refreshUi = true)
+
+    private fun closeCameraViewfinder(refreshUi: Boolean) {
         retireCameraBinding()
         cameraProvider = null
         stopScannerStateCollection()
         binding.docQuadOverlayView.clear()
         binding.containerDocCamera.visibility = View.GONE
         binding.containerDocMainFlow.visibility = View.VISIBLE
-        updateUi()
+        if (refreshUi) updateUi()
     }
 
     fun release() {
         pageJobs.cancelAll()
-        closeCameraViewfinder()
+        closeCameraViewfinder(refreshUi = false)
+        checkpointObserver?.cancel()
         previewLoader.clear()
         unregisterThermalGovernor()
     }
@@ -1160,7 +1164,9 @@ class DocumentScannerController(
         }
     }
 
-    fun resumeSession(sessionId: String, pageIndex: Int? = null) {
+    fun resumeSession(sessionId: String, pageIndex: Int? = null) = resumeSession(sessionId, pageIndex, null)
+
+    internal fun resumeSession(sessionId: String, pageIndex: Int?, retained: DocumentSession?) {
         if (sessionId.isBlank() || sessionId.length > 128 || sessionId in setOf(".", "..") ||
             sessionId.any { it == '/' || it == '\\' || it.isISOControl() }) return
         val generation = ++sessionGeneration
@@ -1177,13 +1183,17 @@ class DocumentScannerController(
         importJob?.cancel()
         restoreJob?.cancel()
         restoreJob = scope.launch(Dispatchers.IO) {
-            val loaded = try { DocumentSession.loadFromDisk(activity, sessionId) }
+            val loaded = try {
+                ScannerCheckpoints.awaitLatest(sessionId)
+                retained?.takeIf { it.id == sessionId && !it.isEmpty } ?: DocumentSession.loadFromDisk(activity, sessionId)
+            }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { null }
             withContext(Dispatchers.Main) {
                 if (generation != sessionGeneration) return@withContext
                 restoringSessionId = null
                 restoringPageIndex = null
+                androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java].clearIf(sessionId)
                 binding.btnDocEmptyCamera.isEnabled = true
                 binding.btnDocEmptyImport.isEnabled = true
                 binding.cardDocActionDock.isEnabled = true
@@ -1194,6 +1204,7 @@ class DocumentScannerController(
                     session.createdAt = loaded.createdAt
                     session.lastModifiedAt = loaded.lastModifiedAt
                     session.selectPage(pageIndex?.takeIf { it in 0 until loaded.pageCount } ?: loaded.activePageIndex)
+                    if (retained === loaded) persistSession()
                     updateUi()
                     Toast.makeText(activity, "Resumed document with ${session.pageCount} pages", Toast.LENGTH_SHORT).show()
                 } else {
@@ -1509,20 +1520,23 @@ class DocumentScannerController(
 
 
 
+    internal fun requestCheckpoint() = persistSession()
+
     private fun persistSession() {
-        if (session.isEmpty) return
-        val snapshot = session.captureSaveSnapshot()
+        if (session.isEmpty || restoringSessionId != null) return
         val generation = sessionGeneration
-        scope.launch(Dispatchers.IO) {
-            val saved = session.saveToDisk(activity, snapshot)
-            withContext(Dispatchers.Main) {
-                if (generation != sessionGeneration) return@withContext
-                if (saved && !session.isEmpty) {
-                    renderThumbnailStrip()
-                    updateSelectedPreview()
-                }
-                else if (!saved) Toast.makeText(activity, "Document changes could not be saved for recovery. Keep this session open or export your document.", Toast.LENGTH_LONG).show()
-            }
+        val completion = ScannerCheckpoints.submit(activity.applicationContext, session, session.captureSaveSnapshot())
+        // The writer survives Activity recreation; only this UI observer is retired.
+        checkpointObserver?.cancel()
+        checkpointObserver = scope.launch {
+            val saved = completion.await()
+            if (generation != sessionGeneration) return@launch
+            if (saved && !session.isEmpty) {
+                renderThumbnailStrip()
+                updateSelectedPreview()
+            } else if (!saved) Toast.makeText(activity,
+                "Document changes could not be saved for recovery. Keep this session open or export your document.",
+                Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1756,7 +1770,7 @@ class DocumentScannerController(
             // Restored pages may have a valid original but no committed render (e.g.
             // interruption during an edit). Regenerate once on first selection, not
             // on every UI refresh or failure. Existing live edit jobs own other pages.
-            if (currentPage != null && currentPage.originalBitmapCache == null &&
+            if (restoringSessionId == null && currentPage != null && currentPage.originalBitmapCache == null &&
                 (currentPage.persistedRenderVersion != currentPage.editVersion || currentPage.processedImagePath == null) &&
                 attemptedRecoveryRenders.add(currentPage.id)) {
                 renderPage(currentPage)
@@ -2106,6 +2120,8 @@ class DocumentScannerController(
 
     override fun discardAndReleaseAllResources() {
         ++sessionGeneration
+        androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java].replace(null)
+        checkpointObserver?.cancel()
         pageJobs.cancelAll()
         attemptedRecoveryRenders.clear()
         importJob?.cancel()
