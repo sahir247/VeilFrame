@@ -35,13 +35,13 @@ $failures = [System.Collections.Generic.List[string]]::new()
 foreach ($name in ($styles.Keys | Sort-Object)) {
     if (-not $rows.ContainsKey($name) -or $rows[$name].Count -ne 8) { throw "Missing tile: $name" }
     $style = [System.Enum]::Parse([System.Drawing.Drawing2D.HatchStyle], $styles[$name])
-    $bitmap = New-Object System.Drawing.Bitmap(16, 16, [System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
+    $bitmap = [System.Drawing.Bitmap]::new(16, 16, [System.Drawing.Imaging.PixelFormat]::Format32bppRgb)
     try {
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
         try {
             $graphics.PageUnit = [System.Drawing.GraphicsUnit]::Pixel
             $graphics.RenderingOrigin = [System.Drawing.Point]::new(0, 0)
-            $brush = New-Object System.Drawing.Drawing2D.HatchBrush($style, [System.Drawing.Color]::Black, [System.Drawing.Color]::White)
+            $brush = [System.Drawing.Drawing2D.HatchBrush]::new($style, [System.Drawing.Color]::Black, [System.Drawing.Color]::White)
             try { $graphics.FillRectangle($brush, 0, 0, 16, 16) }
             finally { $brush.Dispose() }
         } finally { $graphics.Dispose() }
