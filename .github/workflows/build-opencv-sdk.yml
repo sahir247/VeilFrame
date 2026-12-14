@@ -8,6 +8,11 @@ on:
       - '.github/workflows/build-opencv-sdk.yml'
       - '.github/workflows/ci.yml'
       - 'android/opencv-sdk/**'
+      - 'android/app/**'
+      - 'android/build.gradle.kts'
+      - 'android/settings.gradle.kts'
+      - 'android/gradle/**'
+      - 'android/gradle.properties'
   # Build SDK artifacts from feature-branch changes as well.
   # CI prefers the exact head SHA and only permits same-branch reuse when SDK inputs are unchanged.
   push:
@@ -55,7 +60,36 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-37.0 build-tools;36.0.0 ndk;27.2.12479018 cmake;3.22.1 cmdline-tools;latest'
+          # The action already installs its versioned command-line tools.
+          # Do not ask sdkmanager to reinstall the mutable latest package.
+          packages: ''
+
+      - name: Install and verify required Android SDK packages
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          root="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          packages=("platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1")
+          installed=false
+          for attempt in 1 2 3; do
+            if sdkmanager --sdk_root="$root" --install "${packages[@]}" &&
+               test -s "$root/platforms/android-37.0/android.jar" &&
+               test -x "$root/platform-tools/adb" &&
+               test -x "$root/build-tools/36.0.0/aapt2" &&
+               test -s "$root/ndk/27.2.12479018/source.properties" &&
+               test -x "$root/ndk/27.2.12479018/ndk-build" &&
+               test -x "$root/cmake/3.22.1/bin/cmake"; then
+              installed=true
+              break
+            fi
+            echo "::warning::SDK installation attempt $attempt failed or was incomplete"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 5)); fi
+          done
+          if [ "$installed" != true ]; then
+            echo "::error::Required Android SDK packages could not be verified"
+            exit 1
+          fi
+          sdkmanager --version
 
       - name: Install Host Build Dependencies
         run: |
@@ -315,7 +349,7 @@ jobs:
             timeout 90s sh -c 'until [ "$(timeout 5s adb -s emulator-5554 get-state 2>/dev/null)" = device ] && [ "$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ] && timeout 5s adb -s emulator-5554 shell pm path android 2>/dev/null | grep -q "^package:"; do sleep 2; done' || ( echo "::error::Emulator ADB, boot, or package manager readiness timed out"; adb devices -l; exit 1 )
             adb -s emulator-5554 shell getprop ro.product.cpu.abilist
             adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' | grep -qx x86_64 || ( echo "::error::Expected a native x86_64 Android guest"; exit 1 )
-            ./gradlew :app:connectedDebugAndroidTest -PcvEmulatorX86=true -Pandroid.testInstrumentationRunnerArguments.package=com.veilframe.app.cv,com.veilframe.app.media.dialogs,com.veilframe.app.pdf.operations,com.veilframe.app.navigation || ( status=$?; echo "=== Dumping native CV/preview instrumentation logcat ==="; timeout 20s adb -s emulator-5554 logcat -d -b crash || true; timeout 20s adb -s emulator-5554 logcat -d -s AndroidRuntime:E DEBUG:E libc:F | tail -n 100 || true; exit "$status" )
+            ./gradlew :app:connectedDebugAndroidTest -PcvEmulatorX86=true -Pandroid.testInstrumentationRunnerArguments.package=com.veilframe.app.cv,com.veilframe.app.media.dialogs,com.veilframe.app.pdf.operations,com.veilframe.app.navigation,com.veilframe.app.markdown || ( status=$?; echo "=== Dumping native CV/preview instrumentation logcat ==="; timeout 20s adb -s emulator-5554 logcat -d -b crash || true; timeout 20s adb -s emulator-5554 logcat -d -s AndroidRuntime:E DEBUG:E libc:F | tail -n 100 || true; exit "$status" )
 
       - name: Upload Connected Android Test Reports
         if: always()
@@ -328,7 +362,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Custom OpenCV SDK Artifacts
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v7
         with:
           name: veilframe-custom-opencv-sdk
@@ -339,4 +373,4 @@ jobs:
             android/opencv-sdk/src/main/.opencv-sdk-complete
             android/opencv-sdk/build/outputs/aar/
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: error

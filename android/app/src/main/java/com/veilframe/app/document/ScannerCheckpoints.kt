@@ -32,8 +32,15 @@ internal class ScannerCheckpointWriter<T>(
         completion
     }
 
-    suspend fun awaitLatest(id: String): Boolean? =
-        synchronized(lock) { latest[id] }?.await()
+    suspend fun awaitLatest(id: String): Boolean? {
+        var observed = synchronized(lock) { latest[id] } ?: return null
+        while (true) {
+            val saved = observed.await()
+            val newer = synchronized(lock) { latest[id] }
+            if (newer == null || newer === observed) return saved
+            observed = newer
+        }
+    }
 
     private suspend fun drain(id: String) {
         while (true) {

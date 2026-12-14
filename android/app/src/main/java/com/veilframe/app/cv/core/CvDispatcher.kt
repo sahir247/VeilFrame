@@ -38,11 +38,10 @@ class CvDispatcher(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     private val config: DispatcherConfig = DispatcherConfig(),
 ) {
-    private val laneSemaphores: Map<CvPriority, Semaphore> = mapOf(
-        CvPriority.INTERACTIVE to Semaphore(config.interactiveSlots),
-        CvPriority.BACKGROUND to Semaphore(config.backgroundSlots),
-        CvPriority.VIDEO to Semaphore(config.videoSlots),
-    )
+    private val laneSemaphores: Map<CvPriority, Semaphore> =
+        CvPriority.entries.mapNotNull { priority ->
+            config.slotsFor(priority).takeIf { it > 0 }?.let { priority to Semaphore(it) }
+        }.toMap()
 
     /** Submit a block for execution on [priority]'s lane. */
     fun <T> submit(
@@ -54,8 +53,8 @@ class CvDispatcher(
         timeoutMs: Long = 0L,
         block: suspend (CvContext) -> T,
     ): CvJob<T> {
-        // A lane configured with 0 slots is DISABLED: submitting to a
-        // Semaphore(0) lane would suspend forever, so reject up front.
+        // A zero-slot lane is disabled; Semaphore requires positive permits.
+        // Reject before admission into the dispatcher.
         if (config.slotsFor(priority) == 0) {
             reservation?.close()
             return CvJob.finished(

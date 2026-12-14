@@ -11,6 +11,19 @@ import org.junit.Test
 class CvDispatcherWatchdogTest {
 
     @Test
+    fun disabledLanesRejectWorkWithoutPreventingInteractiveJobs() = runBlocking {
+        val dispatcher = CvDispatcher(config = DispatcherConfig(backgroundSlots = 0, videoSlots = 0))
+        try {
+            for (priority in listOf(CvPriority.BACKGROUND, CvPriority.VIDEO)) {
+                val job = dispatcher.submit(name = "disabled", priority = priority) { error("disabled lane executed") }
+                assertTrue(job.await() is CvResult.Err)
+            }
+            val job = dispatcher.submit(name = "interactive", priority = CvPriority.INTERACTIVE) { 42 }
+            assertEquals(42, job.await().getOrNull())
+        } finally { dispatcher.shutdown() }
+    }
+
+    @Test
     fun joinWorkerWaitsForNonCooperativeWorkAfterCancellation() = runBlocking {
         val dispatcher = CvDispatcher()
         val started = java.util.concurrent.CountDownLatch(1)

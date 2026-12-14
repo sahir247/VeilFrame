@@ -1,6 +1,7 @@
 package com.veilframe.app.document
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
@@ -27,6 +28,28 @@ class ScannerCheckpointWriterTest {
         assertTrue(first.await())
         assertFalse(third.await())
         assertEquals(listOf(1, 3), writes)
+    }
+
+    @Test fun awaitingLatestFollowsNewerCheckpointSubmittedDuringWait() = runTest {
+        val firstGate = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Unit>()
+        val writer = ScannerCheckpointWriter<Int>(this) {
+            if (it == 1) firstGate.await() else secondGate.await()
+            it == 2
+        }
+        writer.submit("doc", 1)
+        runCurrent()
+        val result = CompletableDeferred<Boolean?>()
+        val waiter = launch { result.complete(writer.awaitLatest("doc")) }
+        runCurrent()
+        writer.submit("doc", 2)
+        firstGate.complete(Unit)
+        runCurrent()
+        assertFalse(result.isCompleted)
+        secondGate.complete(Unit)
+        runCurrent()
+        assertEquals(true, result.await())
+        waiter.join()
     }
 
     @Test fun failedWriteDoesNotBlockNextCheckpoint() = runTest {
