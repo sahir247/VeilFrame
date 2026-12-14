@@ -46,6 +46,7 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
@@ -91,6 +92,7 @@ data class ScanResult(
     val frameWidth: Int = 0,
     val frameHeight: Int = 0,
     val stabilizerState: QuadStabilizer.State = QuadStabilizer.State.SEARCHING,
+    val cameraGeneration: Long = -1L,
 )
 
 /**
@@ -142,6 +144,8 @@ class DocumentScannerController(
     // CameraX runtime
     private var cameraProvider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
+    private var ownedCameraCases: List<UseCase> = emptyList()
+    private val previewLoader = ScannerPagePreviewLoader(scope, binding.ivDocPagePreview)
     private var camera: Camera? = null
     private var isFlashOn = false
     private var isBackCamera = true
@@ -473,7 +477,9 @@ class DocumentScannerController(
             return
         }
         registerThermalGovernor()
-        val expectedSession = viewfinderSessionId.incrementAndGet()
+        retireCameraBinding()
+        val expectedSession = viewfinderSessionId.get()
+        binding.btnDocCamShutter.isEnabled = false
         binding.containerDocMainFlow.visibility = View.GONE
         binding.containerDocCamera.visibility = View.VISIBLE
         updateCameraDoneBadge()
@@ -498,17 +504,9 @@ class DocumentScannerController(
     }
 
     fun closeCameraViewfinder() {
-        viewfinderSessionId.incrementAndGet()
-        activeAnalysisJob?.cancel()
-        activeAnalysisJob = null
+        retireCameraBinding()
+        cameraProvider = null
         stopScannerStateCollection()
-        quadStabilizer.reset()
-        lastStabState = QuadStabilizer.State.SEARCHING
-        isCapturing = false
-        isInternalProcessing.set(false)
-        try {
-            cameraProvider?.unbindAll()
-        } catch (_: Exception) {}
         binding.docQuadOverlayView.clear()
         binding.containerDocCamera.visibility = View.GONE
         binding.containerDocMainFlow.visibility = View.VISIBLE
@@ -517,13 +515,47 @@ class DocumentScannerController(
 
     fun release() {
         closeCameraViewfinder()
+        previewLoader.clear()
         unregisterThermalGovernor()
     }
+
+    private fun retireCameraBinding() {
+        viewfinderSessionId.incrementAndGet()
+        activeAnalysisJob?.cancel()
+        activeAnalysisJob = null
+        // The previous frame owns the single-flight flag until its completion handler exits.
+        // Resetting that flag here would allow an old worker to unlock a newer frame.
+        quadStabilizer.reset()
+        lastStabState = QuadStabilizer.State.SEARCHING
+        isCapturing = false
+        binding.btnDocCamShutter.isEnabled = false
+        runCatching { camera?.cameraControl?.enableTorch(false) }
+        val cases = ownedCameraCases
+        ownedCameraCases = emptyList()
+        try {
+            cases.filterIsInstance<ImageAnalysis>().forEach { it.clearAnalyzer() }
+            if (cases.isNotEmpty()) cameraProvider?.unbind(*cases.toTypedArray())
+        } catch (failure: Exception) {
+            android.util.Log.w("VeilFrame.DocScanner", "Camera use-case release failed", failure)
+        } finally {
+            camera = null
+            imageCapture = null
+            cameraIntrinsics = null
+            canUseFocusDistance = false
+            lastFocusDistanceDiopters = null
+            isFlashOn = false
+            binding.btnDocCamFlash.setIconResource(R.drawable.ic_flash_off)
+        }
+    }
+
+    private fun acceptsCamera(generation: Long): Boolean =
+        viewfinderSessionId.get() == generation && !activity.isDestroyed && !activity.isFinishing
 
     @androidx.annotation.OptIn(androidx.camera.camera2.interop.ExperimentalCamera2Interop::class)
     private fun bindCameraUseCases() {
         val provider = cameraProvider ?: return
-        provider.unbindAll()
+        retireCameraBinding()
+        val generation = viewfinderSessionId.get()
 
         val ratio43 = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -564,14 +596,13 @@ class DocumentScannerController(
                     request: CaptureRequest,
                     result: TotalCaptureResult
                 ) {
-                    result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let {
-                        lastFocusDistanceDiopters = it
+                    if (viewfinderSessionId.get() == generation) {
+                        result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { lastFocusDistanceDiopters = it }
                     }
                 }
             })
 
         val capture = imageCaptureBuilder.build()
-        imageCapture = capture
 
         val analysisSelector = ResolutionSelector.Builder()
             .setResolutionStrategy(
@@ -590,7 +621,7 @@ class DocumentScannerController(
             .build()
 
         imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-            processFrameAsync(imageProxy)
+            processFrameAsync(imageProxy, generation)
         }
 
         val viewPort = binding.docCameraPreviewView.viewPort
@@ -602,6 +633,7 @@ class DocumentScannerController(
             useCaseGroupBuilder.setViewPort(viewPort)
         }
         val useCaseGroup = useCaseGroupBuilder.build()
+        ownedCameraCases = listOf(preview, capture, imageAnalysis)
 
         try {
             val cam = provider.bindToLifecycle(
@@ -610,10 +642,13 @@ class DocumentScannerController(
                 useCaseGroup
             )
             camera = cam
+            imageCapture = capture
             updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
             setCameraZoom(currentZoomRatio)
+            binding.btnDocCamShutter.isEnabled = true
         } catch (e: Exception) {
             try {
+                provider.unbind(preview, capture, imageAnalysis)
                 val cam = provider.bindToLifecycle(
                     activity,
                     cameraSelector,
@@ -622,9 +657,12 @@ class DocumentScannerController(
                     imageAnalysis
                 )
                 camera = cam
+                imageCapture = capture
                 updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
                 setCameraZoom(currentZoomRatio)
+                binding.btnDocCamShutter.isEnabled = true
             } catch (fallbackEx: Exception) {
+                retireCameraBinding()
                 Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
             }
         }
@@ -700,6 +738,7 @@ class DocumentScannerController(
         scannerJob?.cancel()
         scannerJob = scope.launch(Dispatchers.Main) {
             scannerState.collect { result ->
+                if (!acceptsCamera(result.cameraGeneration)) return@collect
                 binding.docQuadOverlayView.setCorners(
                     corners = result.corners,
                     sourceWidth = result.frameWidth,
@@ -737,8 +776,8 @@ class DocumentScannerController(
         scannerJob = null
     }
 
-    private fun processFrameAsync(imageProxy: ImageProxy) {
-        if (!com.veilframe.app.cv.core.CvRuntime.isNativeAvailable) {
+    private fun processFrameAsync(imageProxy: ImageProxy, currentSession: Long) {
+        if (viewfinderSessionId.get() != currentSession || !com.veilframe.app.cv.core.CvRuntime.isNativeAvailable) {
             imageProxy.close()
             return
         }
@@ -786,7 +825,6 @@ class DocumentScannerController(
         val width = frameBitmap.width
         val height = frameBitmap.height
 
-        val currentSession = viewfinderSessionId.get()
         val frameReleased = AtomicBoolean(false)
         fun releaseFrameResources() {
             if (frameReleased.compareAndSet(false, true)) {
@@ -827,7 +865,7 @@ class DocumentScannerController(
 
                 if (becameStable) {
                     withContext(Dispatchers.Main) {
-                        binding.docQuadOverlayView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        if (acceptsCamera(currentSession)) binding.docQuadOverlayView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
                 }
 
@@ -842,6 +880,7 @@ class DocumentScannerController(
                         frameWidth = width,
                         frameHeight = height,
                         stabilizerState = stabState,
+                        cameraGeneration = currentSession,
                     )
                 )
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -852,7 +891,7 @@ class DocumentScannerController(
                     android.util.Log.w("VeilFrame.DocScanner", "Frame analysis failed", t)
                 }
                 withContext(Dispatchers.Main) {
-                    binding.docQuadOverlayView.clear()
+                    if (acceptsCamera(currentSession)) binding.docQuadOverlayView.clear()
                 }
             } finally {
                 releaseFrameResources()
@@ -887,50 +926,65 @@ class DocumentScannerController(
 
     private fun takeCameraScan() {
         val capture = imageCapture ?: return
+        if (isCapturing) return
+        val cameraGeneration = viewfinderSessionId.get()
+        val documentGeneration = sessionGeneration
+        val documentId = session.id
+        fun acceptsCapture(): Boolean = acceptsCamera(cameraGeneration) &&
+            sessionGeneration == documentGeneration && session.id == documentId
         binding.btnDocCamShutter.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         isCapturing = true
+        binding.btnDocCamShutter.isEnabled = false
 
-        capture.takePicture(
-            cameraExecutor,
-            object : ImageCapture.OnImageCapturedCallback() {
+        fun finishCapture() {
+            isCapturing = false
+            binding.btnDocCamShutter.isEnabled = imageCapture != null
+        }
+
+        try {
+            capture.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureSuccess(image: ImageProxy) {
-                    val diopters = lastFocusDistanceDiopters
-                    val subjectDistanceMm = if (canUseFocusDistance && diopters != null && diopters != 0.0f) {
-                        1000f / diopters
-                    } else null
-                    val opticalMeasures = cameraIntrinsics?.let {
-                        OpticalMeasures(it, subjectDistanceMm)
-                    }
-
-                    val bitmap = try {
-                        imageProxyToBitmap(image)
-                    } finally {
+                    if (viewfinderSessionId.get() != cameraGeneration) {
                         image.close()
-                        isCapturing = false
+                        return
                     }
+                    val diopters = lastFocusDistanceDiopters
+                    val subjectDistanceMm = if (canUseFocusDistance && diopters != null && diopters != 0.0f)
+                        1000f / diopters else null
+                    val opticalMeasures = cameraIntrinsics?.let { OpticalMeasures(it, subjectDistanceMm) }
+                    val bitmap = try { imageProxyToBitmap(image) }
+                    catch (_: Exception) { null }
+                    catch (_: OutOfMemoryError) { null }
+                    finally { image.close() }
 
-                    if (bitmap != null) {
-                        activity.runOnUiThread {
+                    activity.runOnUiThread {
+                        if (!acceptsCapture()) {
+                            bitmap?.recycle()
+                            // A changed document may still own this same live binding.
+                            if (acceptsCamera(cameraGeneration)) finishCapture()
+                            return@runOnUiThread
+                        }
+                        finishCapture()
+                        if (bitmap != null) {
                             processCapturedPhotoThroughFirstPipeline(bitmap, opticalMeasures)
                             updateCameraDoneBadge()
                             Toast.makeText(activity, "Page ${session.pageCount} captured", Toast.LENGTH_SHORT).show()
-                        }
-                    } else {
-                        activity.runOnUiThread {
-                            Toast.makeText(activity, "Could not process captured frame — try again", Toast.LENGTH_SHORT).show()
-                        }
+                        } else Toast.makeText(activity, "Could not process captured frame — try again", Toast.LENGTH_SHORT).show()
                     }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
-                    isCapturing = false
-                    android.util.Log.w("VeilFrame.DocScanner", "Capture failed", exception)
                     activity.runOnUiThread {
-                        Toast.makeText(activity, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
+                        if (!acceptsCamera(cameraGeneration)) return@runOnUiThread
+                        finishCapture()
+                        if (acceptsCapture()) Toast.makeText(activity, "Capture failed: ${exception.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
-            }
-        )
+            })
+        } catch (failure: Exception) {
+            if (acceptsCamera(cameraGeneration)) finishCapture()
+            Toast.makeText(activity, "Could not start capture", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun updateCameraDoneBadge() {
@@ -1006,20 +1060,20 @@ class DocumentScannerController(
                             opticalMeasures = opticalMeasures,
                         )
 
-                        ctx.ensureActive()
-                        // Step 5: Multi-Scale Retinex / Log Retinex Enhancement
-                        val docMode = if (colorMode == com.veilframe.app.cv.document.DocumentColorMode.COLOR) {
-                            DocumentScanner.DocumentMode.ENHANCED
-                        } else {
-                            DocumentScanner.DocumentMode.GRAYSCALE
+                        try {
+                            ctx.ensureActive()
+                            val docMode = if (colorMode == com.veilframe.app.cv.document.DocumentColorMode.COLOR) {
+                                DocumentScanner.DocumentMode.ENHANCED
+                            } else DocumentScanner.DocumentMode.GRAYSCALE
+                            val enhancedMat = DocumentScanner.enhance(warpedMat, docMode, ctx)
+                            try {
+                                Triple(resolvedCorners, docMode, BitmapBridge.toBitmap(enhancedMat))
+                            } finally {
+                                if (enhancedMat !== warpedMat) enhancedMat.release()
+                            }
+                        } finally {
+                            if (warpedMat !== srcMat) warpedMat.release()
                         }
-                        val enhancedMat = DocumentScanner.enhance(warpedMat, docMode, ctx)
-                        val resultBitmap = BitmapBridge.toBitmap(enhancedMat)
-                        if (enhancedMat !== warpedMat) {
-                            enhancedMat.release()
-                        }
-                        warpedMat.release()
-                        Triple(resolvedCorners, docMode, resultBitmap)
                     } else {
                         null
                     }
@@ -1426,7 +1480,7 @@ class DocumentScannerController(
             val saved = session.saveToDisk(activity, snapshot)
             withContext(Dispatchers.Main) {
                 if (generation != sessionGeneration) return@withContext
-                if (saved && !session.isEmpty) renderThumbnailStrip()
+                if (saved && !session.isEmpty) updateUi()
                 else if (!saved) Toast.makeText(activity, "Document changes could not be saved for recovery. Keep this session open or export your document.", Toast.LENGTH_LONG).show()
             }
         }
@@ -1641,7 +1695,7 @@ class DocumentScannerController(
             binding.containerDocPreview.visibility = View.GONE
             binding.btnDocExportPdf.isEnabled = false
             binding.cardDocActionDock.visibility = View.GONE
-            binding.ivDocPagePreview.setImageDrawable(null)
+            previewLoader.clear()
             thumbnailAdapter?.submitList(emptyList())
         } else {
             binding.containerDocEmptyState.visibility = View.GONE
@@ -1650,9 +1704,11 @@ class DocumentScannerController(
             binding.cardDocActionDock.visibility = View.VISIBLE
 
             val currentPage = session.currentPage
-            val bmp = currentPage?.getDisplayBitmap(activity)
-            binding.ivDocPagePreview.setImageBitmap(bmp)
-            binding.tvDocPageIndicator.text = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
+            val indicator = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
+            binding.tvDocPageIndicator.text = indicator
+            if (currentPage != null) previewLoader.show(session.id, currentPage) { status ->
+                binding.tvDocPageIndicator.text = if (status.isEmpty()) indicator else "$indicator • $status"
+            } else previewLoader.clear()
 
             // Sync inline Image Studio controls
             isSyncingFilterChips = true
@@ -1987,7 +2043,7 @@ class DocumentScannerController(
     }
 
     val isBusyProcessing: Boolean
-        get() = restoringSessionId != null || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
+        get() = restoringSessionId != null || importJob?.isActive == true || isCapturing || isInternalProcessing.get() || scannerJob?.isActive == true || activeAnalysisJob?.isActive == true || exportJob?.isActive == true
 
     override fun hasPickedMedia(): Boolean = session.pageCount > 0
     override fun hasUnsavedWork(): Boolean = session.pageCount > 0
@@ -2057,6 +2113,5 @@ class DocumentScannerController(
         scannerJob = null
         activeAnalysisJob?.cancel()
         activeAnalysisJob = null
-        isInternalProcessing.set(false)
     }
 }
