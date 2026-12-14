@@ -52,7 +52,9 @@ internal object PptxTablePaint {
         val width get()=1f-left-right
         val height get()=1f-top-bottom
     }
-    data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int)
+    data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
+        val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
+        val alignment: String="b",val rotates: Boolean=true)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -271,13 +273,17 @@ internal object PptxTablePaint {
         if(effects.isEmpty()) return null
         val sh=effects.singleOrNull()?.takeIf { it.localName=="outerShdw" }
             ?: throw IOException("Unsupported table background effect")
-        if(listOf("sx","sy").any { attr(sh,it)?.let { v -> percentage(v)!=1.0 }==true } ||
-            listOf("kx","ky").any { attr(sh,it)?.let { v -> v.toIntOrNull()!=0 }==true })
-            throw IOException("Unsupported scaled/skewed table shadow")
-        // Translation-only rectangular shadow. The rotation behavior follows
-        // the local canvas; non-rotating shadows need a separate slide transform.
-        if(!flag(attr(sh,"rotWithShape"),true) && attr(sh,"dir") !in setOf(null,"5400000"))
-            throw IOException("Unsupported non-rotating oblique table shadow")
+        fun scaling(key: String): Float=(attr(sh,key)?.let(::percentage) ?: 1.0).toFloat().also {
+            require(it.isFinite() && abs(it) in 0.01f..8f)
+        }
+        fun skew(key: String): Float {
+            val raw=attr(sh,key) ?: "0"
+            val deg=(raw.toIntOrNull() ?: throw IOException("Invalid shadow skew"))/60000.0
+            require(deg in -75.0..75.0)
+            return kotlin.math.tan(deg*Math.PI/180).toFloat()
+        }
+        val alignment=attr(sh,"algn") ?: "b"
+        require(alignment in setOf("tl","t","tr","l","ctr","r","bl","b","br"))
         fun size(key: String): Float {
             val raw=attr(sh,key) ?: "0"
             val emu=raw.toLongOrNull() ?: throw IOException("Invalid shadow size")
@@ -289,7 +295,8 @@ internal object PptxTablePaint {
             ?: throw IOException("Missing shadow color"),theme,ph)
         val dir=angle(attr(sh,"dir"))/60000.0*Math.PI/180
         val distance=size("dist")
-        return Shadow(size("blurRad"),(cos(dir)*distance).toFloat(),(sin(dir)*distance).toFloat(),color)
+        return Shadow(size("blurRad"),(cos(dir)*distance).toFloat(),(sin(dir)*distance).toFloat(),color,
+            scaling("sx"),scaling("sy"),skew("kx"),skew("ky"),alignment,flag(attr(sh,"rotWithShape"),true))
     }
 
     /** Rectangular path distance from the focus rectangle, normalized to
@@ -564,29 +571,96 @@ internal object PptxTablePaint {
         } finally { bitmap.recycle() }
     }
 
-    /** Paint only the blurred, translated shadow mask. Unlike setShadowLayer
-     * with an opaque source, this does not add an artificial black silhouette
-     * beneath translucent artwork. Software bitmap Canvas is the Office target. */
-    internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,sourceAlpha: Int) {
-        require(sourceAlpha in 0..255 && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
-            shadow.dx.isFinite() && shadow.dy.isFinite())
-        if(sourceAlpha==0 || silhouette.isEmpty) return
-        val alpha=((shadow.color ushr 24)*sourceAlpha+127)/255
-        if(alpha==0) return
-        val shifted=Path(silhouette).apply { offset(shadow.dx,shadow.dy) }
-        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color=(shadow.color and 0x00ffffff) or (alpha shl 24)
-            if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+    internal fun shadowAffine(bounds: RectF,shadow: Shadow): Matrix {
+        val x=when(shadow.alignment) {
+            "tl","l","bl" -> bounds.left
+            "tr","r","br" -> bounds.right
+            else -> bounds.centerX()
         }
-        canvas.drawPath(shifted,paint)
+        val y=when(shadow.alignment) {
+            "tl","t","tr" -> bounds.top
+            "bl","b","br" -> bounds.bottom
+            else -> bounds.centerY()
+        }
+        // Scale, then skew, about the authored anchor, then translate.
+        val a=shadow.sx;val b=shadow.kx*shadow.sy
+        val d=shadow.ky*shadow.sx;val e=shadow.sy
+        require(abs(a*e-b*d)>1e-6f) { "Singular shadow transform" }
+        return Matrix().apply {
+            setValues(floatArrayOf(a,b,x+shadow.dx-a*x-b*y,d,e,y+shadow.dy-d*x-e*y,0f,0f,1f))
+        }
+    }
+
+    /** Use the actual fill alpha, including gradients and patterned alpha.
+     * The source is sampled before shadow transformation and never painted
+     * onto the destination. The uniform-alpha vector fast path allocates no bitmap. */
+    internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
+        require(shadow.radius.isFinite() && shadow.radius in 0f..128f &&
+            shadow.dx.isFinite() && shadow.dy.isFinite())
+        if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
+        @Suppress("DEPRECATION")
+        val original=canvas.matrix
+        val sourceBounds=RectF(bounds)
+        if(!shadow.rotates) original.mapRect(sourceBounds)
+        val affine=shadowAffine(sourceBounds,shadow)
+        val transform=if(shadow.rotates) affine else Matrix().apply { setConcat(affine,original) }
+        val shifted=Path(silhouette).also { it.transform(transform) }
+        val alpha=fill.uniformAlpha
+        if(alpha!=null) {
+            val combined=((shadow.color ushr 24)*alpha+127)/255
+            if(combined==0) return
+            val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color=(shadow.color and 0x00ffffff) or (combined shl 24)
+                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            val save=canvas.save()
+            try {
+                if(!shadow.rotates) canvas.setMatrix(Matrix())
+                canvas.drawPath(shifted,paint)
+            } finally { canvas.restoreToCount(save) }
+            return
+        }
+        val extent=RectF().also { shifted.computeBounds(it,true) }
+        require(listOf(extent.left,extent.top,extent.right,extent.bottom).all { it.isFinite() })
+        val left=kotlin.math.floor(extent.left)-2f;val top=kotlin.math.floor(extent.top)-2f
+        val w=(kotlin.math.ceil(extent.right)-left+2f).toInt()
+        val h=(kotlin.math.ceil(extent.bottom)-top+2f).toInt()
+        require(w in 1..8192 && h in 1..8192 &&
+            (w.toLong()+1024)*(h.toLong()+1024)<=16_777_216L) { "Shadow mask exceeds pixel budget" }
+        val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        try {
+            val maskCanvas=Canvas(source)
+            maskCanvas.translate(-left,-top)
+            maskCanvas.concat(transform)
+            withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
+                maskCanvas.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color=0xff000000.toInt()
+                    this.shader=shader ?: throw IOException("Missing variable-alpha shadow shader")
+                })
+            }
+            val offset=IntArray(2)
+            val blur=Paint().apply {
+                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+            }
+            val mask=source.extractAlpha(blur,offset)
+            try {
+                val save=canvas.save()
+                try {
+                    if(!shadow.rotates) canvas.setMatrix(Matrix())
+                    canvas.drawBitmap(mask,left+offset[0],top+offset[1],Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color=shadow.color
+                        isFilterBitmap=true
+                    })
+                } finally { canvas.restoreToCount(save) }
+            } finally { mask.recycle() }
+        } finally { source.recycle() }
     }
 
     fun draw(canvas: Canvas,bounds: RectF,fill: Fill,shadow: Shadow?=null) {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         if(shadow!=null) {
-            val alpha=fill.uniformAlpha ?: throw IOException("Variable-alpha table shadow unsupported")
             val silhouette=Path().apply { addRect(bounds,Path.Direction.CW) }
-            drawShadow(canvas,silhouette,shadow,alpha)
+            drawShadow(canvas,silhouette,shadow,fill,bounds)
         }
         if(fill is Fill.Solid) {
             paint.color=fill.color
