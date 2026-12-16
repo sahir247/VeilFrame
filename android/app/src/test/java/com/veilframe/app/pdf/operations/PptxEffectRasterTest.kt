@@ -55,4 +55,57 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(5,5)))
         } finally { image.recycle() }
     }
+
+    @Test fun displacedInnerShadowPreservesVariableFaceAlpha() {
+        val image=Bitmap.createBitmap(140,80,Bitmap.Config.ARGB_8888)
+        val baseline=Bitmap.createBitmap(140,80,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,10f,120f,70f)
+            val face=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val fill=PptxTablePaint.Fill.Linear(listOf(PptxTablePaint.Stop(0f,0x40808080),
+                PptxTablePaint.Stop(1f,0xc0808080.toInt())),0,true)
+            PptxTablePaint.draw(Canvas(baseline),bounds,fill)
+            val canvas=Canvas(image)
+            PptxTablePaint.drawFaceWithInnerEffects(canvas,face,
+                listOf(PptxTablePaint.Shadow(0f,15f,0f,Color.BLACK,inner=true))) {
+                PptxTablePaint.draw(canvas,bounds,fill)
+            }
+            for(x in listOf(22,30,50,90,118)) {
+                assertEquals("alpha at "+x,Color.alpha(baseline.getPixel(x,40)).toFloat(),
+                    Color.alpha(image.getPixel(x,40)).toFloat(),1f)
+            }
+            assertTrue(Color.red(image.getPixel(25,40))<Color.red(baseline.getPixel(25,40)))
+            assertEquals(baseline.getPixel(80,40),image.getPixel(80,40))
+            assertEquals(0,Color.alpha(image.getPixel(10,40)))
+        } finally { image.recycle();baseline.recycle() }
+    }
+
+    @Test fun transformedPatternShadowKeepsAlphaHolesUnderNegativeScale() {
+        val image=Bitmap.createBitmap(160,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,84f,84f)
+            val face=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val fill=PptxTablePaint.Fill.Pattern("lgCheck",Color.BLACK,0,2f)
+            PptxTablePaint.drawShadow(Canvas(image),face,
+                PptxTablePaint.Shadow(0f,40f,0f,Color.RED,sx=-1f,alignment="ctr"),fill,bounds)
+            val alpha=(28..75).flatMap { y -> (64..120).map { x -> Color.alpha(image.getPixel(x,y)) } }
+            assertTrue(alpha.any { it==0 })
+            assertTrue(alpha.any { it==255 })
+            assertEquals(0,Color.alpha(image.getPixel(30,40)))
+        } finally { image.recycle() }
+    }
+
+    @Test fun extrusionDoesNotBridgeDisjointContours() {
+        val face=Path().apply {
+            addRect(5f,5f,20f,20f,Path.Direction.CW)
+            addRect(80f,5f,95f,20f,Path.Direction.CW)
+        }
+        val image=Bitmap.createBitmap(120,60,Bitmap.Config.ARGB_8888)
+        try {
+            PptxObliqueExtrusion.draw(Canvas(image),face,PptxObliqueExtrusion.Spec(10f,10f,Color.BLUE))
+            assertEquals(0,Color.alpha(image.getPixel(50,15)))
+            assertEquals(Color.BLUE,image.getPixel(24,24))
+            assertEquals(Color.BLUE,image.getPixel(99,24))
+        } finally { image.recycle() }
+    }
 }
