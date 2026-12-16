@@ -108,4 +108,24 @@ class PptxEffectRasterTest {
             assertEquals(Color.BLUE,image.getPixel(99,24))
         } finally { image.recycle() }
     }
+    @Test fun shadowSamplingUsesLargestAffineStretchAndBoundedResolution() {
+        val transform=android.graphics.Matrix().apply { setScale(2f,.5f) }
+        assertEquals(2f,PptxTablePaint.shadowSamplingScale(transform),.001f)
+        transform.setRotate(37f)
+        assertEquals(1f,PptxTablePaint.shadowSamplingScale(transform),.001f)
+        transform.setScale(10f,10f)
+        assertEquals(4f,PptxTablePaint.shadowSamplingScale(transform),.001f)
+    }
+
+    @Test fun flat3dContourIsClippedToFrontFace() {
+        val image=Bitmap.createBitmap(80,80,Bitmap.Config.ARGB_8888)
+        try {
+            val face=Path().apply { addRect(10f,10f,60f,60f,Path.Direction.CW) }
+            PptxObliqueExtrusion.drawContour(Canvas(image),face,
+                PptxObliqueExtrusion.Spec(0f,0f,Color.BLUE,5f,Color.RED))
+            assertEquals(Color.RED,image.getPixel(12,30))
+            assertEquals(0,Color.alpha(image.getPixel(30,30)))
+            assertEquals(0,Color.alpha(image.getPixel(7,30)))
+        } finally { image.recycle() }
+    }
 }
