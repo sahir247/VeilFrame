@@ -687,3 +687,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 75 — terminal source-inclusive face replacement
 
 - A28: admit explicitly source-inclusive terminal graphs only with a caller opt-in and one final replacement, reject mixed standalone inner effects/ambiguous ordering. Shape and table background renderers suppress the separate original fill after the graph draws its replacement; preserve outline and text paths. Restrict custom geometry to a single normal fill path and exclude extrusion/diagram fill overrides from the replacement path. Existing default parser remains conservative. Added parser opt-in and exact alpha raster regressions. General line/child source references and complex multi-path source paint remain open; Android execution and Office comparison pending.
+
+### Phase 76 — dependent inner-shadow layer composition
+
+- A28: represent dependent inner shadows separately from standalone face effects; consume preceding rendered ARGB outputs, construct displaced inverse alpha, blur and SRC_ATOP composite onto the preceding isolated layer. Preserve layer coverage, holes and alpha operations following inner shading; reject unsupported affine inner transforms. Include inverse-mask expansion in the graph work budget. Explicit source-inclusive results replace their fill once. Reference: https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.innershadow . Parser and raster regressions added; native execution and Office comparisons pending.

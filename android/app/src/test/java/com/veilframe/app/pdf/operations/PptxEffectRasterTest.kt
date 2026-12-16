@@ -453,4 +453,21 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(10,10)))
         } finally { image.recycle() }
     }
+    @Test fun dependentInnerShadowClipsToPrecedingPaintAndPreservesCoverage() {
+        val image=Bitmap.createBitmap(150,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,100f,90f)
+            val source=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,sourceFill=true)
+            val inner=PptxTablePaint.Shadow(0f,12f,0f,Color.RED,inputs=listOf(source),innerStage=true)
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(Color.BLUE),inner)
+            assertEquals(Color.RED,image.getPixel(35,60))
+            assertEquals(Color.BLUE,image.getPixel(70,60))
+            assertEquals(0,Color.alpha(image.getPixel(20,60)))
+            image.eraseColor(Color.TRANSPARENT)
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(0x800000ff.toInt()),inner)
+            assertEquals(128,Color.alpha(image.getPixel(35,60)))
+            assertEquals(128,Color.alpha(image.getPixel(70,60)))
+            assertEquals(0,Color.alpha(image.getPixel(110,60)))
+        } finally { image.recycle() }
+    }
 }

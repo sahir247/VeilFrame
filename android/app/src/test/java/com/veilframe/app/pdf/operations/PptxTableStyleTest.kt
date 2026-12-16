@@ -622,4 +622,18 @@ class PptxTableStyleTest {
         assertTrue(PptxTablePaint.replacesFace(result))
         assertEquals("alphaModFix",result.pixelStage?.kind)
     }
+    @Test fun dependentInnerShadowRetainsSourceAndAlphaOperationOrder() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:effect ref="fill"/>
+            <a:innerShdw dist="25400"><a:srgbClr val="FF0000"/></a:innerShdw>
+            <a:alphaModFix amt="50000"/>
+            </a:effectDag></a:spPr>""")
+        val result=PptxTablePaint.shadows(root,{null},{null},1f,allowFaceReplacement=true).single()
+        val inner=result.inputs.single()
+        assertTrue(inner.innerStage)
+        assertFalse(inner.inner)
+        assertTrue(inner.inputs.single().sourceFill)
+        assertTrue(PptxTablePaint.replacesFace(result))
+        assertEquals("alphaModFix",result.pixelStage?.kind)
+    }
 }

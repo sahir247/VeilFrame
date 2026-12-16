@@ -58,7 +58,7 @@ internal object PptxTablePaint {
         val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
         val priorBlurRadii: List<Float> = emptyList(),
         val inputs: List<Shadow> = emptyList(),val blendMode: String?=null,
-        val pixelStage: PixelStage?=null,val sourceFill: Boolean=false)
+        val pixelStage: PixelStage?=null,val sourceFill: Boolean=false,val innerStage: Boolean=false)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -377,14 +377,14 @@ internal object PptxTablePaint {
             else throw IOException("Unsupported standalone effect: "+sh.localName)
 
         fun localOuter(sh: Shadow)=!sh.inner
-        fun translates(sh: Shadow)=localOuter(sh) && !sh.sourceFill && sh.pixelStage==null &&
+        fun translates(sh: Shadow)=localOuter(sh) && !sh.sourceFill && !sh.innerStage && sh.pixelStage==null &&
             sh.blendMode==null && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
         fun pixel(parts: List<Shadow>,stage: PixelStage): Shadow {
             require(parts.size in 1..8 && parts.all { localOuter(it) })
             return Shadow(0f,0f,0f,0xff000000.toInt(),inputs=parts,pixelStage=stage)
         }
         fun attenuate(sh: Shadow,amount: Double): Shadow {
-            if(sh.sourceFill || sh.pixelStage!=null || sh.blendMode!=null)
+            if(sh.sourceFill || sh.innerStage || sh.pixelStage!=null || sh.blendMode!=null)
                 return pixel(listOf(sh),PixelStage("alphaModFix",kotlin.math.round(amount*100000).toInt()))
             val alpha=kotlin.math.round((sh.color ushr 24)*amount).toInt().coerceIn(0,255)
             return sh.copy(color=(sh.color and 0x00ffffff) or (alpha shl 24))
@@ -431,11 +431,16 @@ internal object PptxTablePaint {
                     val next=parseEffect(node)
                     if(input==null) listOf(next)
                     else {
-                        // Only outer-shadow stages consume composite masks.
-                        if(node.localName!="outerShdw" || input.isEmpty() || !localOuter(next) ||
-                            input.any { !localOuter(it) })
-                            throw IOException("Unsupported dependent effect stage")
-                        listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
+                        if(input.isEmpty() || input.any { !localOuter(it) })
+                            throw IOException("Unsupported dependent effect source")
+                        if(node.localName=="innerShdw") {
+                            require(next.rotates && next.sx==1f && next.sy==1f && next.kx==0f && next.ky==0f)
+                            listOf(next.copy(inner=false,innerStage=true,inputs=input))
+                        } else {
+                            if(node.localName!="outerShdw" || !localOuter(next))
+                                throw IOException("Unsupported dependent effect stage")
+                            listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
+                        }
                     }
                 }
             }
@@ -472,7 +477,7 @@ internal object PptxTablePaint {
      * not overlay, the original fill. A shadow consuming that paint is
      * not a replacement because its output is only the tinted mask. */
     internal fun replacesFace(sh: Shadow): Boolean=sh.sourceFill ||
-        ((sh.blendMode!=null || sh.pixelStage!=null) && sh.inputs.any(::replacesFace))
+        ((sh.blendMode!=null || sh.pixelStage!=null || sh.innerStage) && sh.inputs.any(::replacesFace))
 
     private fun parseOuterShadow(sh: Node,theme: (String)->Int?,ph: Int?,scale: Float): Shadow {
         fun scaling(key: String): Float=(attr(sh,key)?.let(::percentage) ?: 1.0).toFloat().also {
@@ -994,7 +999,14 @@ internal object PptxTablePaint {
             // A dependent effect sees the preceding composite's bounds.
             // Leaf effects retain their authored shape anchor.
             val anchor=if(sh.inputs.isEmpty()) bounds else RectF(box)
-            if(sh.sourceFill || sh.pixelStage!=null) {
+            if(sh.innerStage) {
+                require(sh.inputs.isNotEmpty() && sh.rotates && sh.sx==1f && sh.sy==1f &&
+                    sh.kx==0f && sh.ky==0f && sh.priorBlurRadii.isEmpty() &&
+                    sh.blendMode==null && sh.pixelStage==null && !sh.sourceFill)
+                val pad=kotlin.math.ceil(sh.radius*3f+maxOf(abs(sh.dx),abs(sh.dy))+4f)
+                frame.union(RectF(box).apply { inset(-pad,-pad) })
+                kernelWork+=2
+            } else if(sh.sourceFill || sh.pixelStage!=null) {
                 require(sh.blendMode==null && radii.all { it==0f } && sh.dx==0f && sh.dy==0f &&
                     sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f)
                 require(if(sh.sourceFill) sh.inputs.isEmpty() && sh.pixelStage==null else sh.inputs.size in 1..8)
@@ -1016,7 +1028,7 @@ internal object PptxTablePaint {
         }
         extent(shadow,0)
         val all=frame
-        if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
+        if(silhouette.isEmpty || ((shadow.color ushr 24)==0 && !shadow.innerStage)) return
         @Suppress("DEPRECATION")
         val sampling=shadowSamplingScale(canvas.matrix)
         val pad=4f/sampling
@@ -1043,6 +1055,36 @@ internal object PptxTablePaint {
                             color=0xff000000.toInt();this.shader=requireNotNull(shader)
                         })
                     }
+                } else if(sh.innerStage) {
+                    val merged=Canvas(bitmap)
+                    for(input in sh.inputs) {
+                        val part=layer(input)
+                        try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
+                    }
+                    // White outside the shifted source, inverse alpha
+                    // inside it. SRC_ATOP retains the preceding layer's
+                    // coverage, including its own holes and transparency.
+                    val inverse=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    try {
+                        inverse.eraseColor(0xffffffff.toInt())
+                        Canvas(inverse).drawBitmap(bitmap,sh.dx*sampling,sh.dy*sampling,
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                isFilterBitmap=true
+                                xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+                            })
+                        val offset=IntArray(2)
+                        val mask=inverse.extractAlpha(Paint().apply {
+                            if(sh.radius>0f) maskFilter=android.graphics.BlurMaskFilter(sh.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                        },offset)
+                        try {
+                            require(mask.width in 1..8192 && mask.height in 1..8192 &&
+                                mask.width.toLong()*mask.height<=16_777_216L)
+                            merged.drawBitmap(mask,offset[0].toFloat(),offset[1].toFloat(),Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color=sh.color;isFilterBitmap=true
+                                xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                            })
+                        } finally { mask.recycle() }
+                    } finally { inverse.recycle() }
                 } else if(sh.pixelStage!=null) {
                     val merged=Canvas(bitmap)
                     for(input in sh.inputs) {
