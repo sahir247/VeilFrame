@@ -573,6 +573,24 @@ class PptxSmartArtCacheTest {
         assertEquals(3,hierShapes.length)
         assertEquals(8.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.width,10.0)
         assertEquals(4.0*36_000.0,PptxShapeTransform.shape(hierShapes.item(0))!!.bounds.height,10.0)
+
+        // A rule on an intervening hierarchy template must reach its
+        // named descendants, not the ancestor or unrelated nodes.
+        val nested=hierLayout.cloneNode(true) as org.w3c.dom.Document
+        val nodes=nested.getElementsByTagNameNS(dgm,"layoutNode")
+        val owner=(0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+            .single { it.getAttribute("name")=="node" }
+        val list=nested.createElementNS(dgm,"dgm:ruleLst")
+        list.appendChild(nested.createElementNS(dgm,"dgm:rule").apply {
+            setAttribute("type","w");setAttribute("for","des");setAttribute("forName","kid")
+            setAttribute("ptType","node");setAttribute("max","3")
+        })
+        owner.appendChild(list)
+        val nestedRes=PptxSmartArtCache.normalize(PptxSmartArtLayout.reconstruct(hierData,nested,quick,colors,hierFrame),hierFrame)
+        val nestedShapes=nestedRes.document.getElementsByTagNameNS(p,"sp")
+        assertEquals(3,nestedShapes.length)
+        assertEquals(8.0*36_000.0,PptxShapeTransform.shape(nestedShapes.item(0))!!.bounds.width,10.0)
+        for(i in 1..2) assertEquals(3.0*36_000.0,PptxShapeTransform.shape(nestedShapes.item(i))!!.bounds.width,10.0)
     }
 
     @Test fun linearSmartArtCentersOmittedTextAlignmentAndPreservesFitAxisHeight() {
