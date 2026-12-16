@@ -2,6 +2,7 @@ package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import com.tom_roush.pdfbox.pdmodel.PDDocument

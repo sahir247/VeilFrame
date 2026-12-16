@@ -2763,3 +2763,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 61 — concave single-contour projected extrusion
 
 - A28: admit simple nonconvex opaque outlines without bevels or front overlays. Validate edge crossings and winding, triangulate caps by ear clipping and independently validate area, build side triangles and use bounded reciprocal-depth rasterization for perspective-correct occlusion (orthographic depth is affine). Preserve the vector convex fast path; cap both sample storage and triangle bounding-box work. No hull substitution, no multiple contour/hole admission, no translucent geometry or shared-scene depth claim. Add pure triangulation and native raster notch/occlusion/rejection regressions. Android execution and Office reference comparison pending. No merge or release.
+
+### Phase 62 — projected rendering compile recovery
+
+- Exact phase 61 head: dependency compatibility passed, custom OpenCV workflow failed at application Kotlin compilation (PptxToPdfRenderer unresolved Canvas and consequent drawPath), main ARM64 gate could not stage the failed exact-head SDK. Add the missing Android Canvas import; no dependency, test or CI gate changes. Fresh CI required, no merge or release.
