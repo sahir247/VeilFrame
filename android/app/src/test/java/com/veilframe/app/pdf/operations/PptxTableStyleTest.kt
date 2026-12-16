@@ -272,6 +272,32 @@ class PptxTableStyleTest {
         assertThrows(IOException::class.java) { PptxTablePaint.independentEffects(tree) }
     }
 
+    @Test fun namedSiblingEffectsResolveForwardReferencesAndRejectCycles() {
+        val dag=xml("""<a:effectDag xmlns:a="$a" type="sib">
+            <a:effect ref="named"/><a:cont name="named" type="sib"><a:innerShdw dist="12700" dir="0">
+            <a:srgbClr val="112233"/></a:innerShdw></a:cont></a:effectDag>""")
+        val nodes=PptxTablePaint.independentEffects(dag)
+        assertEquals(listOf("innerShdw","innerShdw"),nodes.map { it.localName })
+        val cyclic=xml("""<a:effectDag xmlns:a="$a"><a:cont name="cycle"><a:effect ref="cycle"/></a:cont></a:effectDag>""")
+        assertThrows(IOException::class.java) { PptxTablePaint.independentEffects(cyclic) }
+        val missing=xml("""<a:effectDag xmlns:a="$a"><a:effect ref="notFound"/></a:effectDag>""")
+        assertThrows(IOException::class.java) { PptxTablePaint.independentEffects(missing) }
+        val wrapped=xml("""<a:spPr xmlns:a="$a"><a:effectLst><a:innerShdw dist="12700" dir="0">
+            <a:srgbClr val="112233"/></a:innerShdw></a:effectLst></a:spPr>""")
+        val effect=PptxTablePaint.shadows(wrapped,{null},{null},2f).single()
+        assertTrue(effect.inner)
+        assertEquals(2f,effect.dx,0f)
+    }
+
+    @Test fun extrusionResolvesThemePlaceholderAndRejectsMalformedRotation() {
+        val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"/></a:scene3d>""")
+        val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000"><a:extrusionClr>
+            <a:schemeClr val="phClr"/></a:extrusionClr></a:sp3d>""")
+        assertEquals(0xffabcdef.toInt(),PptxObliqueExtrusion.parse(scene,shape,{null},1f,null,0xffabcdef.toInt())!!.color)
+        val malformed=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"><a:rot lat="bad"/></a:camera></a:scene3d>""")
+        assertThrows(IOException::class.java) { PptxObliqueExtrusion.parse(malformed,shape,{null},1f,null,0xffabcdef.toInt()) }
+    }
+
     @Test fun obliqueExtrusionParsesSavedDepthAndColor() {
         val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"/></a:scene3d>""")
         val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000"><a:extrusionClr>
