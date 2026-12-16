@@ -370,4 +370,19 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(10,10)))
         } finally { image.recycle() }
     }
+    @Test fun multiplyBlendPreservesNonoverlapAndUsesOverlapColor() {
+        val image=Bitmap.createBitmap(160,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(40f,30f,80f,70f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val a=PptxTablePaint.Shadow(0f,-10f,0f,Color.RED)
+            val b=PptxTablePaint.Shadow(0f,10f,0f,Color.BLUE)
+            val blend=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,inputs=listOf(a,b),blendMode="mult")
+            PptxTablePaint.drawShadow(Canvas(image),path,blend,PptxTablePaint.Fill.Solid(Color.BLACK),bounds)
+            assertEquals(Color.RED,image.getPixel(35,50))
+            assertEquals(Color.BLACK,image.getPixel(60,50))
+            assertEquals(Color.BLUE,image.getPixel(85,50))
+            assertEquals(0,Color.alpha(image.getPixel(10,10)))
+        } finally { image.recycle() }
+    }
 }

@@ -553,4 +553,28 @@ class PptxTableStyleTest {
         assertFalse(b.insert(0,1.5,0x80000000.toInt()))
         assertEquals(224,b.color(0) ushr 24)
     }
+    @Test fun explicitBlendRetainsModesAndComposesWithLaterShadow() {
+        val modes=listOf("over","mult","screen","darken","lighten")
+        for(mode in modes) {
+            val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+                <a:blend blend="$mode"><a:cont type="sib">
+                  <a:outerShdw><a:srgbClr val="FF0000"/></a:outerShdw>
+                  <a:outerShdw><a:srgbClr val="0000FF"/></a:outerShdw>
+                </a:cont></a:blend>
+                <a:outerShdw dist="12700"><a:srgbClr val="00FF00"/></a:outerShdw>
+                </a:effectDag></a:spPr>""")
+            val terminal=PptxTablePaint.shadows(root,{null},{null},1f).single()
+            assertEquals(mode,terminal.inputs.single().blendMode)
+            assertEquals(2,terminal.inputs.single().inputs.size)
+        }
+        val red=0xffff0000.toInt();val blue=0xff0000ff.toInt()
+        assertEquals(blue,PptxTablePaint.blendPixel(red,blue,"over"))
+        assertEquals(0xff000000.toInt(),PptxTablePaint.blendPixel(red,blue,"mult"))
+        assertEquals(0xffff00ff.toInt(),PptxTablePaint.blendPixel(red,blue,"screen"))
+        assertEquals(0xff000000.toInt(),PptxTablePaint.blendPixel(red,blue,"darken"))
+        assertEquals(0xffff00ff.toInt(),PptxTablePaint.blendPixel(red,blue,"lighten"))
+        assertEquals(blue,PptxTablePaint.blendPixel(0,blue,"mult"))
+        assertEquals(red,PptxTablePaint.blendPixel(red,0,"mult"))
+        assertEquals(192,PptxTablePaint.blendPixel(0x80ff0000.toInt(),0x800000ff.toInt(),"mult") ushr 24)
+    }
 }

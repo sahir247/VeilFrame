@@ -56,7 +56,7 @@ internal object PptxTablePaint {
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
         val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
         val priorBlurRadii: List<Float> = emptyList(),
-        val inputs: List<Shadow> = emptyList())
+        val inputs: List<Shadow> = emptyList(),val blendMode: String?=null)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -264,6 +264,7 @@ internal object PptxTablePaint {
     private sealed interface EffectPlan {
         data class Leaf(val node: Node): EffectPlan
         data class Container(val sequential: Boolean,val parts: List<EffectPlan>): EffectPlan
+        data class Blend(val mode: String,val content: EffectPlan): EffectPlan
     }
 
     /** Resolve references before execution. Preserve branch structure and
@@ -278,7 +279,15 @@ internal object PptxTablePaint {
                 require(name.isNotBlank() && name.length<=128 && name !in setOf("fill","line","fillLine","children") &&
                     named.put(name,node)==null) { "Invalid or duplicate effect container name" }
             }
-            for(part in children(node)) if(part.localName in setOf("cont","effectDag")) index(part,depth+1)
+            for(part in children(node)) when(part.localName) {
+                "cont","effectDag" -> index(part,depth+1)
+                "blend" -> {
+                    val child=children(part).singleOrNull()
+                        ?: throw IOException("Invalid blend container")
+                    require(child.localName=="cont")
+                    index(child,depth+1)
+                }
+            }
         }
         index(container,0)
         var visited=0
@@ -298,6 +307,13 @@ internal object PptxTablePaint {
                         val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
                         visit(target,depth+1)
                     }
+                    "blend" -> {
+                        val mode=attr(node,"blend") ?: throw IOException("Missing effect blend mode")
+                        require(mode in setOf("over","mult","screen","darken","lighten"))
+                        val child=children(node).singleOrNull() ?: throw IOException("Missing blend content")
+                        require(child.localName=="cont")
+                        EffectPlan.Blend(mode,visit(child,depth+1))
+                    }
                     "outerShdw","innerShdw","glow","alphaModFix" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
@@ -312,6 +328,7 @@ internal object PptxTablePaint {
                 if(plan.node.localName=="alphaModFix") throw IOException("Dependent effect tree is unsupported by independent renderer")
                 listOf(plan.node)
             }
+            is EffectPlan.Blend -> throw IOException("Blend requires composite effect renderer")
             is EffectPlan.Container -> {
                 if(plan.sequential && plan.parts.size>1) throw IOException("Dependent effect tree is unsupported by independent renderer")
                 plan.parts.flatMap(::flatten).also { require(it.size<=8) }
@@ -388,6 +405,12 @@ internal object PptxTablePaint {
                         listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
                     }
                 }
+            }
+            is EffectPlan.Blend -> {
+                val parts=execute(plan.content,input)
+                if(parts.size !in 2..8 || parts.any { !localOuter(it) })
+                    throw IOException("Unsupported effect blend inputs")
+                listOf(Shadow(0f,0f,0f,0xff000000.toInt(),inputs=parts,blendMode=plan.mode))
             }
             is EffectPlan.Container -> if(plan.sequential) {
                 var current=input
@@ -844,6 +867,31 @@ internal object PptxTablePaint {
     /** Composite sibling outputs before a later shadow consumes their
      * union alpha. All stages in this bounded path use local translations.
      * Reject expensive expanded graphs before allocating any intermediate. */
+    /** Separable blend with source-over alpha. RGB values are straight
+     * encoded channels; only the overlap is blended. Nonoverlap retains
+     * its source/backdrop ink. See W3C Compositing and Blending §10. */
+    internal fun blendPixel(back: Int,front: Int,mode: String): Int {
+        val ab=(back ushr 24)/255.0;val asrc=(front ushr 24)/255.0
+        val ao=asrc+ab*(1-asrc)
+        if(ao==0.0) return 0
+        fun channel(shift: Int): Int {
+            val cb=((back ushr shift) and 255)/255.0
+            val cs=((front ushr shift) and 255)/255.0
+            val mixed=when(mode) {
+                "over" -> cs
+                "mult" -> cb*cs
+                "screen" -> cb+cs-cb*cs
+                "darken" -> minOf(cb,cs)
+                "lighten" -> maxOf(cb,cs)
+                else -> throw IllegalArgumentException("Unknown effect blend")
+            }
+            val premul=asrc*(1-ab)*cs+asrc*ab*mixed+(1-asrc)*ab*cb
+            return kotlin.math.round(premul/ao*255).toInt().coerceIn(0,255)
+        }
+        return (kotlin.math.round(ao*255).toInt() shl 24) or (channel(16) shl 16) or
+            (channel(8) shl 8) or channel(0)
+    }
+
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         fun local(sh: Shadow)=!sh.inner && sh.rotates
         var nodes=0
@@ -862,9 +910,13 @@ internal object PptxTablePaint {
             // Leaf effects retain their authored shape anchor.
             val anchor=if(sh.inputs.isEmpty()) bounds else RectF(box)
             sourceExtents[sh]=RectF(anchor)
-            val padding=radii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
-            shadowAffine(anchor,sh).mapRect(box)
-            box.inset(-padding,-padding)
+            if(sh.blendMode==null) {
+                val padding=radii.sumOf { if(it==0f) 0.0 else kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+                shadowAffine(anchor,sh).mapRect(box)
+                box.inset(-padding,-padding)
+            } else require(sh.inputs.size in 2..8 && sh.blendMode in setOf("over","mult","screen","darken","lighten") &&
+                sh.radius==0f && sh.priorBlurRadii.isEmpty() && sh.dx==0f && sh.dy==0f &&
+                sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f)
             require(listOf(box.left,box.top,box.right,box.bottom).all { it.isFinite() })
             frame.union(box)
             return box
@@ -890,7 +942,29 @@ internal object PptxTablePaint {
                 val target=Canvas(bitmap)
                 target.scale(sampling,sampling);target.translate(-left,-top)
                 if(sh.inputs.isEmpty()) drawShadow(target,silhouette,sh,fill,bounds)
-                else {
+                else if(sh.blendMode!=null) {
+                    val backRow=IntArray(w);val frontRow=IntArray(w)
+                    for(input in sh.inputs) {
+                        val part=layer(input)
+                        try {
+                            for(y in 0 until h) {
+                                bitmap.getPixels(backRow,0,w,0,y,w,1)
+                                part.getPixels(frontRow,0,w,0,y,w,1)
+                                for(x in 0 until w) backRow[x]=blendPixel(backRow[x],frontRow[x],sh.blendMode)
+                                bitmap.setPixels(backRow,0,w,0,y,w,1)
+                            }
+                        } finally { part.recycle() }
+                    }
+                    val opacity=sh.color ushr 24
+                    if(opacity!=255) for(y in 0 until h) {
+                        bitmap.getPixels(backRow,0,w,0,y,w,1)
+                        for(x in 0 until w) {
+                            val a=((backRow[x] ushr 24)*opacity+127)/255
+                            backRow[x]=(backRow[x] and 0xffffff) or (a shl 24)
+                        }
+                        bitmap.setPixels(backRow,0,w,0,y,w,1)
+                    }
+                } else {
                     val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
                     try {
                         val merged=Canvas(source)
