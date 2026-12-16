@@ -554,7 +554,8 @@ internal object PptxSmartArtLayout {
         return items
     }
 
-    private data class HierarchyPoint(val data: Element,val leaf: Element)
+    private data class HierarchyPoint(val data: Element,val leaf: Element,
+        val rules: List<RuleSpec>,val descendants: List<RuleSpec>)
     /** Admit explicit finite hierChild -> hierRoot templates, including
      * unrolled generations. The data graph, not presentation-point order,
      * selects each hierarchy node. Unknown transitions/assistants fail. */
@@ -680,11 +681,21 @@ internal object PptxSmartArtLayout {
         }
         val hierRules=parseRules(one(root,"ruleLst"),
             setOf("w","h","sibSp","sp","primFontSz","secFontSz"),setOf(identity(top,"name")),allowSelf=true)
-        val hierSpatialRules=hierRules.filter { it.type in setOf("w","h","sibSp","sp") }.mapIndexed { idx,r -> idx to r }
+        val hierarchyRuleTypes=setOf("w","h","primFontSz","secFontSz")
+        val rootDesc=hierRules.filter { it.scope=="des" && it.type in hierarchyRuleTypes+
+            PptxSmartArtConstraints.properties }
+        val rootChildren=hierRules.filter { it.scope=="ch" }
+        fun localRules(n: Element)=parseRules(one(n,"ruleLst"),hierarchyRuleTypes,null,allowSelf=true)
+        fun matches(r: RuleSpec,role: String,vararg names: String?)=matchesRulePoint(r.ptType,role) &&
+            (r.forName.isEmpty() || names.any { it==r.forName })
+        fun bounded(rules: List<RuleSpec>): List<RuleSpec> = rules.also {
+            require(it.size<=128) { "Hierarchy inherited rule budget exceeded" }
+        }
         val hierFont=FontSpec(hierNominalFontPt).applyRules(hierRules.filter {
             it.scope=="self" && (it.forName.isEmpty() || it.forName==attr(root,"name")) && matchesRulePoint(it.ptType,"doc")
         })
-        fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
+        fun build(id: String,sourceTemplate: Element,depth: Int,ancestor: List<RuleSpec>,
+            direct: List<RuleSpec>): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
             val childIds=childrenOf(id)
             val regularIds=childIds.filterNot(::isAssistant)
@@ -694,22 +705,34 @@ internal object PptxSmartArtLayout {
             // A selected terminal branch may paint the data node directly,
             // rather than retain a redundant hierRoot wrapper. Do not permit
             // a direct shape branch to silently omit descendants.
+            val dataPoint=byId.getValue(id)
+            val role=attr(dataPoint,"type") ?: "node"
+            val templateName=attr(template,"name")
+            val inheritedForTemplate=(ancestor+direct).filter { matches(it,role,templateName) }
             if(attr(one(template,"alg"),"type") in setOf("sp","tx")) {
                 if(childIds.isNotEmpty()) fail("terminal hierarchy branch omits descendants")
-                leafItem(template,byId.getValue(id),Box(0.0,0.0,1.0,1.0),0,false)
-                return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),template),emptyList())
+                leafItem(template,dataPoint,Box(0.0,0.0,1.0,1.0),0,false)
+                return PptxSmartArtHierarchy.Node(HierarchyPoint(dataPoint,template,bounded(inheritedForTemplate),
+                    bounded(ancestor)),emptyList())
             }
-            container(template,"hierRoot");empty(one(template,"constrLst"))
+            container(template,"hierRoot",allowRules=true);empty(one(template,"constrLst"))
+            val own=localRules(template)
+            val descend=bounded(ancestor+own.filter { it.scope=="des" })
             if(one(template,"forEach")!=null) fail("hierarchy root contains unsupported direct iterator")
             val nodes=children(template).filter { it.localName=="layoutNode" }
             val holders=nodes.filter { attr(one(it,"alg"),"type")=="hierChild" }
             val leaf=nodes.filter { it !in holders }.singleOrNull() ?: fail("missing or ambiguous hierarchy node shape")
             if(holders.size>2) fail("multiple hierarchy child groups")
             val templates=linkedMapOf<String,Element>()
+            val holderRules=linkedMapOf<String,List<RuleSpec>>()
             for(holder in holders) {
-                container(holder,"hierChild");empty(one(holder,"constrLst"))
-                val (role,childTemplate)=iterator(holder)
-                if(templates.put(role,childTemplate)!=null) fail("duplicate hierarchy child role")
+                container(holder,"hierChild",allowRules=true);empty(one(holder,"constrLst"))
+                val (childRole,childTemplate)=iterator(holder)
+                if(templates.put(childRole,childTemplate)!=null) fail("duplicate hierarchy child role")
+                val rules=localRules(holder)
+                if(rules.any { it.scope=="self" && it.type in setOf("w","h") })
+                    fail("hierarchy group self dimensions require a separate group solver")
+                holderRules[childRole]=rules
             }
             if(regularIds.isNotEmpty() && "node" !in templates ||
                 assistantIds.isNotEmpty() && "asst" !in templates) fail("hierarchy template omits descendants")
@@ -717,32 +740,43 @@ internal object PptxSmartArtLayout {
             // hanging org chart. Both groups use the same saved alignment.
             if(templates.keys.toList()==listOf("node","asst"))
                 fail("unsupported assistant group order")
-            val assistants=assistantIds.map { build(it,templates.getValue("asst"),depth+1) }
-            val children=regularIds.map { build(it,templates.getValue("node"),depth+1) }
-            return PptxSmartArtHierarchy.Node(HierarchyPoint(byId.getValue(id),leaf),children,assistants)
+            fun child(id: String,childRole: String): PptxSmartArtHierarchy.Node<HierarchyPoint> {
+                val holder=holderRules.getValue(childRole)
+                val childDesc=bounded(descend+holder.filter { it.scope=="des" })
+                val childDirect=holder.filter { it.scope=="ch" }
+                return build(id,templates.getValue(childRole),depth+1,childDesc,childDirect)
+            }
+            val assistants=assistantIds.map { child(it,"asst") }
+            val children=regularIds.map { child(it,"node") }
+            val leafName=attr(leaf,"name")
+            val pointRules=bounded((inheritedForTemplate+
+                ancestor.filter { matches(it,role,leafName) }+
+                own.filter {
+                    when(it.scope) {
+                        "self" -> matches(it,role,templateName)
+                        "ch","des" -> matches(it,role,leafName)
+                        else -> false
+                    }
+                }).distinct())
+            return PptxSmartArtHierarchy.Node(HierarchyPoint(dataPoint,leaf,pointRules,descend),children,assistants)
         }
-        val forest=childrenOf(docId).map { build(it,top,0) }
+        val forest=childrenOf(docId).map { build(it,top,0,rootDesc,rootChildren) }
         if(seen!=ids) fail("hierarchy contains disconnected data")
         val a=align ?: fail("missing explicit hierarchy alignment")
         val defaultGap=minOf(dw,dh)*.1
         val baseSib=siblingGap ?: defaultGap
         val baseLvl=levelGap ?: defaultGap
-        val ruleTargetName=identity(top,"name")
-        val depths=java.util.IdentityHashMap<Element,Int>()
-        fun recordDepth(n: PptxSmartArtHierarchy.Node<HierarchyPoint>,depth: Int) {
-            depths[n.value.data]=depth
-            (n.children+n.assistants).forEach { recordDepth(it,depth+1) }
+        val allPointRules=mutableListOf<RuleSpec>()
+        fun collectRules(n: PptxSmartArtHierarchy.Node<HierarchyPoint>) {
+            allPointRules.addAll(n.value.rules)
+            (n.children+n.assistants).forEach(::collectRules)
         }
-        forest.forEach { recordDepth(it,1) }
-        fun matchesHierarchy(r: RuleSpec,p: HierarchyPoint): Boolean {
-            val role=attr(p.data,"type") ?: "node"
-            val depth=depths[p.data] ?: fail("Unknown hierarchy point depth")
-            return matchesRulePoint(r.ptType,role) &&
-                (r.forName.isEmpty() || r.forName==ruleTargetName || r.forName==attr(p.leaf,"name")) &&
-                (r.scope=="des" || r.scope=="ch" && depth==1)
-        }
+        forest.forEach(::collectRules)
+        val hierSpatialRules=(hierRules.filter { it.scope=="self" && it.type in setOf("sibSp","sp") }+
+            allPointRules.filter { it.type in setOf("w","h") }).distinct().mapIndexed { idx,r -> idx to r }
+        require(hierSpatialRules.size<=128) { "Hierarchy spatial rule budget exceeded" }
         fun dimensions(p: HierarchyPoint,alphas: DoubleArray): Pair<Double,Double> {
-            val applicable=hierSpatialRules.filter { matchesHierarchy(it.second,p) }
+            val applicable=hierSpatialRules.filter { it.second in p.rules }
             return relaxScalar(dw,applicable.filter { it.second.type=="w" },alphas,1.0) to
                 relaxScalar(dh,applicable.filter { it.second.type=="h" },alphas,1.0)
         }
@@ -770,9 +804,11 @@ internal object PptxSmartArtLayout {
         val result=mutableListOf<Item>()
         for((index,p) in placed.withIndex()) {
             val value=p.value
-            val pointFont=hierFont.applyRules(hierRules.filter { matchesHierarchy(it,value) })
+            val pointFont=hierFont.applyRules(value.rules)
             if(attr(one(value.leaf,"alg"),"type")=="composite")
-                expandComposite(value.leaf,value.data,p.box,index,1,result,pointFont,hierRules.filter { it.scope=="des" && it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") })
+                expandComposite(value.leaf,value.data,p.box,index,1,result,pointFont,value.descendants.filter {
+                    it.scope=="des" && it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz")
+                })
             else result.add(leafItem(value.leaf,value.data,p.box,index,false,inheritedFont=pointFont))
         }
         for(point in content) if(one(point,"t")!=null &&
