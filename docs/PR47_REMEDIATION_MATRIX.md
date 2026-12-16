@@ -635,3 +635,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 62 — projected rendering compile recovery
 
 - Exact phase 61 head: dependency compatibility passed, custom OpenCV workflow failed at application Kotlin compilation (PptxToPdfRenderer unresolved Canvas and consequent drawPath), main ARM64 gate could not stage the failed exact-head SDK. Add the missing Android Canvas import; no dependency, test or CI gate changes. Fresh CI required, no merge or release.
+
+### Phase 63 — projected extrusion with enclosed holes
+
+- A28: admit one simple exterior and up to seven disjoint first-level holes for opaque unbeveled depth-buffer extrusion. Validate each contour, winding/even-odd semantics, pairwise intersections and containment; project hole masks on both caps and emit reversed internal wall normals. Bound aggregate vertices, raster work including hole tests, and allocation. No arbitrary nested islands or beveled holes, no translucent or shared-scene depth claim. Add topology and native raster regressions; Android CI and Office reference comparisons pending.

@@ -439,4 +439,18 @@ class PptxTableStyleTest {
         val bow=listOf(outline[0],outline[4],outline[1],outline[5])
         assertThrows(IllegalArgumentException::class.java) { p.triangulate(bow) }
     }
+    @Test fun contourSetRejectsDisjointTouchingAndNestedHoles() {
+        fun rect(x: Double,y: Double,w: Double,h: Double)=listOf(
+            PptxProjectedShape3d.Point(x,y),PptxProjectedShape3d.Point(x+w,y),
+            PptxProjectedShape3d.Point(x+w,y+h),PptxProjectedShape3d.Point(x,y+h))
+        val outer=rect(0.0,0.0,100.0,100.0)
+        val hole=rect(20.0,20.0,30.0,30.0).asReversed()
+        assertEquals(1,PptxProjectedShape3d.contourSet(listOf(outer,hole),false).holes.size)
+        for(bad in listOf(rect(100.0,20.0,5.0,5.0),rect(110.0,20.0,5.0,5.0),
+            rect(25.0,25.0,5.0,5.0))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                PptxProjectedShape3d.contourSet(listOf(outer,hole,bad),true)
+            }
+        }
+    }
 }

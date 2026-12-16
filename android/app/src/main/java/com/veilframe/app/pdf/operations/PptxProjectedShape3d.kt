@@ -444,17 +444,88 @@ internal object PptxProjectedShape3d {
         return Triangulation(polygon,triangles)
     }
 
+    internal data class ContourSet(val outer: Triangulation,val holes: List<List<Point>>)
+    private fun signedArea(points: List<Point>)=points.indices.sumOf { i ->
+        val a=points[i];val b=points[(i+1)%points.size];a.x*b.y-a.y*b.x
+    }
+    private fun contains(points: List<Point>,x: Double,y: Double): Boolean {
+        var inside=false
+        for(i in points.indices) {
+            val a=points[i];val b=points[(i+1)%points.size]
+            if((a.y>y)!=(b.y>y) && x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x) inside=!inside
+        }
+        return inside
+    }
+
+    /** Admit exactly one exterior and nonintersecting first-level holes.
+     * Winding fill must have opposing hole orientation; even-odd fill
+     * does not depend on orientation. Do not reinterpret disjoint islands. */
+    internal fun contourSet(input: List<List<Point>>,evenOdd: Boolean): ContourSet {
+        require(input.size in 1..8 && input.sumOf { it.size }<=256)
+        val areas=input.map(::signedArea)
+        val checked=input.map(::triangulate)
+        val exterior=areas.indices.maxByOrNull { abs(areas[it]) }!!
+        val outer=checked[exterior]
+        fun touches(a: Point,b: Point,c: Point,d: Point): Boolean {
+            if(maxOf(a.x,b.x)<minOf(c.x,d.x)-1e-7 || maxOf(c.x,d.x)<minOf(a.x,b.x)-1e-7 ||
+                maxOf(a.y,b.y)<minOf(c.y,d.y)-1e-7 || maxOf(c.y,d.y)<minOf(a.y,b.y)-1e-7) return false
+            fun sign(v: Double)=when { v>1e-7 -> 1;v< -1e-7 -> -1;else -> 0 }
+            return sign(cross(a,b,c))*sign(cross(a,b,d))<=0 &&
+                sign(cross(c,d,a))*sign(cross(c,d,b))<=0
+        }
+        fun separate(a: List<Point>,b: List<Point>) {
+            for(i in a.indices) for(j in b.indices)
+                require(!touches(a[i],a[(i+1)%a.size],b[j],b[(j+1)%b.size])) { "Touching 3D contours" }
+        }
+        val holes=mutableListOf<List<Point>>()
+        for(i in checked.indices) if(i!=exterior) {
+            val p=checked[i].points
+            require(evenOdd || (areas[i]>0)!=(areas[exterior]>0)) { "Unsupported same-winding interior contour" }
+            separate(outer.points,p)
+            require(p.all { contains(outer.points,it.x,it.y) }) { "Disjoint 3D contour" }
+            for(other in holes) {
+                separate(other,p)
+                require(!contains(other,p[0].x,p[0].y) && !contains(p,other[0].x,other[0].y)) {
+                    "Nested 3D holes are unsupported"
+                }
+            }
+            holes.add(p.asReversed())
+        }
+        return ContourSet(outer,holes)
+    }
+
+    private fun pathContours(path: Path,bounds: RectF): ContourSet {
+        require(path.fillType==Path.FillType.WINDING || path.fillType==Path.FillType.EVEN_ODD)
+        val measure=PathMeasure(path,false)
+        val contours=mutableListOf<List<Point>>()
+        var length=0f
+        do {
+            val n=measure.length
+            require(measure.isClosed && n.isFinite() && n>=.1f && contours.size<8)
+            length+=n
+            require(length<=32768f)
+            val part=Path()
+            require(measure.getSegment(0f,n,part,true))
+            part.close()
+            contours.add(pathPoints(part,bounds))
+            require(contours.sumOf { it.size }<=256)
+        } while(measure.nextContour())
+        return contourSet(contours,path.fillType==Path.FillType.EVEN_ODD)
+    }
+
     private data class DepthVertex(val x: Double,val y: Double,val depth: Double)
-    private data class DepthTriangle(val a: DepthVertex,val b: DepthVertex,val c: DepthVertex,val color: Int)
+    private data class DepthTriangle(val a: DepthVertex,val b: DepthVertex,val c: DepthVertex,val color: Int,
+        val holes: List<List<Point>> = emptyList())
 
     /** A nonconvex extrusion needs per-sample visibility, not centroid
-     * painter sorting. This admitted path is opaque, unbeveled, one simple
-     * contour and bounded in both storage and triangle raster work. */
+     * painter sorting. This admitted path is opaque, unbeveled, one exterior
+     * with optional first-level holes, bounded in storage and raster work. */
     private fun drawConcave(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path): Boolean {
         if(spec.top!=null || spec.bottom!=null || spec.depth<=0 || spec.depth>256 ||
             (spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
         val triangles=try {
-            val triangulation=triangulate(pathPoints(outline,bounds))
+            val contours=pathContours(outline,bounds)
+            val triangulation=contours.outer
             val polygon=triangulation.points
             val front=polygon.map { spec.camera.rotate(V(it.x,it.y,0.0)) }
             val back=polygon.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) }
@@ -466,24 +537,33 @@ internal object PptxProjectedShape3d {
             }
             (front+back).forEach { project(it) }
             val out=mutableListOf<DepthTriangle>()
-            fun emit(points: List<V>,indices: List<List<Int>>,color: Int,normal: V) {
+            fun emit(points: List<V>,indices: List<List<Int>>,color: Int,normal: V,holes: List<List<Point>> = emptyList()) {
                 val center=points.reduce { a,b -> a+b }*(1.0/points.size)
                 val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
                 if(normal.dot(view)<=1e-8) return
                 val projected=points.map(::project)
                 val ink=lit(color,normal,view,spec)
-                for(t in indices) out.add(DepthTriangle(projected[t[0]],projected[t[1]],projected[t[2]],ink))
+                for(t in indices) out.add(DepthTriangle(projected[t[0]],projected[t[1]],projected[t[2]],ink,holes))
             }
             val cap=spec.camera.rotate(V(0.0,0.0,1.0))
-            emit(front,triangulation.triangles,spec.front,cap)
-            emit(back,triangulation.triangles,spec.side,cap*(-1.0))
-            for(j in polygon.indices) {
-                val k=(j+1)%polygon.size
-                val side=listOf(front[j],back[j],back[k],front[k])
-                val normal=(side[1]-side[0]).cross(side[2]-side[0]).unit()
-                emit(side,listOf(listOf(0,1,2),listOf(0,2,3)),spec.side,normal)
+            fun holeProjection(z: Double)=contours.holes.map { ring -> ring.map { p ->
+                val v=project(spec.camera.rotate(V(p.x,p.y,z)))
+                Point(v.x,v.y)
+            } }
+            emit(front,triangulation.triangles,spec.front,cap,holeProjection(0.0))
+            emit(back,triangulation.triangles,spec.side,cap*(-1.0),holeProjection(-spec.depth))
+            fun walls(f: List<V>,b: List<V>) {
+                for(j in f.indices) {
+                    val k=(j+1)%f.size
+                    val side=listOf(f[j],b[j],b[k],f[k])
+                    val normal=(side[1]-side[0]).cross(side[2]-side[0]).unit()
+                    emit(side,listOf(listOf(0,1,2),listOf(0,2,3)),spec.side,normal)
+                }
             }
-            require(out.isNotEmpty() && out.size<=512)
+            walls(front,back)
+            for(hole in contours.holes) walls(hole.map { spec.camera.rotate(V(it.x,it.y,0.0)) },
+                hole.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) })
+            require(out.isNotEmpty() && out.size<=768)
             out
         } catch(_: IllegalArgumentException) { return false }
         val vertices=triangles.flatMap { listOf(it.a,it.b,it.c) }
@@ -497,16 +577,16 @@ internal object PptxProjectedShape3d {
         if(w !in 1..4096 || h !in 1..4096 || w.toLong()*h>2_097_152L) return false
         fun screen(v: DepthVertex)=DepthVertex((v.x-left)*sampling,(v.y-top)*sampling,v.depth)
         data class Raster(val a: DepthVertex,val b: DepthVertex,val c: DepthVertex,val ink: Int,
-            val x0: Int,val y0: Int,val x1: Int,val y1: Int)
+            val x0: Int,val y0: Int,val x1: Int,val y1: Int,val holes: List<List<Point>>)
         val raster=triangles.map { t ->
             val a=screen(t.a);val b=screen(t.b);val c=screen(t.c)
             Raster(a,b,c,t.color,
                 floor(minOf(a.x,b.x,c.x)).toInt().coerceIn(0,w-1),
                 floor(minOf(a.y,b.y,c.y)).toInt().coerceIn(0,h-1),
                 ceil(maxOf(a.x,b.x,c.x)).toInt().coerceIn(0,w-1),
-                ceil(maxOf(a.y,b.y,c.y)).toInt().coerceIn(0,h-1))
+                ceil(maxOf(a.y,b.y,c.y)).toInt().coerceIn(0,h-1),t.holes)
         }
-        if(raster.sumOf { (it.x1-it.x0+1).toLong()*(it.y1-it.y0+1) }>16_777_216L) return false
+        if(raster.sumOf { (it.x1-it.x0+1).toLong()*(it.y1-it.y0+1)*maxOf(1,it.holes.sumOf { ring -> ring.size }) }>33_554_432L) return false
         val pixels=IntArray(w*h)
         val depths=DoubleArray(w*h) { Double.NEGATIVE_INFINITY }
         fun edge(a: DepthVertex,b: DepthVertex,x: Double,y: Double)=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
@@ -519,6 +599,7 @@ internal object PptxProjectedShape3d {
                 val b=edge(t.c,t.a,sx,sy)/area
                 val c=1-a-b
                 if(a< -1e-9 || b< -1e-9 || c< -1e-9) continue
+                if(t.holes.any { contains(it,left+sx/sampling,top+sy/sampling) }) continue
                 // Reciprocal camera-space distance is affine in projected
                 // screen space; use it instead of linearly interpolating z.
                 val depth=a*t.a.depth+b*t.b.depth+c*t.c.depth
