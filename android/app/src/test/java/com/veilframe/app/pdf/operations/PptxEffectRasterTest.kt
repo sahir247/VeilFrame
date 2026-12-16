@@ -440,4 +440,17 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(90,90)))
         } finally { image.recycle() }
     }
+    @Test fun terminalSourceReplacementDrawsOriginalPaintExactlyOnce() {
+        val image=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,100f,100f)
+            val source=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,sourceFill=true)
+            val effect=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,inputs=listOf(source),
+                pixelStage=PptxTablePaint.PixelStage("alphaModFix",50000))
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(0x80ff0000.toInt()),effect)
+            assertEquals(64,Color.alpha(image.getPixel(60,60)))
+            assertEquals(255,Color.red(image.getPixel(60,60)))
+            assertEquals(0,Color.alpha(image.getPixel(10,10)))
+        } finally { image.recycle() }
+    }
 }

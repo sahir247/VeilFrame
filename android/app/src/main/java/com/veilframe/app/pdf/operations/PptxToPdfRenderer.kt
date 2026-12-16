@@ -426,8 +426,17 @@ internal object PptxToPdfRenderer {
                         val gradientFill=inheritedAppearance?.gradientFill
                         val fillColor = diagramStyle?.fill ?: inheritedAppearance?.fillColor
                         if (fillColor != null || gradientFill!=null) {
-                            val effects=inheritedAppearance?.shadows.orEmpty()
+                            val allEffects=inheritedAppearance?.shadows.orEmpty()
                             val extrusion=inheritedAppearance?.extrusion
+                            // Source paint is represented by the silhouette
+                            // only for an unshaded single filled contour.
+                            val replaceSupported=extrusion==null && diagramStyle?.fill==null &&
+                                (custom==null || custom.filter { it.fill }.let { parts ->
+                                    parts.size==1 && parts.single().fillMode=="norm"
+                                })
+                            val effects=if(!replaceSupported && allEffects.any(PptxTablePaint::replacesFace))
+                                emptyList() else allEffects
+                            val replacesFace=effects.any(PptxTablePaint::replacesFace)
                             val silhouette=if(effects.isNotEmpty() || extrusion!=null) {
                                 if(custom!=null) android.graphics.Path().apply {
                                     for(part in custom.filter { it.fill }) {
@@ -453,8 +462,10 @@ internal object PptxToPdfRenderer {
                                 if(silhouette!=null && extrusion!=null)
                                     PptxObliqueExtrusion.drawContour(canvas,silhouette,extrusion)
                             }
-                            if(silhouette!=null) PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,effects,drawFace)
-                            else drawFace()
+                            if(!replacesFace) {
+                                if(silhouette!=null) PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,effects,drawFace)
+                                else drawFace()
+                            }
                         }
                         val gradientLine=inheritedAppearance?.gradientLine
                         val lineColor = diagramStyle?.line ?: inheritedAppearance?.lineColor

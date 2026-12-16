@@ -350,7 +350,8 @@ internal object PptxTablePaint {
         return effects.singleOrNull()
     }
 
-    fun shadows(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): List<Shadow> {
+    fun shadows(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float,
+        allowFaceReplacement: Boolean=false): List<Shadow> {
         val ref=one(background,"effectRef")
         val list=one(background,"effectLst")
         val dag=one(background,"effectDag")
@@ -454,12 +455,10 @@ internal object PptxTablePaint {
             } else plan.parts.flatMap { execute(it,input) }.also { require(it.size<=8) }
         }
         val result=execute(effectPlan(container),null)
-        // The existing caller draws the original face separately. Admit
-        // source references only when consumed by a later shadow, not
-        // as final face-replacement layers that would double the fill.
-        fun includesFace(sh: Shadow): Boolean=sh.sourceFill ||
-            ((sh.blendMode!=null || sh.pixelStage!=null) && sh.inputs.any(::includesFace))
-        if(result.any(::includesFace)) throw IOException("Final source-inclusive effect requires face replacement")
+        val replacements=result.count(::replacesFace)
+        if(replacements>0 && (!allowFaceReplacement || replacements!=1 ||
+                result.lastOrNull()?.let(::replacesFace)!=true || result.any { it.inner }))
+            throw IOException("Unsupported final source-inclusive effect ordering")
         var count=0
         fun check(sh: Shadow,depth: Int) {
             require(depth<=4 && ++count<=16) { "Dependent mask graph budget exceeded" }
@@ -468,6 +467,12 @@ internal object PptxTablePaint {
         result.forEach { check(it,0) }
         return result
     }
+
+    /** A terminal graph containing actual source paint must replace,
+     * not overlay, the original fill. A shadow consuming that paint is
+     * not a replacement because its output is only the tinted mask. */
+    internal fun replacesFace(sh: Shadow): Boolean=sh.sourceFill ||
+        ((sh.blendMode!=null || sh.pixelStage!=null) && sh.inputs.any(::replacesFace))
 
     private fun parseOuterShadow(sh: Node,theme: (String)->Int?,ph: Int?,scale: Float): Shadow {
         fun scaling(key: String): Float=(attr(sh,key)?.let(::percentage) ?: 1.0).toFloat().also {
@@ -1194,6 +1199,7 @@ internal object PptxTablePaint {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
         val silhouette=Path().apply { addRect(bounds,Path.Direction.CW) }
         if(shadow!=null && !shadow.inner) drawShadow(canvas,silhouette,shadow,fill,bounds)
+        if(shadow?.let(::replacesFace)==true) return
         drawFaceWithInnerEffects(canvas,silhouette,listOfNotNull(shadow)) {
             if(fill is Fill.Solid) {
                 paint.color=fill.color

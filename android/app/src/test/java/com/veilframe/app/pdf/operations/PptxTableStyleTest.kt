@@ -613,4 +613,13 @@ class PptxTableStyleTest {
         assertEquals("legacyWireframe",spec?.material)
         assertEquals(10.0,requireNotNull(spec).depth,1e-8)
     }
+    @Test fun explicitTerminalSourceReplacementRequiresCallerOptIn() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:effect ref="fill"/><a:alphaModFix amt="50000"/>
+            </a:effectDag></a:spPr>""")
+        assertThrows(IOException::class.java) { PptxTablePaint.shadows(root,{null},{null},1f) }
+        val result=PptxTablePaint.shadows(root,{null},{null},1f,allowFaceReplacement=true).single()
+        assertTrue(PptxTablePaint.replacesFace(result))
+        assertEquals("alphaModFix",result.pixelStage?.kind)
+    }
 }

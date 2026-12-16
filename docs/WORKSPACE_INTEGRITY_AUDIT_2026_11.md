@@ -2815,3 +2815,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 74 — legacy wireframe and repeated-kernel budget correction
 
 - A28: admit the final documented material token legacyWireframe and render projected cap, hole and longitudinal mesh edges without solid fill or triangulation diagonals. Validate all rings and topology before painting; bound total edges and retain fallback for unsupported front overlays. Edge widths and hidden-edge appearance are approximations, not Office-calibrated; source: https://www.datypic.com/sc/ooxml/a-prstMaterial-2.html . Correct dependent effect cumulative work accounting to include repeated graph references. Parser and native raster fixtures added; Android execution pending.
+
+### Phase 75 — terminal source-inclusive face replacement
+
+- A28: admit explicitly source-inclusive terminal graphs only with a caller opt-in and one final replacement, reject mixed standalone inner effects/ambiguous ordering. Shape and table background renderers suppress the separate original fill after the graph draws its replacement; preserve outline and text paths. Restrict custom geometry to a single normal fill path and exclude extrusion/diagram fill overrides from the replacement path. Existing default parser remains conservative. Added parser opt-in and exact alpha raster regressions. General line/child source references and complex multi-path source paint remain open; Android execution and Office comparison pending.

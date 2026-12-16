@@ -94,7 +94,7 @@ internal object PptxTableRenderer {
         val background=one(style,"tblBg")
         val shadows=PptxTablePaint.shadows(background,{ index ->
             format?.effectStyleLst?.domNode?.let { PptxTableStyle.children(it).getOrNull(index-1) }
-        },theme,fontScale)
+        },theme,fontScale,allowFaceReplacement=true)
         val tableBackground=PptxTableStyle.inheritedFill(background,::fillLookup,theme)?.let {
             PptxTablePaint.parse(it.node,theme,it.placeholder,fontScale)
         }
@@ -159,8 +159,10 @@ internal object PptxTableRenderer {
         tableBackground?.let { fill ->
             val silhouette=android.graphics.Path().apply { addRect(bounds,android.graphics.Path.Direction.CW) }
             for(shadow in shadows.filterNot { it.inner }) PptxTablePaint.drawShadow(canvas,silhouette,shadow,fill,bounds)
-            PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,shadows) {
-                PptxTablePaint.draw(canvas,bounds,fill)
+            if(shadows.none(PptxTablePaint::replacesFace)) {
+                PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,shadows) {
+                    PptxTablePaint.draw(canvas,bounds,fill)
+                }
             }
         }
         for(v in visuals) {
