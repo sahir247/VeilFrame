@@ -148,7 +148,8 @@ internal object PptxProjectedShape3d {
             if(w==0.0 && h==0.0) return null
             require(w>0 && h>0)
             val kind=attr(n,"prst") ?: "circle"
-            if(kind !in setOf("angle","circle","artDeco","coolSlant","cross","riblet"))
+            if(kind !in setOf("angle","circle","artDeco","coolSlant","cross","riblet",
+                "convex","divot","hardEdge","relaxedInset","slope","softRound"))
                 throw IOException("Unsupported projected bevel preset")
             return Bevel(w,h,kind=="circle",kind)
         }
@@ -307,7 +308,7 @@ internal object PptxProjectedShape3d {
     /** Office-published normalized bevel curves (MS-OI29500
      * 2.1.1316). Sample their control polygons, normalize the height
      * independently, and reverse from front cap to outer extrusion wall.
-     * Only monotone profiles are admitted to the convex vector renderer. */
+     * Nonmonotone profiles use a separate depth-tested mesh path. */
     internal fun bevelProfile(b: Bevel): List<Point> {
         require(b.width.isFinite() && b.height.isFinite() && b.width in 0.0..256.0 &&
             b.height in 0.0..256.0 && b.width>0 && b.height>0)
@@ -321,6 +322,13 @@ internal object PptxProjectedShape3d {
                 val t=i/6.0;val u=1-t
                 val a=u*u*u;val c=3*u*u*t;val d=3*u*t*t;val e=t*t*t
                 p.add(Point(a*start.x+c*x1+d*x2+e*x3,a*start.y+c*y1+d*y2+e*y3))
+            }
+        }
+        fun quadratic(x1: Double,y1: Double,x2: Double,y2: Double) {
+            val start=p.last()
+            for(i in 1..6) {
+                val t=i/6.0;val u=1-t
+                p.add(Point(u*u*start.x+2*u*t*x1+t*t*x2,u*u*start.y+2*u*t*y1+t*t*y2))
             }
         }
         when(b.preset) {
@@ -347,27 +355,71 @@ internal object PptxProjectedShape3d {
                 line(.873887,.912593)
                 cubic(.956973,.912593,.878338,1.0,1.0,1.0)
             }
+            "convex" -> {
+                cubic(0.0,.070820,.0297458,.1,.101416,.1)
+                cubic(.501416,.1,.9,.7,.901416,.899999)
+                cubic(.9,.971670,.933430,1.0,1.0,1.0)
+            }
+            "divot" -> {
+                cubic(0.0,.236604,.119276,.607024,.263046,.760235)
+                cubic(.361098,.864726,.457934,.909567,.537806,.925082)
+                cubic(.559245,.929246,.567625,.897930,.542066,.845567)
+                cubic(.484073,.726757,.477103,.393693,.551651,.393693)
+                line(.899894,.393693)
+                cubic(.991480,.393693,.958466,.746659,.907348,.779629)
+                line(.879394,.797658)
+                cubic(.845545,.819489,.848775,.954172,.874334,.971627)
+                quadratic(.915883,1.0,1.0,1.0)
+            }
+            "hardEdge" -> {
+                quadratic(0.0,.092437,.042353,.305322)
+                line(.170124,.947558)
+                cubic(.177203,.983142,.2,1.0,.268235,.998599)
+                line(.614118,.998599)
+                cubic(.647059,.998599,.656471,.987395,.663529,.969188)
+                cubic(.687006,.908633,.802353,.822129,1.0,.822129)
+            }
+            "relaxedInset" -> {
+                cubic(0.0,.367,.124605,.820,.507899,1.0)
+                cubic(.724115,.737,.790455,.640,1.0,.640)
+            }
+            "slope" -> {
+                quadratic(0.0,.125,.025,.25)
+                line(.125,.75)
+                cubic(.175,1.0,.25,1.0,.375,1.0)
+                line(.5,1.0)
+                cubic(.625,1.0,.7,1.0,.75,.75)
+                line(.875,.125)
+                cubic(.9,.01,.98,.01,1.0,.01)
+            }
+            "softRound" -> {
+                cubic(0.0,.47750,.0968736,1.0,.156301,1.0)
+                cubic(.264179,1.0,.376919,.33333,1.0,.33333)
+            }
             else -> throw IllegalArgumentException("Unsupported bevel curve")
         }
         val extent=p.last().x
-        require(extent>0 && p.size<=24 && p.zipWithNext().all { (a,c) ->
-            c.x>=a.x-1e-8 && c.y>=a.y-1e-8
-        })
+        require(extent>0 && p.size<=64 && p.all { it.x.isFinite() && it.y.isFinite() &&
+            it.x in 0.0..1.0 && it.y in 0.0..1.0 })
+        // Nonmonotone profiles are not clamped or reordered. The depth
+        // renderer handles their overhangs and self-occlusion.
         return p.asReversed().map { Point(it.y*b.width,(1-it.x/extent)*b.height) }
     }
 
-    /** Build and validate the complete convex mesh before drawing. */
-    internal fun polygonFaces(spec: Spec,outline: List<Point>): List<Face> {
-        val polygon=convexPolygon(outline)
+    private data class RingMesh(val rings: List<List<V>>,val colors: List<Int>)
+    private fun needsDepthBevel(spec: Spec): Boolean = listOfNotNull(spec.top,spec.bottom).any {
+        bevelProfile(it).zipWithNext().any { (a,b) -> b.x>a.x+1e-8 || b.y<a.y-1e-8 }
+    }
+
+    /** Every ring is constructed before drawing. For an overhanging
+     * profile the ring order follows the published curve, not z sorting. */
+    private fun ringMesh(spec: Spec,polygon: List<Point>): RingMesh {
         require(spec.depth in 0.0..256.0)
         val rings=mutableListOf<List<V>>()
         val colors=mutableListOf<Int>()
-        fun ring(inset: Double,z: Double): List<V> {
-            require(z.isFinite() && abs(z)<=768.0)
-            return insetPolygon(polygon,inset).map { V(it.x,it.y,z) }
-        }
         fun add(inset: Double,z: Double,color: Int) {
-            val next=ring(inset,z)
+            require(z.isFinite() && abs(z)<=768.0)
+            val next=insetPolygon(polygon,inset).map { V(it.x,it.y,z) }
             if(rings.lastOrNull()!=next) {
                 if(rings.isNotEmpty()) colors.add(color)
                 rings.add(next)
@@ -380,7 +432,16 @@ internal object PptxProjectedShape3d {
         add(0.0,-start,spec.side)
         if(bottom!=null) for(p in bevelProfile(bottom).asReversed().drop(1))
             add(p.x,-start-bottom.height+p.y,spec.side)
-        require(rings.size in 1..48 && (rings.size-1)*polygon.size<=4096)
+        require(rings.size in 1..128 && (rings.size-1)*polygon.size<=4096)
+        return RingMesh(rings,colors)
+    }
+
+    /** Build and validate the complete convex mesh before drawing. */
+    internal fun polygonFaces(spec: Spec,outline: List<Point>): List<Face> {
+        require(!needsDepthBevel(spec)) { "Overhanging bevel requires depth rendering" }
+        val polygon=convexPolygon(outline)
+        val mesh=ringMesh(spec,polygon)
+        val rings=mesh.rings;val colors=mesh.colors
         val transformed=rings.map { ring -> ring.map(spec.camera::rotate) }
         // Validate all vertices, including hidden ones, before output.
         transformed.flatten().forEach { spec.camera.project(it) }
@@ -609,6 +670,53 @@ internal object PptxProjectedShape3d {
             require(out.isNotEmpty() && out.size<=768)
             out
         } catch(_: IllegalArgumentException) { return false }
+        return drawDepthTriangles(canvas,triangles)
+    }
+
+    /** Depth-tested ring surfaces for nonmonotone profiles on convex
+     * outlines. Each strip is wound from the front to the back cap. */
+    private fun drawProfileDepth(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?): Boolean {
+        if((spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
+        val triangles=try {
+            val polygon=if(outline==null) {
+                val x=bounds.width()/2.0;val y=bounds.height()/2.0
+                convexPolygon(listOf(Point(-x,-y),Point(x,-y),Point(x,y),Point(-x,y)))
+            } else pathPolygon(outline,bounds)
+            val mesh=ringMesh(spec,polygon)
+            val rings=mesh.rings.map { r -> r.map(spec.camera::rotate) }
+            fun project(v: V): DepthVertex {
+                val p=spec.camera.project(v)
+                return DepthVertex(p.x+bounds.centerX(),p.y+bounds.centerY(),
+                    spec.camera.distance?.let { 1.0/(it-v.z) } ?: v.z)
+            }
+            rings.flatten().forEach { project(it) }
+            val out=mutableListOf<DepthTriangle>()
+            fun emit(points: List<V>,color: Int) {
+                val raw=(points[1]-points[0]).cross(points[2]-points[0])
+                if(raw.dot(raw)<1e-14) return
+                val n=raw.unit()
+                val center=points.reduce { a,b -> a+b }*(1.0/points.size)
+                val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
+                if(n.dot(view)<=1e-8) return
+                val p=points.map(::project);val ink=lit(color,n,view,spec)
+                for(i in 1 until p.lastIndex) out.add(DepthTriangle(p[0],p[i],p[i+1],ink))
+            }
+            emit(rings.first(),spec.front)
+            for(r in 0 until rings.lastIndex) {
+                val a=rings[r];val b=rings[r+1]
+                for(j in polygon.indices) {
+                    val k=(j+1)%polygon.size
+                    emit(listOf(a[j],b[j],b[k],a[k]),mesh.colors[r])
+                }
+            }
+            if(rings.size>1) emit(rings.last().asReversed(),spec.side)
+            require(out.isNotEmpty() && out.size<=8192)
+            out
+        } catch(_: IllegalArgumentException) { return false }
+        return drawDepthTriangles(canvas,triangles)
+    }
+
+    private fun drawDepthTriangles(canvas: Canvas,triangles: List<DepthTriangle>): Boolean {
         val vertices=triangles.flatMap { listOf(it.a,it.b,it.c) }
         @Suppress("DEPRECATION")
         val sampling=try { PptxTablePaint.shadowSamplingScale(canvas.matrix).toDouble().coerceIn(2.0,4.0) }
@@ -684,6 +792,8 @@ internal object PptxProjectedShape3d {
 
     fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null,
         drawFront: ((Canvas)->Unit)?=null): Boolean {
+        val depthBevel=try { needsDepthBevel(spec) } catch(_: IllegalArgumentException) { return false }
+        if(depthBevel) return drawFront==null && drawProfileDepth(canvas,bounds,spec,outline)
         val faces=try {
             if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
             else polygonFaces(spec,pathPolygon(outline,bounds))

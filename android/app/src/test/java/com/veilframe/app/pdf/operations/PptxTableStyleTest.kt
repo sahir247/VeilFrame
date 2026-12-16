@@ -468,4 +468,18 @@ class PptxTableStyleTest {
         val art=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset="artDeco"))
         assertTrue(art.any { kotlin.math.abs(it.x-3.33333)<1e-6 })
     }
+    @Test fun remainingBevelProfilesPreserveAuthoredEndWidthAndOverhangs() {
+        val p=PptxProjectedShape3d
+        val ends=mapOf("convex" to 1.0,"divot" to 1.0,"hardEdge" to .822129,
+            "relaxedInset" to .640,"slope" to .010,"softRound" to .33333)
+        for((name,end) in ends) {
+            val profile=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset=name))
+            assertEquals(10*end,profile.first().x,1e-7)
+            assertEquals(0.0,profile.first().y,1e-7)
+            assertEquals(0.0,profile.last().x,1e-7)
+            assertEquals(20.0,profile.last().y,1e-7)
+        }
+        val divot=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset="divot"))
+        assertTrue(divot.zipWithNext().any { (a,b) -> b.x>a.x || b.y<a.y })
+    }
 }

@@ -267,4 +267,16 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(80,80)))
         } finally { image.recycle() }
     }
+    @Test fun overhangingBevelUsesDepthRendererAndDoesNotPaintOutsideMesh() {
+        val bitmap=Bitmap.createBitmap(220,220,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(60f,60f,160f,160f)
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(-15.0,25.0,0.0,null),
+                8.0,Color.BLUE,Color.RED,PptxProjectedShape3d.Bevel(12.0,8.0,preset="relaxedInset"),
+                null,"matte",PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(bitmap),bounds,spec))
+            assertEquals(Color.BLUE,bitmap.getPixel(110,110))
+            assertEquals(0,Color.alpha(bitmap.getPixel(10,10)))
+        } finally { bitmap.recycle() }
+    }
 }
