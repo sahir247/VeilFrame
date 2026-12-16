@@ -627,4 +627,16 @@ class PptxSmartArtCacheTest {
         assertEquals("CED110",fillHex(1))
         assertEquals("CED110",fillHex(2))
     }
+
+    @Test fun primaryFontBoundsPreserveShrinkOnlyRuleSemantics() {
+        val (floor,cap)=PptxSmartArtLayout.fontScaleLimits(20.0,8.0,16.0,null)
+        assertEquals(.4,floor,1e-9)
+        assertEquals(.8,cap,1e-9)
+        val factor=PptxSmartArtLayout.fontScaleLimits(20.0,null,null,.65)
+        assertEquals(.65,factor.first,1e-9)
+        assertEquals(1.0,factor.second,1e-9)
+        val maxOnly=PptxSmartArtLayout.fontScaleLimits(20.0,null,14.0,null)
+        assertEquals(.7,maxOnly.first,1e-9)
+        assertEquals(.7,maxOnly.second,1e-9)
+    }
 }
