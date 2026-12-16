@@ -54,7 +54,7 @@ internal object PptxTablePaint {
     }
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
-        val alignment: String="b",val rotates: Boolean=true)
+        val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -263,22 +263,46 @@ internal object PptxTablePaint {
      * single-element tree is equivalent; a multi-stage tree needs a
      * compositing graph and must not be silently treated as siblings. */
     internal fun independentEffects(container: Node): List<Node> {
+        // Named containers can be referenced by a:effect. Index only the
+        // admitted container structure; reserved source references and
+        // dependent multi-stage pipelines require a real graph evaluator.
+        val named=linkedMapOf<String,Node>()
+        val active=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Node,Boolean>())
         val result=mutableListOf<Node>()
+        var indexed=0
+        fun index(node: Node,depth: Int) {
+            require(depth<=8 && ++indexed<=64) { "DrawingML effect graph budget exceeded" }
+            attr(node,"name")?.let { name ->
+                require(name.isNotBlank() && name.length<=128 && name !in setOf("fill","line","fillLine","children") &&
+                    named.put(name,node)==null) { "Invalid or duplicate effect container name" }
+            }
+            for(part in children(node)) if(part.localName in setOf("cont","effectDag")) index(part,depth+1)
+        }
+        index(container,0)
         var visited=0
         fun visit(node: Node,depth: Int) {
             require(depth<=8 && ++visited<=64) { "DrawingML effect graph budget exceeded" }
-            val type=attr(node,"type") ?: "sib"
-            val parts=children(node)
-            if(type!="sib" && !(type=="tree" && parts.size<=1))
-                throw IOException("Dependent effect tree is unsupported")
-            for(part in parts) when(part.localName) {
-                "cont","effectDag" -> visit(part,depth+1)
-                "outerShdw","glow" -> {
-                    require(result.size<8) { "DrawingML independent effect budget exceeded" }
-                    result.add(part)
+            if(!active.add(node)) throw IOException("Cyclic DrawingML effect graph")
+            try {
+                val type=attr(node,"type") ?: "sib"
+                val parts=children(node)
+                if(type!="sib" && !(type=="tree" && parts.size<=1))
+                    throw IOException("Dependent effect tree is unsupported")
+                for(part in parts) when(part.localName) {
+                    "cont","effectDag" -> visit(part,depth+1)
+                    "effect" -> {
+                        require(children(part).isEmpty())
+                        val ref=attr(part,"ref") ?: throw IOException("Missing effect reference")
+                        val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
+                        visit(target,depth+1)
+                    }
+                    "outerShdw","innerShdw","glow" -> {
+                        require(result.size<8) { "DrawingML independent effect budget exceeded" }
+                        result.add(part)
+                    }
+                    else -> throw IOException("Unsupported effect graph node: "+part.localName)
                 }
-                else -> throw IOException("Unsupported effect graph node: "+part.localName)
-            }
+            } finally { active.remove(node) }
         }
         visit(container,0)
         return result
@@ -292,7 +316,10 @@ internal object PptxTablePaint {
 
     fun shadows(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): List<Shadow> {
         val ref=one(background,"effectRef")
-        val local=one(background,"effectLst") ?: one(background,"effectDag")
+        val list=one(background,"effectLst")
+        val dag=one(background,"effectDag")
+        require(list==null || dag==null) { "Ambiguous DrawingML effect container" }
+        val local=list ?: dag
         require(ref==null || local==null)
         val index=ref?.let { attr(it,"idx")?.toIntOrNull() ?: throw IOException("Invalid table effect index") }
         require(index==null || index in 0..9999)
@@ -301,12 +328,14 @@ internal object PptxTablePaint {
         val ph=ref?.let { children(it).singleOrNull() }?.let { PptxTableStyle.colorNode(it,theme) }
         return independentEffects(container).map { sh ->
             if(sh.localName=="glow") {
-                val emu=attr(sh,"rad")?.toLongOrNull() ?: 0L
+                val emu=attr(sh,"rad")?.let { it.toLongOrNull() ?: throw IOException("Invalid glow radius") } ?: 0L
                 require(emu in 0..1270000)
                 val radius=(emu/12700f*scale).also { require(it.isFinite() && it in 0f..128f) }
                 val color=PptxTableStyle.colorNode(children(sh).singleOrNull()
                     ?: throw IOException("Missing glow color"),theme,ph)
                 Shadow(radius,0f,0f,color)
+            } else if(sh.localName=="innerShdw") {
+                parseOuterShadow(sh,theme,ph,scale).copy(inner=true)
             } else parseOuterShadow(sh,theme,ph,scale)
         }
     }
@@ -633,7 +662,7 @@ internal object PptxTablePaint {
      * The source is sampled before shadow transformation and never painted
      * onto the destination. The uniform-alpha vector fast path allocates no bitmap. */
     internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
-        require(shadow.radius.isFinite() && shadow.radius in 0f..128f &&
+        require(!shadow.inner && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
             shadow.dx.isFinite() && shadow.dy.isFinite())
         if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
         @Suppress("DEPRECATION")
@@ -694,21 +723,76 @@ internal object PptxTablePaint {
         } finally { source.recycle() }
     }
 
+    /** Render the inverse of the displaced shape, blur it, and composite
+     * with SRC_ATOP on the isolated face. Destination alpha (including
+     * variable-alpha gradients and patterns) remains unchanged. */
+    private fun drawInnerShadow(canvas: Canvas,silhouette: Path,shadow: Shadow) {
+        require(shadow.inner && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
+            shadow.dx.isFinite() && shadow.dy.isFinite() && shadow.sx==1f && shadow.sy==1f &&
+            shadow.kx==0f && shadow.ky==0f && shadow.rotates)
+        if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
+        val extent=RectF().also { silhouette.computeBounds(it,true) }
+        val padding=kotlin.math.ceil(shadow.radius*3f+maxOf(abs(shadow.dx),abs(shadow.dy))+4f)
+        val left=kotlin.math.floor(extent.left)-padding
+        val top=kotlin.math.floor(extent.top)-padding
+        val w=(kotlin.math.ceil(extent.right)-left+padding).toInt()
+        val h=(kotlin.math.ceil(extent.bottom)-top+padding).toInt()
+        require(listOf(left,top,extent.right,extent.bottom).all { it.isFinite() } &&
+            w in 1..8192 && h in 1..8192 &&
+            (w.toLong()+1024)*(h.toLong()+1024)<=16_777_216L) { "Inner shadow mask exceeds pixel budget" }
+        val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        try {
+            source.eraseColor(0xffffffff.toInt())
+            val maskCanvas=Canvas(source)
+            maskCanvas.translate(-left+shadow.dx,-top+shadow.dy)
+            maskCanvas.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            })
+            val offset=IntArray(2)
+            val mask=source.extractAlpha(Paint().apply {
+                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+            },offset)
+            try {
+                canvas.drawBitmap(mask,left+offset[0],top+offset[1],Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color=shadow.color
+                    isFilterBitmap=true
+                    xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SRC_ATOP)
+                })
+            } finally { mask.recycle() }
+        } finally { source.recycle() }
+    }
+
+    internal fun drawFaceWithInnerEffects(canvas: Canvas,silhouette: Path,effects: List<Shadow>,drawFace: ()->Unit) {
+        val inner=effects.filter { it.inner }
+        if(inner.isEmpty() || silhouette.isEmpty) { drawFace();return }
+        val extent=RectF().also { silhouette.computeBounds(it,true) }.apply { inset(-2f,-2f) }
+        @Suppress("DEPRECATION")
+        val device=RectF(extent).also { canvas.matrix.mapRect(it) }
+        require(device.width().isFinite() && device.height().isFinite() &&
+            device.width() in 0f..8192f && device.height() in 0f..8192f &&
+            device.width().toDouble()*device.height()<=16_777_216) { "Inner effect layer exceeds pixel budget" }
+        val save=canvas.saveLayer(extent,null)
+        try {
+            drawFace()
+            for(shadow in inner) drawInnerShadow(canvas,silhouette,shadow)
+        } finally { canvas.restoreToCount(save) }
+    }
+
     fun draw(canvas: Canvas,bounds: RectF,fill: Fill,shadow: Shadow?=null) {
         val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-        if(shadow!=null) {
-            val silhouette=Path().apply { addRect(bounds,Path.Direction.CW) }
-            drawShadow(canvas,silhouette,shadow,fill,bounds)
-        }
-        if(fill is Fill.Solid) {
-            paint.color=fill.color
-            canvas.drawRect(bounds,paint)
-            return
-        }
-        paint.color=0xff000000.toInt()
-        withShader(bounds,fill,canvas=canvas) { shader ->
-            paint.shader=shader
-            canvas.drawRect(bounds,paint)
+        val silhouette=Path().apply { addRect(bounds,Path.Direction.CW) }
+        if(shadow!=null && !shadow.inner) drawShadow(canvas,silhouette,shadow,fill,bounds)
+        drawFaceWithInnerEffects(canvas,silhouette,listOfNotNull(shadow)) {
+            if(fill is Fill.Solid) {
+                paint.color=fill.color
+                canvas.drawRect(bounds,paint)
+            } else {
+                paint.color=0xff000000.toInt()
+                withShader(bounds,fill,canvas=canvas) { shader ->
+                    paint.shader=shader
+                    canvas.drawRect(bounds,paint)
+                }
+            }
         }
     }
 }
