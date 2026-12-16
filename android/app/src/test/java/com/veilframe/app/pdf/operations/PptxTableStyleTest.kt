@@ -421,4 +421,22 @@ class PptxTableStyleTest {
         assertEquals(0f,spec.dy,0f)
         assertEquals(0xff123456.toInt(),spec.color)
     }
+    @Test fun triangulationPreservesConcaveAreaAndRejectsSelfIntersections() {
+        val p=PptxProjectedShape3d
+        val outline=listOf(
+            PptxProjectedShape3d.Point(0.0,0.0),PptxProjectedShape3d.Point(40.0,0.0),
+            PptxProjectedShape3d.Point(40.0,15.0),PptxProjectedShape3d.Point(15.0,15.0),
+            PptxProjectedShape3d.Point(15.0,40.0),PptxProjectedShape3d.Point(0.0,40.0))
+        for(input in listOf(outline,outline.asReversed())) {
+            val mesh=p.triangulate(input)
+            assertEquals(4,mesh.triangles.size)
+            val area=mesh.triangles.sumOf { tri ->
+                val a=mesh.points[tri[0]];val b=mesh.points[tri[1]];val c=mesh.points[tri[2]]
+                ((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))/2
+            }
+            assertEquals(975.0,area,1e-8)
+        }
+        val bow=listOf(outline[0],outline[4],outline[1],outline[5])
+        assertThrows(IllegalArgumentException::class.java) { p.triangulate(bow) }
+    }
 }

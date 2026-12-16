@@ -1,6 +1,7 @@
 package com.veilframe.app.pdf.operations
 
 import android.graphics.Canvas
+import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.Matrix
 import android.graphics.Path
@@ -279,7 +280,7 @@ internal object PptxProjectedShape3d {
         return ring
     }
 
-    internal fun pathPolygon(path: Path,bounds: RectF): List<Point> {
+    private fun pathPoints(path: Path,bounds: RectF): List<Point> {
         val measure=PathMeasure(path,false)
         require(measure.isClosed && measure.length.isFinite() && measure.length in .1f..32768f &&
             !measure.nextContour()) { "3D shape requires one closed contour" }
@@ -290,8 +291,10 @@ internal object PptxProjectedShape3d {
         val points=(approximation.indices step 3).map { i ->
             Point((approximation[i+1]-bounds.centerX()).toDouble(),(approximation[i+2]-bounds.centerY()).toDouble())
         }
-        return convexPolygon(points)
+        return points
     }
+
+    internal fun pathPolygon(path: Path,bounds: RectF): List<Point> = convexPolygon(pathPoints(path,bounds))
 
     internal fun faces(spec: Spec,width: Double,height: Double): List<Face> {
         require(width.isFinite() && height.isFinite() && width in .1..8192.0 && height in .1..8192.0)
@@ -362,6 +365,177 @@ internal object PptxProjectedShape3d {
         return result.sortedBy { it.depth }
     }
 
+    /** Ear clipping of a simple contour. Validate nonadjacent segments
+     * before triangulation; neither a convex hull nor a fan is equivalent
+     * for a concave outline. The returned indices reference normalized
+     * winding, never a newly invented hull. */
+    internal data class Triangulation(val points: List<Point>,val triangles: List<List<Int>>)
+
+    internal fun triangulate(input: List<Point>): Triangulation {
+        require(input.size in 3..129 && input.all {
+            it.x.isFinite() && it.y.isFinite() && abs(it.x)<=8192 && abs(it.y)<=8192
+        })
+        val p=mutableListOf<Point>()
+        for(v in input) if(p.isEmpty() || length(p.last(),v)>1e-6) p.add(v)
+        if(p.size>1 && length(p.first(),p.last())<=1e-6) p.removeAt(p.lastIndex)
+        require(p.size in 3..128)
+        var changed=true
+        while(changed && p.size>3) {
+            changed=false
+            for(j in p.indices) {
+                val a=p[(j+p.size-1)%p.size];val b=p[j];val c=p[(j+1)%p.size]
+                if(abs(cross(a,b,c))<=1e-6*length(a,c) &&
+                    (b.x-a.x)*(b.x-c.x)+(b.y-a.y)*(b.y-c.y)<=0.0) {
+                    p.removeAt(j);changed=true;break
+                }
+            }
+        }
+        fun area(poly: List<Point>)=poly.indices.sumOf { j ->
+            val a=poly[j];val b=poly[(j+1)%poly.size];a.x*b.y-a.y*b.x
+        }
+        val signed=area(p)
+        require(abs(signed)>1e-6)
+        val polygon=if(signed>0) p.toList() else p.asReversed().toList()
+        fun intersects(a: Point,b: Point,c: Point,d: Point): Boolean {
+            if(maxOf(a.x,b.x)<minOf(c.x,d.x)-1e-7 || maxOf(c.x,d.x)<minOf(a.x,b.x)-1e-7 ||
+                maxOf(a.y,b.y)<minOf(c.y,d.y)-1e-7 || maxOf(c.y,d.y)<minOf(a.y,b.y)-1e-7) return false
+            val ab=length(a,b);val cd=length(c,d)
+            fun sign(v: Double,len: Double)=when {
+                v>1e-7*len -> 1
+                v< -1e-7*len -> -1
+                else -> 0
+            }
+            return sign(cross(a,b,c),ab)*sign(cross(a,b,d),ab)<=0 &&
+                sign(cross(c,d,a),cd)*sign(cross(c,d,b),cd)<=0
+        }
+        for(j in polygon.indices) {
+            val a=polygon[j];val b=polygon[(j+1)%polygon.size]
+            require(length(a,b)>1e-6)
+            for(k in j+1 until polygon.size) {
+                require(length(a,polygon[k])>1e-6)
+                if(k==j+1 || j==0 && k==polygon.lastIndex) continue
+                require(!intersects(a,b,polygon[k],polygon[(k+1)%polygon.size])) {
+                    "Self-intersecting 3D contour"
+                }
+            }
+            val c=polygon[(j+2)%polygon.size]
+            require(abs(cross(a,b,c))>1e-7*length(a,b)) { "Degenerate contour turn" }
+        }
+        val live=polygon.indices.toMutableList()
+        val triangles=mutableListOf<List<Int>>()
+        while(live.size>3) {
+            var ear=-1
+            for(j in live.indices) {
+                val ai=live[(j+live.size-1)%live.size];val bi=live[j];val ci=live[(j+1)%live.size]
+                val a=polygon[ai];val b=polygon[bi];val c=polygon[ci]
+                if(cross(a,b,c)<=1e-8) continue
+                if(live.any { k -> k!=ai && k!=bi && k!=ci &&
+                    cross(a,b,polygon[k])>=-1e-8 && cross(b,c,polygon[k])>=-1e-8 &&
+                    cross(c,a,polygon[k])>=-1e-8 }) continue
+                triangles.add(listOf(ai,bi,ci));ear=j;break
+            }
+            require(ear>=0) { "Cannot triangulate 3D contour" }
+            live.removeAt(ear)
+        }
+        require(cross(polygon[live[0]],polygon[live[1]],polygon[live[2]])>1e-8)
+        triangles.add(live.toList())
+        val sum=triangles.sumOf { t -> cross(polygon[t[0]],polygon[t[1]],polygon[t[2]]) }
+        require(abs(sum-abs(signed))<=maxOf(1e-6,abs(signed)*1e-8)) { "3D triangulation area mismatch" }
+        return Triangulation(polygon,triangles)
+    }
+
+    private data class DepthVertex(val x: Double,val y: Double,val depth: Double)
+    private data class DepthTriangle(val a: DepthVertex,val b: DepthVertex,val c: DepthVertex,val color: Int)
+
+    /** A nonconvex extrusion needs per-sample visibility, not centroid
+     * painter sorting. This admitted path is opaque, unbeveled, one simple
+     * contour and bounded in both storage and triangle raster work. */
+    private fun drawConcave(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path): Boolean {
+        if(spec.top!=null || spec.bottom!=null || spec.depth<=0 || spec.depth>256 ||
+            (spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
+        val triangles=try {
+            val triangulation=triangulate(pathPoints(outline,bounds))
+            val polygon=triangulation.points
+            val front=polygon.map { spec.camera.rotate(V(it.x,it.y,0.0)) }
+            val back=polygon.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) }
+            fun project(v: V): DepthVertex {
+                val p=spec.camera.project(v)
+                val depth=spec.camera.distance?.let { 1.0/(it-v.z) } ?: v.z
+                require(depth.isFinite())
+                return DepthVertex(p.x+bounds.centerX(),p.y+bounds.centerY(),depth)
+            }
+            (front+back).forEach { project(it) }
+            val out=mutableListOf<DepthTriangle>()
+            fun emit(points: List<V>,indices: List<List<Int>>,color: Int,normal: V) {
+                val center=points.reduce { a,b -> a+b }*(1.0/points.size)
+                val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
+                if(normal.dot(view)<=1e-8) return
+                val projected=points.map(::project)
+                val ink=lit(color,normal,view,spec)
+                for(t in indices) out.add(DepthTriangle(projected[t[0]],projected[t[1]],projected[t[2]],ink))
+            }
+            val cap=spec.camera.rotate(V(0.0,0.0,1.0))
+            emit(front,triangulation.triangles,spec.front,cap)
+            emit(back,triangulation.triangles,spec.side,cap*(-1.0))
+            for(j in polygon.indices) {
+                val k=(j+1)%polygon.size
+                val side=listOf(front[j],back[j],back[k],front[k])
+                val normal=(side[1]-side[0]).cross(side[2]-side[0]).unit()
+                emit(side,listOf(listOf(0,1,2),listOf(0,2,3)),spec.side,normal)
+            }
+            require(out.isNotEmpty() && out.size<=512)
+            out
+        } catch(_: IllegalArgumentException) { return false }
+        val vertices=triangles.flatMap { listOf(it.a,it.b,it.c) }
+        @Suppress("DEPRECATION")
+        val sampling=try { PptxTablePaint.shadowSamplingScale(canvas.matrix).toDouble().coerceIn(2.0,4.0) }
+            catch(_: IllegalArgumentException) { return false }
+        val left=floor(vertices.minOf { it.x }*sampling)/sampling-1/sampling
+        val top=floor(vertices.minOf { it.y }*sampling)/sampling-1/sampling
+        val w=ceil((vertices.maxOf { it.x }-left)*sampling+1).toInt()
+        val h=ceil((vertices.maxOf { it.y }-top)*sampling+1).toInt()
+        if(w !in 1..4096 || h !in 1..4096 || w.toLong()*h>2_097_152L) return false
+        fun screen(v: DepthVertex)=DepthVertex((v.x-left)*sampling,(v.y-top)*sampling,v.depth)
+        data class Raster(val a: DepthVertex,val b: DepthVertex,val c: DepthVertex,val ink: Int,
+            val x0: Int,val y0: Int,val x1: Int,val y1: Int)
+        val raster=triangles.map { t ->
+            val a=screen(t.a);val b=screen(t.b);val c=screen(t.c)
+            Raster(a,b,c,t.color,
+                floor(minOf(a.x,b.x,c.x)).toInt().coerceIn(0,w-1),
+                floor(minOf(a.y,b.y,c.y)).toInt().coerceIn(0,h-1),
+                ceil(maxOf(a.x,b.x,c.x)).toInt().coerceIn(0,w-1),
+                ceil(maxOf(a.y,b.y,c.y)).toInt().coerceIn(0,h-1))
+        }
+        if(raster.sumOf { (it.x1-it.x0+1).toLong()*(it.y1-it.y0+1) }>16_777_216L) return false
+        val pixels=IntArray(w*h)
+        val depths=DoubleArray(w*h) { Double.NEGATIVE_INFINITY }
+        fun edge(a: DepthVertex,b: DepthVertex,x: Double,y: Double)=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
+        for(t in raster) {
+            val area=edge(t.a,t.b,t.c.x,t.c.y)
+            if(abs(area)<1e-10) continue
+            for(y in t.y0..t.y1) for(x in t.x0..t.x1) {
+                val sx=x+.5;val sy=y+.5
+                val a=edge(t.b,t.c,sx,sy)/area
+                val b=edge(t.c,t.a,sx,sy)/area
+                val c=1-a-b
+                if(a< -1e-9 || b< -1e-9 || c< -1e-9) continue
+                // Reciprocal camera-space distance is affine in projected
+                // screen space; use it instead of linearly interpolating z.
+                val depth=a*t.a.depth+b*t.b.depth+c*t.c.depth
+                val index=y*w+x
+                if(depth>depths[index]) { depths[index]=depth;pixels[index]=t.ink }
+            }
+        }
+        if(pixels.none { it!=0 }) return false
+        val bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
+        try {
+            canvas.drawBitmap(bitmap,null,RectF(left.toFloat(),top.toFloat(),
+                (left+w/sampling).toFloat(),(top+h/sampling).toFloat()),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
+        } finally { bitmap.recycle() }
+        return true
+    }
+
     /** Exact planar homography for z=0 in the admitted camera model.
      * Validate the whole authored bounding box (not just mesh vertices)
      * before allowing gradients, outline or glyph drawing on that plane. */
@@ -390,7 +564,9 @@ internal object PptxProjectedShape3d {
             if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
             else polygonFaces(spec,pathPolygon(outline,bounds))
         }
-            catch(_: IllegalArgumentException) { return false }
+            catch(_: IllegalArgumentException) {
+                return if(outline!=null && drawFront==null) drawConcave(canvas,bounds,spec,outline) else false
+            }
         val frontTransform=if(drawFront!=null && faces.any { it.front }) {
             if(spec.top!=null) return false
             try { frontMatrix(bounds,spec.camera) } catch(_: IllegalArgumentException) { return false }

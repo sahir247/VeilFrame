@@ -216,4 +216,30 @@ class PptxEffectRasterTest {
             assertEquals(0,calls)
         } finally { image.recycle() }
     }
+    @Test fun concaveExtrusionPreservesNotchAndRejectsMultipleContours() {
+        val image=Bitmap.createBitmap(160,160,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,130f,130f)
+            val path=Path().apply {
+                moveTo(30f,30f);lineTo(130f,30f);lineTo(130f,60f)
+                lineTo(60f,60f);lineTo(60f,130f);lineTo(30f,130f);close()
+            }
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),20.0,
+                Color.BLUE,Color.BLUE,null,null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertEquals(Color.BLUE,image.getPixel(40,100))
+            assertEquals(Color.BLUE,image.getPixel(100,40))
+            assertEquals(0,Color.alpha(image.getPixel(100,100)))
+            image.eraseColor(Color.TRANSPARENT)
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,
+                spec.copy(camera=spec.camera.copy(longitude=30.0,distance=500.0)),path))
+            assertTrue(Color.alpha(image.getPixel(46,98))>0)
+            assertEquals(0,Color.alpha(image.getPixel(115,105)))
+            image.eraseColor(Color.TRANSPARENT)
+            path.addRect(95f,95f,110f,110f,Path.Direction.CW)
+            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertEquals(0,Color.alpha(image.getPixel(40,100)))
+        } finally { image.recycle() }
+    }
 }
