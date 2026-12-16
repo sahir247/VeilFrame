@@ -772,8 +772,10 @@ internal object PptxSmartArtLayout {
             (n.children+n.assistants).forEach(::collectRules)
         }
         forest.forEach(::collectRules)
-        val hierSpatialRules=(hierRules.filter { it.scope=="self" && it.type in setOf("sibSp","sp") }+
-            allPointRules.filter { it.type in setOf("w","h") }).distinct().mapIndexed { idx,r -> idx to r }
+        val hierSpatialRules=(hierRules.filter {
+            it.scope=="self" && it.type in setOf("sibSp","sp") ||
+                it.type in setOf("w","h") && it in allPointRules
+        }+allPointRules.filter { it.type in setOf("w","h") }).distinct().mapIndexed { idx,r -> idx to r }
         require(hierSpatialRules.size<=128) { "Hierarchy spatial rule budget exceeded" }
         fun dimensions(p: HierarchyPoint,alphas: DoubleArray): Pair<Double,Double> {
             val applicable=hierSpatialRules.filter { it.second in p.rules }
