@@ -957,8 +957,7 @@ internal object PptxTablePaint {
 
     /** Express page-fixed transformations in the source's local space.
      * A page-isotropic blur can be expressed locally only under a
-     * similarity transform; reject anisotropic fixed blur rather than
-     * silently applying an incorrect circular kernel. */
+     * similarity transform. Other affines use a separate page raster. */
     internal fun compositeStageMatrix(anchor: RectF,shadow: Shadow,page: Matrix): Matrix {
         if(shadow.rotates) return shadowAffine(anchor,shadow)
         val inverse=Matrix()
@@ -979,6 +978,21 @@ internal object PptxTablePaint {
         return (radius/sqrt(xx)).toFloat().also { require(it.isFinite() && it<=256f) }
     }
 
+    /** Conservative axis bounds after a circular page-space kernel. */
+    internal fun pageBlurPadding(page: Matrix,padding: Float): Pair<Float,Float> {
+        require(padding.isFinite() && padding>=0f)
+        val inverse=Matrix()
+        require(page.invert(inverse))
+        val v=FloatArray(9);inverse.getValues(v)
+        require(v.all { it.isFinite() } && v[6]==0f && v[7]==0f && v[8]==1f)
+        // Bound the square enclosing the page-space filter support,
+        // including the sampled bitmap's rounding margin.
+        val x=padding*(abs(v[0])+abs(v[1]))
+        val y=padding*(abs(v[3])+abs(v[4]))
+        require(x.isFinite() && y.isFinite() && x<=8192f && y<=8192f)
+        return x to y
+    }
+
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         @Suppress("DEPRECATION")
         val page=canvas.matrix
@@ -986,6 +1000,9 @@ internal object PptxTablePaint {
         var kernelWork=0
         val transforms=java.util.IdentityHashMap<Shadow,Matrix>()
         val kernels=java.util.IdentityHashMap<Shadow,List<Float>>()
+        val pageKernels=java.util.IdentityHashMap<Shadow,List<Float>>()
+        val pageExtents=java.util.IdentityHashMap<Shadow,RectF>()
+        var pageWork=0L
         val frame=RectF().also { silhouette.computeBounds(it,true) }
         fun extent(sh: Shadow,depth: Int): RectF {
             require(depth<=4 && ++nodes<=16 && !sh.inner &&
@@ -1012,13 +1029,38 @@ internal object PptxTablePaint {
                 require(if(sh.sourceFill) sh.inputs.isEmpty() && sh.pixelStage==null else sh.inputs.size in 1..8)
             } else if(sh.blendMode==null) {
                 val transform=compositeStageMatrix(anchor,sh,page)
-                val localRadii=radii.map { compositeStageRadius(it,sh.rotates,page) }.filter { it>0f }
-                require(localRadii.sum()<=256f)
-                transforms[sh]=transform;kernels[sh]=localRadii
-                kernelWork+=maxOf(1,localRadii.size)
-                val padding=localRadii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+                val localRadii=try {
+                    radii.map { compositeStageRadius(it,sh.rotates,page) }.filter { it>0f }
+                } catch(e: IllegalArgumentException) {
+                    if(sh.rotates || radii.none { it>0f }) throw e
+                    null
+                }
+                transforms[sh]=transform
                 transform.mapRect(box)
-                box.inset(-padding,-padding)
+                if(localRadii!=null && localRadii.sum()<=256f) {
+                    kernels[sh]=localRadii
+                    kernelWork+=maxOf(1,localRadii.size)
+                    val padding=localRadii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+                    box.inset(-padding,-padding)
+                } else {
+                    require(!sh.rotates)
+                    val fixed=radii.filter { it>0f }
+                    val padding=fixed.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+                    val extent=RectF(box)
+                    page.mapRect(extent)
+                    extent.set(kotlin.math.floor(extent.left)-2f,kotlin.math.floor(extent.top)-2f,
+                        kotlin.math.ceil(extent.right)+2f,kotlin.math.ceil(extent.bottom)+2f)
+                    val pw=extent.width().toLong();val ph=extent.height().toLong()
+                    val paddedW=pw+2*padding.toLong();val paddedH=ph+2*padding.toLong()
+                    require(pw in 1L..4096L && ph in 1L..4096L && paddedW<=8192 && paddedH<=8192 &&
+                        paddedW*paddedH<=16_777_216L)
+                    pageWork+=paddedW*paddedH*(fixed.size+1)
+                    require(pageWork<=33_554_432L) { "Page-fixed shadow mask exceeds work budget" }
+                    pageKernels[sh]=fixed;pageExtents[sh]=extent
+                    val (px,py)=pageBlurPadding(page,padding+4f)
+                    box.inset(-px,-py)
+                    kernelWork++
+                }
             } else require(sh.inputs.size in 2..8 && sh.blendMode in setOf("over","mult","screen","darken","lighten") &&
                 sh.radius==0f && sh.priorBlurRadii.isEmpty() && sh.dx==0f && sh.dy==0f &&
                 sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f)
@@ -1040,8 +1082,49 @@ internal object PptxTablePaint {
         val work=kernelWork+nodes
         require(w in 1..4096 && h in 1..4096 &&
             w.toLong()*h*work<=16_777_216L) { "Composite shadow graph exceeds pixel budget" }
-        // Render every subtree in its own bounded frame. Its output is
-        // returned as ARGB, then the parent extracts alpha after SRC_OVER.
+        // Filter page-fixed masks in actual page coordinates under
+        // nonuniform scale or skew. The inverse canvas affine maps the
+        // result back into the common local composite without changing
+        // the authored page-space filter radius.
+        fun drawPageMask(target: Canvas,source: Bitmap,sh: Shadow) {
+            val extent=requireNotNull(pageExtents[sh])
+            val raster=Bitmap.createBitmap(extent.width().toInt(),extent.height().toInt(),Bitmap.Config.ARGB_8888)
+            var mask: Bitmap?=null
+            try {
+                Canvas(raster).apply {
+                    translate(-extent.left,-extent.top)
+                    concat(page)
+                    drawBitmap(source,null,RectF(left,top,left+w/sampling,top+h/sampling),
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
+                }
+                var ox=0L;var oy=0L
+                for(radius in requireNotNull(pageKernels[sh])) {
+                    val previous=mask ?: raster
+                    val offset=IntArray(2)
+                    val next=previous.extractAlpha(Paint().apply {
+                        maskFilter=android.graphics.BlurMaskFilter(radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                    },offset)
+                    mask=next
+                    if(previous!==raster && previous!==next) previous.recycle()
+                    ox+=offset[0];oy+=offset[1]
+                    require(next.width in 1..8192 && next.height in 1..8192 &&
+                        next.width.toLong()*next.height<=16_777_216L && abs(ox)<=8192 && abs(oy)<=8192)
+                }
+                val output=requireNotNull(mask)
+                val inverse=Matrix();require(page.invert(inverse))
+                val save=target.save()
+                try {
+                    target.concat(inverse)
+                    target.drawBitmap(output,null,RectF(extent.left+ox.toFloat(),extent.top+oy.toFloat(),
+                        extent.left+ox.toFloat()+output.width,extent.top+oy.toFloat()+output.height),
+                        Paint(Paint.ANTI_ALIAS_FLAG).apply { color=sh.color;isFilterBitmap=true })
+                } finally { target.restoreToCount(save) }
+            } finally {
+                mask?.takeUnless { it===raster }?.recycle()
+                raster.recycle()
+            }
+        }
+        // Each subtree returns an owned ARGB layer.
         fun layer(sh: Shadow): Bitmap {
             val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
             try {
@@ -1146,6 +1229,8 @@ internal object PptxTablePaint {
                             tc.concat(requireNotNull(transforms[sh]))
                             tc.drawBitmap(source,null,RectF(left,top,left+w/sampling,top+h/sampling),
                                 Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
+                            if(pageKernels.containsKey(sh)) drawPageMask(target,transformed,sh)
+                            else {
                             var mask: Bitmap?=null
                             var ox=0L;var oy=0L
                             try {
@@ -1169,6 +1254,7 @@ internal object PptxTablePaint {
                                     color=sh.color;isFilterBitmap=true
                                 })
                             } finally { mask?.takeUnless { it===transformed }?.recycle() }
+                            }
                         } finally { transformed.recycle() }
                     } finally { source.recycle() }
                 }

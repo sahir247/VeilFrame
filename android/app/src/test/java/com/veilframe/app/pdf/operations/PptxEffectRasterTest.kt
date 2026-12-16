@@ -470,4 +470,25 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(110,60)))
         } finally { image.recycle() }
     }
+    @Test fun pageFixedBlurUnderNonuniformScaleHasComparablePageAxisFalloff() {
+        val image=Bitmap.createBitmap(260,220,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,30f,40f,70f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val first=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK)
+            val last=PptxTablePaint.Shadow(6f,30f,0f,Color.RED,rotates=false,inputs=listOf(first))
+            val canvas=Canvas(image)
+            canvas.translate(20f,20f);canvas.scale(2f,1f)
+            PptxTablePaint.drawShadow(canvas,path,last,PptxTablePaint.Fill.Solid(Color.BLACK),bounds)
+            assertTrue(Color.alpha(image.getPixel(110,70))>240)
+            val horizontal=Color.alpha(image.getPixel(134,70))
+            val vertical=Color.alpha(image.getPixel(110,94))
+            assertTrue(horizontal in 1..127 && vertical in 1..127)
+            assertTrue(kotlin.math.abs(horizontal-vertical)<=20)
+            val matrix=android.graphics.Matrix().apply { setScale(2f,1f) }
+            val pad=PptxTablePaint.pageBlurPadding(matrix,12f)
+            assertEquals(6f,pad.first,.001f)
+            assertEquals(12f,pad.second,.001f)
+        } finally { image.recycle() }
+    }
 }

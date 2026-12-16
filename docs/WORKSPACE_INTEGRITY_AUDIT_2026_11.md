@@ -2823,3 +2823,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 76 — dependent inner-shadow layer composition
 
 - A28: represent dependent inner shadows separately from standalone face effects; consume preceding rendered ARGB outputs, construct displaced inverse alpha, blur and SRC_ATOP composite onto the preceding isolated layer. Preserve layer coverage, holes and alpha operations following inner shading; reject unsupported affine inner transforms. Include inverse-mask expansion in the graph work budget. Explicit source-inclusive results replace their fill once. Reference: https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.drawing.innershadow . Parser and raster regressions added; native execution and Office comparisons pending.
+
+### Phase 77 — page-space kernels under general affine transforms
+
+- A28: when a page-fixed dependent blur cannot be expressed by a local circular kernel, allocate a separately bounded page-space mask, filter at the authored page radius and inverse-map its result to the local composite. Conservative inverse-affine padding and page raster/work preflight prevent unbounded allocations. Similarity fast path retained. Added nonuniform-scale raster and padding regression. Resampling and Office reference parity remain unverified; native execution pending.
