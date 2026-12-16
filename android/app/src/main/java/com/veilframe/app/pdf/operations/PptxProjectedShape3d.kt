@@ -52,7 +52,8 @@ internal object PptxProjectedShape3d {
         }
     }
     data class Point(val x: Double,val y: Double)
-    data class Bevel(val width: Double,val height: Double,val rounded: Boolean=false)
+    data class Bevel(val width: Double,val height: Double,val rounded: Boolean=false,
+        val preset: String=if(rounded) "circle" else "angle")
     data class Light(val rig: String,val direction: V)
     data class Spec(val camera: Camera,val depth: Double,val front: Int,val side: Int,
         val top: Bevel?,val bottom: Bevel?,val material: String,val light: Light)
@@ -147,8 +148,9 @@ internal object PptxProjectedShape3d {
             if(w==0.0 && h==0.0) return null
             require(w>0 && h>0)
             val kind=attr(n,"prst") ?: "circle"
-            if(kind !in setOf("angle","circle")) throw IOException("Unsupported projected bevel preset")
-            return Bevel(w,h,kind=="circle")
+            if(kind !in setOf("angle","circle","artDeco","coolSlant","cross","riblet"))
+                throw IOException("Unsupported projected bevel preset")
+            return Bevel(w,h,kind=="circle",kind)
         }
         val top=bevel("bevelT");val bottom=bevel("bevelB")
         if(name=="orthographicFront" && lat==0.0 && lon==0.0 && roll==0.0 &&
@@ -302,6 +304,58 @@ internal object PptxProjectedShape3d {
         return polygonFaces(spec,listOf(Point(-x,-y),Point(x,-y),Point(x,y),Point(-x,y)))
     }
 
+    /** Office-published normalized bevel curves (MS-OI29500
+     * 2.1.1316). Sample their control polygons, normalize the height
+     * independently, and reverse from front cap to outer extrusion wall.
+     * Only monotone profiles are admitted to the convex vector renderer. */
+    internal fun bevelProfile(b: Bevel): List<Point> {
+        require(b.width.isFinite() && b.height.isFinite() && b.width in 0.0..256.0 &&
+            b.height in 0.0..256.0 && b.width>0 && b.height>0)
+        val p=mutableListOf(Point(0.0,0.0))
+        fun line(x: Double,y: Double) { p.add(Point(x,y)) }
+        fun cubic(x1: Double,y1: Double,x2: Double,y2: Double,x3: Double,y3: Double) {
+            val start=p.last()
+            // Subdivide each published segment uniformly, retaining all
+            // authored line endpoints and both curve endpoints.
+            for(i in 1..6) {
+                val t=i/6.0;val u=1-t
+                val a=u*u*u;val c=3*u*u*t;val d=3*u*t*t;val e=t*t*t
+                p.add(Point(a*start.x+c*x1+d*x2+e*x3,a*start.y+c*y1+d*y2+e*y3))
+            }
+        }
+        when(b.preset) {
+            "angle" -> line(1.0,1.0)
+            "circle" -> cubic(0.0,.55627,.44373,1.0,1.0,1.0)
+            "artDeco" -> {
+                cubic(0.0,.184095,.149238,.333333,.333333,.333333)
+                cubic(.333333,.701523,.631810,1.0,1.0,1.0)
+            }
+            "coolSlant" -> {
+                cubic(0.0,.138122,0.0,.2,.271356,.775535)
+                cubic(.377654,1.0,.519455,1.0,.583589,1.0)
+            }
+            "cross" -> {
+                cubic(0.0,.05563,.04437,.1,.1,.1)
+                line(.4,.1)
+                cubic(.45563,.1,.5,.14437,.5,.2)
+                line(.5,.9)
+                cubic(.5,.95563,.54437,1.0,.6,1.0)
+            }
+            "riblet" -> {
+                cubic(0.0,.238519,.132047,.500741,.357567,.731852)
+                cubic(.513167,.891311,.563798,.912593,.735905,.912593)
+                line(.873887,.912593)
+                cubic(.956973,.912593,.878338,1.0,1.0,1.0)
+            }
+            else -> throw IllegalArgumentException("Unsupported bevel curve")
+        }
+        val extent=p.last().x
+        require(extent>0 && p.size<=24 && p.zipWithNext().all { (a,c) ->
+            c.x>=a.x-1e-8 && c.y>=a.y-1e-8
+        })
+        return p.asReversed().map { Point(it.y*b.width,(1-it.x/extent)*b.height) }
+    }
+
     /** Build and validate the complete convex mesh before drawing. */
     internal fun polygonFaces(spec: Spec,outline: List<Point>): List<Face> {
         val polygon=convexPolygon(outline)
@@ -319,25 +373,14 @@ internal object PptxProjectedShape3d {
                 rings.add(next)
             }
         }
-        fun count(b: Bevel)=if(b.rounded) 6 else 1
-        fun profile(b: Bevel,i: Int): Pair<Double,Double> {
-            val t=i.toDouble()/count(b)
-            return if(b.rounded) b.width*(1-sin(t*Math.PI/2)) to b.height*(1-cos(t*Math.PI/2))
-                else b.width*(1-t) to b.height*t
-        }
         val top=spec.top;val bottom=spec.bottom
         if(top==null) add(0.0,0.0,spec.front)
-        else for(i in 0..count(top)) {
-            val (inset,z)=profile(top,i)
-            add(inset,-z,spec.front)
-        }
+        else for(p in bevelProfile(top)) add(p.x,-p.y,spec.front)
         val start=(top?.height ?: 0.0)+spec.depth
         add(0.0,-start,spec.side)
-        if(bottom!=null) for(i in count(bottom)-1 downTo 0) {
-            val (inset,z)=profile(bottom,i)
-            add(inset,-start-bottom.height+z,spec.side)
-        }
-        require(rings.size in 1..14)
+        if(bottom!=null) for(p in bevelProfile(bottom).asReversed().drop(1))
+            add(p.x,-start-bottom.height+p.y,spec.side)
+        require(rings.size in 1..48 && (rings.size-1)*polygon.size<=4096)
         val transformed=rings.map { ring -> ring.map(spec.camera::rotate) }
         // Validate all vertices, including hidden ones, before output.
         transformed.flatten().forEach { spec.camera.project(it) }
@@ -361,7 +404,7 @@ internal object PptxProjectedShape3d {
         }
         if(transformed.size>1) face(transformed.last().asReversed(),spec.side)
         else if(result.isEmpty()) face(transformed.first().asReversed(),spec.front)
-        require(result.isNotEmpty() && result.size<=1666)
+        require(result.isNotEmpty() && result.size<=4098)
         return result.sortedBy { it.depth }
     }
 

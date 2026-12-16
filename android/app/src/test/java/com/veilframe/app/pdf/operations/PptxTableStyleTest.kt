@@ -453,4 +453,19 @@ class PptxTableStyleTest {
             }
         }
     }
+    @Test fun publishedBevelCurvesNormalizeHeightAndKeepAuthoredCorners() {
+        val p=PptxProjectedShape3d
+        for(name in listOf("angle","circle","artDeco","coolSlant","cross","riblet")) {
+            val profile=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,name=="circle",name))
+            assertEquals(10.0,profile.first().x,1e-7)
+            assertEquals(0.0,profile.first().y,1e-7)
+            assertEquals(0.0,profile.last().x,1e-7)
+            assertEquals(20.0,profile.last().y,1e-7)
+            assertTrue(profile.zipWithNext().all { (a,b) -> b.x<=a.x+1e-7 && b.y>=a.y-1e-7 })
+        }
+        val cross=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset="cross"))
+        assertTrue(cross.any { kotlin.math.abs(it.x-1.0)<1e-7 && kotlin.math.abs(it.y-20.0/3)<1e-7 })
+        val art=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset="artDeco"))
+        assertTrue(art.any { kotlin.math.abs(it.x-3.33333)<1e-6 })
+    }
 }

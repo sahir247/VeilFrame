@@ -639,3 +639,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 63 — projected extrusion with enclosed holes
 
 - A28: admit one simple exterior and up to seven disjoint first-level holes for opaque unbeveled depth-buffer extrusion. Validate each contour, winding/even-odd semantics, pairwise intersections and containment; project hole masks on both caps and emit reversed internal wall normals. Bound aggregate vertices, raster work including hole tests, and allocation. No arbitrary nested islands or beveled holes, no translucent or shared-scene depth claim. Add topology and native raster regressions; Android CI and Office reference comparisons pending.
+
+### Phase 64 — published Office bevel profiles
+
+- A28: replace approximate circle quarter profile with sampled Office-published cubic control curve; admit Art Deco, Cool Slant, Cross and Riblet curves with authored segment endpoints and independent normalization of bevel height. Preserve angular profile, top/bottom ring orientation, reject nonmonotone curves and cap total rings/faces. Source: https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/bc71ad3c-c009-449b-af87-d7f5604d8daf . Sampling, mitered ring construction and material shading remain approximations; nonmonotone presets, concave/hole bevels and exact Office visual parity remain open. Added curve normalization and corner regression. Android tests not run locally.
