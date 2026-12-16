@@ -658,6 +658,21 @@ internal object PptxTablePaint {
         }
     }
 
+    /** Largest singular value of the affine Canvas transform. Sampling
+     * at device-aware resolution preserves fine alpha holes under scaled
+     * groups without allocating an unbounded raster for adversarial input. */
+    internal fun shadowSamplingScale(matrix: Matrix): Float {
+        val values=FloatArray(9)
+        matrix.getValues(values)
+        require(values.all { it.isFinite() } && values[6]==0f && values[7]==0f && values[8]==1f)
+        val a=values[0].toDouble();val b=values[1].toDouble()
+        val d=values[3].toDouble();val e=values[4].toDouble()
+        val trace=a*a+b*b+d*d+e*e
+        val det=a*e-b*d
+        val eigen=(trace+sqrt(maxOf(0.0,trace*trace-4*det*det)))/2
+        return sqrt(eigen).toFloat().coerceIn(1f,4f)
+    }
+
     /** Use the actual fill alpha, including gradients and patterned alpha.
      * The source is sampled before shadow transformation and never painted
      * onto the destination. The uniform-alpha vector fast path allocates no bitmap. */
@@ -689,14 +704,18 @@ internal object PptxTablePaint {
         }
         val extent=RectF().also { shifted.computeBounds(it,true) }
         require(listOf(extent.left,extent.top,extent.right,extent.bottom).all { it.isFinite() })
-        val left=kotlin.math.floor(extent.left)-2f;val top=kotlin.math.floor(extent.top)-2f
-        val w=(kotlin.math.ceil(extent.right)-left+2f).toInt()
-        val h=(kotlin.math.ceil(extent.bottom)-top+2f).toInt()
+        val sampling=if(shadow.rotates) shadowSamplingScale(original) else 1f
+        val left=kotlin.math.floor(extent.left*sampling)/sampling-2f/sampling
+        val top=kotlin.math.floor(extent.top*sampling)/sampling-2f/sampling
+        val w=kotlin.math.ceil((extent.right-left)*sampling+2f).toInt()
+        val h=kotlin.math.ceil((extent.bottom-top)*sampling+2f).toInt()
+        val padding=kotlin.math.ceil(shadow.radius*sampling*3f+4f).toLong()*2
         require(w in 1..8192 && h in 1..8192 &&
-            (w.toLong()+1024)*(h.toLong()+1024)<=16_777_216L) { "Shadow mask exceeds pixel budget" }
+            (w.toLong()+padding)*(h.toLong()+padding)<=16_777_216L) { "Shadow mask exceeds pixel budget" }
         val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
         try {
             val maskCanvas=Canvas(source)
+            maskCanvas.scale(sampling,sampling)
             maskCanvas.translate(-left,-top)
             maskCanvas.concat(transform)
             withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
@@ -707,14 +726,16 @@ internal object PptxTablePaint {
             }
             val offset=IntArray(2)
             val blur=Paint().apply {
-                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
             }
             val mask=source.extractAlpha(blur,offset)
             try {
                 val save=canvas.save()
                 try {
                     if(!shadow.rotates) canvas.setMatrix(Matrix())
-                    canvas.drawBitmap(mask,left+offset[0],top+offset[1],Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    val dest=RectF(left+offset[0]/sampling,top+offset[1]/sampling,
+                        left+(offset[0]+mask.width)/sampling,top+(offset[1]+mask.height)/sampling)
+                    canvas.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         color=shadow.color
                         isFilterBitmap=true
                     })
