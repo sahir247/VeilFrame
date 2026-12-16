@@ -26,13 +26,16 @@ if (Test-Path -LiteralPath $reference) {
 } else { New-Item -ItemType Directory -Path $reference | Out-Null }
 $application=$null
 $document=$null
+$previousSecurity=$null
 try {
     $application=New-Object -ComObject PowerPoint.Application
     # Disable macros before opening untrusted decks. Open read-only without window.
+    $previousSecurity=$application.AutomationSecurity
     $application.AutomationSecurity=3
     $document=$application.Presentations.Open($deck,-1,0,0)
     $slideCount=[int]$document.Slides.Count
-    if ($slideCount -lt 1 -or $slideCount -gt 100) { throw 'Slide-count budget exceeded' }
+    if ($slideCount -lt 1 -or $slideCount -gt 100 -or
+        ([long]$slideCount*$Width*$Height) -gt 64000000) { throw 'Slide/pixel budget exceeded' }
     $ratio=[double]$document.PageSetup.SlideWidth/[double]$document.PageSetup.SlideHeight
     if ([Math]::Abs($ratio-([double]$Width/$Height)) -gt 0.002) {
         throw 'Export dimensions must match the deck aspect ratio.'
@@ -47,7 +50,11 @@ try {
         try { $document.Close() } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($document) }
     }
     # Do not quit a potentially shared desktop PowerPoint session.
-    if ($null -ne $application) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($application) }
+    if ($null -ne $application) {
+        try {
+            if ($null -ne $previousSecurity) { $application.AutomationSecurity=$previousSecurity }
+        } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($application) }
+    }
 }
 
 # Compare without resampling or offset correction. Missing slide/dimension is a failure.
