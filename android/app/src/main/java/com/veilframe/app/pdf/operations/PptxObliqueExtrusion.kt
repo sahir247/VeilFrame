@@ -6,7 +6,6 @@ import android.graphics.Path
 import android.graphics.PathMeasure
 import org.w3c.dom.Node
 import java.io.IOException
-import kotlin.math.ceil
 import kotlin.math.sqrt
 
 /** Bounded legacy oblique extrusion subset. The front face remains in
@@ -29,7 +28,7 @@ internal object PptxObliqueExtrusion {
             else -> throw IOException("Unsupported 3D camera projection: "+camera)
         }
     }
-    fun parse(scene: Node?,shape: Node?,theme: (String)->Int?,scale: Float,fill: Int?): Spec? {
+    fun parse(scene: Node?,shape: Node?,theme: (String)->Int?,scale: Float,fill: Int?,placeholder: Int?=null): Spec? {
         if(shape==null) return null
         fun attr(n: Node?,key: String)=PptxTableStyle.attr(n,key)
         fun one(n: Node?,key: String)=PptxTableStyle.one(n,key)
@@ -45,14 +44,14 @@ internal object PptxObliqueExtrusion {
             throw IOException("Unsupported 3D bevel, contour or depth offset")
         val camera=one(scene,"camera") ?: throw IOException("Missing extrusion camera")
         val rotation=one(camera,"rot")
-        if(listOf("lat","lon","rev").any { attr(rotation,it)?.toIntOrNull()?.let { v -> v!=0 }==true } ||
+        if(listOf("lat","lon","rev").any { attr(rotation,it)?.let { raw -> raw.toIntOrNull()!=0 }==true } ||
             attr(camera,"zoom")?.let { it !in setOf("100000","100%") }==true)
             throw IOException("Unsupported explicit extrusion camera rotation or zoom")
         val (x,y)=direction(attr(camera,"prst") ?: throw IOException("Missing 3D camera preset"))
         val wrapper=one(shape,"extrusionClr")
         val color=if(wrapper==null) fill ?: throw IOException("Missing extrusion color")
             else PptxTableStyle.colorNode(PptxTableStyle.children(wrapper).singleOrNull()
-                ?: throw IOException("Invalid extrusion color"),theme)
+                ?: throw IOException("Invalid extrusion color"),theme,placeholder)
         val pixels=(depth/12700f*scale).also { require(it.isFinite() && it in 0f..256f) }
         return Spec(x*pixels,y*pixels,color)
     }
@@ -63,30 +62,37 @@ internal object PptxObliqueExtrusion {
         val result=Path()
         if(face.isEmpty || (spec.dx==0f && spec.dy==0f)) return result
         val measure=PathMeasure(face,false)
-        var segments=0
-        val previous=FloatArray(2);val next=FloatArray(2)
+        var contours=0
+        var totalLength=0f
+        do {
+            val length=measure.length
+            require(measure.isClosed && length.isFinite() && length>0f && ++contours<=128)
+            totalLength+=length
+            require(totalLength<=32768f) { "Extrusion contour length budget exceeded" }
+        } while(measure.nextContour())
+        // Path.approximate preserves line vertices and adaptively subdivides
+        // curves. Fixed arc-length samples cut across polygon corners.
+        val points=face.approximate(0.25f)
+        require(points.size in 6..6144 && points.size%3==0 && points.all { it.isFinite() }) {
+            "Extrusion approximation budget exceeded"
+        }
         fun union(part: Path) {
             if(result.isEmpty) result.set(part)
             else if(!result.op(part,Path.Op.UNION)) throw IOException("Cannot combine extrusion side geometry")
         }
-        do {
-            val length=measure.length
-            require(measure.isClosed && length.isFinite() && length>0f)
-            val count=ceil(length/4f).toInt().coerceAtLeast(4)
-            require(count<=512 && segments+count<=1024) { "Extrusion contour budget exceeded" }
-            segments+=count
-            require(measure.getPosTan(0f,previous,null))
-            for(i in 1..count) {
-                require(measure.getPosTan(length*i/count,next,null))
-                val side=Path().apply {
-                    moveTo(previous[0],previous[1]);lineTo(next[0],next[1])
-                    lineTo(next[0]+spec.dx,next[1]+spec.dy)
-                    lineTo(previous[0]+spec.dx,previous[1]+spec.dy);close()
-                }
-                union(side)
-                previous[0]=next[0];previous[1]=next[1]
-            }
-        } while(measure.nextContour())
+        var segments=0
+        for(i in 3 until points.size step 3) {
+            val x=points[i-2];val y=points[i-1]
+            val nx=points[i+1];val ny=points[i+2]
+            // Equal fractions with different coordinates represent a move,
+            // not a drawable connector between disjoint contours.
+            if(points[i]==points[i-3] || (x==nx && y==ny)) continue
+            require(++segments<=2048)
+            union(Path().apply {
+                moveTo(x,y);lineTo(nx,ny);lineTo(nx+spec.dx,ny+spec.dy)
+                lineTo(x+spec.dx,y+spec.dy);close()
+            })
+        }
         union(Path(face).apply { offset(spec.dx,spec.dy) })
         if(!result.op(face,Path.Op.DIFFERENCE)) throw IOException("Cannot isolate extrusion side geometry")
         return result
