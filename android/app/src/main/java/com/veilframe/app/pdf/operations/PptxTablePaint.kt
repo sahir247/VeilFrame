@@ -55,7 +55,8 @@ internal object PptxTablePaint {
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
         val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
-        val priorBlurRadii: List<Float> = emptyList())
+        val priorBlurRadii: List<Float> = emptyList(),
+        val inputs: List<Shadow> = emptyList())
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -260,10 +261,14 @@ internal object PptxTablePaint {
             renderStops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
     }
 
-    /** Expand sibling branches without confusing them with sequential stages.
-     * A later stage may consume one previous output, but composited fan-in is
-     * deliberately rejected until the renderer has a general layer evaluator. */
-    private fun effectChains(container: Node): List<List<Node>> {
+    private sealed interface EffectPlan {
+        data class Leaf(val node: Node): EffectPlan
+        data class Container(val sequential: Boolean,val parts: List<EffectPlan>): EffectPlan
+    }
+
+    /** Resolve references before execution. Preserve branch structure and
+     * refuse cyclic or oversized expansions. */
+    private fun effectPlan(container: Node): EffectPlan {
         val named=linkedMapOf<String,Node>()
         val active=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Node,Boolean>())
         var indexed=0
@@ -277,36 +282,15 @@ internal object PptxTablePaint {
         }
         index(container,0)
         var visited=0
-        fun visit(node: Node,depth: Int): List<List<Node>> {
+        fun visit(node: Node,depth: Int): EffectPlan {
             require(depth<=16 && ++visited<=64) { "DrawingML effect graph budget exceeded" }
             if(!active.add(node)) throw IOException("Cyclic DrawingML effect graph")
             try {
                 return when(node.localName) {
                     "effectLst","cont","effectDag" -> {
                         val type=attr(node,"type") ?: "sib"
-                        val parts=children(node)
-                        when(type) {
-                            "sib" -> buildList {
-                                for(part in parts) {
-                                    addAll(visit(part,depth+1))
-                                    require(size<=8) { "DrawingML independent effect budget exceeded" }
-                                }
-                            }
-                            "tree" -> {
-                                var previous: List<List<Node>> = listOf(emptyList())
-                                for(part in parts) {
-                                    if(previous.size!=1) throw IOException("Dependent effect fan-in is unsupported")
-                                    val next=visit(part,depth+1)
-                                    if(next.isEmpty()) throw IOException("Empty dependent effect stage")
-                                    val prefix=previous.single()
-                                    previous=next.map { chain ->
-                                        (prefix+chain).also { require(it.size<=8) { "DrawingML effect stage budget exceeded" } }
-                                    }
-                                }
-                                previous.filter { it.isNotEmpty() }
-                            }
-                            else -> throw IOException("Invalid DrawingML effect container type")
-                        }
+                        if(type !in setOf("sib","tree")) throw IOException("Invalid DrawingML effect container type")
+                        EffectPlan.Container(type=="tree",children(node).map { visit(it,depth+1) })
                     }
                     "effect" -> {
                         require(children(node).isEmpty())
@@ -314,7 +298,7 @@ internal object PptxTablePaint {
                         val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
                         visit(target,depth+1)
                     }
-                    "outerShdw","innerShdw","glow","alphaModFix" -> listOf(listOf(node))
+                    "outerShdw","innerShdw","glow","alphaModFix" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
@@ -322,12 +306,19 @@ internal object PptxTablePaint {
         return visit(container,0)
     }
 
-    internal fun independentEffects(container: Node): List<Node> =
-        effectChains(container).map { chain ->
-            if(chain.size!=1 || chain.single().localName=="alphaModFix")
-                throw IOException("Dependent effect tree is unsupported by independent renderer")
-            chain.single()
+    internal fun independentEffects(container: Node): List<Node> {
+        fun flatten(plan: EffectPlan): List<Node> = when(plan) {
+            is EffectPlan.Leaf -> {
+                if(plan.node.localName=="alphaModFix") throw IOException("Dependent effect tree is unsupported by independent renderer")
+                listOf(plan.node)
+            }
+            is EffectPlan.Container -> {
+                if(plan.sequential && plan.parts.size>1) throw IOException("Dependent effect tree is unsupported by independent renderer")
+                plan.parts.flatMap(::flatten).also { require(it.size<=8) }
+            }
         }
+        return flatten(effectPlan(container))
+    }
 
     fun shadow(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): Shadow? {
         val effects=shadows(background,lookup,theme,scale)
@@ -360,47 +351,59 @@ internal object PptxTablePaint {
             } else if(sh.localName=="outerShdw") parseOuterShadow(sh,theme,ph,scale)
             else throw IOException("Unsupported standalone effect: "+sh.localName)
 
-        return effectChains(container).map { chain ->
-            if(chain.size==1) parseEffect(chain.single())
-            else compileDependentShadow(chain,::parseEffect)
+        fun translates(sh: Shadow)=!sh.inner && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun attenuate(sh: Shadow,amount: Double): Shadow {
+            val alpha=kotlin.math.round((sh.color ushr 24)*amount).toInt().coerceIn(0,255)
+            return sh.copy(color=(sh.color and 0x00ffffff) or (alpha shl 24))
         }
-    }
-
-    /** Translation-only shadow chains share one source alpha mask.
-     * Preserve each blur stage rather than substituting a single larger
-     * radius. Fixed attenuation and translations commute with mask blur
-     * in this restricted case; only the terminal tint is emitted. */
-    private fun compileDependentShadow(chain: List<Node>,parse: (Node)->Shadow): Shadow {
-        if(chain.first().localName!="outerShdw")
-            throw IOException("Unsupported dependent effect source")
-        var result=parse(chain.first())
-        var opacity=(result.color ushr 24)/255.0
-        fun translates(sh: Shadow)=sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
-        for(stage in chain.drop(1)) when(stage.localName) {
-            "alphaModFix" -> {
-                require(children(stage).isEmpty())
-                val amount=attr(stage,"amt")?.let(::percentage) ?: 1.0
-                if(amount !in 0.0..1.0) throw IOException("Unsupported dependent alpha multiplier")
-                opacity*=amount
-            }
-            "outerShdw" -> {
-                val next=parse(stage)
-                if(!translates(result) || !translates(next))
-                    throw IOException("Unsupported dependent shadow transform")
-                opacity*=(next.color ushr 24)/255.0
-                val dx=result.dx+next.dx
-                val dy=result.dy+next.dy
-                require(dx.isFinite() && dy.isFinite() && abs(dx)<=256f && abs(dy)<=256f) {
-                    "Dependent shadow displacement budget exceeded"
+        fun combine(previous: Shadow,next: Shadow): Shadow {
+            if(!translates(previous) || !translates(next))
+                throw IOException("Unsupported dependent shadow transform")
+            if(previous.inputs.isNotEmpty()) return next.copy(inputs=listOf(previous))
+            val dx=previous.dx+next.dx;val dy=previous.dy+next.dy
+            require(dx.isFinite() && dy.isFinite() && abs(dx)<=256f && abs(dy)<=256f)
+            val prior=previous.priorBlurRadii+listOfNotNull(previous.radius.takeIf { it>0f })
+            require(prior.size<=7 && prior.sum()+next.radius<=256f)
+            return attenuate(next,(previous.color ushr 24)/255.0).copy(dx=dx,dy=dy,priorBlurRadii=prior)
+        }
+        fun execute(plan: EffectPlan,input: List<Shadow>?): List<Shadow> = when(plan) {
+            is EffectPlan.Leaf -> {
+                val node=plan.node
+                if(node.localName=="alphaModFix") {
+                    require(children(node).isEmpty())
+                    val amount=attr(node,"amt")?.let(::percentage) ?: 1.0
+                    if(amount !in 0.0..1.0 || input?.size!=1 || input.single().inner)
+                        throw IOException("Unsupported dependent alpha multiplier or source")
+                    listOf(attenuate(input.single(),amount))
+                } else {
+                    val next=parseEffect(node)
+                    if(input==null) listOf(next)
+                    else {
+                        // Only outer-shadow stages consume composite masks.
+                        if(node.localName!="outerShdw" || input.isEmpty() || !translates(next) ||
+                            input.any { !translates(it) })
+                            throw IOException("Unsupported dependent effect stage")
+                        listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
+                    }
                 }
-                val prior=result.priorBlurRadii+listOfNotNull(result.radius.takeIf { it>0f })
-                require(prior.size<=7 && prior.sum()+next.radius<=256f) { "Dependent blur budget exceeded" }
-                result=next.copy(dx=dx,dy=dy,priorBlurRadii=prior)
             }
-            else -> throw IOException("Unsupported dependent effect stage: "+stage.localName)
+            is EffectPlan.Container -> if(plan.sequential) {
+                var current=input
+                for(part in plan.parts) {
+                    current=execute(part,current)
+                    if(current.isEmpty()) throw IOException("Empty dependent effect stage")
+                }
+                current ?: emptyList()
+            } else plan.parts.flatMap { execute(it,input) }.also { require(it.size<=8) }
         }
-        val alpha=kotlin.math.round(opacity*255.0).toInt().coerceIn(0,255)
-        return result.copy(color=(result.color and 0x00ffffff) or (alpha shl 24))
+        val result=execute(effectPlan(container),null)
+        var count=0
+        fun check(sh: Shadow,depth: Int) {
+            require(depth<=4 && ++count<=16) { "Dependent mask graph budget exceeded" }
+            for(input in sh.inputs) check(input,depth+1)
+        }
+        result.forEach { check(it,0) }
+        return result
     }
 
     private fun parseOuterShadow(sh: Node,theme: (String)->Int?,ph: Int?,scale: Float): Shadow {
@@ -742,6 +745,10 @@ internal object PptxTablePaint {
     internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         require(!shadow.inner && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
             shadow.dx.isFinite() && shadow.dy.isFinite())
+        if(shadow.inputs.isNotEmpty()) {
+            drawCompositeShadow(canvas,silhouette,shadow,fill,bounds)
+            return
+        }
         require(shadow.priorBlurRadii.size<=7 &&
             shadow.priorBlurRadii.all { it.isFinite() && it>0f && it<=128f } &&
             shadow.priorBlurRadii.sum()+shadow.radius<=256f)
@@ -830,6 +837,80 @@ internal object PptxTablePaint {
             mask?.takeUnless { it===source }?.recycle()
             source.recycle()
         }
+    }
+
+    /** Composite sibling outputs before a later shadow consumes their
+     * union alpha. All stages in this bounded path use local translations.
+     * Reject expensive expanded graphs before allocating any intermediate. */
+    private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
+        fun local(sh: Shadow)=!sh.inner && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        var nodes=0
+        val frame=RectF().also { silhouette.computeBounds(it,true) }
+        fun extent(sh: Shadow,depth: Int): RectF {
+            require(depth<=4 && ++nodes<=16 && local(sh) &&
+                sh.dx.isFinite() && sh.dy.isFinite() && abs(sh.dx)<=256f && abs(sh.dy)<=256f)
+            val radii=sh.priorBlurRadii+sh.radius
+            require(radii.size<=8 && radii.all { it.isFinite() && it in 0f..128f } && radii.sum()<=256f)
+            val box=if(sh.inputs.isEmpty()) RectF().also { silhouette.computeBounds(it,true) }
+                else extent(sh.inputs.first(),depth+1).also { union ->
+                    for(input in sh.inputs.drop(1)) union.union(extent(input,depth+1))
+                }
+            val padding=radii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+            box.offset(sh.dx,sh.dy);box.inset(-padding,-padding)
+            frame.union(box)
+            return box
+        }
+        extent(shadow,0)
+        val all=frame
+        if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
+        @Suppress("DEPRECATION")
+        val sampling=shadowSamplingScale(canvas.matrix)
+        val pad=4f/sampling
+        all.inset(-pad,-pad)
+        val left=kotlin.math.floor(all.left*sampling)/sampling
+        val top=kotlin.math.floor(all.top*sampling)/sampling
+        val w=kotlin.math.ceil((all.right-left)*sampling).toInt()
+        val h=kotlin.math.ceil((all.bottom-top)*sampling).toInt()
+        require(w in 1..4096 && h in 1..4096 &&
+            w.toLong()*h*nodes<=8_388_608L) { "Composite shadow graph exceeds pixel budget" }
+        // Render every subtree in its own bounded frame. Its output is
+        // returned as ARGB, then the parent extracts alpha after SRC_OVER.
+        fun layer(sh: Shadow): Bitmap {
+            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            try {
+                val target=Canvas(bitmap)
+                target.scale(sampling,sampling);target.translate(-left,-top)
+                if(sh.inputs.isEmpty()) drawShadow(target,silhouette,sh,fill,bounds)
+                else {
+                    val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    try {
+                        val merged=Canvas(source)
+                        for(input in sh.inputs) {
+                            val part=layer(input)
+                            try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
+                        }
+                        val offset=IntArray(2)
+                        val mask=source.extractAlpha(Paint().apply {
+                            if(sh.radius>0f) maskFilter=android.graphics.BlurMaskFilter(sh.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                        },offset)
+                        try {
+                            require(mask.width.toLong()*mask.height<=16_777_216L)
+                            val dest=RectF(left+sh.dx+offset[0]/sampling,top+sh.dy+offset[1]/sampling,
+                                left+sh.dx+(offset[0]+mask.width)/sampling,top+sh.dy+(offset[1]+mask.height)/sampling)
+                            target.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color=sh.color;isFilterBitmap=true
+                            })
+                        } finally { mask.recycle() }
+                    } finally { source.recycle() }
+                }
+                return bitmap
+            } catch(t: Throwable) { bitmap.recycle();throw t }
+        }
+        val output=layer(shadow)
+        try {
+            canvas.drawBitmap(output,null,RectF(left,top,left+w/sampling,top+h/sampling),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
+        } finally { output.recycle() }
     }
 
     /** Render the inverse of the displaced shape, blur it, and composite

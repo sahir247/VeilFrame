@@ -317,6 +317,22 @@ class PptxTableStyleTest {
         assertThrows(IOException::class.java) { read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow) }
     }
 
+    @Test fun siblingOutputsFeedASeparateTerminalShadow() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:cont type="sib">
+              <a:outerShdw dist="25400" dir="0"><a:srgbClr val="FF0000"/></a:outerShdw>
+              <a:outerShdw dist="38100" dir="10800000"><a:srgbClr val="0000FF"/></a:outerShdw>
+            </a:cont>
+            <a:outerShdw dist="12700" dir="5400000" blurRad="12700"><a:srgbClr val="123456"/></a:outerShdw>
+            </a:effectDag></a:spPr>""")
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertEquals(2,effect.inputs.size)
+        assertEquals(2f,effect.inputs[0].dx,.001f)
+        assertEquals(-3f,effect.inputs[1].dx,.001f)
+        assertEquals(1f,effect.dy,.001f)
+        assertEquals(0xff123456.toInt(),effect.color)
+    }
+
     @Test fun dependentShadowChainPreservesEveryBlurStage() {
         val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
             <a:outerShdw blurRad="25400" dist="12700" dir="0"><a:srgbClr val="FF0000"/></a:outerShdw>

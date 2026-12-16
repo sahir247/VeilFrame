@@ -165,4 +165,20 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(90,90)))
         } finally { image.recycle() }
     }
+    @Test fun compositeShadowUsesUnionAlphaNotIndependentTintedBranches() {
+        val image=Bitmap.createBitmap(160,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(40f,20f,80f,50f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val a=PptxTablePaint.Shadow(0f,-10f,0f,0x800000ff.toInt())
+            val b=PptxTablePaint.Shadow(0f,10f,0f,0x80ff0000.toInt())
+            val terminal=PptxTablePaint.Shadow(0f,0f,20f,Color.GREEN,inputs=listOf(a,b))
+            PptxTablePaint.drawShadow(Canvas(image),path,terminal,PptxTablePaint.Fill.Solid(Color.BLACK),bounds)
+            assertEquals(128f,Color.alpha(image.getPixel(35,55)).toFloat(),2f)
+            assertEquals(192f,Color.alpha(image.getPixel(60,55)).toFloat(),2f)
+            assertEquals(128f,Color.alpha(image.getPixel(85,55)).toFloat(),2f)
+            assertTrue(Color.green(image.getPixel(60,55))>245)
+            assertEquals(0,Color.alpha(image.getPixel(60,25)))
+        } finally { image.recycle() }
+    }
 }
