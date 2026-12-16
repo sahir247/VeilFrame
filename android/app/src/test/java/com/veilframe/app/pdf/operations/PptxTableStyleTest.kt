@@ -542,4 +542,15 @@ class PptxTableStyleTest {
             PptxProjectedShape3d.Point(20.0,20.0),PptxProjectedShape3d.Point(20.0,10.0))
         assertEquals(PptxProjectedShape3d.Point(8.0,8.0),p.offsetContour(hole,2.0).first())
     }
+    @Test fun transparentFragmentBufferSortsDeduplicatesAndRejectsOverflow() {
+        val b=PptxProjectedShape3d.FragmentBuffer(1,3)
+        assertTrue(b.insert(0,2.0,0x8000ff00.toInt()))
+        assertTrue(b.insert(0,1.0,0x800000ff.toInt()))
+        assertTrue(b.insert(0,3.0,0x80ff0000.toInt()))
+        assertTrue(b.insert(0,2.0,0x8000ff00.toInt()))
+        val p=PptxProjectedShape3d
+        assertEquals(p.sourceOver(0x80ff0000.toInt(),p.sourceOver(0x8000ff00.toInt(),0x800000ff.toInt())),b.color(0))
+        assertFalse(b.insert(0,1.5,0x80000000.toInt()))
+        assertEquals(224,b.color(0) ushr 24)
+    }
 }

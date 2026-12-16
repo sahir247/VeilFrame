@@ -353,4 +353,21 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(45,130)))
         } finally { image.recycle() }
     }
+    @Test fun transparentBeveledHoleRetainsClearOpening() {
+        val image=Bitmap.createBitmap(180,180,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,150f,150f)
+            val outline=Path().apply {
+                addRect(bounds,Path.Direction.CW)
+                addRect(70f,70f,110f,110f,Path.Direction.CCW)
+            }
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),10.0,
+                0x80ff0000.toInt(),0x800000ff.toInt(),PptxProjectedShape3d.Bevel(4.0,4.0),null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,outline))
+            assertEquals(192,Color.alpha(image.getPixel(45,90)))
+            assertEquals(0,Color.alpha(image.getPixel(90,90)))
+            assertEquals(0,Color.alpha(image.getPixel(10,10)))
+        } finally { image.recycle() }
+    }
 }

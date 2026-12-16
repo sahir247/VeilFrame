@@ -154,9 +154,7 @@ internal object PptxProjectedShape3d {
             return Bevel(w,h,kind=="circle",kind)
         }
         val top=bevel("bevelT");val bottom=bevel("bevelB")
-        if(name=="orthographicFront" && lat==0.0 && lon==0.0 && roll==0.0 &&
-            zoom==1.0 && top==null && bottom==null) return null
-        val side=one(shape,"extrusionClr")?.let {
+         val side=one(shape,"extrusionClr")?.let {
             PptxTableStyle.colorNode(PptxTableStyle.children(it).singleOrNull()
                 ?: throw IOException("Invalid extrusion color"),theme,placeholder)
         } ?: fill
@@ -187,7 +185,9 @@ internal object PptxProjectedShape3d {
             Camera(0.0,0.0,turn,null).rotate(direction)
         } else direction
         val spec=Spec(Camera(lat,lon,roll,distance,zoom),depth,fill,side,top,bottom,material,Light(kind,adjusted))
-        if(transparent(spec) && (top!=null || bottom!=null || depth<=0)) return null
+        if(name=="orthographicFront" && lat==0.0 && lon==0.0 && roll==0.0 &&
+            zoom==1.0 && top==null && bottom==null && !transparent(spec)) return null
+        if(transparent(spec) && top==null && bottom==null && depth<=0) return null
         return spec
     }
 
@@ -778,7 +778,6 @@ internal object PptxProjectedShape3d {
     private fun drawConcave(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path): Boolean {
         if(spec.depth !in 0.0..256.0) return false
         val translucent=transparent(spec)
-        if(translucent) return false
         val triangles=try {
             val regions=pathRegions(outline,bounds)
             val boundaries=regions.flatMap { listOf(it.outer.points)+it.holes }
@@ -856,9 +855,7 @@ internal object PptxProjectedShape3d {
      * outlines. Each strip is wound from the front to the back cap. */
     private fun drawProfileDepth(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?): Boolean {
         val translucent=transparent(spec)
-        // Two intersections per ray are guaranteed only for an unbeveled
-        // convex solid. More complex transparent meshes remain unsupported.
-        if(translucent && (spec.top!=null || spec.bottom!=null || spec.depth<=0)) return false
+        if(translucent && spec.top==null && spec.bottom==null && spec.depth<=0) return false
         val triangles=try {
             val polygon=if(outline==null) {
                 val x=bounds.width()/2.0;val y=bounds.height()/2.0
@@ -907,6 +904,42 @@ internal object PptxProjectedShape3d {
         return ((alpha*255).roundToInt() shl 24) or (c(16) shl 16) or (c(8) shl 8) or c(0)
     }
 
+    /** Bounded per-pixel sorted fragment buffer. Deduplicate triangles
+     * sharing a geometric surface; refuse overflow rather than silently
+     * discarding intermediate translucent layers. */
+    internal class FragmentBuffer(private val pixelCount: Int,private val capacity: Int) {
+        init { require(pixelCount>0 && capacity in 2..8 && pixelCount.toLong()*capacity<=4_194_304L) }
+        private val colors=IntArray(pixelCount*capacity)
+        private val depths=DoubleArray(pixelCount*capacity)
+        private val counts=ByteArray(pixelCount)
+        fun insert(pixel: Int,depth: Double,color: Int): Boolean {
+            require(pixel in 0 until pixelCount && depth.isFinite())
+            if(color ushr 24==0) return true
+            val base=pixel*capacity;val n=counts[pixel].toInt()
+            var at=0
+            while(at<n) {
+                val old=depths[base+at]
+                if(abs(old-depth)<=1e-10*maxOf(1.0,abs(old),abs(depth))) return true
+                if(depth>old) break
+                at++
+            }
+            if(n==capacity) return false
+            for(i in n downTo at+1) {
+                depths[base+i]=depths[base+i-1]
+                colors[base+i]=colors[base+i-1]
+            }
+            depths[base+at]=depth;colors[base+at]=color;counts[pixel]=(n+1).toByte()
+            return true
+        }
+        fun color(pixel: Int): Int {
+            require(pixel in 0 until pixelCount)
+            val base=pixel*capacity
+            var out=0
+            for(i in counts[pixel].toInt()-1 downTo 0) out=sourceOver(colors[base+i],out)
+            return out
+        }
+    }
+
     private fun drawDepthTriangles(canvas: Canvas,triangles: List<DepthTriangle>,translucent: Boolean=false): Boolean {
         val vertices=triangles.flatMap { listOf(it.a,it.b,it.c) }
         @Suppress("DEPRECATION")
@@ -930,9 +963,12 @@ internal object PptxProjectedShape3d {
         }
         if(raster.sumOf { (it.x1-it.x0+1).toLong()*(it.y1-it.y0+1)*maxOf(1,it.holes.sumOf { ring -> ring.size }) }>33_554_432L) return false
         val pixels=IntArray(w*h)
-        val depths=DoubleArray(w*h) { Double.NEGATIVE_INFINITY }
-        val backPixels=if(translucent) IntArray(w*h) else null
-        val backDepths=if(translucent) DoubleArray(w*h) { Double.NEGATIVE_INFINITY } else null
+        val depths=if(translucent) null else DoubleArray(w*h) { Double.NEGATIVE_INFINITY }
+        val fragments=if(translucent) {
+            val capacity=minOf(8,4_194_304/(w*h))
+            if(capacity<2) return false
+            FragmentBuffer(w*h,capacity)
+        } else null
         fun edge(a: DepthVertex,b: DepthVertex,x: Double,y: Double)=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
         for(t in raster) {
             val area=edge(t.a,t.b,t.c.x,t.c.y)
@@ -948,24 +984,14 @@ internal object PptxProjectedShape3d {
                 // screen space; use it instead of linearly interpolating z.
                 val depth=a*t.a.depth+b*t.b.depth+c*t.c.depth
                 val index=y*w+x
-                if(backPixels==null || backDepths==null) {
-                    if(depth>depths[index]) { depths[index]=depth;pixels[index]=t.ink }
-                } else {
-                    // Coplanar triangles of a single face must contribute
-                    // once, not double their alpha along a diagonal.
-                    if(abs(depth-depths[index])<1e-10 || abs(depth-backDepths[index])<1e-10) continue
-                    if(depth>depths[index]) {
-                        if(backDepths[index].isFinite()) return false
-                        backDepths[index]=depths[index];backPixels[index]=pixels[index]
-                        depths[index]=depth;pixels[index]=t.ink
-                    } else {
-                        if(backDepths[index].isFinite()) return false
-                        backDepths[index]=depth;backPixels[index]=t.ink
-                    }
+                if(fragments!=null) {
+                    if(!fragments.insert(index,depth,t.ink)) return false
+                } else if(depths!=null && depth>depths[index]) {
+                    depths[index]=depth;pixels[index]=t.ink
                 }
             }
         }
-        if(backPixels!=null) for(i in pixels.indices) pixels[i]=sourceOver(pixels[i],backPixels[i])
+        if(fragments!=null) for(i in pixels.indices) pixels[i]=fragments.color(i)
         if(pixels.none { it!=0 }) return false
         val bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
         try {
