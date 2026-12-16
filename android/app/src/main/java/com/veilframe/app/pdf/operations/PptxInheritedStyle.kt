@@ -252,15 +252,21 @@ internal object PptxInheritedStyle {
         val shadows=if(!isPicture && (fillColor!=null || gradientFill!=null) && effectSource!=null)
             runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale) }.getOrDefault(emptyList())
         else emptyList()
-        val styleEffect=styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
+        val styleEffectRef=styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
             ?.let { one(it,"effectRef",drawingNs) }
-            ?.let { attr(it,"idx")?.toIntOrNull() }
+        val styleEffect=styleEffectRef?.let { attr(it,"idx")?.toIntOrNull() }
             ?.takeIf { it>0 }?.let(effectLookup)
-        val properties=chain.nodes.mapNotNull { one(it,"spPr",presNs) }+listOfNotNull(styleEffect)
+        val properties=chain.nodes.mapNotNull { one(it,"spPr",presNs) }
         val scene=properties.firstNotNullOfOrNull { one(it,"scene3d",drawingNs) }
-        val shape3d=properties.firstNotNullOfOrNull { one(it,"sp3d",drawingNs) }
+            ?: one(styleEffect,"scene3d",drawingNs)
+        val direct3d=properties.firstNotNullOfOrNull { one(it,"sp3d",drawingNs) }
+        val shape3d=direct3d ?: one(styleEffect,"sp3d",drawingNs)
         val extrusion=if(!isPicture && (fillColor!=null || gradientFill!=null))
-            runCatching { PptxObliqueExtrusion.parse(scene,shape3d,theme,fontScale,fillColor) }.getOrNull()
+            runCatching {
+                val placeholder=if(direct3d==null) styleEffectRef?.let { children(it,drawingNs).singleOrNull() }
+                    ?.let { PptxTableStyle.colorNode(it,theme) } else null
+                PptxObliqueExtrusion.parse(scene,shape3d,theme,fontScale,fillColor,placeholder)
+            }.getOrNull()
         else null
         return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadows,extrusion)
     }
