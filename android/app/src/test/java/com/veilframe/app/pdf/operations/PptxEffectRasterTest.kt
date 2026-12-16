@@ -293,4 +293,18 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(70,25)))
         } finally { image.recycle() }
     }
+    @Test fun translucentConvexExtrusionCompositesFrontAndRearOnce() {
+        val bitmap=Bitmap.createBitmap(160,160,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,130f,130f)
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),
+                12.0,0x80ff0000.toInt(),0x800000ff.toInt(),null,null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(bitmap),bounds,spec))
+            val pixel=bitmap.getPixel(80,80)
+            assertEquals(192,Color.alpha(pixel))
+            assertTrue(Color.red(pixel)>Color.blue(pixel))
+            assertEquals(0,Color.alpha(bitmap.getPixel(10,10)))
+        } finally { bitmap.recycle() }
+    }
 }

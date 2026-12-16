@@ -311,10 +311,10 @@ class PptxTableStyleTest {
         assertEquals(0x40112233,effect.color)
         assertEquals(1.5f,effect.sx,0f)
         assertEquals(1f,effect.radius,0f)
-        assertThrows(IOException::class.java) { read(shadow+shadow) }
+        assertEquals(1,read(shadow+shadow).single().inputs.size)
         assertThrows(IOException::class.java) { read(shadow+"""<a:alphaModFix amt="200000"/>""") }
         assertThrows(IOException::class.java) { read("""<a:alphaModFix amt="50000"/>"""+shadow) }
-        assertThrows(IOException::class.java) { read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow) }
+        assertEquals(2,read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow).single().inputs.size)
     }
 
     @Test fun siblingOutputsFeedASeparateTerminalShadow() {
@@ -493,5 +493,19 @@ class PptxTableStyleTest {
         assertEquals(1.5f,shadow.sx,1e-6f)
         assertEquals(.5f,shadow.sy,1e-6f)
         assertEquals(1f,shadow.inputs.single().dx,1e-6f)
+    }
+    @Test fun projectedMaterialLightingPreservesAlphaAndSupportsColoredRigs() {
+        val p=PptxProjectedShape3d
+        val normal=PptxProjectedShape3d.V(0.0,0.0,1.0)
+        val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),
+            10.0,0x80909090.toInt(),0x80909090.toInt(),null,null,"matte",
+            PptxProjectedShape3d.Light("sunrise",normal))
+        val warm=p.lit(spec.front,normal,normal,spec)
+        val cold=p.lit(spec.front,normal,normal,spec.copy(light=spec.light.copy(rig="freezing")))
+        assertEquals(128,warm ushr 24)
+        assertTrue((warm ushr 16 and 255)>(warm and 255))
+        assertTrue((cold and 255)>(cold ushr 16 and 255))
+        assertEquals(36,p.lit(spec.front,normal,normal,spec.copy(material="clear")) ushr 24)
+        assertEquals(192,p.sourceOver(0x80ff0000.toInt(),0x800000ff.toInt()) ushr 24)
     }
 }

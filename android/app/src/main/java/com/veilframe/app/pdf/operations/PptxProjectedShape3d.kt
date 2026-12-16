@@ -122,7 +122,7 @@ internal object PptxProjectedShape3d {
         return px
     }
     fun parse(scene: Node?,shape: Node?,theme: (String)->Int?,scale: Float,fill: Int,placeholder: Int?=null): Spec? {
-        require(scale.isFinite() && scale>0f && (fill ushr 24)==255)
+        require(scale.isFinite() && scale>0f && (fill ushr 24)>0)
         val c=one(scene,"camera") ?: return null
         val name=attr(c,"prst") ?: throw IOException("Missing 3D camera preset")
         val p=preset(name) ?: return null
@@ -160,13 +160,15 @@ internal object PptxProjectedShape3d {
             PptxTableStyle.colorNode(PptxTableStyle.children(it).singleOrNull()
                 ?: throw IOException("Invalid extrusion color"),theme,placeholder)
         } ?: fill
-        require((side ushr 24)==255)
         val material=attr(shape,"prstMaterial") ?: "warmMatte"
-        if(material !in setOf("warmMatte","matte","plastic","metal"))
+        if(material !in setOf("warmMatte","matte","plastic","metal","legacyMatte","legacyPlastic",
+            "legacyMetal","powder","dkEdge","softEdge","flat","softmetal","clear","translucentPowder"))
             throw IOException("Unsupported projected material")
         val rig=one(scene,"lightRig")
         val kind=attr(rig,"rig") ?: if(rig==null) "threePt" else throw IOException("Missing light rig")
-        if(kind !in setOf("threePt","twoPt","balanced","soft","harsh","flat"))
+        if(kind !in setOf("threePt","twoPt","balanced","soft","harsh","flat","flood","contrasting",
+            "morning","sunrise","sunset","chilly","freezing","glow","brightRoom") &&
+            !kind.matches(Regex("legacy(Flat|Normal|Harsh)[1-4]")))
             throw IOException("Unsupported projected light rig")
         val dir=attr(rig,"dir") ?: if(rig==null) "t" else throw IOException("Missing light direction")
         val angle=when(dir) {
@@ -179,40 +181,90 @@ internal object PptxProjectedShape3d {
             val rad=Math.toRadians(angle)
             V(sin(rad),-cos(rad),1.2).unit()
         } else Camera(lr.first,lr.second,lr.third,null).rotate(V(0.0,-1.0,1.2)).unit()
-        return Spec(Camera(lat,lon,roll,distance,zoom),depth,fill,side,top,bottom,material,Light(kind,direction))
+        // Legacy light configurations use four azimuth variants.
+        val adjusted=if(kind.startsWith("legacy")) {
+            val turn=(kind.last().digitToInt()-1)*90.0
+            Camera(0.0,0.0,turn,null).rotate(direction)
+        } else direction
+        val spec=Spec(Camera(lat,lon,roll,distance,zoom),depth,fill,side,top,bottom,material,Light(kind,adjusted))
+        if(transparent(spec) && (top!=null || bottom!=null || depth<=0)) return null
+        return spec
     }
 
-    private fun lit(color: Int,normal: V,view: V,spec: Spec): Int {
-        if(spec.light.rig=="flat") return color
+    // These coefficients are an independent bounded lighting model,
+    // not recovered Office shader constants. Preserve authored opacity;
+    // clear and powder presets use an explicitly approximate transmission.
+    private fun transparent(spec: Spec)= (spec.front ushr 24)!=255 ||
+        (spec.side ushr 24)!=255 || spec.material in setOf("clear","translucentPowder")
+
+    internal fun lit(color: Int,normal: V,view: V,spec: Spec): Int {
+        val opacity=when(spec.material) {
+            "clear" -> .28
+            "translucentPowder" -> .64
+            else -> 1.0
+        }
+        val alpha=((color ushr 24)*opacity).roundToInt().coerceIn(0,255)
+        if(spec.light.rig=="flat" || spec.material=="flat") return (color and 0xffffff) or (alpha shl 24)
         val key=spec.light.direction
         val diffuse=normal.dot(key).coerceAtLeast(0.0)
         val secondary=normal.dot(V(-key.x,-key.y,key.z).unit()).coerceAtLeast(0.0)
-        val (ambient,main,fill)=when(spec.light.rig) {
-            "harsh" -> Triple(.12,.88,0.0)
-            "soft" -> Triple(.48,.34,.18)
-            "balanced" -> Triple(.37,.40,.23)
-            "twoPt" -> Triple(.22,.58,.20)
+        val rim=(1.0-normal.dot(view).coerceIn(0.0,1.0)).pow(2)
+        val rig=spec.light.rig
+        val (ambient,main,fill)=when {
+            rig=="harsh" || rig.startsWith("legacyHarsh") -> Triple(.12,.88,0.0)
+            rig=="soft" -> Triple(.48,.34,.18)
+            rig=="balanced" -> Triple(.37,.40,.23)
+            rig=="twoPt" -> Triple(.22,.58,.20)
+            rig.startsWith("legacyFlat") -> Triple(.72,.28,0.0)
+            rig.startsWith("legacyNormal") -> Triple(.28,.72,0.0)
+            rig=="flood" -> Triple(.62,.30,.18)
+            rig=="contrasting" -> Triple(.07,.90,.03)
+            rig=="morning" -> Triple(.39,.52,.15)
+            rig=="sunrise" -> Triple(.24,.68,.10)
+            rig=="sunset" -> Triple(.17,.63,.12)
+            rig=="chilly" -> Triple(.34,.55,.16)
+            rig=="freezing" -> Triple(.45,.45,.20)
+            rig=="glow" -> Triple(.48,.42,.16)
+            rig=="brightRoom" -> Triple(.62,.43,.20)
             else -> Triple(.27,.56,.17)
+        }
+        val tint=when(rig) {
+            "morning" -> doubleArrayOf(1.05,1.0,.90)
+            "sunrise" -> doubleArrayOf(1.15,.86,.66)
+            "sunset" -> doubleArrayOf(1.15,.72,.48)
+            "chilly" -> doubleArrayOf(.82,.94,1.10)
+            "freezing" -> doubleArrayOf(.68,.88,1.16)
+            else -> doubleArrayOf(1.0,1.0,1.0)
         }
         val gain=ambient+main*diffuse+fill*secondary
         val (amount,power)=when(spec.material) {
-            "plastic" -> .28 to 20.0
-            "metal" -> .42 to 12.0
-            "matte" -> .025 to 8.0
+            "plastic","legacyPlastic" -> .28 to 20.0
+            "metal","legacyMetal" -> .42 to 12.0
+            "softmetal" -> .30 to 6.0
+            "matte","legacyMatte" -> .025 to 8.0
+            "powder","translucentPowder" -> .035 to 3.0
+            "clear" -> .60 to 48.0
+            "softEdge" -> .10 to 6.0
+            "dkEdge" -> .13 to 12.0
             else -> .045 to 10.0
         }
         val halfway=key+view
-        val specular=if(halfway.dot(halfway)<1e-12) 0.0
+        val specular=if(halfway.dot(halfway)<1e-12 || diffuse<=0) 0.0
             else amount*normal.dot(halfway.unit()).coerceAtLeast(0.0).pow(power)
-        fun channel(shift: Int): Int {
+        val edge=when(spec.material) {
+            "dkEdge" -> 1-.65*rim
+            "softEdge" -> 1-.25*rim
+            else -> 1.0
+        }
+        fun channel(shift: Int,index: Int): Int {
             val base=((color ushr shift) and 255)/255.0
             val linear=if(base<=.04045) base/12.92 else ((base+.055)/1.055).pow(2.4)
-            val highlight=if(spec.material=="metal") linear else 1.0
-            val value=(linear*gain+highlight*specular).coerceIn(0.0,1.0)
+            val highlight=if(spec.material in setOf("metal","legacyMetal","softmetal")) linear else 1.0
+            val value=((linear*gain*tint[index]+highlight*specular)*edge).coerceIn(0.0,1.0)
             val srgb=if(value<=.0031308) value*12.92 else 1.055*value.pow(1.0/2.4)-.055
             return (255*srgb).roundToInt().coerceIn(0,255)
         }
-        return 0xff000000.toInt() or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+        return (alpha shl 24) or (channel(16,0) shl 16) or (channel(8,1) shl 8) or channel(0,2)
     }
 
     private fun cross(a: Point,b: Point,c: Point)=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
@@ -403,7 +455,7 @@ internal object PptxProjectedShape3d {
             it.x in -1e-9..1.000000001 && it.y in -1e-9..1.000000001 })
         // Nonmonotone profiles are not clamped or reordered. The depth
         // renderer handles their overhangs and self-occlusion.
-        return p.asReversed().map { Point(it.y*b.width,(1-it.x/extent)*b.height) }
+        return p.asReversed().map { Point(it.y.coerceIn(0.0,1.0)*b.width,(1-it.x/extent)*b.height) }
     }
 
     private data class RingMesh(val rings: List<List<V>>,val colors: List<Int>)
@@ -676,7 +728,10 @@ internal object PptxProjectedShape3d {
     /** Depth-tested ring surfaces for nonmonotone profiles on convex
      * outlines. Each strip is wound from the front to the back cap. */
     private fun drawProfileDepth(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?): Boolean {
-        if((spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
+        val translucent=transparent(spec)
+        // Two intersections per ray are guaranteed only for an unbeveled
+        // convex solid. More complex transparent meshes remain unsupported.
+        if(translucent && (spec.top!=null || spec.bottom!=null || spec.depth<=0)) return false
         val triangles=try {
             val polygon=if(outline==null) {
                 val x=bounds.width()/2.0;val y=bounds.height()/2.0
@@ -697,7 +752,7 @@ internal object PptxProjectedShape3d {
                 val n=raw.unit()
                 val center=points.reduce { a,b -> a+b }*(1.0/points.size)
                 val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
-                if(n.dot(view)<=1e-8) return
+                if(!translucent && n.dot(view)<=1e-8) return
                 val p=points.map(::project);val ink=lit(color,n,view,spec)
                 for(i in 1 until p.lastIndex) out.add(DepthTriangle(p[0],p[i],p[i+1],ink))
             }
@@ -713,10 +768,19 @@ internal object PptxProjectedShape3d {
             require(out.isNotEmpty() && out.size<=8192)
             out
         } catch(_: IllegalArgumentException) { return false }
-        return drawDepthTriangles(canvas,triangles)
+        return drawDepthTriangles(canvas,triangles,translucent)
     }
 
-    private fun drawDepthTriangles(canvas: Canvas,triangles: List<DepthTriangle>): Boolean {
+    internal fun sourceOver(front: Int,back: Int): Int {
+        val af=(front ushr 24)/255.0;val ab=(back ushr 24)/255.0
+        val alpha=af+ab*(1-af)
+        if(alpha<=0) return 0
+        fun c(shift: Int)=((((front ushr shift) and 255)*af+
+            ((back ushr shift) and 255)*ab*(1-af))/alpha).roundToInt().coerceIn(0,255)
+        return ((alpha*255).roundToInt() shl 24) or (c(16) shl 16) or (c(8) shl 8) or c(0)
+    }
+
+    private fun drawDepthTriangles(canvas: Canvas,triangles: List<DepthTriangle>,translucent: Boolean=false): Boolean {
         val vertices=triangles.flatMap { listOf(it.a,it.b,it.c) }
         @Suppress("DEPRECATION")
         val sampling=try { PptxTablePaint.shadowSamplingScale(canvas.matrix).toDouble().coerceIn(2.0,4.0) }
@@ -740,6 +804,8 @@ internal object PptxProjectedShape3d {
         if(raster.sumOf { (it.x1-it.x0+1).toLong()*(it.y1-it.y0+1)*maxOf(1,it.holes.sumOf { ring -> ring.size }) }>33_554_432L) return false
         val pixels=IntArray(w*h)
         val depths=DoubleArray(w*h) { Double.NEGATIVE_INFINITY }
+        val backPixels=if(translucent) IntArray(w*h) else null
+        val backDepths=if(translucent) DoubleArray(w*h) { Double.NEGATIVE_INFINITY } else null
         fun edge(a: DepthVertex,b: DepthVertex,x: Double,y: Double)=(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
         for(t in raster) {
             val area=edge(t.a,t.b,t.c.x,t.c.y)
@@ -755,9 +821,24 @@ internal object PptxProjectedShape3d {
                 // screen space; use it instead of linearly interpolating z.
                 val depth=a*t.a.depth+b*t.b.depth+c*t.c.depth
                 val index=y*w+x
-                if(depth>depths[index]) { depths[index]=depth;pixels[index]=t.ink }
+                if(backPixels==null || backDepths==null) {
+                    if(depth>depths[index]) { depths[index]=depth;pixels[index]=t.ink }
+                } else {
+                    // Coplanar triangles of a single face must contribute
+                    // once, not double their alpha along a diagonal.
+                    if(abs(depth-depths[index])<1e-10 || abs(depth-backDepths[index])<1e-10) continue
+                    if(depth>depths[index]) {
+                        if(backDepths[index].isFinite()) return false
+                        backDepths[index]=depths[index];backPixels[index]=pixels[index]
+                        depths[index]=depth;pixels[index]=t.ink
+                    } else {
+                        if(backDepths[index].isFinite()) return false
+                        backDepths[index]=depth;backPixels[index]=t.ink
+                    }
+                }
             }
         }
+        if(backPixels!=null) for(i in pixels.indices) pixels[i]=sourceOver(pixels[i],backPixels[i])
         if(pixels.none { it!=0 }) return false
         val bitmap=Bitmap.createBitmap(pixels,w,h,Bitmap.Config.ARGB_8888)
         try {
@@ -793,7 +874,7 @@ internal object PptxProjectedShape3d {
     fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null,
         drawFront: ((Canvas)->Unit)?=null): Boolean {
         val depthBevel=try { needsDepthBevel(spec) } catch(_: IllegalArgumentException) { return false }
-        if(depthBevel) return drawFront==null && drawProfileDepth(canvas,bounds,spec,outline)
+        if(depthBevel || transparent(spec)) return drawFront==null && drawProfileDepth(canvas,bounds,spec,outline)
         val faces=try {
             if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
             else polygonFaces(spec,pathPolygon(outline,bounds))
