@@ -385,4 +385,24 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(10,10)))
         } finally { image.recycle() }
     }
+    @Test fun pageFixedCompositeDisplacementStaysOnPageXAxis() {
+        val image=Bitmap.createBitmap(220,220,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,50f,50f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val canvas=Canvas(image)
+            canvas.translate(140f,20f);canvas.rotate(90f)
+            val first=PptxTablePaint.Shadow(0f,20f,0f,Color.BLUE)
+            val last=PptxTablePaint.Shadow(0f,30f,0f,Color.RED,rotates=false,inputs=listOf(first))
+            PptxTablePaint.drawShadow(canvas,path,last,PptxTablePaint.Fill.Solid(Color.BLACK),bounds)
+            assertEquals(Color.RED,image.getPixel(130,80))
+            assertEquals(0,Color.alpha(image.getPixel(100,110)))
+            val page=android.graphics.Matrix().apply { setScale(2f,2f) }
+            assertEquals(3f,PptxTablePaint.compositeStageRadius(6f,false,page),.001f)
+            page.setScale(2f,3f)
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                PptxTablePaint.compositeStageRadius(6f,false,page)
+            }
+        } finally { image.recycle() }
+    }
 }

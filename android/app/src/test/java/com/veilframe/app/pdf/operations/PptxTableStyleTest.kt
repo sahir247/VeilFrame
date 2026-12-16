@@ -577,4 +577,13 @@ class PptxTableStyleTest {
         assertEquals(red,PptxTablePaint.blendPixel(red,0,"mult"))
         assertEquals(192,PptxTablePaint.blendPixel(0x80ff0000.toInt(),0x800000ff.toInt(),"mult") ushr 24)
     }
+    @Test fun dependentPageFixedShadowKeepsExplicitCoordinateSpace() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+          <a:outerShdw dist="12700"><a:srgbClr val="FF0000"/></a:outerShdw>
+          <a:outerShdw rotWithShape="0" dist="25400"><a:srgbClr val="0000FF"/></a:outerShdw>
+          </a:effectDag></a:spPr>""")
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertFalse(effect.rotates)
+        assertTrue(effect.inputs.single().rotates)
+    }
 }

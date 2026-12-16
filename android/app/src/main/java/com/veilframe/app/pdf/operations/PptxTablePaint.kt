@@ -368,8 +368,8 @@ internal object PptxTablePaint {
             } else if(sh.localName=="outerShdw") parseOuterShadow(sh,theme,ph,scale)
             else throw IOException("Unsupported standalone effect: "+sh.localName)
 
-        fun localOuter(sh: Shadow)=!sh.inner && sh.rotates
-        fun translates(sh: Shadow)=localOuter(sh) && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun localOuter(sh: Shadow)=!sh.inner
+        fun translates(sh: Shadow)=localOuter(sh) && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
         fun attenuate(sh: Shadow,amount: Double): Shadow {
             val alpha=kotlin.math.round((sh.color ushr 24)*amount).toInt().coerceIn(0,255)
             return sh.copy(color=(sh.color and 0x00ffffff) or (alpha shl 24))
@@ -892,13 +892,39 @@ internal object PptxTablePaint {
             (channel(8) shl 8) or channel(0)
     }
 
+    /** Express page-fixed transformations in the source's local space.
+     * A page-isotropic blur can be expressed locally only under a
+     * similarity transform; reject anisotropic fixed blur rather than
+     * silently applying an incorrect circular kernel. */
+    internal fun compositeStageMatrix(anchor: RectF,shadow: Shadow,page: Matrix): Matrix {
+        if(shadow.rotates) return shadowAffine(anchor,shadow)
+        val inverse=Matrix()
+        require(page.invert(inverse))
+        val pageBounds=RectF(anchor)
+        page.mapRect(pageBounds)
+        val affine=shadowAffine(pageBounds,shadow)
+        return Matrix().apply { setConcat(inverse,Matrix().apply { setConcat(affine,page) }) }
+    }
+    internal fun compositeStageRadius(radius: Float,rotates: Boolean,page: Matrix): Float {
+        if(rotates || radius==0f) return radius
+        val v=FloatArray(9);page.getValues(v)
+        require(v.all { it.isFinite() } && v[6]==0f && v[7]==0f && v[8]==1f)
+        val a=v[0].toDouble();val b=v[1].toDouble();val c=v[3].toDouble();val d=v[4].toDouble()
+        val xx=a*a+c*c;val yy=b*b+d*d
+        require(xx>1e-8 && abs(xx-yy)<=maxOf(xx,yy)*1e-5 &&
+            abs(a*b+c*d)<=maxOf(xx,yy)*1e-5) { "Page-fixed blur requires similarity transform" }
+        return (radius/sqrt(xx)).toFloat().also { require(it.isFinite() && it<=256f) }
+    }
+
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
-        fun local(sh: Shadow)=!sh.inner && sh.rotates
+        @Suppress("DEPRECATION")
+        val page=canvas.matrix
         var nodes=0
-        val sourceExtents=java.util.IdentityHashMap<Shadow,RectF>()
+        val transforms=java.util.IdentityHashMap<Shadow,Matrix>()
+        val kernels=java.util.IdentityHashMap<Shadow,List<Float>>()
         val frame=RectF().also { silhouette.computeBounds(it,true) }
         fun extent(sh: Shadow,depth: Int): RectF {
-            require(depth<=4 && ++nodes<=16 && local(sh) &&
+            require(depth<=4 && ++nodes<=16 && !sh.inner &&
                 sh.dx.isFinite() && sh.dy.isFinite() && abs(sh.dx)<=256f && abs(sh.dy)<=256f)
             val radii=sh.priorBlurRadii+sh.radius
             require(radii.size<=8 && radii.all { it.isFinite() && it in 0f..128f } && radii.sum()<=256f)
@@ -909,10 +935,13 @@ internal object PptxTablePaint {
             // A dependent effect sees the preceding composite's bounds.
             // Leaf effects retain their authored shape anchor.
             val anchor=if(sh.inputs.isEmpty()) bounds else RectF(box)
-            sourceExtents[sh]=RectF(anchor)
             if(sh.blendMode==null) {
-                val padding=radii.sumOf { if(it==0f) 0.0 else kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
-                shadowAffine(anchor,sh).mapRect(box)
+                val transform=compositeStageMatrix(anchor,sh,page)
+                val localRadii=radii.map { compositeStageRadius(it,sh.rotates,page) }.filter { it>0f }
+                require(localRadii.sum()<=256f)
+                transforms[sh]=transform;kernels[sh]=localRadii
+                val padding=localRadii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
+                transform.mapRect(box)
                 box.inset(-padding,-padding)
             } else require(sh.inputs.size in 2..8 && sh.blendMode in setOf("over","mult","screen","darken","lighten") &&
                 sh.radius==0f && sh.priorBlurRadii.isEmpty() && sh.dx==0f && sh.dy==0f &&
@@ -932,8 +961,9 @@ internal object PptxTablePaint {
         val top=kotlin.math.floor(all.top*sampling)/sampling
         val w=kotlin.math.ceil((all.right-left)*sampling).toInt()
         val h=kotlin.math.ceil((all.bottom-top)*sampling).toInt()
+        val work=kernels.values.sumOf { maxOf(1,it.size) }+nodes
         require(w in 1..4096 && h in 1..4096 &&
-            w.toLong()*h*nodes<=8_388_608L) { "Composite shadow graph exceeds pixel budget" }
+            w.toLong()*h*work<=16_777_216L) { "Composite shadow graph exceeds pixel budget" }
         // Render every subtree in its own bounded frame. Its output is
         // returned as ARGB, then the parent extracts alpha after SRC_OVER.
         fun layer(sh: Shadow): Bitmap {
@@ -941,8 +971,7 @@ internal object PptxTablePaint {
             try {
                 val target=Canvas(bitmap)
                 target.scale(sampling,sampling);target.translate(-left,-top)
-                if(sh.inputs.isEmpty()) drawShadow(target,silhouette,sh,fill,bounds)
-                else if(sh.blendMode!=null) {
+                if(sh.blendMode!=null) {
                     val backRow=IntArray(w);val frontRow=IntArray(w)
                     for(input in sh.inputs) {
                         val part=layer(input)
@@ -968,7 +997,17 @@ internal object PptxTablePaint {
                     val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
                     try {
                         val merged=Canvas(source)
-                        for(input in sh.inputs) {
+                        if(sh.inputs.isEmpty()) {
+                            merged.scale(sampling,sampling);merged.translate(-left,-top)
+                            val alpha=fill.uniformAlpha
+                            if(alpha!=null) merged.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                color=alpha shl 24
+                            }) else withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
+                                merged.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color=0xff000000.toInt();this.shader=requireNotNull(shader)
+                                })
+                            }
+                        } else for(input in sh.inputs) {
                             val part=layer(input)
                             try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
                         }
@@ -978,21 +1017,32 @@ internal object PptxTablePaint {
                         try {
                             val tc=Canvas(transformed)
                             tc.scale(sampling,sampling);tc.translate(-left,-top)
-                            tc.concat(shadowAffine(requireNotNull(sourceExtents[sh]),sh))
+                            tc.concat(requireNotNull(transforms[sh]))
                             tc.drawBitmap(source,null,RectF(left,top,left+w/sampling,top+h/sampling),
                                 Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
-                            val offset=IntArray(2)
-                            val mask=transformed.extractAlpha(Paint().apply {
-                                if(sh.radius>0f) maskFilter=android.graphics.BlurMaskFilter(sh.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
-                            },offset)
+                            var mask: Bitmap?=null
+                            var ox=0L;var oy=0L
                             try {
-                                require(mask.width.toLong()*mask.height<=16_777_216L)
-                                val dest=RectF(left+offset[0]/sampling,top+offset[1]/sampling,
-                                    left+(offset[0]+mask.width)/sampling,top+(offset[1]+mask.height)/sampling)
-                                target.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                for(radius in requireNotNull(kernels[sh]).ifEmpty { listOf(0f) }) {
+                                    val previous=mask ?: transformed
+                                    val offset=IntArray(2)
+                                    val next=previous.extractAlpha(Paint().apply {
+                                        if(radius>0f) maskFilter=android.graphics.BlurMaskFilter(radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                                    },offset)
+                                    mask=next
+                                    if(previous!==transformed && previous!==next) previous.recycle()
+                                    ox+=offset[0];oy+=offset[1]
+                                    require(next.width in 1..8192 && next.height in 1..8192 &&
+                                        next.width.toLong()*next.height<=16_777_216L &&
+                                        abs(ox)<=8192 && abs(oy)<=8192)
+                                }
+                                val output=requireNotNull(mask)
+                                val dest=RectF(left+ox.toFloat()/sampling,top+oy.toFloat()/sampling,
+                                    left+(ox+output.width).toFloat()/sampling,top+(oy+output.height).toFloat()/sampling)
+                                target.drawBitmap(output,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                     color=sh.color;isFilterBitmap=true
                                 })
-                            } finally { mask.recycle() }
+                            } finally { mask?.takeUnless { it===transformed }?.recycle() }
                         } finally { transformed.recycle() }
                     } finally { source.recycle() }
                 }
