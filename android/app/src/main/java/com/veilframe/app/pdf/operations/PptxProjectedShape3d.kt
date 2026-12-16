@@ -3,12 +3,13 @@ package com.veilframe.app.pdf.operations
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import org.w3c.dom.Node
 import java.io.IOException
 import kotlin.math.*
 
-/** Convex, opaque rectangular 3D mesh renderer. Camera calibration and
+/** Convex, opaque single-contour 3D mesh renderer. Camera calibration and
  * illumination are approximations, not a Microsoft Office rendering oracle.
  * Legacy oblique shapes retain their separate vector sweep path. */
 internal object PptxProjectedShape3d {
@@ -209,17 +210,103 @@ internal object PptxProjectedShape3d {
         return 0xff000000.toInt() or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
 
-    /** Generate complete convex faces before drawing anything. Ring count,
-     * extent, near plane, opacity and inset are bounded independently. */
+    private fun cross(a: Point,b: Point,c: Point)=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+    private fun length(a: Point,b: Point)=hypot(b.x-a.x,b.y-a.y)
+
+    /** Do not replace a concave or self-intersecting contour by its hull.
+     * Validate winding, every edge half-plane, and the original ordering. */
+    internal fun convexPolygon(input: List<Point>): List<Point> {
+        require(input.size in 3..129 && input.all {
+            it.x.isFinite() && it.y.isFinite() && abs(it.x)<=8192 && abs(it.y)<=8192
+        })
+        val points=mutableListOf<Point>()
+        for(p in input) if(points.isEmpty() || length(points.last(),p)>1e-6) points.add(p)
+        if(points.size>1 && length(points.first(),points.last())<=1e-6) points.removeAt(points.lastIndex)
+        require(points.size in 3..128)
+        // Remove only vertices lying on the segment between their neighbors.
+        // Reversals are not collinear simplifications.
+        var changed=true
+        while(changed && points.size>3) {
+            changed=false
+            for(i in points.indices) {
+                val a=points[(i+points.size-1)%points.size];val b=points[i];val c=points[(i+1)%points.size]
+                if(abs(cross(a,b,c))<=1e-6*length(a,c) &&
+                    (b.x-a.x)*(b.x-c.x)+(b.y-a.y)*(b.y-c.y)<=0.0) {
+                    points.removeAt(i);changed=true;break
+                }
+            }
+        }
+        val area=points.indices.sumOf { i ->
+            val a=points[i];val b=points[(i+1)%points.size];a.x*b.y-a.y*b.x
+        }
+        require(abs(area)>1e-6)
+        val polygon=if(area>0) points.toList() else points.asReversed().toList()
+        for(i in polygon.indices) {
+            val a=polygon[i];val b=polygon[(i+1)%polygon.size];val c=polygon[(i+2)%polygon.size]
+            val edge=length(a,b)
+            require(edge>1e-6 && cross(a,b,c)>1e-7*edge) { "Nonconvex or degenerate 3D contour" }
+            require(polygon.all { cross(a,b,it)>=-1e-6*edge }) { "Nonconvex or self-intersecting 3D contour" }
+            require(polygon.indices.none { j -> j!=i && length(a,polygon[j])<=1e-6 }) { "Repeated 3D vertex" }
+        }
+        return polygon
+    }
+
+    /** Offset every supporting edge inward by the authored bevel width.
+     * Refuse collapsed or reversed rings instead of clamping vertices. */
+    internal fun insetPolygon(polygon: List<Point>,inset: Double): List<Point> {
+        require(inset.isFinite() && inset>=0.0 && inset<=256.0)
+        if(inset==0.0) return polygon
+        fun normal(a: Point,b: Point): Point {
+            val len=length(a,b)
+            return Point((a.y-b.y)/len,(b.x-a.x)/len)
+        }
+        val normals=polygon.indices.map { normal(polygon[it],polygon[(it+1)%polygon.size]) }
+        val ring=polygon.indices.map { i ->
+            val a=normals[(i+polygon.size-1)%polygon.size];val b=normals[i]
+            val denominator=1+a.x*b.x+a.y*b.y
+            require(denominator>1e-8)
+            val p=polygon[i]
+            Point(p.x+(a.x+b.x)*inset/denominator,p.y+(a.y+b.y)*inset/denominator)
+        }
+        // Preserve one-to-one vertex correspondence across every mesh ring.
+        val checked=convexPolygon(ring)
+        require(checked==ring) { "Collapsed bevel ring" }
+        for(i in polygon.indices) {
+            val p=polygon[i];val n=normals[i]
+            require(ring.all { (it.x-p.x)*n.x+(it.y-p.y)*n.y>=inset-1e-5 }) { "Bevel exceeds shape inradius" }
+        }
+        return ring
+    }
+
+    internal fun pathPolygon(path: Path,bounds: RectF): List<Point> {
+        val measure=PathMeasure(path,false)
+        require(measure.isClosed && measure.length.isFinite() && measure.length in .1f..32768f &&
+            !measure.nextContour()) { "3D shape requires one closed contour" }
+        val tolerance=(maxOf(bounds.width(),bounds.height())/512f).coerceIn(.15f,1f)
+        val approximation=path.approximate(tolerance)
+        require(approximation.size in 9..387 && approximation.size%3==0 &&
+            approximation.all { it.isFinite() })
+        val points=(approximation.indices step 3).map { i ->
+            Point((approximation[i+1]-bounds.centerX()).toDouble(),(approximation[i+2]-bounds.centerY()).toDouble())
+        }
+        return convexPolygon(points)
+    }
+
     internal fun faces(spec: Spec,width: Double,height: Double): List<Face> {
         require(width.isFinite() && height.isFinite() && width in .1..8192.0 && height in .1..8192.0)
+        val x=width/2;val y=height/2
+        return polygonFaces(spec,listOf(Point(-x,-y),Point(x,-y),Point(x,y),Point(-x,y)))
+    }
+
+    /** Build and validate the complete convex mesh before drawing. */
+    internal fun polygonFaces(spec: Spec,outline: List<Point>): List<Face> {
+        val polygon=convexPolygon(outline)
         require(spec.depth in 0.0..256.0)
         val rings=mutableListOf<List<V>>()
         val colors=mutableListOf<Int>()
         fun ring(inset: Double,z: Double): List<V> {
-            val x=width/2-inset;val y=height/2-inset
-            require(x>0.01 && y>0.01 && z.isFinite())
-            return listOf(V(-x,-y,z),V(x,-y,z),V(x,y,z),V(-x,y,z))
+            require(z.isFinite() && abs(z)<=768.0)
+            return insetPolygon(polygon,inset).map { V(it.x,it.y,z) }
         }
         fun add(inset: Double,z: Double,color: Int) {
             val next=ring(inset,z)
@@ -263,19 +350,22 @@ internal object PptxProjectedShape3d {
         face(transformed.first(),spec.front)
         for(r in 0 until transformed.lastIndex) {
             val a=transformed[r];val b=transformed[r+1]
-            for(i in 0..3) {
-                val j=(i+1)%4
+            for(i in polygon.indices) {
+                val j=(i+1)%polygon.size
                 face(listOf(a[i],b[i],b[j],a[j]),colors[r])
             }
         }
         if(transformed.size>1) face(transformed.last().asReversed(),spec.side)
         else if(result.isEmpty()) face(transformed.first().asReversed(),spec.front)
-        require(result.isNotEmpty() && result.size<=54)
+        require(result.isNotEmpty() && result.size<=1666)
         return result.sortedBy { it.depth }
     }
 
-    fun draw(canvas: Canvas,bounds: RectF,spec: Spec): Boolean {
-        val faces=try { faces(spec,bounds.width().toDouble(),bounds.height().toDouble()) }
+    fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null): Boolean {
+        val faces=try {
+            if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
+            else polygonFaces(spec,pathPolygon(outline,bounds))
+        }
             catch(_: IllegalArgumentException) { return false }
         val paths=faces.map { face ->
             Path().apply {

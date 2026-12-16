@@ -128,4 +128,41 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(7,30)))
         } finally { image.recycle() }
     }
+    @Test fun sequentialBlurUsesPriorMaskAndTerminalTint() {
+        val image=Bitmap.createBitmap(180,100,Bitmap.Config.ARGB_8888)
+        val baseline=Bitmap.createBitmap(180,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,25f,90f,75f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val fill=PptxTablePaint.Fill.Solid(Color.BLACK)
+            val chain=PptxTablePaint.Shadow(2f,30f,0f,Color.RED,priorBlurRadii=listOf(8f))
+            PptxTablePaint.drawShadow(Canvas(image),path,chain,fill,bounds)
+            PptxTablePaint.drawShadow(Canvas(baseline),path,chain.copy(priorBlurRadii=emptyList()),fill,bounds)
+            assertTrue(Color.alpha(image.getPixel(54,50))>Color.alpha(baseline.getPixel(54,50)))
+            assertTrue(Color.alpha(image.getPixel(90,50))>220)
+            assertTrue(Color.red(image.getPixel(90,50))>240)
+            assertEquals(0,Color.alpha(image.getPixel(10,50)))
+        } finally { image.recycle();baseline.recycle() }
+    }
+
+    @Test fun projectedMeshUsesConvexOutlineAndRejectsDisjointContours() {
+        val image=Bitmap.createBitmap(180,180,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(40f,40f,140f,140f)
+            val ellipse=Path().apply { addOval(bounds,Path.Direction.CW) }
+            val spec=PptxProjectedShape3d.Spec(
+                PptxProjectedShape3d.Camera(-25.0,35.0,0.0,null),10.0,Color.BLUE,Color.BLUE,
+                null,null,"matte",PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,ellipse))
+            assertEquals(Color.BLUE,image.getPixel(90,90))
+            assertEquals(0,Color.alpha(image.getPixel(5,5)))
+            val disjoint=Path().apply {
+                addRect(40f,40f,60f,60f,Path.Direction.CW)
+                addRect(80f,80f,120f,120f,Path.Direction.CW)
+            }
+            image.eraseColor(Color.TRANSPARENT)
+            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,disjoint))
+            assertEquals(0,Color.alpha(image.getPixel(90,90)))
+        } finally { image.recycle() }
+    }
 }

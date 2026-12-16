@@ -368,13 +368,24 @@ internal object PptxToPdfRenderer {
                         if (shape is XSLFPictureShape) continue
                     }
 
-                    // Project the complete solid mesh only for the admitted
-                    // ungrouped opaque rectangle without text, stroke or effects.
-                    // Unsupported projected inputs retain the existing 2D path.
+                    // Project one admitted convex contour. Do not treat an
+                    // unknown preset's rectangle fallback as its actual mesh.
                     val projected=inheritedAppearance?.projected3d
                     if(projected!=null && !leaf.grouped &&
-                        (shape !is XSLFTextShape || shape.text.isBlank()) &&
-                        PptxProjectedShape3d.draw(canvas,RectF(px,py,px+pw,py+ph),projected)) continue
+                        (shape !is XSLFTextShape || shape.text.isBlank())) {
+                        val bounds=RectF(px,py,px+pw,py+ph)
+                        val outline=if(custom!=null) {
+                            custom.filter { it.fill }.singleOrNull()?.takeIf { it.fillMode=="norm" }
+                                ?.let { PptxCustomGeometry.materialize(it,bounds) }
+                        } else {
+                            val pr=PptxTableStyle.one(PptxTableStyle.one(geomNode,"spPr"),"prstGeom")
+                            val preset=PptxTableStyle.attr(pr,"prst")
+                            if(preset in setOf("rect","roundRect","ellipse","triangle","diamond","hexagon"))
+                                PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
+                            else null
+                        }
+                        if(outline!=null && PptxProjectedShape3d.draw(canvas,bounds,projected,outline)) continue
+                    }
 
                     // Draw geometry fill & stroke
                     if (shape is XSLFSimpleShape) {

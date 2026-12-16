@@ -269,8 +269,7 @@ internal object PptxInheritedStyle {
                 PptxObliqueExtrusion.parse(scene,shape3d,theme,fontScale,fillColor,placeholder)
             }.getOrNull()
         else null
-        val rect=one(one(geomOwner,"spPr",presNs),"prstGeom",drawingNs)?.let { attr(it,"prst") }=="rect"
-        val projected3d=if(rect && !isPicture && fillColor!=null && gradientFill==null &&
+        val projected3d=if(!isPicture && fillColor!=null && gradientFill==null &&
             stroke==null && shadows.isEmpty() && (effectSource==null ||
                 runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale).isEmpty() }.getOrDefault(false))) runCatching {
                 val placeholder=if(direct3d==null) styleEffectRef?.let { children(it,drawingNs).singleOrNull() }

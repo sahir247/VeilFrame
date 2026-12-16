@@ -54,7 +54,8 @@ internal object PptxTablePaint {
     }
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
-        val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false)
+        val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
+        val priorBlurRadii: List<Float> = emptyList())
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -365,13 +366,10 @@ internal object PptxTablePaint {
         }
     }
 
-    /** Closed-form subset of a dependent tree: an unblurred translated
-     * outer shadow is an alpha mask with constant tint, so its successor
-     * can consume it by composing translations and multiplying opacity.
-     * Fixed alpha modulation of a single outer-shadow output is linear.
-     * No intermediate image is drawn; only the terminal output is emitted.
-     * Multiple blur stages, fan-in, inner effects and unsupported transforms
-     * require an actual compositing evaluator and are rejected. */
+    /** Translation-only shadow chains share one source alpha mask.
+     * Preserve each blur stage rather than substituting a single larger
+     * radius. Fixed attenuation and translations commute with mask blur
+     * in this restricted case; only the terminal tint is emitted. */
     private fun compileDependentShadow(chain: List<Node>,parse: (Node)->Shadow): Shadow {
         if(chain.first().localName!="outerShdw")
             throw IOException("Unsupported dependent effect source")
@@ -387,15 +385,17 @@ internal object PptxTablePaint {
             }
             "outerShdw" -> {
                 val next=parse(stage)
-                if(result.radius!=0f || !translates(result) || !translates(next))
-                    throw IOException("Unsupported dependent shadow transform or repeated blur")
+                if(!translates(result) || !translates(next))
+                    throw IOException("Unsupported dependent shadow transform")
                 opacity*=(next.color ushr 24)/255.0
                 val dx=result.dx+next.dx
                 val dy=result.dy+next.dy
                 require(dx.isFinite() && dy.isFinite() && abs(dx)<=256f && abs(dy)<=256f) {
                     "Dependent shadow displacement budget exceeded"
                 }
-                result=next.copy(dx=dx,dy=dy)
+                val prior=result.priorBlurRadii+listOfNotNull(result.radius.takeIf { it>0f })
+                require(prior.size<=7 && prior.sum()+next.radius<=256f) { "Dependent blur budget exceeded" }
+                result=next.copy(dx=dx,dy=dy,priorBlurRadii=prior)
             }
             else -> throw IOException("Unsupported dependent effect stage: "+stage.localName)
         }
@@ -742,6 +742,9 @@ internal object PptxTablePaint {
     internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         require(!shadow.inner && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
             shadow.dx.isFinite() && shadow.dy.isFinite())
+        require(shadow.priorBlurRadii.size<=7 &&
+            shadow.priorBlurRadii.all { it.isFinite() && it>0f && it<=128f } &&
+            shadow.priorBlurRadii.sum()+shadow.radius<=256f)
         if(silhouette.isEmpty || (shadow.color ushr 24)==0) return
         @Suppress("DEPRECATION")
         val original=canvas.matrix
@@ -751,7 +754,7 @@ internal object PptxTablePaint {
         val transform=if(shadow.rotates) affine else Matrix().apply { setConcat(affine,original) }
         val shifted=Path(silhouette).also { it.transform(transform) }
         val alpha=fill.uniformAlpha
-        if(alpha!=null) {
+        if(alpha!=null && shadow.priorBlurRadii.isEmpty()) {
             val combined=((shadow.color ushr 24)*alpha+127)/255
             if(combined==0) return
             val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -772,39 +775,61 @@ internal object PptxTablePaint {
         val top=kotlin.math.floor(extent.top*sampling)/sampling-2f/sampling
         val w=kotlin.math.ceil((extent.right-left)*sampling+2f).toInt()
         val h=kotlin.math.ceil((extent.bottom-top)*sampling+2f).toInt()
-        val padding=kotlin.math.ceil(shadow.radius*sampling*3f+4f).toLong()*2
+        val radii=(shadow.priorBlurRadii+shadow.radius).filter { it>0f }
+        val padding=radii.sumOf { kotlin.math.ceil(it*sampling*3f+4f).toLong() }*2
         require(w in 1..8192 && h in 1..8192 &&
+            w.toLong()+padding<=8192 && h.toLong()+padding<=8192 &&
             (w.toLong()+padding)*(h.toLong()+padding)<=16_777_216L) { "Shadow mask exceeds pixel budget" }
+        // Bound the total number of filtered pixels as well as peak storage.
+        require((w.toLong()+padding)*(h.toLong()+padding)*maxOf(1,radii.size)<=33_554_432L) {
+            "Dependent shadow work exceeds pixel budget"
+        }
         val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        var mask: Bitmap?=null
         try {
             val maskCanvas=Canvas(source)
             maskCanvas.scale(sampling,sampling)
             maskCanvas.translate(-left,-top)
             maskCanvas.concat(transform)
-            withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
+            if(alpha!=null) {
+                maskCanvas.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply { color=alpha shl 24 })
+            } else withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
                 maskCanvas.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color=0xff000000.toInt()
                     this.shader=shader ?: throw IOException("Missing variable-alpha shadow shader")
                 })
             }
-            val offset=IntArray(2)
-            val blur=Paint().apply {
-                if(shadow.radius>0f) maskFilter=android.graphics.BlurMaskFilter(shadow.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+            var offsetX=0L;var offsetY=0L
+            // extractAlpha returns a separately owned bitmap. Release each
+            // intermediate immediately; preserve the accumulated origin.
+            for(radius in radii.ifEmpty { listOf(0f) }) {
+                val input=mask ?: source
+                val offset=IntArray(2)
+                val next=input.extractAlpha(Paint().apply {
+                    if(radius>0f) maskFilter=android.graphics.BlurMaskFilter(radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                },offset)
+                mask=next
+                if(input!==source && input!==next) input.recycle()
+                offsetX+=offset[0];offsetY+=offset[1]
+                require(next.width in 1..8192 && next.height in 1..8192 &&
+                    next.width.toLong()*next.height<=16_777_216L &&
+                    abs(offsetX)<=8192 && abs(offsetY)<=8192) { "Filtered shadow mask exceeds pixel budget" }
             }
-            val mask=source.extractAlpha(blur,offset)
+            val output=requireNotNull(mask)
+            val save=canvas.save()
             try {
-                val save=canvas.save()
-                try {
-                    if(!shadow.rotates) canvas.setMatrix(Matrix())
-                    val dest=RectF(left+offset[0]/sampling,top+offset[1]/sampling,
-                        left+(offset[0]+mask.width)/sampling,top+(offset[1]+mask.height)/sampling)
-                    canvas.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color=shadow.color
-                        isFilterBitmap=true
-                    })
-                } finally { canvas.restoreToCount(save) }
-            } finally { mask.recycle() }
-        } finally { source.recycle() }
+                if(!shadow.rotates) canvas.setMatrix(Matrix())
+                val dest=RectF(left+offsetX.toFloat()/sampling,top+offsetY.toFloat()/sampling,
+                    left+(offsetX+output.width).toFloat()/sampling,top+(offsetY+output.height).toFloat()/sampling)
+                canvas.drawBitmap(output,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color=shadow.color
+                    isFilterBitmap=true
+                })
+            } finally { canvas.restoreToCount(save) }
+        } finally {
+            mask?.takeUnless { it===source }?.recycle()
+            source.recycle()
+        }
     }
 
     /** Render the inverse of the displaced shape, blur it, and composite

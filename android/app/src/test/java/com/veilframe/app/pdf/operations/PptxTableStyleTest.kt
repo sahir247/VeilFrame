@@ -317,6 +317,38 @@ class PptxTableStyleTest {
         assertThrows(IOException::class.java) { read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow) }
     }
 
+    @Test fun dependentShadowChainPreservesEveryBlurStage() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:outerShdw blurRad="25400" dist="12700" dir="0"><a:srgbClr val="FF0000"/></a:outerShdw>
+            <a:outerShdw blurRad="38100" dist="12700" dir="0"><a:srgbClr val="0000FF"/></a:outerShdw>
+            <a:outerShdw blurRad="12700" dist="12700" dir="0"><a:srgbClr val="00FF00"/></a:outerShdw>
+            </a:effectDag></a:spPr>""")
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertEquals(listOf(2f,3f),effect.priorBlurRadii)
+        assertEquals(1f,effect.radius,0f)
+        assertEquals(3f,effect.dx,.001f)
+        assertEquals(0xff00ff00.toInt(),effect.color)
+    }
+
+    @Test fun convexMeshesValidateOriginalOrderAndInwardBevelGeometry() {
+        val p=PptxProjectedShape3d
+        val triangle=listOf(PptxProjectedShape3d.Point(0.0,-40.0),PptxProjectedShape3d.Point(50.0,40.0),PptxProjectedShape3d.Point(-50.0,40.0))
+        val inset=p.insetPolygon(p.convexPolygon(triangle),5.0)
+        assertEquals(3,inset.size)
+        assertEquals(35.0,inset[1].y,1e-8)
+        assertTrue(inset[0].y>triangle[0].y)
+        assertEquals(p.convexPolygon(triangle).toSet(),p.convexPolygon(triangle.asReversed()).toSet())
+        assertThrows(IllegalArgumentException::class.java) { p.insetPolygon(triangle,40.0) }
+        val concave=listOf(PptxProjectedShape3d.Point(0.0,0.0),PptxProjectedShape3d.Point(40.0,0.0),PptxProjectedShape3d.Point(10.0,10.0),
+            PptxProjectedShape3d.Point(40.0,40.0),PptxProjectedShape3d.Point(0.0,40.0))
+        assertThrows(IllegalArgumentException::class.java) { p.convexPolygon(concave) }
+        val bow=listOf(PptxProjectedShape3d.Point(0.0,0.0),PptxProjectedShape3d.Point(40.0,40.0),PptxProjectedShape3d.Point(0.0,40.0),PptxProjectedShape3d.Point(40.0,0.0))
+        assertThrows(IllegalArgumentException::class.java) { p.convexPolygon(bow) }
+        val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(-35.0,45.0,0.0,null),12.0,0xff123456.toInt(),0xff123456.toInt(),
+            PptxProjectedShape3d.Bevel(5.0,4.0),null,"matte",PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+        assertTrue(p.polygonFaces(spec,triangle).any { it.vertices.size==3 })
+    }
+
     @Test fun projectedCamerasProduceDistinctVisibleFacesAndPerspectiveForeshortening() {
         fun read(camera: String,extra: String=""): PptxProjectedShape3d.Spec {
             val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="$camera" $extra/><a:lightRig rig="flat" dir="t"/></a:scene3d>""")
