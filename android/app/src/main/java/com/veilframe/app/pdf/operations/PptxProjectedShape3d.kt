@@ -400,7 +400,7 @@ internal object PptxProjectedShape3d {
         }
         val extent=p.last().x
         require(extent>0 && p.size<=64 && p.all { it.x.isFinite() && it.y.isFinite() &&
-            it.x in 0.0..1.0 && it.y in 0.0..1.0 })
+            it.x in -1e-9..1.000000001 && it.y in -1e-9..1.000000001 })
         // Nonmonotone profiles are not clamped or reordered. The depth
         // renderer handles their overhangs and self-occlusion.
         return p.asReversed().map { Point(it.y*b.width,(1-it.x/extent)*b.height) }

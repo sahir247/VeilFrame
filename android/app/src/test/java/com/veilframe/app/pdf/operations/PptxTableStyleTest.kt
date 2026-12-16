@@ -482,4 +482,16 @@ class PptxTableStyleTest {
         val divot=p.bevelProfile(PptxProjectedShape3d.Bevel(10.0,20.0,preset="divot"))
         assertTrue(divot.zipWithNext().any { (a,b) -> b.x>a.x || b.y<a.y })
     }
+    @Test fun dependentShadowRetainsAffineStageRatherThanFlatteningOffsets() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:outerShdw dist="12700" dir="0"><a:srgbClr val="FF0000"/></a:outerShdw>
+            <a:outerShdw sx="150000" sy="50000" kx="600000" algn="ctr">
+                <a:srgbClr val="0000FF"/>
+            </a:outerShdw></a:effectDag></a:spPr>""")
+        val shadow=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertEquals(1,shadow.inputs.size)
+        assertEquals(1.5f,shadow.sx,1e-6f)
+        assertEquals(.5f,shadow.sy,1e-6f)
+        assertEquals(1f,shadow.inputs.single().dx,1e-6f)
+    }
 }

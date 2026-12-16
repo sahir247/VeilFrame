@@ -647,3 +647,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 65 — all DrawingML bevel curve definitions and depth-tested overhangs
 
 - A28: implement the remaining six published bevel profiles, retaining nonmonotone curve order and terminal inset (not normalizing width). Add quadratic segments and route overhanging convex ring meshes through shared reciprocal-depth rasterization. Preserve monotone vector path, bounded ring/triangle/work budgets and rejection of collapsed geometry. Source: https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oi29500/bc71ad3c-c009-449b-af87-d7f5604d8daf . All twelve definitions admitted for supported convex opaque shapes; exact tessellation/material calibration, concave bevels, holes with bevel and independent Office comparison remain open. Two regressions authored, Android execution pending.
+
+### Phase 66 — dependent local affine effect stages
+
+- A28: retain local scaled/skewed dependent shadow stages as explicit composite nodes rather than rejecting or flattening them. Compute stage bounds and anchors, transform merged alpha before terminal blur/tint, preserve translation-only fast path and bounded graph allocations. Page-fixed dependent coordinate spaces, arbitrary blend modes and general effect DAG parity remain open. Anchoring to prior conservative output bounds is an approximation; Office visual reference validation pending. Add parser and raster regressions. Tolerate floating-point epsilon at published bevel curve unit boundaries. No CI gate changes.

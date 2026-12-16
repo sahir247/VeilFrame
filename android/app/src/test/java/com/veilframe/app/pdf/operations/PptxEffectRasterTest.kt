@@ -279,4 +279,18 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(bitmap.getPixel(10,10)))
         } finally { bitmap.recycle() }
     }
+    @Test fun affineDependentShadowTransformsCompositeBeforeTerminalTint() {
+        val image=Bitmap.createBitmap(160,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(40f,30f,80f,70f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val source=PptxTablePaint.Shadow(0f,10f,0f,Color.BLUE)
+            val terminal=PptxTablePaint.Shadow(0f,0f,0f,Color.RED,sx=2f,sy=.5f,
+                alignment="ctr",inputs=listOf(source))
+            PptxTablePaint.drawShadow(Canvas(image),path,terminal,PptxTablePaint.Fill.Solid(Color.BLACK),bounds)
+            assertEquals(Color.RED,image.getPixel(35,50))
+            assertEquals(Color.RED,image.getPixel(100,50))
+            assertEquals(0,Color.alpha(image.getPixel(70,25)))
+        } finally { image.recycle() }
+    }
 }

@@ -351,15 +351,17 @@ internal object PptxTablePaint {
             } else if(sh.localName=="outerShdw") parseOuterShadow(sh,theme,ph,scale)
             else throw IOException("Unsupported standalone effect: "+sh.localName)
 
-        fun translates(sh: Shadow)=!sh.inner && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun localOuter(sh: Shadow)=!sh.inner && sh.rotates
+        fun translates(sh: Shadow)=localOuter(sh) && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
         fun attenuate(sh: Shadow,amount: Double): Shadow {
             val alpha=kotlin.math.round((sh.color ushr 24)*amount).toInt().coerceIn(0,255)
             return sh.copy(color=(sh.color and 0x00ffffff) or (alpha shl 24))
         }
         fun combine(previous: Shadow,next: Shadow): Shadow {
-            if(!translates(previous) || !translates(next))
-                throw IOException("Unsupported dependent shadow transform")
-            if(previous.inputs.isNotEmpty()) return next.copy(inputs=listOf(previous))
+            if(!localOuter(previous) || !localOuter(next))
+                throw IOException("Unsupported dependent shadow coordinate space")
+            if(previous.inputs.isNotEmpty() || !translates(previous) || !translates(next))
+                return next.copy(inputs=listOf(previous))
             val dx=previous.dx+next.dx;val dy=previous.dy+next.dy
             require(dx.isFinite() && dy.isFinite() && abs(dx)<=256f && abs(dy)<=256f)
             val prior=previous.priorBlurRadii+listOfNotNull(previous.radius.takeIf { it>0f })
@@ -380,8 +382,8 @@ internal object PptxTablePaint {
                     if(input==null) listOf(next)
                     else {
                         // Only outer-shadow stages consume composite masks.
-                        if(node.localName!="outerShdw" || input.isEmpty() || !translates(next) ||
-                            input.any { !translates(it) })
+                        if(node.localName!="outerShdw" || input.isEmpty() || !localOuter(next) ||
+                            input.any { !localOuter(it) })
                             throw IOException("Unsupported dependent effect stage")
                         listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
                     }
@@ -843,8 +845,9 @@ internal object PptxTablePaint {
      * union alpha. All stages in this bounded path use local translations.
      * Reject expensive expanded graphs before allocating any intermediate. */
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
-        fun local(sh: Shadow)=!sh.inner && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun local(sh: Shadow)=!sh.inner && sh.rotates
         var nodes=0
+        val sourceExtents=java.util.IdentityHashMap<Shadow,RectF>()
         val frame=RectF().also { silhouette.computeBounds(it,true) }
         fun extent(sh: Shadow,depth: Int): RectF {
             require(depth<=4 && ++nodes<=16 && local(sh) &&
@@ -855,8 +858,14 @@ internal object PptxTablePaint {
                 else extent(sh.inputs.first(),depth+1).also { union ->
                     for(input in sh.inputs.drop(1)) union.union(extent(input,depth+1))
                 }
+            // A dependent effect sees the preceding composite's bounds.
+            // Leaf effects retain their authored shape anchor.
+            val anchor=if(sh.inputs.isEmpty()) bounds else RectF(box)
+            sourceExtents[sh]=RectF(anchor)
             val padding=radii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
-            box.offset(sh.dx,sh.dy);box.inset(-padding,-padding)
+            shadowAffine(anchor,sh).mapRect(box)
+            box.inset(-padding,-padding)
+            require(listOf(box.left,box.top,box.right,box.bottom).all { it.isFinite() })
             frame.union(box)
             return box
         }
@@ -889,18 +898,28 @@ internal object PptxTablePaint {
                             val part=layer(input)
                             try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
                         }
-                        val offset=IntArray(2)
-                        val mask=source.extractAlpha(Paint().apply {
-                            if(sh.radius>0f) maskFilter=android.graphics.BlurMaskFilter(sh.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
-                        },offset)
+                        // Transform the merged alpha before applying the
+                        // terminal blur, in the same order as a leaf shadow.
+                        val transformed=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
                         try {
-                            require(mask.width.toLong()*mask.height<=16_777_216L)
-                            val dest=RectF(left+sh.dx+offset[0]/sampling,top+sh.dy+offset[1]/sampling,
-                                left+sh.dx+(offset[0]+mask.width)/sampling,top+sh.dy+(offset[1]+mask.height)/sampling)
-                            target.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                color=sh.color;isFilterBitmap=true
-                            })
-                        } finally { mask.recycle() }
+                            val tc=Canvas(transformed)
+                            tc.scale(sampling,sampling);tc.translate(-left,-top)
+                            tc.concat(shadowAffine(requireNotNull(sourceExtents[sh]),sh))
+                            tc.drawBitmap(source,null,RectF(left,top,left+w/sampling,top+h/sampling),
+                                Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap=true })
+                            val offset=IntArray(2)
+                            val mask=transformed.extractAlpha(Paint().apply {
+                                if(sh.radius>0f) maskFilter=android.graphics.BlurMaskFilter(sh.radius*sampling,android.graphics.BlurMaskFilter.Blur.NORMAL)
+                            },offset)
+                            try {
+                                require(mask.width.toLong()*mask.height<=16_777_216L)
+                                val dest=RectF(left+offset[0]/sampling,top+offset[1]/sampling,
+                                    left+(offset[0]+mask.width)/sampling,top+(offset[1]+mask.height)/sampling)
+                                target.drawBitmap(mask,null,dest,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    color=sh.color;isFilterBitmap=true
+                                })
+                            } finally { mask.recycle() }
+                        } finally { transformed.recycle() }
                     } finally { source.recycle() }
                 }
                 return bitmap
