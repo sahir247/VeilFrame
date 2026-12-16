@@ -229,7 +229,8 @@ internal object PptxSmartArtLayout {
     private data class Item(val point: Element?,val box: Box,val kind: String,val label: String,
         val textOnly: Boolean=false,val paintText: Boolean=true,val colorIndex: Int=0,
         val adjustments: Map<String,Long> = emptyMap(),
-        val nominalFontPt: Double?=null,val minFontPt: Double?=null)
+        val nominalFontPt: Double?=null,val minFontPt: Double?=null,
+        val maxFontPt: Double?=null,val fontFactor: Double?=null)
 
     private fun parseRules(ruleLst: Element?,allowedTypes: Set<String>,validChildNames: Set<String>?,
         allowSelf: Boolean): List<RuleSpec> {
@@ -338,8 +339,30 @@ internal object PptxSmartArtLayout {
         return mapOf("adj" to roundedAdjustment(attr(adj,"idx"),attr(adj,"val")))
     }
 
-    private data class FontSpec(val nominalPt: Double?=null,val minPt: Double?=null) {
-        fun mergeChild(child: FontSpec)=FontSpec(child.nominalPt ?: nominalPt,child.minPt ?: minPt)
+    private data class FontSpec(val nominalPt: Double?=null,val minPt: Double?=null,
+        val maxPt: Double?=null,val factor: Double?=null) {
+        fun mergeChild(child: FontSpec)=FontSpec(child.nominalPt ?: nominalPt,child.minPt ?: minPt,
+            child.maxPt ?: maxPt,child.factor ?: factor)
+        fun applyRules(rules: List<RuleSpec>): FontSpec {
+            var result=this
+            for(r in rules) if(r.type=="primFontSz") {
+                result=result.mergeChild(FontSpec(minPt=r.floorVal,maxPt=r.maxVal,factor=r.factor))
+            }
+            return result
+        }
+    }
+
+    /** Bounds for the shrink-only font-fit subset. The maximum limits the
+     * candidate nominal size; factor supplies a relative relaxation floor. */
+    internal fun fontScaleLimits(nominal: Double,minPt: Double?,maxPt: Double?,factor: Double?): Pair<Double,Double> {
+        require(nominal.isFinite() && nominal>0.0)
+        val upper=minOf(1.0,(maxPt ?: nominal)/nominal).coerceIn(0.0025,1.0)
+        val lower=when {
+            minPt!=null -> minPt/nominal
+            factor!=null -> factor
+            else -> upper
+        }.coerceIn(0.0025,upper)
+        return lower to upper
     }
 
     private fun leafItem(node: Element,point: Element?,box: Box,index: Int,composite: Boolean,
@@ -355,11 +378,13 @@ internal object PptxSmartArtLayout {
             leafNomPt=pt
         }
         val leafFontRules=parseRules(one(node,"ruleLst"),setOf("primFontSz","secFontSz"),null,allowSelf=true)
-        val leafRole=if(transition) "sibTrans" else point?.let { attr(it,"type") ?: "node" }
-        val leafMinPt=leafFontRules.lastOrNull {
-            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,leafRole)
-        }?.floorVal
-        val mergedFont=inheritedFont.mergeChild(FontSpec(leafNomPt,leafMinPt))
+        val leafAxis=attr(one(node,"presOf"),"axis")
+        val leafRole=if(transition) "sibTrans" else if(rootMapped || leafAxis=="self")
+            point?.let { attr(it,"type") ?: "node" } else null
+        val mergedFont=inheritedFont.mergeChild(FontSpec(leafNomPt)).applyRules(leafFontRules.filter {
+            it.scope=="self" && (it.forName.isEmpty() || it.forName==attr(node,"name")) &&
+                matchesRulePoint(it.ptType,leafRole)
+        })
         val alg=one(node,"alg")
         val type=attr(alg,"type")
         if(type !in setOf("sp","tx")) fail("unsupported leaf algorithm")
@@ -384,7 +409,7 @@ internal object PptxSmartArtLayout {
             hidden && (!composite || type!="tx" || kind!="rect")) fail("unsupported hidden geometry")
         if(composite && type=="tx" && axis!="self" && !rootMapped) fail("text leaf has no self mapping")
         return Item(if(axis=="self" || rootMapped) point else null,box,kind,attr(node,"styleLbl") ?: "node1",
-            hidden,!composite || type=="tx",index,shapeAdjustments(shape,kind),mergedFont.nominalPt,mergedFont.minPt)
+            hidden,!composite || type=="tx",index,shapeAdjustments(shape,kind),mergedFont.nominalPt,mergedFont.minPt,mergedFont.maxPt,mergedFont.factor)
     }
 
     private data class CompositeSlot(val node: Element,val box: Box,val font: FontSpec,
@@ -463,21 +488,17 @@ internal object PptxSmartArtLayout {
             PptxSmartArtConstraints.Rule(PptxSmartArtConstraints.Key(it.forName,it.type),
                 it.ptType,it.floorVal,it.factor,it.maxVal)
         }
-        val minFonts=mutableMapOf<String,Double>()
-        var selfMinFont: Double?=null
-        for(r in allRules) if(r.type=="primFontSz" && r.floorVal!=null) {
-            if(r.scope=="self" && matchesRulePoint(r.ptType,contextRole)) selfMinFont=r.floorVal
-            else if(r.scope in setOf("ch","des")) for(nm in names) {
-                if((r.forName.isEmpty() || r.forName==nm) && matchesRulePoint(r.ptType,roles[nm]))
-                    minFonts[nm]=r.floorVal
-            }
-        }
         val positions=PptxSmartArtConstraints.solveAdaptive(box.w,box.h,names,equations,spatialRules,roles)
-        val baseFont=inheritedFont.mergeChild(FontSpec(selfNominalFont,selfMinFont))
+        val baseFont=inheritedFont.mergeChild(FontSpec(selfNominalFont)).applyRules(allRules.filter {
+            it.scope=="self" && (it.forName.isEmpty() || it.forName==attr(node,"name")) &&
+                matchesRulePoint(it.ptType,contextRole)
+        })
         return nodes.mapIndexed { i,child ->
             val nm=names[i]
             val local=positions.getValue(nm)
-            val childFont=baseFont.mergeChild(FontSpec(nominalFonts[nm],minFonts[nm]))
+            val childFont=baseFont.mergeChild(FontSpec(nominalFonts[nm])).applyRules(applicable.filter {
+                (it.forName.isEmpty() || it.forName==nm) && matchesRulePoint(it.ptType,roles[nm])
+            })
             CompositeSlot(child,local.copy(x=box.x+local.x,y=box.y+local.y),childFont,descendants)
         }
     }
@@ -718,7 +739,7 @@ internal object PptxSmartArtLayout {
             val depth=depths[p.data] ?: fail("Unknown hierarchy point depth")
             return matchesRulePoint(r.ptType,role) &&
                 (r.forName.isEmpty() || r.forName==ruleTargetName || r.forName==attr(p.leaf,"name")) &&
-                (r.scope=="des" || r.scope=="ch" && (r.forName==ruleTargetName || depth==1))
+                (r.scope=="des" || r.scope=="ch" && depth==1)
         }
         fun dimensions(p: HierarchyPoint,alphas: DoubleArray): Pair<Double,Double> {
             val applicable=hierSpatialRules.filter { matchesHierarchy(it.second,p) }
@@ -749,8 +770,7 @@ internal object PptxSmartArtLayout {
         val result=mutableListOf<Item>()
         for((index,p) in placed.withIndex()) {
             val value=p.value
-            val pointFloor=hierRules.lastOrNull { it.type=="primFontSz" && matchesHierarchy(it,value) }?.floorVal
-            val pointFont=hierFont.mergeChild(FontSpec(minPt=pointFloor))
+            val pointFont=hierFont.applyRules(hierRules.filter { matchesHierarchy(it,value) })
             if(attr(one(value.leaf,"alg"),"type")=="composite")
                 expandComposite(value.leaf,value.data,p.box,index,1,result,pointFont,hierRules.filter { it.scope=="des" && it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") })
             else result.add(leafItem(value.leaf,value.data,p.box,index,false,inheritedFont=pointFont))
@@ -1013,12 +1033,13 @@ internal object PptxSmartArtLayout {
         val validChildren=setOf(name)+listOfNotNull(transitionName)
         val rootRules=parseRules(one(node,"ruleLst"),
             setOf("w","h","sibSp","sp","primFontSz","secFontSz"),validChildren,allowSelf=true)
-        val rootFont=FontSpec(rootNominalFontPt,rootRules.lastOrNull {
-            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,"doc")
-        }?.floorVal)
-        fun pointFont(target: String,role: String): FontSpec = rootFont.mergeChild(FontSpec(minPt=
-            rootRules.lastOrNull { it.type=="primFontSz" && it.scope in setOf("ch","des") &&
-                (it.forName.isEmpty() || it.forName==target) && matchesRulePoint(it.ptType,role) }?.floorVal))
+        val rootFont=FontSpec(rootNominalFontPt).applyRules(rootRules.filter {
+            it.scope=="self" && (it.forName.isEmpty() || it.forName==attr(node,"name")) && matchesRulePoint(it.ptType,"doc")
+        })
+        fun pointFont(target: String,role: String): FontSpec = rootFont.applyRules(rootRules.filter {
+            it.scope in setOf("ch","des") &&
+                (it.forName.isEmpty() || it.forName==target) && matchesRulePoint(it.ptType,role)
+        })
         val descendantRules=rootRules.filter { it.scope=="des" &&
             it.type in PptxSmartArtConstraints.properties+setOf("primFontSz","secFontSz") }
         val rootSpatial=rootRules.filter { it.type in setOf("w","h","sibSp") }.mapIndexed { idx,r -> idx to r }
@@ -1177,7 +1198,8 @@ internal object PptxSmartArtLayout {
         return render(items,qs,cs,theme)
     }
 
-    private fun applyFontFit(out: Document,tx: Element,box: Box,nominalPt: Double?,minPt: Double?) {
+    private fun applyFontFit(out: Document,tx: Element,box: Box,nominalPt: Double?,minPt: Double?,
+        maxPt: Double?,factor: Double?) {
         val baseDefault=nominalPt ?: 14.0
         val bodyPr=one(tx,"bodyPr",A)
         fun inset(key: String,defaultPt: Double)=attr(bodyPr,key)?.toDoubleOrNull()?.div(12_700.0)?.coerceAtLeast(0.0) ?: defaultPt
@@ -1223,10 +1245,10 @@ internal object PptxSmartArtLayout {
             }
             return totalH<=availH+1e-6
         }
-        val scale=if(fitsAt(1.0) || minPt==null) 1.0 else {
-            val minScale=(minPt/maxRunPt).coerceIn(0.05,1.0)
+        val (minScale,maxScale)=fontScaleLimits(maxRunPt,minPt,maxPt,factor)
+        val scale=if(fitsAt(maxScale) || minScale==maxScale) maxScale else {
             if(!fitsAt(minScale)) minScale else {
-                var lo=minScale; var hi=1.0
+                var lo=minScale; var hi=maxScale
                 repeat(24) {
                     val mid=(lo+hi)*0.5
                     if(fitsAt(mid)) lo=mid else hi=mid
@@ -1398,8 +1420,8 @@ internal object PptxSmartArtLayout {
                     }
                     tx.appendChild(imported)
                 }
-                if(item.nominalFontPt!=null || item.minFontPt!=null) {
-                    applyFontFit(out,tx,box,item.nominalFontPt,item.minFontPt)
+                if(item.nominalFontPt!=null || item.minFontPt!=null || item.maxFontPt!=null || item.fontFactor!=null) {
+                    applyFontFit(out,tx,box,item.nominalFontPt,item.minFontPt,item.maxFontPt,item.fontFactor)
                 }
             }
         }
