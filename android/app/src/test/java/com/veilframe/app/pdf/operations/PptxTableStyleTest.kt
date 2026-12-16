@@ -289,6 +289,34 @@ class PptxTableStyleTest {
         assertEquals(2f,effect.dx,0f)
     }
 
+    @Test fun dependentShadowTreeUsesTerminalInkAndComposesOpacityAndOffset() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:outerShdw dist="25400" dir="0"><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:outerShdw>
+            <a:alphaModFix amt="50000"/>
+            <a:outerShdw dist="38100" dir="5400000" blurRad="12700"><a:srgbClr val="123456"/></a:outerShdw>
+            </a:effectDag></a:spPr>""")
+        val effect=PptxTablePaint.shadows(root,{null},{null},2f).single()
+        assertEquals(4f,effect.dx,0.001f)
+        assertEquals(6f,effect.dy,0.001f)
+        assertEquals(2f,effect.radius,0f)
+        assertEquals(0x40123456,effect.color)
+    }
+
+    @Test fun dependentAlphaTreeKeepsOneTransformedShadowAndRejectsUnsupportedStages() {
+        fun read(body: String)=PptxTablePaint.shadows(
+            xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">$body</a:effectDag></a:spPr>"""),
+            {null},{null},1f)
+        val shadow="""<a:outerShdw blurRad="12700" sx="150000"><a:srgbClr val="112233"/></a:outerShdw>"""
+        val effect=read(shadow+"""<a:alphaModFix amt="25%"/>""").single()
+        assertEquals(0x40112233,effect.color)
+        assertEquals(1.5f,effect.sx,0f)
+        assertEquals(1f,effect.radius,0f)
+        assertThrows(IOException::class.java) { read(shadow+shadow) }
+        assertThrows(IOException::class.java) { read(shadow+"""<a:alphaModFix amt="200000"/>""") }
+        assertThrows(IOException::class.java) { read("""<a:alphaModFix amt="50000"/>"""+shadow) }
+        assertThrows(IOException::class.java) { read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow) }
+    }
+
     @Test fun extrusionResolvesThemePlaceholderAndRejectsMalformedRotation() {
         val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"/></a:scene3d>""")
         val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000"><a:extrusionClr>

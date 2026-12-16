@@ -259,16 +259,12 @@ internal object PptxTablePaint {
             renderStops.map { it.fraction }.toFloatArray(),Shader.TileMode.CLAMP)
     }
 
-    /** Sibling containers apply each effect to the same source. A
-     * single-element tree is equivalent; a multi-stage tree needs a
-     * compositing graph and must not be silently treated as siblings. */
-    internal fun independentEffects(container: Node): List<Node> {
-        // Named containers can be referenced by a:effect. Index only the
-        // admitted container structure; reserved source references and
-        // dependent multi-stage pipelines require a real graph evaluator.
+    /** Expand sibling branches without confusing them with sequential stages.
+     * A later stage may consume one previous output, but composited fan-in is
+     * deliberately rejected until the renderer has a general layer evaluator. */
+    private fun effectChains(container: Node): List<List<Node>> {
         val named=linkedMapOf<String,Node>()
         val active=java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Node,Boolean>())
-        val result=mutableListOf<Node>()
         var indexed=0
         fun index(node: Node,depth: Int) {
             require(depth<=8 && ++indexed<=64) { "DrawingML effect graph budget exceeded" }
@@ -280,33 +276,57 @@ internal object PptxTablePaint {
         }
         index(container,0)
         var visited=0
-        fun visit(node: Node,depth: Int) {
-            require(depth<=8 && ++visited<=64) { "DrawingML effect graph budget exceeded" }
+        fun visit(node: Node,depth: Int): List<List<Node>> {
+            require(depth<=16 && ++visited<=64) { "DrawingML effect graph budget exceeded" }
             if(!active.add(node)) throw IOException("Cyclic DrawingML effect graph")
             try {
-                val type=attr(node,"type") ?: "sib"
-                val parts=children(node)
-                if(type!="sib" && !(type=="tree" && parts.size<=1))
-                    throw IOException("Dependent effect tree is unsupported")
-                for(part in parts) when(part.localName) {
-                    "cont","effectDag" -> visit(part,depth+1)
+                return when(node.localName) {
+                    "effectLst","cont","effectDag" -> {
+                        val type=attr(node,"type") ?: "sib"
+                        val parts=children(node)
+                        when(type) {
+                            "sib" -> buildList {
+                                for(part in parts) {
+                                    addAll(visit(part,depth+1))
+                                    require(size<=8) { "DrawingML independent effect budget exceeded" }
+                                }
+                            }
+                            "tree" -> {
+                                var previous: List<List<Node>> = listOf(emptyList())
+                                for(part in parts) {
+                                    if(previous.size!=1) throw IOException("Dependent effect fan-in is unsupported")
+                                    val next=visit(part,depth+1)
+                                    if(next.isEmpty()) throw IOException("Empty dependent effect stage")
+                                    val prefix=previous.single()
+                                    previous=next.map { chain ->
+                                        (prefix+chain).also { require(it.size<=8) { "DrawingML effect stage budget exceeded" } }
+                                    }
+                                }
+                                previous.filter { it.isNotEmpty() }
+                            }
+                            else -> throw IOException("Invalid DrawingML effect container type")
+                        }
+                    }
                     "effect" -> {
-                        require(children(part).isEmpty())
-                        val ref=attr(part,"ref") ?: throw IOException("Missing effect reference")
+                        require(children(node).isEmpty())
+                        val ref=attr(node,"ref") ?: throw IOException("Missing effect reference")
                         val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
                         visit(target,depth+1)
                     }
-                    "outerShdw","innerShdw","glow" -> {
-                        require(result.size<8) { "DrawingML independent effect budget exceeded" }
-                        result.add(part)
-                    }
-                    else -> throw IOException("Unsupported effect graph node: "+part.localName)
+                    "outerShdw","innerShdw","glow","alphaModFix" -> listOf(listOf(node))
+                    else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
         }
-        visit(container,0)
-        return result
+        return visit(container,0)
     }
+
+    internal fun independentEffects(container: Node): List<Node> =
+        effectChains(container).map { chain ->
+            if(chain.size!=1 || chain.single().localName=="alphaModFix")
+                throw IOException("Dependent effect tree is unsupported by independent renderer")
+            chain.single()
+        }
 
     fun shadow(background: Node?,lookup: (Int)->Node?,theme: (String)->Int?,scale: Float): Shadow? {
         val effects=shadows(background,lookup,theme,scale)
@@ -326,7 +346,7 @@ internal object PptxTablePaint {
         val selected=if(index!=null && index!=0) lookup(index) ?: throw IOException("Missing table effect style") else null
         val container=local ?: one(selected,"effectLst") ?: one(selected,"effectDag") ?: return emptyList()
         val ph=ref?.let { children(it).singleOrNull() }?.let { PptxTableStyle.colorNode(it,theme) }
-        return independentEffects(container).map { sh ->
+        fun parseEffect(sh: Node): Shadow =
             if(sh.localName=="glow") {
                 val emu=attr(sh,"rad")?.let { it.toLongOrNull() ?: throw IOException("Invalid glow radius") } ?: 0L
                 require(emu in 0..1270000)
@@ -336,8 +356,51 @@ internal object PptxTablePaint {
                 Shadow(radius,0f,0f,color)
             } else if(sh.localName=="innerShdw") {
                 parseOuterShadow(sh,theme,ph,scale).copy(inner=true)
-            } else parseOuterShadow(sh,theme,ph,scale)
+            } else if(sh.localName=="outerShdw") parseOuterShadow(sh,theme,ph,scale)
+            else throw IOException("Unsupported standalone effect: "+sh.localName)
+
+        return effectChains(container).map { chain ->
+            if(chain.size==1) parseEffect(chain.single())
+            else compileDependentShadow(chain,::parseEffect)
         }
+    }
+
+    /** Closed-form subset of a dependent tree: an unblurred translated
+     * outer shadow is an alpha mask with constant tint, so its successor
+     * can consume it by composing translations and multiplying opacity.
+     * Fixed alpha modulation of a single outer-shadow output is linear.
+     * No intermediate image is drawn; only the terminal output is emitted.
+     * Multiple blur stages, fan-in, inner effects and unsupported transforms
+     * require an actual compositing evaluator and are rejected. */
+    private fun compileDependentShadow(chain: List<Node>,parse: (Node)->Shadow): Shadow {
+        if(chain.first().localName!="outerShdw")
+            throw IOException("Unsupported dependent effect source")
+        var result=parse(chain.first())
+        var opacity=(result.color ushr 24)/255.0
+        fun translates(sh: Shadow)=sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        for(stage in chain.drop(1)) when(stage.localName) {
+            "alphaModFix" -> {
+                require(children(stage).isEmpty())
+                val amount=attr(stage,"amt")?.let(::percentage) ?: 1.0
+                if(amount !in 0.0..1.0) throw IOException("Unsupported dependent alpha multiplier")
+                opacity*=amount
+            }
+            "outerShdw" -> {
+                val next=parse(stage)
+                if(result.radius!=0f || !translates(result) || !translates(next))
+                    throw IOException("Unsupported dependent shadow transform or repeated blur")
+                opacity*=(next.color ushr 24)/255.0
+                val dx=result.dx+next.dx
+                val dy=result.dy+next.dy
+                require(dx.isFinite() && dy.isFinite() && abs(dx)<=256f && abs(dy)<=256f) {
+                    "Dependent shadow displacement budget exceeded"
+                }
+                result=next.copy(dx=dx,dy=dy)
+            }
+            else -> throw IOException("Unsupported dependent effect stage: "+stage.localName)
+        }
+        val alpha=kotlin.math.round(opacity*255.0).toInt().coerceIn(0,255)
+        return result.copy(color=(result.color and 0x00ffffff) or (alpha shl 24))
     }
 
     private fun parseOuterShadow(sh: Node,theme: (String)->Int?,ph: Int?,scale: Float): Shadow {
