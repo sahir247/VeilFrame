@@ -376,8 +376,8 @@ internal object PptxToPdfRenderer {
                         if (fillColor != null || gradientFill!=null) {
                             val effects=inheritedAppearance?.shadows.orEmpty()
                             val extrusion=inheritedAppearance?.extrusion
-                            if(effects.isNotEmpty() || extrusion!=null) {
-                                val silhouette=if(custom!=null) android.graphics.Path().apply {
+                            val silhouette=if(effects.isNotEmpty() || extrusion!=null) {
+                                if(custom!=null) android.graphics.Path().apply {
                                     for(part in custom.filter { it.fill }) {
                                         val p=PptxCustomGeometry.materialize(part,bounds)
                                         if(isEmpty) set(p)
@@ -385,15 +385,22 @@ internal object PptxToPdfRenderer {
                                             throw java.io.IOException("Cannot construct shape shadow silhouette")
                                     }
                                 } else PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
+                            } else null
+                            if(silhouette!=null) {
                                 val sourceFill=gradientFill ?: PptxTablePaint.Fill.Solid(requireNotNull(fillColor))
-                                for(sh in effects) PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds)
+                                for(sh in effects.filterNot { it.inner })
+                                    PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds)
                                 if(extrusion!=null) PptxObliqueExtrusion.draw(canvas,silhouette,extrusion)
                             }
                             val fillPaint = Paint().apply {
                                 color = fillColor ?: android.graphics.Color.BLACK; style = Paint.Style.FILL; isAntiAlias = true
                             }
-                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,fillPaint,gradient=gradientFill)
-                            else PptxShapeGeometryHelper.drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint, gradient=gradientFill)
+                            val drawFace = {
+                                if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,fillPaint,gradient=gradientFill)
+                                else PptxShapeGeometryHelper.drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint, gradient=gradientFill)
+                            }
+                            if(silhouette!=null) PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,effects,drawFace)
+                            else drawFace()
                         }
                         val gradientLine=inheritedAppearance?.gradientLine
                         val lineColor = diagramStyle?.line ?: inheritedAppearance?.lineColor
