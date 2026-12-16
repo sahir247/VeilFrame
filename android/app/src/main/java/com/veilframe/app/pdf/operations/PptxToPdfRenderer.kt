@@ -368,23 +368,55 @@ internal object PptxToPdfRenderer {
                         if (shape is XSLFPictureShape) continue
                     }
 
-                    // Project one admitted convex contour. Do not treat an
-                    // unknown preset's rectangle fallback as its actual mesh.
+                    // A shape-local mesh is transformed by the already
+                    // installed group/shape Canvas affine. Independent 3D
+                    // text scenes or upright text retain the existing path.
                     val projected=inheritedAppearance?.projected3d
-                    if(projected!=null && !leaf.grouped &&
-                        (shape !is XSLFTextShape || shape.text.isBlank())) {
+                    val textShape=(shape as? XSLFTextShape)?.takeIf { it.text.isNotBlank() }
+                    val projectText=textShape!=null && projected?.top==null &&
+                        !PptxShapeTransform.textBody(textShape).upright &&
+                        !PptxInheritedStyle.hasIndependentText3d(shape.xmlObject.domNode)
+                    if(projected!=null && (textShape==null || projectText)) {
                         val bounds=RectF(px,py,px+pw,py+ph)
                         val outline=if(custom!=null) {
                             custom.filter { it.fill }.singleOrNull()?.takeIf { it.fillMode=="norm" }
                                 ?.let { PptxCustomGeometry.materialize(it,bounds) }
                         } else {
-                            val pr=PptxTableStyle.one(PptxTableStyle.one(geomNode,"spPr"),"prstGeom")
-                            val preset=PptxTableStyle.attr(pr,"prst")
+                            val preset=PptxInheritedStyle.projectedPreset(geomNode)
                             if(preset in setOf("rect","roundRect","ellipse","triangle","diamond","hexagon"))
                                 PptxShapeGeometryHelper.shapePath(geomType,px,py,pw,ph)
                             else null
                         }
-                        if(outline!=null && PptxProjectedShape3d.draw(canvas,bounds,projected,outline)) continue
+                        if(outline!=null) {
+                            val appearance=requireNotNull(inheritedAppearance)
+                            val stroke=appearance.stroke
+                            // A multi-path custom outline may not equal its
+                            // fill contour. Do not drop authored stroke paths.
+                            val sameStroke=stroke==null || custom==null ||
+                                (custom.filter { it.stroke }.singleOrNull()==custom.filter { it.fill }.singleOrNull())
+                            val frontGradient=appearance.gradientFill
+                            if(sameStroke) {
+                                val overlay: ((Canvas)->Unit)?=if(frontGradient!=null || stroke!=null || projectText) { target ->
+                                    if(frontGradient!=null) PptxTablePaint.withShader(bounds,frontGradient,contour=outline,canvas=target) { shader ->
+                                        target.drawPath(outline,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                            color=projected.front;this.shader=shader
+                                        })
+                                    }
+                                    if(stroke!=null && appearance.lineColor!=null)
+                                        PptxClosedOutline.draw(target,outline,stroke,appearance.lineColor)
+                                    if(textShape!=null && projectText) {
+                                        val title=textShape.isPlaceholder &&
+                                            (textShape.textType==Placeholder.TITLE || textShape.textType==Placeholder.CENTERED_TITLE)
+                                        val rect=PptxCustomGeometry.textBounds(geomNode,pw/sx,ph/sy)
+                                            ?.mapped(px,py,pw,ph) ?: floatArrayOf(px,py,pw,ph)
+                                        drawShapeText(textShape,rect[0],rect[1],rect[2],rect[3],matrix.pixelAffine(sx,sy),
+                                            if(title) 26f else if(geomType==PptxShapeGeometryHelper.ShapeGeom.ELLIPSE) 12f else 14f,
+                                            diagramStyle?.text)
+                                    }
+                                } else null
+                                if(PptxProjectedShape3d.draw(canvas,bounds,projected,outline,overlay)) continue
+                            }
+                        }
                     }
 
                     // Draw geometry fill & stroke

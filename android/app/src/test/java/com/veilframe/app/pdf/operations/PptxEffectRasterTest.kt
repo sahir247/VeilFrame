@@ -181,4 +181,39 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(60,25)))
         } finally { image.recycle() }
     }
+    @Test fun projectedFrontMatrixMapsCornersAndInteriorWithPerspective() {
+        val bounds=RectF(40f,30f,140f,110f)
+        val camera=PptxProjectedShape3d.Camera(-20.0,35.0,12.0,500.0,1.2)
+        val matrix=PptxProjectedShape3d.frontMatrix(bounds,camera)
+        val points=floatArrayOf(40f,30f,140f,110f,75f,65f,90f,70f)
+        val expected=points.copyOf()
+        matrix.mapPoints(points)
+        for(i in 0 until expected.size step 2) {
+            val p=camera.project(camera.rotate(PptxProjectedShape3d.V(
+                (expected[i]-bounds.centerX()).toDouble(),(expected[i+1]-bounds.centerY()).toDouble(),0.0)))
+            assertEquals((p.x+bounds.centerX()).toFloat(),points[i],.02f)
+            assertEquals((p.y+bounds.centerY()).toFloat(),points[i+1],.02f)
+        }
+    }
+
+    @Test fun frontOverlayFollowsProjectionAndIsNotDrawnOnBackFace() {
+        val image=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(50f,50f,150f,150f)
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,30.0,0.0,null),12.0,
+                Color.BLUE,Color.BLUE,null,null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            var calls=0
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,drawFront={ target ->
+                calls++
+                target.drawRect(90f,90f,110f,110f,android.graphics.Paint().apply { color=Color.RED })
+            }))
+            assertEquals(1,calls)
+            assertEquals(Color.RED,image.getPixel(100,100))
+            calls=0
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,
+                spec.copy(camera=spec.camera.copy(longitude=180.0)),drawFront={ calls++ }))
+            assertEquals(0,calls)
+        } finally { image.recycle() }
+    }
 }

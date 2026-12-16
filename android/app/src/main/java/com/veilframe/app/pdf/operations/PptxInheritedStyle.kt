@@ -269,15 +269,31 @@ internal object PptxInheritedStyle {
                 PptxObliqueExtrusion.parse(scene,shape3d,theme,fontScale,fillColor,placeholder)
             }.getOrNull()
         else null
-        val projected3d=if(!isPicture && fillColor!=null && gradientFill==null &&
-            stroke==null && shadows.isEmpty() && (effectSource==null ||
+        val planarGradient=(gradientFill as? PptxTablePaint.Fill.Linear)?.takeIf {
+            it.opaque && it.rotates && it.tile.isDefault
+        }
+        val projectedBase=fillColor ?: planarGradient?.stops?.firstOrNull()?.color
+        val projected3d=if(!isPicture && projectedBase!=null && (gradientFill==null || planarGradient!=null) &&
+            gradientLine==null && shadows.isEmpty() && (effectSource==null ||
                 runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale).isEmpty() }.getOrDefault(false))) runCatching {
                 val placeholder=if(direct3d==null) styleEffectRef?.let { children(it,drawingNs).singleOrNull() }
                     ?.let { PptxTableStyle.colorNode(it,theme) } else null
-                PptxProjectedShape3d.parse(scene,shape3d,theme,fontScale,fillColor,placeholder)
+                PptxProjectedShape3d.parse(scene,shape3d,theme,fontScale,projectedBase,placeholder)?.takeIf {
+                    (stroke==null || it.top==null) &&
+                    (planarGradient==null || (it.top==null && it.light.rig=="flat" &&
+                        (it.depth==0.0 || one(shape3d,"extrusionClr",drawingNs)!=null)))
+                }
             }.getOrNull()
         else null
         return ShapeAppearance(geomOwner, fillColor, gradientFill, lineColor, gradientLine, stroke,shadows,extrusion,projected3d)
+    }
+
+    internal fun projectedPreset(root: Node): String? =
+        attr(one(one(root,"spPr",presNs),"prstGeom",drawingNs),"prst")
+
+    internal fun hasIndependentText3d(root: Node): Boolean {
+        val body=one(one(root,"txBody",presNs),"bodyPr",drawingNs)
+        return listOf("flatTx","scene3d","sp3d","prstTxWarp").any { key -> one(body,key,drawingNs)!=null }
     }
 
     internal fun drawSlideBackground(

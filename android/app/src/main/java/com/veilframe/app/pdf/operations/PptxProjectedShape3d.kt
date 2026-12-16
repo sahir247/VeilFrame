@@ -2,6 +2,7 @@ package com.veilframe.app.pdf.operations
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Matrix
 import android.graphics.Path
 import android.graphics.PathMeasure
 import android.graphics.RectF
@@ -54,7 +55,7 @@ internal object PptxProjectedShape3d {
     data class Light(val rig: String,val direction: V)
     data class Spec(val camera: Camera,val depth: Double,val front: Int,val side: Int,
         val top: Bevel?,val bottom: Bevel?,val material: String,val light: Light)
-    data class Face(val vertices: List<Point>,val depth: Double,val color: Int)
+    data class Face(val vertices: List<Point>,val depth: Double,val color: Int,val front: Boolean=false)
 
     // Preset angles in degrees, as measured in the Office UI and reported
     // in the public tdf#70039 camera calibration. The projection model here
@@ -338,16 +339,16 @@ internal object PptxProjectedShape3d {
         // Validate all vertices, including hidden ones, before output.
         transformed.flatten().forEach { spec.camera.project(it) }
         val result=mutableListOf<Face>()
-        fun face(points: List<V>,color: Int) {
+        fun face(points: List<V>,color: Int,front: Boolean=false) {
             val n=(points[1]-points[0]).cross(points[2]-points[0])
             if(n.dot(n)<1e-14) return
             val normal=n.unit()
             val center=points.reduce { a,b -> a+b }*(1.0/points.size)
             val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
             if(normal.dot(view)<=1e-8) return
-            result.add(Face(points.map(spec.camera::project),center.z,lit(color,normal,view,spec)))
+            result.add(Face(points.map(spec.camera::project),center.z,lit(color,normal,view,spec),front))
         }
-        face(transformed.first(),spec.front)
+        face(transformed.first(),spec.front,true)
         for(r in 0 until transformed.lastIndex) {
             val a=transformed[r];val b=transformed[r+1]
             for(i in polygon.indices) {
@@ -361,12 +362,39 @@ internal object PptxProjectedShape3d {
         return result.sortedBy { it.depth }
     }
 
-    fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null): Boolean {
+    /** Exact planar homography for z=0 in the admitted camera model.
+     * Validate the whole authored bounding box (not just mesh vertices)
+     * before allowing gradients, outline or glyph drawing on that plane. */
+    internal fun frontMatrix(bounds: RectF,camera: Camera): Matrix {
+        require(bounds.width()>0 && bounds.height()>0)
+        val corners=floatArrayOf(bounds.left,bounds.top,bounds.right,bounds.top,
+            bounds.right,bounds.bottom,bounds.left,bounds.bottom)
+        val projected=FloatArray(8)
+        for(i in 0..3) {
+            val p=camera.project(camera.rotate(V((corners[i*2]-bounds.centerX()).toDouble(),
+                (corners[i*2+1]-bounds.centerY()).toDouble(),0.0)))
+            projected[i*2]=(p.x+bounds.centerX()).toFloat()
+            projected[i*2+1]=(p.y+bounds.centerY()).toFloat()
+        }
+        val matrix=Matrix()
+        require(matrix.setPolyToPoly(corners,0,projected,0,4) && matrix.invert(Matrix()))
+        val check=corners.copyOf()
+        matrix.mapPoints(check)
+        require(check.indices.all { abs(check[it]-projected[it])<.05f }) { "Unstable 3D planar projection" }
+        return matrix
+    }
+
+    fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null,
+        drawFront: ((Canvas)->Unit)?=null): Boolean {
         val faces=try {
             if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
             else polygonFaces(spec,pathPolygon(outline,bounds))
         }
             catch(_: IllegalArgumentException) { return false }
+        val frontTransform=if(drawFront!=null && faces.any { it.front }) {
+            if(spec.top!=null) return false
+            try { frontMatrix(bounds,spec.camera) } catch(_: IllegalArgumentException) { return false }
+        } else null
         val paths=faces.map { face ->
             Path().apply {
                 face.vertices.forEachIndexed { i,p ->
@@ -386,6 +414,11 @@ internal object PptxProjectedShape3d {
         for(i in paths.indices) {
             paint.color=faces[i].color
             canvas.drawPath(paths[i],paint)
+            if(faces[i].front && frontTransform!=null && drawFront!=null) {
+                val save=canvas.save()
+                try { canvas.concat(frontTransform);drawFront(canvas) }
+                finally { canvas.restoreToCount(save) }
+            }
         }
         return true
     }

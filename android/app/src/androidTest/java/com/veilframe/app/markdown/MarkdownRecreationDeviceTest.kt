@@ -13,6 +13,15 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class MarkdownRecreationDeviceTest {
     @Test fun unsavedNewDocumentAndSelectionSurviveActivityRecreation() {
+        // This test concerns draft restoration, not the first-run
+        // notification permission UI. Grant the declared runtime permission
+        // before launch so a system permission activity cannot pause the
+        // scenario during recreation on API 33+.
+        val instrumentation=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        if(android.os.Build.VERSION.SDK_INT>=33) {
+            instrumentation.uiAutomation.grantRuntimePermission(instrumentation.targetContext.packageName,
+                android.Manifest.permission.POST_NOTIFICATIONS)
+        }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val content = "# Draft\nবাংলা sample"
             scenario.onActivity { activity ->
