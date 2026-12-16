@@ -157,11 +157,11 @@ internal object PptxTableRenderer {
             Visual(physical,cell,RectF(xs[physical.col],ys[physical.row],xs[physical.col+physical.cols],ys[physical.row+physical.rows]),color,borders,PptxTableStyle.textStyle(layers,theme))
         }
         tableBackground?.let { fill ->
-            if(shadows.isNotEmpty()) {
-                val silhouette=android.graphics.Path().apply { addRect(bounds,android.graphics.Path.Direction.CW) }
-                for(shadow in shadows) PptxTablePaint.drawShadow(canvas,silhouette,shadow,fill,bounds)
+            val silhouette=android.graphics.Path().apply { addRect(bounds,android.graphics.Path.Direction.CW) }
+            for(shadow in shadows.filterNot { it.inner }) PptxTablePaint.drawShadow(canvas,silhouette,shadow,fill,bounds)
+            PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,shadows) {
+                PptxTablePaint.draw(canvas,bounds,fill)
             }
-            PptxTablePaint.draw(canvas,bounds,fill)
         }
         for(v in visuals) {
             checkpoint()
