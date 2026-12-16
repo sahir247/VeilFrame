@@ -973,6 +973,7 @@ internal object PptxTablePaint {
         @Suppress("DEPRECATION")
         val page=canvas.matrix
         var nodes=0
+        var kernelWork=0
         val transforms=java.util.IdentityHashMap<Shadow,Matrix>()
         val kernels=java.util.IdentityHashMap<Shadow,List<Float>>()
         val frame=RectF().also { silhouette.computeBounds(it,true) }
@@ -997,6 +998,7 @@ internal object PptxTablePaint {
                 val localRadii=radii.map { compositeStageRadius(it,sh.rotates,page) }.filter { it>0f }
                 require(localRadii.sum()<=256f)
                 transforms[sh]=transform;kernels[sh]=localRadii
+                kernelWork+=maxOf(1,localRadii.size)
                 val padding=localRadii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
                 transform.mapRect(box)
                 box.inset(-padding,-padding)
@@ -1018,7 +1020,7 @@ internal object PptxTablePaint {
         val top=kotlin.math.floor(all.top*sampling)/sampling
         val w=kotlin.math.ceil((all.right-left)*sampling).toInt()
         val h=kotlin.math.ceil((all.bottom-top)*sampling).toInt()
-        val work=kernels.values.sumOf { maxOf(1,it.size) }+nodes
+        val work=kernelWork+nodes
         require(w in 1..4096 && h in 1..4096 &&
             w.toLong()*h*work<=16_777_216L) { "Composite shadow graph exceeds pixel budget" }
         // Render every subtree in its own bounded frame. Its output is

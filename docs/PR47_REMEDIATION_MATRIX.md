@@ -679,3 +679,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 73 — intermediate pixel effects and explicit fill input
 
 - A28: add alpha ceiling/floor/bilevel, fixed attenuation of multi-output composites, RGB replacement preserving alpha, and explicit fill references consumed by later shadows. Evaluate pixel stages on composed intermediate ARGB data, preserve real source paint, and reject terminal source-inclusive results until the face-replacement pipeline is available. No line/children source claim, zero-threshold expansion or arbitrary alpha inverse. References: ECMA-376 5.1.10.1–3, 5.1.10.18, 5.1.10.24. Parser, pixel and raster regressions authored; Android execution pending.
+
+### Phase 74 — legacy wireframe and repeated-kernel budget correction
+
+- A28: admit the final documented material token legacyWireframe and render projected cap, hole and longitudinal mesh edges without solid fill or triangulation diagonals. Validate all rings and topology before painting; bound total edges and retain fallback for unsupported front overlays. Edge widths and hidden-edge appearance are approximations, not Office-calibrated; source: https://www.datypic.com/sc/ooxml/a-prstMaterial-2.html . Correct dependent effect cumulative work accounting to include repeated graph references. Parser and native raster fixtures added; Android execution pending.

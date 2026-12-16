@@ -160,7 +160,7 @@ internal object PptxProjectedShape3d {
         } ?: fill
         val material=attr(shape,"prstMaterial") ?: "warmMatte"
         if(material !in setOf("warmMatte","matte","plastic","metal","legacyMatte","legacyPlastic",
-            "legacyMetal","powder","dkEdge","softEdge","flat","softmetal","clear","translucentPowder"))
+            "legacyMetal","legacyWireframe","powder","dkEdge","softEdge","flat","softmetal","clear","translucentPowder"))
             throw IOException("Unsupported projected material")
         val rig=one(scene,"lightRig")
         val kind=attr(rig,"rig") ?: if(rig==null) "threePt" else throw IOException("Missing light rig")
@@ -186,7 +186,7 @@ internal object PptxProjectedShape3d {
         } else direction
         val spec=Spec(Camera(lat,lon,roll,distance,zoom),depth,fill,side,top,bottom,material,Light(kind,adjusted))
         if(name=="orthographicFront" && lat==0.0 && lon==0.0 && roll==0.0 &&
-            zoom==1.0 && top==null && bottom==null && !transparent(spec)) return null
+            zoom==1.0 && top==null && bottom==null && !transparent(spec) && material!="legacyWireframe") return null
         if(transparent(spec) && top==null && bottom==null && depth<=0) return null
         return spec
     }
@@ -1024,8 +1024,70 @@ internal object PptxProjectedShape3d {
         return matrix
     }
 
+    /** Legacy wireframe is an edge model, not a solid material. Project
+     * cap boundaries and longitudinal mesh edges without filling faces or
+     * exposing the arbitrary triangulation diagonals of the raster path.
+     * The line width is a conservative local-space approximation. */
+    private fun drawWireframe(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?): Boolean {
+        val paths=try {
+            val regions=if(outline==null) {
+                val x=bounds.width()/2.0;val y=bounds.height()/2.0
+                listOf(ContourSet(triangulate(listOf(Point(-x,-y),Point(x,-y),Point(x,y),Point(-x,y))),emptyList()))
+            } else pathRegions(outline,bounds)
+            val boundaries=regions.flatMap { listOf(it.outer.points)+it.holes }
+            val slices=if(spec.depth==0.0 && spec.top==null && spec.bottom==null)
+                listOf(Section(0.0,0.0,spec.front)) else sections(spec)
+            require(boundaries.sumOf { it.size }*slices.size<=4096)
+            val cache=mutableMapOf<Double,List<List<Point>>>()
+            fun offsets(inset: Double)=cache.getOrPut(inset) {
+                boundaries.map { offsetContour(it,inset) }.also { shifted ->
+                    val checked=contourRegions(shifted,false)
+                    require(checked.size==regions.size &&
+                        checked.sumOf { it.holes.size }==regions.sumOf { it.holes.size })
+                }
+            }
+            for((a,b) in slices.zipWithNext()) offsets((a.inset+b.inset)/2)
+            val projected=slices.map { section -> offsets(section.inset).map { ring ->
+                ring.map { p ->
+                    val q=spec.camera.project(spec.camera.rotate(V(p.x,p.y,section.z)))
+                    Point(q.x+bounds.centerX(),q.y+bounds.centerY())
+                }
+            } }
+            val front=Path()
+            val rest=Path()
+            fun loop(path: Path,ring: List<Point>) {
+                ring.forEachIndexed { i,p ->
+                    if(i==0) path.moveTo(p.x.toFloat(),p.y.toFloat())
+                    else path.lineTo(p.x.toFloat(),p.y.toFloat())
+                }
+                path.close()
+            }
+            for(i in projected.indices) for(j in boundaries.indices) {
+                val ring=projected[i][j]
+                loop(if(i==0) front else rest,ring)
+                if(i>0) for(k in ring.indices) {
+                    val a=projected[i-1][j][k];val b=ring[k]
+                    if(a==b) continue
+                    rest.moveTo(a.x.toFloat(),a.y.toFloat());rest.lineTo(b.x.toFloat(),b.y.toFloat())
+                }
+            }
+            front to rest
+        } catch(_: IllegalArgumentException) { return false }
+        val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style=Paint.Style.STROKE
+            strokeWidth=(minOf(bounds.width(),bounds.height())/100f).coerceIn(.75f,2f)
+            strokeCap=Paint.Cap.ROUND;strokeJoin=Paint.Join.ROUND
+        }
+        paint.color=spec.side
+        canvas.drawPath(paths.second,paint)
+        paint.color=spec.front
+        canvas.drawPath(paths.first,paint)
+        return true
+    }
+
     fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null,
         drawFront: ((Canvas)->Unit)?=null): Boolean {
+        if(spec.material=="legacyWireframe") return drawFront==null && drawWireframe(canvas,bounds,spec,outline)
         val depthBevel=try { needsDepthBevel(spec) } catch(_: IllegalArgumentException) { return false }
         if(depthBevel || transparent(spec)) {
             if(drawFront!=null) return false

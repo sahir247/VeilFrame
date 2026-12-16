@@ -422,4 +422,22 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(100,50)))
         } finally { image.recycle() }
     }
+    @Test fun wireframeProjectsBoundaryEdgesWithoutFillingCapOrTriangulationDiagonal() {
+        val image=Bitmap.createBitmap(180,180,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,150f,150f)
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),10.0,
+                Color.BLUE,Color.RED,null,null,"legacyWireframe",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            val path=Path().apply {
+                addRect(bounds,Path.Direction.CW)
+                addRect(65f,65f,115f,115f,Path.Direction.CCW)
+            }
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertTrue(Color.alpha(image.getPixel(30,90))>0)
+            assertTrue(Color.alpha(image.getPixel(65,90))>0)
+            assertEquals(0,Color.alpha(image.getPixel(45,45)))
+            assertEquals(0,Color.alpha(image.getPixel(90,90)))
+        } finally { image.recycle() }
+    }
 }

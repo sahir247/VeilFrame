@@ -605,4 +605,12 @@ class PptxTableStyleTest {
         assertEquals(0x80abcdef.toInt(),p.applyPixelStage(0x80123456.toInt(),PptxTablePaint.PixelStage("clrRepl",0xffabcdef.toInt())))
         assertEquals(0,p.applyPixelStage(0,PptxTablePaint.PixelStage("alphaCeiling")))
     }
+    @Test fun legacyWireframeMaterialIsNotDiscardedByFrontCameraShortcut() {
+        val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="orthographicFront"/>
+            <a:lightRig rig="flat" dir="t"/></a:scene3d>""")
+        val shape=xml("""<a:sp3d xmlns:a="$a" prstMaterial="legacyWireframe" extrusionH="127000"/>""")
+        val spec=PptxProjectedShape3d.parse(scene,shape,{null},1f,0xff123456.toInt())
+        assertEquals("legacyWireframe",spec?.material)
+        assertEquals(10.0,requireNotNull(spec).depth,1e-8)
+    }
 }
