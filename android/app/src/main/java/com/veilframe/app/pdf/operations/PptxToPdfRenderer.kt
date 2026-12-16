@@ -398,6 +398,8 @@ internal object PptxToPdfRenderer {
                             val drawFace = {
                                 if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,fillPaint,gradient=gradientFill)
                                 else PptxShapeGeometryHelper.drawShapeGeometry(canvas, geomType, px, py, pw, ph, fillPaint, gradient=gradientFill)
+                                if(silhouette!=null && extrusion!=null)
+                                    PptxObliqueExtrusion.drawContour(canvas,silhouette,extrusion)
                             }
                             if(silhouette!=null) PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,effects,drawFace)
                             else drawFace()
