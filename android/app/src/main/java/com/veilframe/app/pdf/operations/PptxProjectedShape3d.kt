@@ -723,55 +723,133 @@ internal object PptxProjectedShape3d {
     /** A nonconvex extrusion needs per-sample visibility, not centroid
      * painter sorting. This admitted path is opaque, unbeveled, one exterior
      * with optional first-level holes, bounded in storage and raster work. */
+    /** A fixed-topology miter offset. Both exterior and void boundaries
+     * are oriented with solid material on the left of each edge. Refuse
+     * edge collapses, direction reversals and excessive miter excursions;
+     * topology-changing straight-skeleton events are not approximated. */
+    internal fun offsetContour(points: List<Point>,inset: Double): List<Point> {
+        require(inset.isFinite() && inset in 0.0..256.0 && points.size>=3)
+        if(inset==0.0) return points
+        val normals=points.indices.map { i ->
+            val a=points[i];val b=points[(i+1)%points.size];val len=length(a,b)
+            require(len>1e-6)
+            Point((a.y-b.y)/len,(b.x-a.x)/len)
+        }
+        val ring=points.indices.map { i ->
+            val a=normals[(i+points.size-1)%points.size];val b=normals[i]
+            val denominator=1+a.x*b.x+a.y*b.y
+            require(denominator>1e-8)
+            val p=points[i]
+            val q=Point(p.x+(a.x+b.x)*inset/denominator,p.y+(a.y+b.y)*inset/denominator)
+            require(length(p,q)<=8*inset+1e-6)
+            q
+        }
+        val checked=triangulate(ring).points
+        require(checked.size==ring.size && (signedArea(ring)>0)==(signedArea(points)>0))
+        for(i in ring.indices) {
+            val j=(i+1)%ring.size
+            val a=points[i];val b=points[j];val c=ring[i];val d=ring[j]
+            require((b.x-a.x)*(d.x-c.x)+(b.y-a.y)*(d.y-c.y)>1e-8) { "Collapsed bevel edge" }
+        }
+        return ring
+    }
+
+    private data class Section(val inset: Double,val z: Double,val color: Int)
+    private fun sections(spec: Spec): List<Section> {
+        val sections=mutableListOf<Section>()
+        fun add(inset: Double,z: Double,color: Int) {
+            require(inset.isFinite() && z.isFinite() && abs(z)<=768.0)
+            val next=Section(inset,z,color)
+            if(sections.lastOrNull()?.let { it.inset==inset && it.z==z }!=true) sections.add(next)
+        }
+        if(spec.top==null) add(0.0,0.0,spec.front)
+        else for(p in bevelProfile(spec.top)) add(p.x,-p.y,spec.front)
+        val start=(spec.top?.height ?: 0.0)+spec.depth
+        add(0.0,-start,spec.side)
+        if(spec.bottom!=null) for(p in bevelProfile(spec.bottom).asReversed().drop(1))
+            add(p.x,-start-spec.bottom.height+p.y,spec.side)
+        require(sections.size in 2..128)
+        return sections
+    }
+
+    /** Depth-tested extrusion of simple concave regions and their holes.
+     * Bevels are admitted only while every sampled offset retains the
+     * original boundary topology and vertex correspondence. */
     private fun drawConcave(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path): Boolean {
-        if(spec.top!=null || spec.bottom!=null || spec.depth<=0 || spec.depth>256 ||
-            (spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
+        if(spec.depth !in 0.0..256.0) return false
+        val translucent=transparent(spec)
+        if(translucent) return false
         val triangles=try {
             val regions=pathRegions(outline,bounds)
+            val boundaries=regions.flatMap { listOf(it.outer.points)+it.holes }
+            val sections=sections(spec)
+            require(boundaries.sumOf { it.size }*(sections.size-1)<=4096)
+            // Validate each distinct section across ALL regions, before
+            // emitting triangles. Opposing contours must never intersect.
+            val cache=mutableMapOf<Double,List<List<Point>>>()
+            fun offsets(inset: Double): List<List<Point>> = cache.getOrPut(inset) {
+                val shifted=boundaries.map { offsetContour(it,inset) }
+                val classified=contourRegions(shifted,false)
+                require(classified.size==regions.size &&
+                    classified.sumOf { it.holes.size }==regions.sumOf { it.holes.size })
+                shifted
+            }
+            for(section in sections) offsets(section.inset)
+            // Check midpoints too; this remains a conservative sampled
+            // topology test, not an exact continuous offset solver.
+            for((a,b) in sections.zipWithNext()) offsets((a.inset+b.inset)/2)
             fun project(v: V): DepthVertex {
                 val p=spec.camera.project(v)
                 val depth=spec.camera.distance?.let { 1.0/(it-v.z) } ?: v.z
                 require(depth.isFinite())
                 return DepthVertex(p.x+bounds.centerX(),p.y+bounds.centerY(),depth)
             }
+            fun ring(points: List<Point>,z: Double)=points.map { spec.camera.rotate(V(it.x,it.y,z)) }
             val out=mutableListOf<DepthTriangle>()
             fun emit(points: List<V>,indices: List<List<Int>>,color: Int,normal: V,holes: List<List<Point>> = emptyList()) {
                 val center=points.reduce { a,b -> a+b }*(1.0/points.size)
                 val view=spec.camera.distance?.let { (V(0.0,0.0,it)-center).unit() } ?: V(0.0,0.0,1.0)
-                if(normal.dot(view)<=1e-8) return
+                if(!translucent && normal.dot(view)<=1e-8) return
                 val projected=points.map(::project)
                 val ink=lit(color,normal,view,spec)
                 for(t in indices) out.add(DepthTriangle(projected[t[0]],projected[t[1]],projected[t[2]],ink,holes))
+                require(out.size<=8192)
             }
             val cap=spec.camera.rotate(V(0.0,0.0,1.0))
-            for(contours in regions) {
-            val triangulation=contours.outer
-            val polygon=triangulation.points
-            val front=polygon.map { spec.camera.rotate(V(it.x,it.y,0.0)) }
-            val back=polygon.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) }
-            (front+back).forEach { project(it) }
-            fun holeProjection(z: Double)=contours.holes.map { ring -> ring.map { p ->
-                val v=project(spec.camera.rotate(V(p.x,p.y,z)))
-                Point(v.x,v.y)
-            } }
-            emit(front,triangulation.triangles,spec.front,cap,holeProjection(0.0))
-            emit(back,triangulation.triangles,spec.side,cap*(-1.0),holeProjection(-spec.depth))
-            fun walls(f: List<V>,b: List<V>) {
-                for(j in f.indices) {
-                    val k=(j+1)%f.size
-                    val side=listOf(f[j],b[j],b[k],f[k])
-                    val normal=(side[1]-side[0]).cross(side[2]-side[0]).unit()
-                    emit(side,listOf(listOf(0,1,2),listOf(0,2,3)),spec.side,normal)
+            fun emitCaps(section: Section,front: Boolean) {
+                val classified=contourRegions(offsets(section.inset),false)
+                for(region in classified) {
+                    val t=region.outer
+                    val f=ring(t.points,section.z)
+                    val holes=region.holes.map { h -> ring(h,section.z).map { p ->
+                        val v=project(p);Point(v.x,v.y)
+                    } }
+                    emit(f,t.triangles,if(front) spec.front else spec.side,if(front) cap else cap*(-1.0),holes)
                 }
             }
-            walls(front,back)
-            for(hole in contours.holes) walls(hole.map { spec.camera.rotate(V(it.x,it.y,0.0)) },
-                hole.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) })
+            // Validate hidden ring vertices, including the near plane.
+            for(section in sections) for(boundary in offsets(section.inset))
+                ring(boundary,section.z).forEach { project(it) }
+            emitCaps(sections.first(),true)
+            for(i in 0 until sections.lastIndex) {
+                val a=sections[i];val b=sections[i+1]
+                val f=offsets(a.inset);val g=offsets(b.inset)
+                for(j in f.indices) {
+                    val r=ring(f[j],a.z);val t=ring(g[j],b.z)
+                    for(k in r.indices) {
+                        val l=(k+1)%r.size
+                        val face=listOf(r[k],t[k],t[l],r[l])
+                        val raw=(face[1]-face[0]).cross(face[2]-face[0])
+                        if(raw.dot(raw)<1e-14) continue
+                        emit(face,listOf(listOf(0,1,2),listOf(0,2,3)),b.color,raw.unit())
+                    }
+                }
             }
-            require(out.isNotEmpty() && out.size<=1024)
+            emitCaps(sections.last(),false)
+            require(out.isNotEmpty())
             out
         } catch(_: IllegalArgumentException) { return false }
-        return drawDepthTriangles(canvas,triangles)
+        return drawDepthTriangles(canvas,triangles,translucent)
     }
 
     /** Depth-tested ring surfaces for nonmonotone profiles on convex
@@ -923,7 +1001,11 @@ internal object PptxProjectedShape3d {
     fun draw(canvas: Canvas,bounds: RectF,spec: Spec,outline: Path?=null,
         drawFront: ((Canvas)->Unit)?=null): Boolean {
         val depthBevel=try { needsDepthBevel(spec) } catch(_: IllegalArgumentException) { return false }
-        if(depthBevel || transparent(spec)) return drawFront==null && drawProfileDepth(canvas,bounds,spec,outline)
+        if(depthBevel || transparent(spec)) {
+            if(drawFront!=null) return false
+            if(drawProfileDepth(canvas,bounds,spec,outline)) return true
+            return outline!=null && drawConcave(canvas,bounds,spec,outline)
+        }
         val faces=try {
             if(outline==null) faces(spec,bounds.width().toDouble(),bounds.height().toDouble())
             else polygonFaces(spec,pathPolygon(outline,bounds))

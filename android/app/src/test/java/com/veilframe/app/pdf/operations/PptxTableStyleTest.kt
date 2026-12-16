@@ -530,4 +530,16 @@ class PptxTableStyleTest {
             p.contourRegions(listOf(a,rect(90.0,90.0,20.0,20.0)),true)
         }
     }
+    @Test fun topologyPreservingBevelOffsetsConcaveEdgesAndExpandsVoid() {
+        val p=PptxProjectedShape3d
+        val outline=listOf(PptxProjectedShape3d.Point(0.0,0.0),PptxProjectedShape3d.Point(40.0,0.0),
+            PptxProjectedShape3d.Point(40.0,15.0),PptxProjectedShape3d.Point(15.0,15.0),
+            PptxProjectedShape3d.Point(15.0,40.0),PptxProjectedShape3d.Point(0.0,40.0))
+        val inset=p.offsetContour(outline,2.0)
+        assertEquals(PptxProjectedShape3d.Point(13.0,13.0),inset[3])
+        assertThrows(IllegalArgumentException::class.java) { p.offsetContour(outline,10.0) }
+        val hole=listOf(PptxProjectedShape3d.Point(10.0,10.0),PptxProjectedShape3d.Point(10.0,20.0),
+            PptxProjectedShape3d.Point(20.0,20.0),PptxProjectedShape3d.Point(20.0,10.0))
+        assertEquals(PptxProjectedShape3d.Point(8.0,8.0),p.offsetContour(hole,2.0).first())
+    }
 }

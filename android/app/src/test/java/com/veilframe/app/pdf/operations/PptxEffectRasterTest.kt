@@ -145,7 +145,7 @@ class PptxEffectRasterTest {
         } finally { image.recycle();baseline.recycle() }
     }
 
-    @Test fun projectedMeshUsesConvexOutlineAndRejectsDisjointContours() {
+    @Test fun projectedMeshUsesConvexOutlineAndDisjointContours() {
         val image=Bitmap.createBitmap(180,180,Bitmap.Config.ARGB_8888)
         try {
             val bounds=RectF(40f,40f,140f,140f)
@@ -161,8 +161,9 @@ class PptxEffectRasterTest {
                 addRect(80f,80f,120f,120f,Path.Direction.CW)
             }
             image.eraseColor(Color.TRANSPARENT)
-            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,disjoint))
-            assertEquals(0,Color.alpha(image.getPixel(90,90)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,disjoint))
+            assertEquals(Color.BLUE,image.getPixel(90,90))
+            assertEquals(0,Color.alpha(image.getPixel(5,5)))
         } finally { image.recycle() }
     }
     @Test fun compositeShadowUsesUnionAlphaNotIndependentTintedBranches() {
@@ -328,6 +329,28 @@ class PptxEffectRasterTest {
             assertEquals(Color.BLUE,image.getPixel(30,80))
             assertEquals(0,Color.alpha(image.getPixel(50,80)))
             assertEquals(Color.BLUE,image.getPixel(80,80))
+        } finally { image.recycle() }
+    }
+    @Test fun bevelsPreserveConcaveNotchAndEnclosedHole() {
+        val image=Bitmap.createBitmap(200,200,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,170f,170f)
+            val path=Path().apply {
+                moveTo(30f,30f);lineTo(170f,30f);lineTo(170f,100f)
+                lineTo(100f,100f);lineTo(100f,170f);lineTo(30f,170f);close()
+                addRect(50f,50f,80f,80f,Path.Direction.CCW)
+            }
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),10.0,
+                Color.BLUE,Color.RED,PptxProjectedShape3d.Bevel(4.0,4.0),null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertEquals(Color.BLUE,image.getPixel(45,130))
+            assertEquals(0,Color.alpha(image.getPixel(140,140)))
+            assertEquals(0,Color.alpha(image.getPixel(65,65)))
+            image.eraseColor(Color.TRANSPARENT)
+            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,
+                spec.copy(top=PptxProjectedShape3d.Bevel(30.0,4.0)),path))
+            assertEquals(0,Color.alpha(image.getPixel(45,130)))
         } finally { image.recycle() }
     }
 }

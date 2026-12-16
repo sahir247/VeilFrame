@@ -2791,3 +2791,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 68 — nested and disjoint projected contour regions
 
 - A28: resolve bounded nonintersecting contour containment forests for even-odd and nonzero winding, retain only real material/void transitions, emit nested filled islands and disjoint components in one depth buffer. Redundant same-winding boundaries no longer create artificial walls. Preserve hole projection, crossing rejection and work budgets. Replace superseded rejection fixtures with positive geometry assertions; add containment and native raster regressions. Beveled or translucent contour forests still separate work; Android execution and Office references pending.
+
+### Phase 69 — topology-preserving concave and hole bevels
+
+- A28: extend depth-tested ring generation to concave contours, internal walls and multiple active regions using oriented miter offsets. Validate winding, edge direction, vertex correspondence, miter limits and containment across sampled sections/midpoints before emission; refuse collapse, crossing and topology-changing cases. Cap triangulation uses the shifted region and projected hole masks. Overhanging profiles route to the same depth path if convex admission fails. This is not an exact straight-skeleton solver (https://doc.cgal.org/6.0/Straight_skeleton_2/index.html); continuous topology events, extreme bevels and independent Office reference fidelity remain open. Add offset and raster regressions, update earlier disjoint fixture. Android execution pending.
