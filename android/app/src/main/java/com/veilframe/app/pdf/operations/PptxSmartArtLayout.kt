@@ -681,9 +681,9 @@ internal object PptxSmartArtLayout {
         val hierRules=parseRules(one(root,"ruleLst"),
             setOf("w","h","sibSp","sp","primFontSz","secFontSz"),setOf(identity(top,"name")),allowSelf=true)
         val hierSpatialRules=hierRules.filter { it.type in setOf("w","h","sibSp","sp") }.mapIndexed { idx,r -> idx to r }
-        val hierFont=FontSpec(hierNominalFontPt,hierRules.lastOrNull {
-            it.type=="primFontSz" && it.scope=="self" && matchesRulePoint(it.ptType,"doc")
-        }?.floorVal)
+        val hierFont=FontSpec(hierNominalFontPt).applyRules(hierRules.filter {
+            it.scope=="self" && (it.forName.isEmpty() || it.forName==attr(root,"name")) && matchesRulePoint(it.ptType,"doc")
+        })
         fun build(id: String,sourceTemplate: Element,depth: Int): PptxSmartArtHierarchy.Node<HierarchyPoint> {
             if(depth>=16 || !seen.add(id)) fail("cyclic or deep hierarchy")
             val childIds=childrenOf(id)
