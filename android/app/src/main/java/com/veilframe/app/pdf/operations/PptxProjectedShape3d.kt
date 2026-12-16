@@ -650,7 +650,54 @@ internal object PptxProjectedShape3d {
         return ContourSet(outer,holes)
     }
 
-    private fun pathContours(path: Path,bounds: RectF): ContourSet {
+    /** Classify nonintersecting contours by actual fill transitions.
+     * Redundant winding boundaries do not create artificial walls. */
+    internal fun contourRegions(input: List<List<Point>>,evenOdd: Boolean): List<ContourSet> {
+        require(input.size in 1..8 && input.sumOf { it.size }<=256)
+        val areas=input.map(::signedArea)
+        val checked=input.map(::triangulate)
+        val points=checked.map { it.points }
+        fun touches(a: Point,b: Point,c: Point,d: Point): Boolean {
+            if(maxOf(a.x,b.x)<minOf(c.x,d.x)-1e-7 || maxOf(c.x,d.x)<minOf(a.x,b.x)-1e-7 ||
+                maxOf(a.y,b.y)<minOf(c.y,d.y)-1e-7 || maxOf(c.y,d.y)<minOf(a.y,b.y)-1e-7) return false
+            fun sign(v: Double)=when { v>1e-7 -> 1;v< -1e-7 -> -1;else -> 0 }
+            return sign(cross(a,b,c))*sign(cross(a,b,d))<=0 &&
+                sign(cross(c,d,a))*sign(cross(c,d,b))<=0
+        }
+        for(i in points.indices) for(j in i+1 until points.size) {
+            val p=points[i];val q=points[j]
+            for(k in p.indices) for(l in q.indices)
+                require(!touches(p[k],p[(k+1)%p.size],q[l],q[(l+1)%q.size])) { "Intersecting 3D contours" }
+        }
+        val parent=IntArray(points.size) { i ->
+            points.indices.filter { j -> j!=i && abs(areas[j])>abs(areas[i]) &&
+                contains(points[j],points[i][0].x,points[i][0].y) }
+                .minByOrNull { abs(areas[it]) } ?: -1
+        }
+        val enters=BooleanArray(points.size);val exits=BooleanArray(points.size)
+        for(i in points.indices) {
+            var winding=0;var depth=0;var p=parent[i]
+            while(p>=0) {
+                require(++depth<=8)
+                winding+=if(areas[p]>0) 1 else -1
+                p=parent[p]
+            }
+            val outside=if(evenOdd) depth%2!=0 else winding!=0
+            val inside=if(evenOdd) !outside else winding+(if(areas[i]>0) 1 else -1)!=0
+            enters[i]=!outside && inside;exits[i]=outside && !inside
+        }
+        val holes=points.indices.associateWith { mutableListOf<List<Point>>() }
+        for(i in points.indices) if(exits[i]) {
+            var p=parent[i]
+            while(p>=0 && !enters[p]) p=parent[p]
+            require(p>=0)
+            requireNotNull(holes[p]).add(points[i].asReversed())
+        }
+        return points.indices.filter { enters[it] }.map { ContourSet(checked[it],requireNotNull(holes[it]).toList()) }
+            .also { require(it.isNotEmpty()) }
+    }
+
+    private fun pathRegions(path: Path,bounds: RectF): List<ContourSet> {
         require(path.fillType==Path.FillType.WINDING || path.fillType==Path.FillType.EVEN_ODD)
         val measure=PathMeasure(path,false)
         val contours=mutableListOf<List<Point>>()
@@ -666,7 +713,7 @@ internal object PptxProjectedShape3d {
             contours.add(pathPoints(part,bounds))
             require(contours.sumOf { it.size }<=256)
         } while(measure.nextContour())
-        return contourSet(contours,path.fillType==Path.FillType.EVEN_ODD)
+        return contourRegions(contours,path.fillType==Path.FillType.EVEN_ODD)
     }
 
     private data class DepthVertex(val x: Double,val y: Double,val depth: Double)
@@ -680,18 +727,13 @@ internal object PptxProjectedShape3d {
         if(spec.top!=null || spec.bottom!=null || spec.depth<=0 || spec.depth>256 ||
             (spec.front ushr 24)!=255 || (spec.side ushr 24)!=255) return false
         val triangles=try {
-            val contours=pathContours(outline,bounds)
-            val triangulation=contours.outer
-            val polygon=triangulation.points
-            val front=polygon.map { spec.camera.rotate(V(it.x,it.y,0.0)) }
-            val back=polygon.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) }
+            val regions=pathRegions(outline,bounds)
             fun project(v: V): DepthVertex {
                 val p=spec.camera.project(v)
                 val depth=spec.camera.distance?.let { 1.0/(it-v.z) } ?: v.z
                 require(depth.isFinite())
                 return DepthVertex(p.x+bounds.centerX(),p.y+bounds.centerY(),depth)
             }
-            (front+back).forEach { project(it) }
             val out=mutableListOf<DepthTriangle>()
             fun emit(points: List<V>,indices: List<List<Int>>,color: Int,normal: V,holes: List<List<Point>> = emptyList()) {
                 val center=points.reduce { a,b -> a+b }*(1.0/points.size)
@@ -702,6 +744,12 @@ internal object PptxProjectedShape3d {
                 for(t in indices) out.add(DepthTriangle(projected[t[0]],projected[t[1]],projected[t[2]],ink,holes))
             }
             val cap=spec.camera.rotate(V(0.0,0.0,1.0))
+            for(contours in regions) {
+            val triangulation=contours.outer
+            val polygon=triangulation.points
+            val front=polygon.map { spec.camera.rotate(V(it.x,it.y,0.0)) }
+            val back=polygon.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) }
+            (front+back).forEach { project(it) }
             fun holeProjection(z: Double)=contours.holes.map { ring -> ring.map { p ->
                 val v=project(spec.camera.rotate(V(p.x,p.y,z)))
                 Point(v.x,v.y)
@@ -719,7 +767,8 @@ internal object PptxProjectedShape3d {
             walls(front,back)
             for(hole in contours.holes) walls(hole.map { spec.camera.rotate(V(it.x,it.y,0.0)) },
                 hole.map { spec.camera.rotate(V(it.x,it.y,-spec.depth)) })
-            require(out.isNotEmpty() && out.size<=768)
+            }
+            require(out.isNotEmpty() && out.size<=1024)
             out
         } catch(_: IllegalArgumentException) { return false }
         return drawDepthTriangles(canvas,triangles)

@@ -508,4 +508,26 @@ class PptxTableStyleTest {
         assertEquals(36,p.lit(spec.front,normal,normal,spec.copy(material="clear")) ushr 24)
         assertEquals(192,p.sourceOver(0x80ff0000.toInt(),0x800000ff.toInt()) ushr 24)
     }
+    @Test fun contourForestTracksWindingTransitionsAndNestedIslands() {
+        fun rect(x: Double,y: Double,w: Double,h: Double)=listOf(
+            PptxProjectedShape3d.Point(x,y),PptxProjectedShape3d.Point(x+w,y),
+            PptxProjectedShape3d.Point(x+w,y+h),PptxProjectedShape3d.Point(x,y+h))
+        val a=rect(0.0,0.0,100.0,100.0)
+        val b=rect(10.0,10.0,80.0,80.0)
+        val c=rect(30.0,30.0,40.0,40.0)
+        val d=rect(110.0,0.0,20.0,20.0)
+        val p=PptxProjectedShape3d
+        val even=p.contourRegions(listOf(a,b,c,d),true)
+        assertEquals(3,even.size)
+        assertEquals(1,even.sumOf { it.holes.size })
+        val redundant=p.contourRegions(listOf(a,b,c.asReversed()),false)
+        assertEquals(1,redundant.size)
+        assertEquals(0,redundant.single().holes.size)
+        val winding=p.contourRegions(listOf(a,b.asReversed(),c),false)
+        assertEquals(2,winding.size)
+        assertEquals(1,winding.sumOf { it.holes.size })
+        assertThrows(IllegalArgumentException::class.java) {
+            p.contourRegions(listOf(a,rect(90.0,90.0,20.0,20.0)),true)
+        }
+    }
 }

@@ -216,7 +216,7 @@ class PptxEffectRasterTest {
             assertEquals(0,calls)
         } finally { image.recycle() }
     }
-    @Test fun concaveExtrusionPreservesNotchAndRejectsMultipleContours() {
+    @Test fun concaveExtrusionPreservesNotchAndDisjointIsland() {
         val image=Bitmap.createBitmap(160,160,Bitmap.Config.ARGB_8888)
         try {
             val bounds=RectF(30f,30f,130f,130f)
@@ -238,8 +238,10 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(115,105)))
             image.eraseColor(Color.TRANSPARENT)
             path.addRect(95f,95f,110f,110f,Path.Direction.CW)
-            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
-            assertEquals(0,Color.alpha(image.getPixel(40,100)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertEquals(Color.BLUE,image.getPixel(40,100))
+            assertEquals(Color.BLUE,image.getPixel(102,102))
+            assertEquals(0,Color.alpha(image.getPixel(80,80)))
         } finally { image.recycle() }
     }
     @Test fun projectedExtrusionPreservesThroughHoleAndOpposingWinding() {
@@ -261,7 +263,9 @@ class PptxEffectRasterTest {
                 addRect(bounds,Path.Direction.CW)
                 addRect(60f,60f,100f,100f,Path.Direction.CW)
             }
-            assertFalse(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,same))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,same))
+            assertEquals(Color.BLUE,image.getPixel(80,80))
+            image.eraseColor(Color.TRANSPARENT)
             same.fillType=Path.FillType.EVEN_ODD
             assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,same))
             assertEquals(0,Color.alpha(image.getPixel(80,80)))
@@ -306,5 +310,24 @@ class PptxEffectRasterTest {
             assertTrue(Color.red(pixel)>Color.blue(pixel))
             assertEquals(0,Color.alpha(bitmap.getPixel(10,10)))
         } finally { bitmap.recycle() }
+    }
+    @Test fun nestedIslandSurvivesProjectedThroughHole() {
+        val image=Bitmap.createBitmap(160,160,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,140f,140f)
+            val path=Path().apply {
+                fillType=Path.FillType.EVEN_ODD
+                addRect(bounds,Path.Direction.CW)
+                addRect(40f,40f,120f,120f,Path.Direction.CW)
+                addRect(65f,65f,95f,95f,Path.Direction.CW)
+            }
+            val spec=PptxProjectedShape3d.Spec(PptxProjectedShape3d.Camera(0.0,0.0,0.0,null),10.0,
+                Color.BLUE,Color.RED,null,null,"matte",
+                PptxProjectedShape3d.Light("flat",PptxProjectedShape3d.V(0.0,0.0,1.0)))
+            assertTrue(PptxProjectedShape3d.draw(Canvas(image),bounds,spec,path))
+            assertEquals(Color.BLUE,image.getPixel(30,80))
+            assertEquals(0,Color.alpha(image.getPixel(50,80)))
+            assertEquals(Color.BLUE,image.getPixel(80,80))
+        } finally { image.recycle() }
     }
 }
