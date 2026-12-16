@@ -368,6 +368,14 @@ internal object PptxToPdfRenderer {
                         if (shape is XSLFPictureShape) continue
                     }
 
+                    // Project the complete solid mesh only for the admitted
+                    // ungrouped opaque rectangle without text, stroke or effects.
+                    // Unsupported projected inputs retain the existing 2D path.
+                    val projected=inheritedAppearance?.projected3d
+                    if(projected!=null && !leaf.grouped &&
+                        (shape !is XSLFTextShape || shape.text.isBlank()) &&
+                        PptxProjectedShape3d.draw(canvas,RectF(px,py,px+pw,py+ph),projected)) continue
+
                     // Draw geometry fill & stroke
                     if (shape is XSLFSimpleShape) {
                         val bounds=RectF(px,py,px+pw,py+ph)

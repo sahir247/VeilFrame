@@ -317,6 +317,44 @@ class PptxTableStyleTest {
         assertThrows(IOException::class.java) { read("""<a:cont type="sib">$shadow$shadow</a:cont>"""+shadow) }
     }
 
+    @Test fun projectedCamerasProduceDistinctVisibleFacesAndPerspectiveForeshortening() {
+        fun read(camera: String,extra: String=""): PptxProjectedShape3d.Spec {
+            val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="$camera" $extra/><a:lightRig rig="flat" dir="t"/></a:scene3d>""")
+            val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="254000"/>""")
+            return PptxProjectedShape3d.parse(scene,shape,{null},1f,0xff336699.toInt())!!
+        }
+        val iso=read("isometricLeftUp")
+        val isoFaces=PptxProjectedShape3d.faces(iso,100.0,80.0)
+        assertEquals(3,isoFaces.size)
+        assertTrue(isoFaces.all { it.color==0xff336699.toInt() })
+        val perspective=read("perspectiveLeft","fov=\"3600000\" zoom=\"125000\"")
+        val faces=PptxProjectedShape3d.faces(perspective,100.0,80.0)
+        assertEquals(2,faces.size)
+        assertEquals(1.25,perspective.camera.zoom,1e-9)
+        val near=perspective.camera.project(PptxProjectedShape3d.V(10.0,0.0,10.0))
+        val far=perspective.camera.project(PptxProjectedShape3d.V(10.0,0.0,-10.0))
+        assertTrue(near.x>far.x)
+    }
+
+    @Test fun projectedBevelsAndMaterialLightingUseMeshNormals() {
+        val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="orthographicFront"/><a:lightRig rig="threePt" dir="tl"/></a:scene3d>""")
+        val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000" prstMaterial="plastic">
+            <a:bevelT w="63500" h="63500" prst="angle"/>
+            <a:bevelB w="63500" h="63500" prst="circle"/>
+            </a:sp3d>""")
+        val spec=PptxProjectedShape3d.parse(scene,shape,{null},1f,0xff7799bb.toInt())!!
+        assertEquals(5.0,spec.top!!.width,0.0)
+        assertTrue(spec.bottom!!.rounded)
+        val faces=PptxProjectedShape3d.faces(spec,100.0,80.0)
+        assertEquals(5,faces.size)
+        assertTrue(faces.map { it.color }.distinct().size>1)
+        assertThrows(IllegalArgumentException::class.java) { PptxProjectedShape3d.faces(spec,9.0,80.0) }
+        val unsupported=xml("""<a:sp3d xmlns:a="$a"><a:bevelT prst="divot"/></a:sp3d>""")
+        assertThrows(IOException::class.java) {
+            PptxProjectedShape3d.parse(scene,unsupported,{null},1f,0xff7799bb.toInt())
+        }
+    }
+
     @Test fun extrusionResolvesThemePlaceholderAndRejectsMalformedRotation() {
         val scene=xml("""<a:scene3d xmlns:a="$a"><a:camera prst="legacyObliqueLeft"/></a:scene3d>""")
         val shape=xml("""<a:sp3d xmlns:a="$a" extrusionH="127000"><a:extrusionClr>
