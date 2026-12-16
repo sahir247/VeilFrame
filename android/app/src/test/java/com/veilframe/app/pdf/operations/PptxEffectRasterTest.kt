@@ -405,4 +405,21 @@ class PptxEffectRasterTest {
             }
         } finally { image.recycle() }
     }
+    @Test fun alphaThresholdUsesRenderedSourceBeforeTerminalShadow() {
+        val image=Bitmap.createBitmap(180,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,30f,60f,70f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            val source=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,sourceFill=true)
+            val threshold=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,inputs=listOf(source),
+                pixelStage=PptxTablePaint.PixelStage("alphaBiLevel",50000))
+            val terminal=PptxTablePaint.Shadow(0f,60f,0f,Color.RED,inputs=listOf(threshold))
+            PptxTablePaint.drawShadow(Canvas(image),path,terminal,PptxTablePaint.Fill.Solid(0x80123456.toInt()),bounds)
+            assertEquals(Color.RED,image.getPixel(100,50))
+            assertEquals(0,Color.alpha(image.getPixel(40,50)))
+            image.eraseColor(Color.TRANSPARENT)
+            PptxTablePaint.drawShadow(Canvas(image),path,terminal,PptxTablePaint.Fill.Solid(0x40123456),bounds)
+            assertEquals(0,Color.alpha(image.getPixel(100,50)))
+        } finally { image.recycle() }
+    }
 }

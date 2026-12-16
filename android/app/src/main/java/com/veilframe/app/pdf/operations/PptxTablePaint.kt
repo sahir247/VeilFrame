@@ -52,11 +52,13 @@ internal object PptxTablePaint {
         val width get()=1f-left-right
         val height get()=1f-top-bottom
     }
+    data class PixelStage(val kind: String,val value: Int=0)
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
         val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
         val priorBlurRadii: List<Float> = emptyList(),
-        val inputs: List<Shadow> = emptyList(),val blendMode: String?=null)
+        val inputs: List<Shadow> = emptyList(),val blendMode: String?=null,
+        val pixelStage: PixelStage?=null,val sourceFill: Boolean=false)
     private fun one(n: Node?,name: String)=PptxTableStyle.one(n,name)
     private fun attr(n: Node?,name: String)=PptxTableStyle.attr(n,name)
     private fun children(n: Node?)=n?.let(PptxTableStyle::children).orEmpty()
@@ -304,8 +306,11 @@ internal object PptxTablePaint {
                     "effect" -> {
                         require(children(node).isEmpty())
                         val ref=attr(node,"ref") ?: throw IOException("Missing effect reference")
-                        val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
-                        visit(target,depth+1)
+                        if(ref=="fill") EffectPlan.Leaf(node)
+                        else {
+                            val target=named[ref] ?: throw IOException("Unsupported or unresolved effect reference: "+ref)
+                            visit(target,depth+1)
+                        }
                     }
                     "blend" -> {
                         val mode=attr(node,"blend") ?: throw IOException("Missing effect blend mode")
@@ -314,7 +319,8 @@ internal object PptxTablePaint {
                         require(child.localName=="cont")
                         EffectPlan.Blend(mode,visit(child,depth+1))
                     }
-                    "outerShdw","innerShdw","glow","alphaModFix" -> EffectPlan.Leaf(node)
+                    "outerShdw","innerShdw","glow","alphaModFix","alphaCeiling","alphaFloor",
+                    "alphaBiLevel","clrRepl" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
@@ -325,7 +331,8 @@ internal object PptxTablePaint {
     internal fun independentEffects(container: Node): List<Node> {
         fun flatten(plan: EffectPlan): List<Node> = when(plan) {
             is EffectPlan.Leaf -> {
-                if(plan.node.localName=="alphaModFix") throw IOException("Dependent effect tree is unsupported by independent renderer")
+                if(plan.node.localName !in setOf("outerShdw","innerShdw","glow"))
+                    throw IOException("Dependent effect tree is unsupported by independent renderer")
                 listOf(plan.node)
             }
             is EffectPlan.Blend -> throw IOException("Blend requires composite effect renderer")
@@ -369,8 +376,15 @@ internal object PptxTablePaint {
             else throw IOException("Unsupported standalone effect: "+sh.localName)
 
         fun localOuter(sh: Shadow)=!sh.inner
-        fun translates(sh: Shadow)=localOuter(sh) && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun translates(sh: Shadow)=localOuter(sh) && !sh.sourceFill && sh.pixelStage==null &&
+            sh.blendMode==null && sh.rotates && sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f
+        fun pixel(parts: List<Shadow>,stage: PixelStage): Shadow {
+            require(parts.size in 1..8 && parts.all { localOuter(it) })
+            return Shadow(0f,0f,0f,0xff000000.toInt(),inputs=parts,pixelStage=stage)
+        }
         fun attenuate(sh: Shadow,amount: Double): Shadow {
+            if(sh.sourceFill || sh.pixelStage!=null || sh.blendMode!=null)
+                return pixel(listOf(sh),PixelStage("alphaModFix",kotlin.math.round(amount*100000).toInt()))
             val alpha=kotlin.math.round((sh.color ushr 24)*amount).toInt().coerceIn(0,255)
             return sh.copy(color=(sh.color and 0x00ffffff) or (alpha shl 24))
         }
@@ -388,12 +402,30 @@ internal object PptxTablePaint {
         fun execute(plan: EffectPlan,input: List<Shadow>?): List<Shadow> = when(plan) {
             is EffectPlan.Leaf -> {
                 val node=plan.node
-                if(node.localName=="alphaModFix") {
+                if(node.localName=="effect") {
+                    require(attr(node,"ref")=="fill" && children(node).isEmpty())
+                    listOf(Shadow(0f,0f,0f,0xff000000.toInt(),sourceFill=true))
+                } else if(node.localName in setOf("alphaCeiling","alphaFloor","alphaBiLevel","clrRepl")) {
+                    if(input.isNullOrEmpty()) throw IOException("Pixel effect requires preceding output")
+                    val value=when(node.localName) {
+                        "alphaBiLevel" -> {
+                            require(children(node).isEmpty())
+                            val threshold=percentage(attr(node,"thresh"))
+                            require(threshold>0.0 && threshold<=1.0)
+                            kotlin.math.round(threshold*100000).toInt()
+                        }
+                        "clrRepl" -> PptxTableStyle.colorNode(children(node).singleOrNull()
+                            ?: throw IOException("Missing replacement color"),theme,ph)
+                        else -> { require(children(node).isEmpty());0 }
+                    }
+                    listOf(pixel(input,PixelStage(node.localName,value)))
+                } else if(node.localName=="alphaModFix") {
                     require(children(node).isEmpty())
                     val amount=attr(node,"amt")?.let(::percentage) ?: 1.0
-                    if(amount !in 0.0..1.0 || input?.size!=1 || input.single().inner)
+                    if(amount !in 0.0..1.0 || input.isNullOrEmpty() || input.any { !localOuter(it) })
                         throw IOException("Unsupported dependent alpha multiplier or source")
-                    listOf(attenuate(input.single(),amount))
+                    listOf(if(input.size==1) attenuate(input.single(),amount)
+                        else pixel(input,PixelStage("alphaModFix",kotlin.math.round(amount*100000).toInt())))
                 } else {
                     val next=parseEffect(node)
                     if(input==null) listOf(next)
@@ -422,6 +454,12 @@ internal object PptxTablePaint {
             } else plan.parts.flatMap { execute(it,input) }.also { require(it.size<=8) }
         }
         val result=execute(effectPlan(container),null)
+        // The existing caller draws the original face separately. Admit
+        // source references only when consumed by a later shadow, not
+        // as final face-replacement layers that would double the fill.
+        fun includesFace(sh: Shadow): Boolean=sh.sourceFill ||
+            ((sh.blendMode!=null || sh.pixelStage!=null) && sh.inputs.any(::includesFace))
+        if(result.any(::includesFace)) throw IOException("Final source-inclusive effect requires face replacement")
         var count=0
         fun check(sh: Shadow,depth: Int) {
             require(depth<=4 && ++count<=16) { "Dependent mask graph budget exceeded" }
@@ -770,7 +808,7 @@ internal object PptxTablePaint {
     internal fun drawShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         require(!shadow.inner && shadow.radius.isFinite() && shadow.radius in 0f..128f &&
             shadow.dx.isFinite() && shadow.dy.isFinite())
-        if(shadow.inputs.isNotEmpty()) {
+        if(shadow.inputs.isNotEmpty() || shadow.sourceFill) {
             drawCompositeShadow(canvas,silhouette,shadow,fill,bounds)
             return
         }
@@ -892,6 +930,21 @@ internal object PptxTablePaint {
             (channel(8) shl 8) or channel(0)
     }
 
+    internal fun applyPixelStage(color: Int,stage: PixelStage): Int {
+        val a=color ushr 24
+        if(a==0) return 0
+        val alpha=when(stage.kind) {
+            "alphaCeiling" -> 255
+            "alphaFloor" -> if(a==255) 255 else 0
+            "alphaBiLevel" -> if(a.toLong()*100000>=stage.value.toLong()*255) 255 else 0
+            "alphaModFix" -> ((a.toLong()*stage.value+50000)/100000).toInt().coerceIn(0,255)
+            "clrRepl" -> a
+            else -> throw IllegalArgumentException("Unsupported pixel stage")
+        }
+        if(alpha==0) return 0
+        return (alpha shl 24) or ((if(stage.kind=="clrRepl") stage.value else color) and 0xffffff)
+    }
+
     /** Express page-fixed transformations in the source's local space.
      * A page-isotropic blur can be expressed locally only under a
      * similarity transform; reject anisotropic fixed blur rather than
@@ -935,7 +988,11 @@ internal object PptxTablePaint {
             // A dependent effect sees the preceding composite's bounds.
             // Leaf effects retain their authored shape anchor.
             val anchor=if(sh.inputs.isEmpty()) bounds else RectF(box)
-            if(sh.blendMode==null) {
+            if(sh.sourceFill || sh.pixelStage!=null) {
+                require(sh.blendMode==null && radii.all { it==0f } && sh.dx==0f && sh.dy==0f &&
+                    sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f)
+                require(if(sh.sourceFill) sh.inputs.isEmpty() && sh.pixelStage==null else sh.inputs.size in 1..8)
+            } else if(sh.blendMode==null) {
                 val transform=compositeStageMatrix(anchor,sh,page)
                 val localRadii=radii.map { compositeStageRadius(it,sh.rotates,page) }.filter { it>0f }
                 require(localRadii.sum()<=256f)
@@ -971,7 +1028,27 @@ internal object PptxTablePaint {
             try {
                 val target=Canvas(bitmap)
                 target.scale(sampling,sampling);target.translate(-left,-top)
-                if(sh.blendMode!=null) {
+                if(sh.sourceFill) {
+                    if(fill is Fill.Solid) target.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color=fill.color
+                    }) else withShader(bounds,fill,contour=silhouette,canvas=canvas) { shader ->
+                        target.drawPath(silhouette,Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color=0xff000000.toInt();this.shader=requireNotNull(shader)
+                        })
+                    }
+                } else if(sh.pixelStage!=null) {
+                    val merged=Canvas(bitmap)
+                    for(input in sh.inputs) {
+                        val part=layer(input)
+                        try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
+                    }
+                    val row=IntArray(w)
+                    for(y in 0 until h) {
+                        bitmap.getPixels(row,0,w,0,y,w,1)
+                        for(x in row.indices) row[x]=applyPixelStage(row[x],sh.pixelStage)
+                        bitmap.setPixels(row,0,w,0,y,w,1)
+                    }
+                } else if(sh.blendMode!=null) {
                     val backRow=IntArray(w);val frontRow=IntArray(w)
                     for(input in sh.inputs) {
                         val part=layer(input)

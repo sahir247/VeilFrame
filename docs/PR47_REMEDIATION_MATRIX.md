@@ -675,3 +675,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 72 — mixed local/page-fixed dependent shadows
 
 - A28: retain mixed coordinate-space effect stages; conjugate page-fixed transforms through the original canvas affine, preserve authored displacement, use similarity-correct local blur radius, and refuse nonuniform page-fixed blur rather than substitute an incorrect kernel. Render leaf source alpha using original page shader coordinates and retain each prior blur in composite execution. Bound cumulative mask work and release every intermediate. Added parser and rotated-page raster/blur-admission regressions. Arbitrary anisotropic page-fixed blur and Office reference parity remain open. Android execution pending.
+
+### Phase 73 — intermediate pixel effects and explicit fill input
+
+- A28: add alpha ceiling/floor/bilevel, fixed attenuation of multi-output composites, RGB replacement preserving alpha, and explicit fill references consumed by later shadows. Evaluate pixel stages on composed intermediate ARGB data, preserve real source paint, and reject terminal source-inclusive results until the face-replacement pipeline is available. No line/children source claim, zero-threshold expansion or arbitrary alpha inverse. References: ECMA-376 5.1.10.1–3, 5.1.10.18, 5.1.10.24. Parser, pixel and raster regressions authored; Android execution pending.

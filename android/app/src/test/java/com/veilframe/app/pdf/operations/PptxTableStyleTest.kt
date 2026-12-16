@@ -586,4 +586,23 @@ class PptxTableStyleTest {
         assertFalse(effect.rotates)
         assertTrue(effect.inputs.single().rotates)
     }
+    @Test fun pixelStagesRetainOrderedAlphaAndColorOperations() {
+        val root=xml("""<a:spPr xmlns:a="$a"><a:effectDag type="tree">
+            <a:effect ref="fill"/><a:alphaBiLevel thresh="50000"/>
+            <a:clrRepl><a:srgbClr val="ABCDEF"/></a:clrRepl>
+            <a:outerShdw dist="12700"><a:srgbClr val="FF0000"/></a:outerShdw>
+            </a:effectDag></a:spPr>""")
+        val final=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        val replace=final.inputs.single()
+        assertEquals("clrRepl",replace.pixelStage?.kind)
+        assertEquals("alphaBiLevel",replace.inputs.single().pixelStage?.kind)
+        assertTrue(replace.inputs.single().inputs.single().sourceFill)
+        val p=PptxTablePaint
+        assertEquals(0xff123456.toInt(),p.applyPixelStage(0x01123456, PptxTablePaint.PixelStage("alphaCeiling")))
+        assertEquals(0,p.applyPixelStage(0xfe123456.toInt(), PptxTablePaint.PixelStage("alphaFloor")))
+        assertEquals(0,p.applyPixelStage(0x7f123456, PptxTablePaint.PixelStage("alphaBiLevel",50000)))
+        assertEquals(0xff123456.toInt(),p.applyPixelStage(0x80123456.toInt(),PptxTablePaint.PixelStage("alphaBiLevel",50000)))
+        assertEquals(0x80abcdef.toInt(),p.applyPixelStage(0x80123456.toInt(),PptxTablePaint.PixelStage("clrRepl",0xffabcdef.toInt())))
+        assertEquals(0,p.applyPixelStage(0,PptxTablePaint.PixelStage("alphaCeiling")))
+    }
 }
