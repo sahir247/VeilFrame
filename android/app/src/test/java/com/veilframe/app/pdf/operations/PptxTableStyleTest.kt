@@ -397,7 +397,12 @@ class PptxTableStyleTest {
         assertEquals(5,faces.size)
         assertTrue(faces.map { it.color }.distinct().size>1)
         assertThrows(IllegalArgumentException::class.java) { PptxProjectedShape3d.faces(spec,9.0,80.0) }
-        val unsupported=xml("""<a:sp3d xmlns:a="$a"><a:bevelT prst="divot"/></a:sp3d>""")
+        val divot=xml("""<a:sp3d xmlns:a="$a"><a:bevelT prst="divot"/></a:sp3d>""")
+        val divotSpec=PptxProjectedShape3d.parse(scene,divot,{null},1f,0xff7799bb.toInt())!!
+        assertEquals("divot",divotSpec.top!!.preset)
+        val profile=PptxProjectedShape3d.bevelProfile(divotSpec.top!!)
+        assertTrue(profile.zipWithNext().any { (first,second) -> second.x>first.x || second.y<first.y })
+        val unsupported=xml("""<a:sp3d xmlns:a="$a"><a:bevelT prst="notARealPreset"/></a:sp3d>""")
         assertThrows(IOException::class.java) {
             PptxProjectedShape3d.parse(scene,unsupported,{null},1f,0xff7799bb.toInt())
         }

@@ -262,7 +262,10 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
         systemProperty("robolectric.offline", "true")
         // Bound native-runtime/sandbox accumulation across the full suite;
         // every class is still executed and a crashed worker fails the gate.
-        forkEvery=25
+        // The complete suite shares heavyweight PDFBox and Robolectric classes.
+        // Give each serial worker explicit headroom and retire its sandboxes earlier.
+        maxHeapSize = "1g"
+        forkEvery=10
         maxParallelForks=1
         testLogging.events("started","failed","skipped")
     } else {

@@ -241,6 +241,9 @@ class ExportValidationAndCacheContractTest {
             outHeight = 3000
         }
         val sampleSize = ImageSourceLoader.calculateInSampleSize(options, 1024, 1024)
-        assertEquals(2, sampleSize) // half width 2000, half height 1500 >= 1024
+        assertEquals(4, sampleSize)
+        assertTrue((options.outWidth + sampleSize - 1) / sampleSize <= 1024)
+        assertTrue((options.outHeight + sampleSize - 1) / sampleSize <= 1024)
+        assertTrue((options.outWidth + sampleSize / 2 - 1) / (sampleSize / 2) > 1024)
     }
 }

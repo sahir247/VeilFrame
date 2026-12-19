@@ -22,17 +22,25 @@ class ArchitectureModularizationTest {
 
         val xmlContent = targetFile.readText()
 
-        // Verify that no tool card icons are hardcoded to static vf_primary
-        assertFalse(
-            "Tool card icons must not use hardcoded @color/vf_primary tint",
-            xmlContent.contains("app:tint=\"@color/vf_primary\"")
-        )
-
-        // Verify that dynamic ?attr/colorPrimary is used for tool card icon tints
-        assertTrue(
-            "Tool card icons must use dynamic ?attr/colorPrimary tint for theme adaptation",
-            xmlContent.contains("app:tint=\"?attr/colorPrimary\"")
-        )
+        assertTrue(xmlContent.contains("com.veilframe.app.ui.tools.CatalogueCardContent"))
+        val layoutDirectory = targetFile.parentFile!!
+        // The shared bodies own icon tint; the catalogue owns search styling.
+        for (name in listOf("view_catalogue_card_content.xml", "view_catalogue_featured_content.xml")) {
+            val body = File(layoutDirectory, name)
+            assertTrue("Shared catalogue body must exist: $name", body.exists())
+            val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+            }.newDocumentBuilder().parse(body)
+            val images = document.getElementsByTagName("ImageView")
+            val icons = (0 until images.length).map { images.item(it) as org.w3c.dom.Element }
+                .filter { it.getAttributeNS("http://schemas.android.com/apk/res/android", "id")
+                    .substringAfterLast('/') == "catalogueContentIcon" }
+            assertTrue("Exactly one shared icon in $name", icons.size == 1)
+            assertTrue("Tool card icons must use dynamic ?attr/colorPrimary tint",
+                icons.single().getAttributeNS("http://schemas.android.com/apk/res-auto", "tint") == "?attr/colorPrimary")
+            assertFalse(body.readText().contains("app:tint=\"@color/vf_primary\""))
+        }
+        assertFalse(xmlContent.contains("app:tint=\"@color/vf_primary\""))
 
         // Verify search view stroke and icon tints adapt dynamically
         assertTrue(

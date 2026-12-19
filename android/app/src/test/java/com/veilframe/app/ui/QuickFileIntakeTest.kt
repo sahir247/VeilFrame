@@ -220,20 +220,28 @@ class QuickFileIntakeTest {
     fun `bg remover in tools catalogue uses ic_eraser and concise subtext`() {
         val catFile = getFile("src/main/res/layout/layout_tools_catalogue.xml")
         assertTrue("Catalogue layout must exist", catFile.exists())
-        val catXml = catFile.readText()
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+        }.newDocumentBuilder().parse(catFile)
+        val androidNs = "http://schemas.android.com/apk/res/android"
+        val appNs = "http://schemas.android.com/apk/res-auto"
+        fun body(id: String): org.w3c.dom.Element {
+            val cards = doc.getElementsByTagName("com.google.android.material.card.MaterialCardView")
+            val card = (0 until cards.length).map { cards.item(it) as org.w3c.dom.Element }
+                .single { it.getAttributeNS(androidNs, "id") == "@+id/$id" }
+            val children = card.getElementsByTagName("com.veilframe.app.ui.tools.CatalogueCardContent")
+            assertTrue("Exactly one shared body for $id", children.length == 1)
+            return children.item(0) as org.w3c.dom.Element
+        }
         val stringsXml = getFile("src/main/res/values/strings.xml").readText()
-
+        val bg = body("cardToolBgRemover")
         assertTrue("cardToolBgRemover must have BG Remover title",
-            catXml.contains("android:id=\"@+id/cardToolBgRemover\"") &&
-            catXml.contains("android:text=\"@string/tool_bg_remover_title\"") &&
-            stringsXml.contains("<string name=\"tool_bg_remover_title\">BG Remover</string>")
-        )
+            bg.getAttributeNS(appNs, "vfCatalogueTitle") == "@string/tool_bg_remover_title" &&
+            stringsXml.contains("<string name=\"tool_bg_remover_title\">BG Remover</string>"))
         assertTrue("cardToolBgRemover must use ic_eraser icon",
-            catXml.contains("@drawable/ic_eraser")
-        )
+            bg.getAttributeNS(appNs, "vfCatalogueIcon") == "@drawable/ic_eraser")
         assertTrue("QR studio must use concise generator and scanner subtext",
-            catXml.contains("android:text=\"@string/tool_qr_studio_subtitle\"") &&
-            stringsXml.contains("<string name=\"tool_qr_studio_subtitle\">Generator &amp; scanner</string>")
-        )
+            body("cardToolQrStudio").getAttributeNS(appNs, "vfCatalogueDescription") == "@string/tool_qr_studio_subtitle" &&
+            stringsXml.contains("<string name=\"tool_qr_studio_subtitle\">Generator &amp; scanner</string>"))
     }
 }

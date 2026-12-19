@@ -27,6 +27,15 @@ class CatalogueCardContentTest {
         assertTrue(card.isClickable)
     }
 
+    @Test fun backgroundRemoverAndQrStudioKeepTheirLocalizedLabels() {
+        val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VeilFrame)
+        val binding = LayoutToolsCatalogueBinding.inflate(LayoutInflater.from(context))
+        assertEquals(context.getString(R.string.tool_bg_remover_title),
+            binding.cardToolBgRemover.findViewById<TextView>(R.id.catalogueContentTitle).text.toString())
+        assertEquals(context.getString(R.string.tool_qr_studio_subtitle),
+            binding.cardToolQrStudio.findViewById<TextView>(R.id.catalogueContentDescription).text.toString())
+    }
+
     @Test fun pdfCardUsesSharedContentWithoutTruncatingOperationName() {
         val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VeilFrame)
         val binding = LayoutPdfStudioBinding.inflate(LayoutInflater.from(context))
