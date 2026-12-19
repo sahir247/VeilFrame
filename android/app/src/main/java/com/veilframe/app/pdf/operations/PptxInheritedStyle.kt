@@ -251,7 +251,8 @@ internal object PptxInheritedStyle {
         }
         val effectSource=directEffects ?: styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
         val shadows=if(!isPicture && (fillColor!=null || gradientFill!=null) && effectSource!=null)
-            runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale,allowFaceReplacement=true) }.getOrDefault(emptyList())
+            runCatching { PptxTablePaint.shadows(effectSource,effectLookup,theme,fontScale,allowFaceReplacement=true,
+                allowStrokeSource=stroke!=null) }.getOrDefault(emptyList())
         else emptyList()
         val styleEffectRef=styleNodes.firstOrNull { one(it,"effectRef",drawingNs)!=null }
             ?.let { one(it,"effectRef",drawingNs) }

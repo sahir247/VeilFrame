@@ -365,7 +365,7 @@ internal object PptxToPdfRenderer {
                         if (geomType != PptxShapeGeometryHelper.ShapeGeom.RECTANGLE)
                             throw java.io.IOException("Nonrectangular slide picture fill is unsupported")
                         val bytes = PptxPictureRenderer.read(leaf.diagramPart ?: shape.sheet.packagePart,picture) { work.ensureActive() }
-                        PptxPictureRenderer.draw(canvas,bytes,picture.crop,RectF(px,py,px+pw,py+ph))
+                        PptxPictureRenderer.draw(canvas,bytes,picture.crop,RectF(px,py,px+pw,py+ph),picture.effects,themeLookup)
                         if (shape is XSLFPictureShape) continue
                     }
 
@@ -425,6 +425,25 @@ internal object PptxToPdfRenderer {
                         val bounds=RectF(px,py,px+pw,py+ph)
                         val gradientFill=inheritedAppearance?.gradientFill
                         val fillColor = diagramStyle?.fill ?: inheritedAppearance?.fillColor
+                        val gradientLine=inheritedAppearance?.gradientLine
+                        val lineColor = diagramStyle?.line ?: inheritedAppearance?.lineColor
+                        val line=if(lineColor!=null || gradientLine!=null)
+                            diagramStyle?.stroke ?: inheritedAppearance?.stroke ?: PptxStrokeStyle.Spec(2f*(targetWidth/960f))
+                            else null
+                        val strokePainter: ((Canvas)->Unit)?=line?.let { spec ->
+                            { target: Canvas ->
+                                val strokePaint=spec.paint(lineColor ?: android.graphics.Color.BLACK)
+                                if(custom!=null) PptxCustomGeometry.draw(target,custom,bounds,strokePaint,spec,gradient=gradientLine)
+                                else PptxShapeGeometryHelper.drawShapeGeometry(target, geomType, px, py, pw, ph, strokePaint,spec,gradientLine)
+                            }
+                        }
+                        val strokeBounds=line?.let { spec ->
+                            // Conservative miter and compound-stroke extent; actual paint
+                            // is produced by the existing geometry/outline renderer.
+                            val pad=spec.width*maxOf(1f,if(spec.join=="miter") spec.miter else 1f)+2f
+                            RectF(bounds).apply { inset(-pad,-pad) }
+                        }
+                        var lineReplaced=false
                         if (fillColor != null || gradientFill!=null) {
                             val allEffects=inheritedAppearance?.shadows.orEmpty()
                             val extrusion=inheritedAppearance?.extrusion
@@ -435,8 +454,10 @@ internal object PptxToPdfRenderer {
                                     parts.size==1 && parts.single().fillMode=="norm"
                                 })
                             val effects=if(!replaceSupported && allEffects.any(PptxTablePaint::replacesFace))
-                                emptyList() else allEffects
-                            val replacesFace=effects.any(PptxTablePaint::replacesFace)
+                                emptyList() else allEffects.filter { !PptxTablePaint.needsStroke(it) || strokePainter!=null }
+                            val replacesFace=effects.any(PptxTablePaint::replacesFill)
+                            lineReplaced=effects.any(PptxTablePaint::replacesLine)
+                            val lineOnly=effects.filter { PptxTablePaint.replacesLine(it) && !PptxTablePaint.replacesFill(it) }
                             val silhouette=if(effects.isNotEmpty() || extrusion!=null) {
                                 if(custom!=null) android.graphics.Path().apply {
                                     for(part in custom.filter { it.fill }) {
@@ -449,8 +470,8 @@ internal object PptxToPdfRenderer {
                             } else null
                             if(silhouette!=null) {
                                 val sourceFill=gradientFill ?: PptxTablePaint.Fill.Solid(requireNotNull(fillColor))
-                                for(sh in effects.filterNot { it.inner })
-                                    PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds)
+                                for(sh in effects.filterNot { it.inner || it in lineOnly })
+                                    PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds,strokeBounds,strokePainter)
                                 if(extrusion!=null) PptxObliqueExtrusion.draw(canvas,silhouette,extrusion)
                             }
                             val fillPaint = Paint().apply {
@@ -466,15 +487,13 @@ internal object PptxToPdfRenderer {
                                 if(silhouette!=null) PptxTablePaint.drawFaceWithInnerEffects(canvas,silhouette,effects,drawFace)
                                 else drawFace()
                             }
+                            if(silhouette!=null && lineOnly.isNotEmpty()) {
+                                val sourceFill=gradientFill ?: PptxTablePaint.Fill.Solid(requireNotNull(fillColor))
+                                for(sh in lineOnly)
+                                    PptxTablePaint.drawShadow(canvas,silhouette,sh,sourceFill,bounds,strokeBounds,strokePainter)
+                            }
                         }
-                        val gradientLine=inheritedAppearance?.gradientLine
-                        val lineColor = diagramStyle?.line ?: inheritedAppearance?.lineColor
-                        if (lineColor != null || gradientLine!=null) {
-                            val line=diagramStyle?.stroke ?: inheritedAppearance?.stroke ?: PptxStrokeStyle.Spec(2f*(targetWidth/960f))
-                            val strokePaint=line.paint(lineColor ?: android.graphics.Color.BLACK)
-                            if(custom!=null) PptxCustomGeometry.draw(canvas,custom,bounds,strokePaint,line,gradient=gradientLine)
-                            else PptxShapeGeometryHelper.drawShapeGeometry(canvas, geomType, px, py, pw, ph, strokePaint,line,gradientLine)
-                        }
+                        if(!lineReplaced) strokePainter?.invoke(canvas)
                     }
 
                     if (shape is XSLFTextShape) {

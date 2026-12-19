@@ -33,7 +33,7 @@ internal object PptxPictureRenderer {
                 left+right<1f && top+bottom<1f) { "Unsupported or invalid slide picture crop" }
         }
     }
-    data class Reference(val relationship: String,val crop: Crop)
+    data class Reference(val relationship: String,val crop: Crop,val effects: List<Node> = emptyList())
 
     private fun Node.named(local: String,namespaces: Set<String>) =
         localName == local && namespaceURI in namespaces
@@ -80,7 +80,10 @@ internal object PptxPictureRenderer {
                 if (destinationCrop.size>1 || cropOf(destinationCrop.singleOrNull()) != Crop())
                     throw IOException("Nontrivial slide picture destination stretch is unsupported")
                 if (result!=null) throw IOException("Multiple slide picture fills in one shape are unsupported")
-                result = Reference(ids.single(),cropOf(crops.singleOrNull()))
+                val effects=children(blip).filter { it.nodeType==Node.ELEMENT_NODE &&
+                    it.namespaceURI in drawingNamespaces && it.localName!="extLst" }.toList()
+                require(effects.size<=16) { "Too many picture effects" }
+                result = Reference(ids.single(),cropOf(crops.singleOrNull()),effects)
                 continue
             }
             for (child in children(node)) {
@@ -138,7 +141,9 @@ internal object PptxPictureRenderer {
         return Rect(l,t,r,b)
     }
 
-    fun draw(canvas: Canvas,data: ByteArray,crop: Crop,destination: RectF) {
+    fun draw(canvas: Canvas,data: ByteArray,crop: Crop,destination: RectF,
+        effects: List<Node> = emptyList(),theme: (String)->Int? = {null}) {
+        val stages=effects.map { PptxTablePaint.picturePixelStage(it,theme) }
         if(data.isEmpty() || data.size>MAX_BYTES || destination.isEmpty ||
             !listOf(destination.left,destination.top,destination.right,destination.bottom).all { it.isFinite() })
             throw IOException("Invalid slide image payload or placement")
@@ -150,12 +155,23 @@ internal object PptxPictureRenderer {
             inSampleSize=sampleSize(bounds.outWidth,bounds.outHeight)
             inPreferredConfig=Bitmap.Config.ARGB_8888
             inScaled=false
+            inMutable=stages.isNotEmpty()
         }
         val bitmap=BitmapFactory.decodeByteArray(data,0,data.size,options)
             ?: throw IOException("Slide image could not be decoded")
         try {
             if (bitmap.width>MAX_EDGE || bitmap.height>MAX_EDGE ||
                 bitmap.width.toLong()*bitmap.height>MAX_PIXELS) throw IOException("Slide image decoder exceeded budget")
+            if(stages.isNotEmpty()) {
+                require(bitmap.width.toLong()*bitmap.height*stages.size<=67_108_864L) { "Picture effect work exceeds budget" }
+                val row=IntArray(bitmap.width)
+                for(y in 0 until bitmap.height) {
+                    bitmap.getPixels(row,0,bitmap.width,0,y,bitmap.width,1)
+                    for(x in row.indices) for(stage in stages)
+                        row[x]=PptxTablePaint.applyPixelStage(row[x],stage,finitePicture=true)
+                    bitmap.setPixels(row,0,bitmap.width,0,y,bitmap.width,1)
+                }
+            }
             canvas.drawBitmap(bitmap,sourceRect(bitmap.width,bitmap.height,crop),destination,
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
         } finally { bitmap.recycle() }

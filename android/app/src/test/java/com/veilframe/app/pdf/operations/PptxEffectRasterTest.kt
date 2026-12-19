@@ -710,4 +710,94 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(2,2)))
         } finally { image.recycle() }
     }
+
+    @Test fun reflectionKeepsColorAndFadesAwayFromAnchor() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectLst><a:reflection sy="-100000" algn="b" dir="5400000" dist="12700"
+            stA="80000" endA="0" endPos="100000"/></a:effectLst></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val sh=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertFalse(PptxTablePaint.replacesFace(sh))
+        val image=Bitmap.createBitmap(100,120,Bitmap.Config.ARGB_8888)
+        try {
+            PptxTablePaint.draw(Canvas(image),RectF(20f,10f,80f,50f),PptxTablePaint.Fill.Solid(Color.RED),sh)
+            assertEquals(Color.RED,image.getPixel(50,30))
+            val near=image.getPixel(50,54)
+            val far=image.getPixel(50,85)
+            assertTrue(Color.alpha(near)>Color.alpha(far) && Color.alpha(far)>0)
+            assertEquals(255,Color.red(near))
+            assertEquals(0,Color.alpha(image.getPixel(50,100)))
+        } finally { image.recycle() }
+    }
+
+    @Test fun explicitStrokeSourceRetainsLineWithoutRepaintingFill() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectDag type="tree"><a:effect ref="line"/><a:alphaModFix amt="50000"/></a:effectDag>
+            </a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val sh=PptxTablePaint.shadows(root,{null},{null},1f,true,true).single()
+        assertTrue(PptxTablePaint.replacesLine(sh))
+        assertFalse(PptxTablePaint.replacesFill(sh))
+        val image=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,80f,80f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            PptxTablePaint.drawShadow(Canvas(image),path,sh,PptxTablePaint.Fill.Solid(Color.RED),bounds,
+                RectF(15f,15f,85f,85f)) { c ->
+                c.drawRect(bounds,android.graphics.Paint().apply {
+                    color=Color.BLUE;style=android.graphics.Paint.Style.STROKE;strokeWidth=6f
+                })
+            }
+            assertEquals(0,Color.alpha(image.getPixel(50,50)))
+            assertEquals(128,Color.alpha(image.getPixel(20,50)))
+            assertEquals(255,Color.blue(image.getPixel(20,50)))
+        } finally { image.recycle() }
+    }
+
+    @Test fun mixedStandaloneEffectsProduceSingleFaceReplacement() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectLst><a:blur rad="12700"/><a:outerShdw><a:srgbClr val="000000"/></a:outerShdw>
+            <a:innerShdw><a:srgbClr val="FF0000"/></a:innerShdw><a:softEdge rad="25400"/></a:effectLst></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val effects=PptxTablePaint.shadows(root,{null},{null},1f,true)
+        assertEquals(2,effects.size)
+        assertEquals(1,effects.count(PptxTablePaint::replacesFace))
+        assertTrue(effects.last().rgbaBlur!!.softEdge)
+        assertTrue(effects.last().inputs.single().inputs.single().innerStage)
+    }
+
+    @Test fun pixelEffectsHonorColorMatchAlphaAndTransparentDuotone() {
+        val p=PptxTablePaint
+        assertEquals(0x400000ff,p.applyPixelStage(0x80ff0000.toInt(),
+            PptxTablePaint.PixelStage("clrChange",0x80ff0000.toInt(),0x400000ff,true)))
+        assertEquals(0x800000ff.toInt(),p.applyPixelStage(0x80ff0000.toInt(),
+            PptxTablePaint.PixelStage("clrChange",Color.RED,0x400000ff,false)))
+        assertEquals(0x40ff0000,p.applyPixelStage(0x80000000.toInt(),
+            PptxTablePaint.PixelStage("duotone",0x80ff0000.toInt(),Color.BLUE)))
+        assertEquals(0xff000000.toInt(),p.applyPixelStage(0,PptxTablePaint.PixelStage("alphaInv"),true))
+        assertEquals(0,p.applyPixelStage(0,PptxTablePaint.PixelStage("alphaCeiling"),true))
+    }
+
+    @Test fun embeddedPictureEffectsUseDecodedPixelsBeforeCrop() {
+        val source=Bitmap.createBitmap(10,10,Bitmap.Config.ARGB_8888)
+        val output=Bitmap.createBitmap(40,40,Bitmap.Config.ARGB_8888)
+        try {
+            source.eraseColor(Color.RED)
+            val bytes=java.io.ByteArrayOutputStream().also {
+                assertTrue(source.compress(Bitmap.CompressFormat.PNG,100,it))
+            }.toByteArray()
+            val xml="""<a:blip xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                <a:clrChange useA="0"><a:clrFrom><a:srgbClr val="FF0000"/></a:clrFrom>
+                <a:clrTo><a:srgbClr val="0000FF"/></a:clrTo></a:clrChange><a:alphaRepl a="50000"/>
+                </a:blip>"""
+            val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+                .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+            val effects=PptxTableStyle.children(root)
+            PptxPictureRenderer.draw(Canvas(output),bytes,PptxPictureRenderer.Crop(),RectF(0f,0f,40f,40f),effects)
+            assertEquals(0x800000ff.toInt(),output.getPixel(20,20))
+        } finally { source.recycle();output.recycle() }
+    }
 }
