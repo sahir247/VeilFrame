@@ -579,4 +579,30 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.blue(edge))
         } finally { image.recycle() }
     }
+
+    @Test fun grayscaleAndBilevelPreserveOpacityAndRespectThreshold() {
+        val gray=PptxTablePaint.PixelStage("grayscl")
+        val blackWhite=PptxTablePaint.PixelStage("biLevel",50000)
+        assertEquals(0x80363636.toInt(),PptxTablePaint.applyPixelStage(0x80ff0000.toInt(),gray))
+        assertEquals(0x80000000.toInt(),PptxTablePaint.applyPixelStage(0x80ff0000.toInt(),blackWhite))
+        assertEquals(0x80ffffff.toInt(),PptxTablePaint.applyPixelStage(0x8000ff00.toInt(),blackWhite))
+        assertEquals(0,PptxTablePaint.applyPixelStage(0,gray))
+        assertEquals(0x7f808080,PptxTablePaint.applyPixelStage(0x7f808080,gray))
+    }
+    @Test fun dependentColorEffectsOperateOnExplicitRenderedFill() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectDag type="tree"><a:effect ref="fill"/><a:grayscl/>
+            <a:biLevel thresh="50000"/></a:effectDag></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f,true).single()
+        assertTrue(PptxTablePaint.replacesFace(effect))
+        val image=Bitmap.createBitmap(80,80,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(10f,10f,70f,70f)
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(0x8000ff00.toInt()),effect)
+            assertEquals(0x80ffffff.toInt(),image.getPixel(40,40))
+            assertEquals(0,Color.alpha(image.getPixel(2,2)))
+        } finally { image.recycle() }
+    }
 }

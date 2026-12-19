@@ -322,7 +322,7 @@ internal object PptxTablePaint {
                         EffectPlan.Blend(mode,visit(child,depth+1))
                     }
                     "outerShdw","innerShdw","glow","alphaModFix","alphaCeiling","alphaFloor",
-                    "alphaBiLevel","clrRepl","blur" -> EffectPlan.Leaf(node)
+                    "alphaBiLevel","clrRepl","blur","grayscl","biLevel" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
@@ -417,13 +417,19 @@ internal object PptxTablePaint {
                     val radius=(emu/12700f*scale).also { require(it.isFinite() && it in 0f..128f) }
                     listOf(Shadow(0f,0f,0f,0xff000000.toInt(),inputs=input,
                         rgbaBlur=RgbaBlur(radius,flag(attr(node,"grow"),true))))
-                } else if(node.localName in setOf("alphaCeiling","alphaFloor","alphaBiLevel","clrRepl")) {
+                } else if(node.localName in setOf("alphaCeiling","alphaFloor","alphaBiLevel","clrRepl","grayscl","biLevel")) {
                     if(input.isNullOrEmpty()) throw IOException("Pixel effect requires preceding output")
                     val value=when(node.localName) {
                         "alphaBiLevel" -> {
                             require(children(node).isEmpty())
                             val threshold=percentage(attr(node,"thresh"))
                             require(threshold>0.0 && threshold<=1.0)
+                            kotlin.math.round(threshold*100000).toInt()
+                        }
+                        "biLevel" -> {
+                            require(children(node).isEmpty())
+                            val threshold=percentage(attr(node,"thresh"))
+                            require(threshold in 0.0..1.0)
                             kotlin.math.round(threshold*100000).toInt()
                         }
                         "clrRepl" -> PptxTableStyle.colorNode(children(node).singleOrNull()
@@ -962,11 +968,27 @@ internal object PptxTablePaint {
             "alphaFloor" -> if(a==255) 255 else 0
             "alphaBiLevel" -> if(a.toLong()*100000>=stage.value.toLong()*255) 255 else 0
             "alphaModFix" -> ((a.toLong()*stage.value+50000)/100000).toInt().coerceIn(0,255)
-            "clrRepl" -> a
+            "clrRepl","grayscl","biLevel" -> a
             else -> throw IllegalArgumentException("Unsupported pixel stage")
         }
         if(alpha==0) return 0
-        return (alpha shl 24) or ((if(stage.kind=="clrRepl") stage.value else color) and 0xffffff)
+        val rgb=when(stage.kind) {
+            "clrRepl" -> stage.value
+            "grayscl","biLevel" -> {
+                // Rec.709 encoded luma approximation; keep source opacity unchanged.
+                val red=(color ushr 16) and 255
+                val green=(color ushr 8) and 255
+                val blue=color and 255
+                val weighted=2126L*red+7152L*green+722L*blue
+                val gray=if(stage.kind=="biLevel") {
+                    require(stage.value in 0..100000)
+                    if(weighted*10>=stage.value.toLong()*255) 255 else 0
+                } else ((weighted+5000)/10000).toInt()
+                (gray shl 16) or (gray shl 8) or gray
+            }
+            else -> color
+        }
+        return (alpha shl 24) or (rgb and 0xffffff)
     }
 
     /** Express page-fixed transformations in the source's local space.

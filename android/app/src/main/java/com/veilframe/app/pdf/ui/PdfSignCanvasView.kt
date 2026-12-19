@@ -459,7 +459,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
                 pageDstRect.set(screenLeft, screenTop, screenRight, screenBottom)
                 canvas.drawBitmap(cached, null, pageDstRect, null)
             } else if (page.index in unavailablePages) {
-                canvas.drawText("Preview unavailable",screenLeft+dpToPx(8f),screenTop+dpToPx(20f),textPaint)
+                canvas.drawText("Tap to retry preview",screenLeft+dpToPx(8f),screenTop+dpToPx(20f),textPaint)
             } else {
                 requestPageRender(page.index)
             }
@@ -766,6 +766,15 @@ class PdfSignCanvasView @JvmOverloads constructor(
         // Tapping a signature box selects it; tapping outside deselects
         val hit = findBoxAt(screenX, screenY)
         selectedBox = hit
+        if(hit==null && scale>0f) {
+            val x=(screenX-panX)/scale
+            val y=(screenY-panY)/scale
+            val page=pages.firstOrNull {
+                val left=(maxDocWidth-it.width)/2f
+                x>=left && x<=left+it.width && y>=it.topY && y<=it.topY+it.height
+            }
+            if(page!=null) unavailablePages.remove(page.index)
+        }
         invalidate()
     }
 

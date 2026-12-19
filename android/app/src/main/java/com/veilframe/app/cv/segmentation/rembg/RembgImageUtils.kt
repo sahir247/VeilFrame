@@ -149,8 +149,21 @@ object RembgImageUtils {
         val swap = requiresSwap(readOrientation(source))
         val width = if (swap) options.outHeight else options.outWidth
         val height = if (swap) options.outWidth else options.outHeight
-        require(width > 0 && height > 0) { "Could not read image dimensions" }
-        return RembgSourceInfo(width, height, options.outMimeType ?: "unknown", source.size)
+        if(width>0 && height>0) return RembgSourceInfo(width,height,options.outMimeType ?: "unknown",source.size)
+        // Keep import and inference admission consistent when only ImageDecoder
+        // understands the staged codec. Its header already reflects orientation.
+        if(source is RembgImageSource.Staged) {
+            var result: RembgSourceInfo?=null
+            val probe=android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(source.file)) { decoder,info,_ ->
+                require(info.size.width>0 && info.size.height>0)
+                result=RembgSourceInfo(info.size.width,info.size.height,info.mimeType,source.size)
+                decoder.setTargetSize(1,1)
+                decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            probe.recycle()
+            return checkNotNull(result)
+        }
+        throw IllegalArgumentException("Could not read image dimensions")
     }
 
     fun scaleToFit(bitmap: Bitmap, maxWidth: Int, maxHeight: Int): Bitmap {
