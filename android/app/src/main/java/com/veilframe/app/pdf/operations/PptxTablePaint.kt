@@ -53,7 +53,7 @@ internal object PptxTablePaint {
         val height get()=1f-top-bottom
     }
     data class PixelStage(val kind: String,val value: Int=0)
-    data class RgbaBlur(val radius: Float,val grow: Boolean)
+    data class RgbaBlur(val radius: Float,val grow: Boolean,val softEdge: Boolean=false)
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
         val alignment: String="b",val rotates: Boolean=true,val inner: Boolean=false,
@@ -322,7 +322,7 @@ internal object PptxTablePaint {
                         EffectPlan.Blend(mode,visit(child,depth+1))
                     }
                     "outerShdw","innerShdw","glow","alphaModFix","alphaCeiling","alphaFloor",
-                    "alphaBiLevel","clrRepl","blur","grayscl","biLevel" -> EffectPlan.Leaf(node)
+                    "alphaBiLevel","clrRepl","blur","softEdge","grayscl","biLevel" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
@@ -408,15 +408,23 @@ internal object PptxTablePaint {
                 if(node.localName=="effect") {
                     require(attr(node,"ref")=="fill" && children(node).isEmpty())
                     listOf(Shadow(0f,0f,0f,0xff000000.toInt(),sourceFill=true))
-                } else if(node.localName=="blur") {
+                } else if(node.localName=="blur" || node.localName=="softEdge") {
                     require(children(node).isEmpty())
-                    if(input.isNullOrEmpty() || input.any { !localOuter(it) })
-                        throw IOException("RGBA blur requires preceding rendered effect output")
-                    val emu=attr(node,"rad")?.let { it.toLongOrNull() ?: throw IOException("Invalid blur radius") } ?: 0L
+                    val soft=node.localName=="softEdge"
+                    // effectLst is an implicit source pipeline. Only opt-in renderers
+                    // can replace the fill, and only a terminal replacement is admitted.
+                    val source=input ?: if(allowFaceReplacement && container.localName=="effectLst")
+                        listOf(Shadow(0f,0f,0f,0xff000000.toInt(),sourceFill=true))
+                        else throw IOException("Raster effect requires preceding rendered effect output")
+                    require(source.isNotEmpty() && source.all { localOuter(it) })
+                    val raw=attr(node,"rad")
+                    val emu=if(raw!=null) raw.toLongOrNull() ?: throw IOException("Invalid raster effect radius")
+                        else if(soft) throw IOException("Missing soft-edge radius") else 0L
                     require(emu in 0..1270000)
                     val radius=(emu/12700f*scale).also { require(it.isFinite() && it in 0f..128f) }
-                    listOf(Shadow(0f,0f,0f,0xff000000.toInt(),inputs=input,
-                        rgbaBlur=RgbaBlur(radius,flag(attr(node,"grow"),true))))
+                    require(!soft || attr(node,"grow")==null)
+                    listOf(Shadow(0f,0f,0f,0xff000000.toInt(),inputs=source,
+                        rgbaBlur=RgbaBlur(radius,if(soft) false else flag(attr(node,"grow"),true),soft)))
                 } else if(node.localName in setOf("alphaCeiling","alphaFloor","alphaBiLevel","clrRepl","grayscl","biLevel")) {
                     if(input.isNullOrEmpty()) throw IOException("Pixel effect requires preceding output")
                     val value=when(node.localName) {
@@ -1089,6 +1097,55 @@ internal object PptxTablePaint {
         bitmap.setPixels(a,0,w,0,0,w,h)
     }
 
+    /** Inward feather of the rendered coverage. Preserve each RGB sample and
+     * its original interior opacity, including gradients. A bounded two-pass
+     * chamfer transform approximates distance to transparent coverage. */
+    internal fun softenCoverage(bitmap: Bitmap,radius: Float) {
+        require(radius.isFinite() && radius in 0f..512f)
+        if(radius==0f) return
+        val w=bitmap.width;val h=bitmap.height
+        require(w.toLong()*h<=2_097_152L)
+        val cap=kotlin.math.ceil(radius*3f+3f).toInt()
+        val distance=IntArray(w*h)
+        val row=IntArray(w)
+        for(y in 0 until h) {
+            bitmap.getPixels(row,0,w,0,y,w,1)
+            for(x in 0 until w) distance[y*w+x]=if((row[x] ushr 24)==0) 0 else cap
+        }
+        // Treat the exterior of the raster as transparent; never feather outwards.
+        for(y in 0 until h) for(x in 0 until w) {
+            val i=y*w+x
+            if(distance[i]==0) continue
+            var d=distance[i]
+            d=minOf(d,if(x>0) distance[i-1]+3 else 3)
+            d=minOf(d,if(y>0) distance[i-w]+3 else 3)
+            if(y>0 && x>0) d=minOf(d,distance[i-w-1]+4)
+            if(y>0 && x+1<w) d=minOf(d,distance[i-w+1]+4)
+            distance[i]=d
+        }
+        for(y in h-1 downTo 0) for(x in w-1 downTo 0) {
+            val i=y*w+x
+            if(distance[i]==0) continue
+            var d=distance[i]
+            d=minOf(d,if(x+1<w) distance[i+1]+3 else 3)
+            d=minOf(d,if(y+1<h) distance[i+w]+3 else 3)
+            if(y+1<h && x>0) d=minOf(d,distance[i+w-1]+4)
+            if(y+1<h && x+1<w) d=minOf(d,distance[i+w+1]+4)
+            distance[i]=d
+        }
+        for(y in 0 until h) {
+            bitmap.getPixels(row,0,w,0,y,w,1)
+            for(x in 0 until w) {
+                val color=row[x]
+                val t=((distance[y*w+x]/3f-0.5f)/radius).coerceIn(0f,1f)
+                val factor=t*t*(3f-2f*t)
+                val alpha=kotlin.math.round((color ushr 24)*factor).toInt()
+                row[x]=if(alpha==0) 0 else (alpha shl 24) or (color and 0xffffff)
+            }
+            bitmap.setPixels(row,0,w,0,y,w,1)
+        }
+    }
+
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         @Suppress("DEPRECATION")
         val page=canvas.matrix
@@ -1122,7 +1179,7 @@ internal object PptxTablePaint {
                 val blur=sh.rgbaBlur
                 require(blur.radius.isFinite() && blur.radius in 0f..128f)
                 if(blur.radius>0f) {
-                    rgbaPasses+=6
+                    rgbaPasses+=if(blur.softEdge) 4 else 6
                     if(!blur.grow) rgbaClip[sh]=RectF(box)
                     else {
                         val padding=kotlin.math.ceil(blur.radius*1.5f+3f)
@@ -1272,7 +1329,8 @@ internal object PptxTablePaint {
                     }
                     val blur=sh.rgbaBlur
                     if(blur.radius>0f) {
-                        blurRgba(bitmap,kotlin.math.ceil(blur.radius*sampling/2f).toInt())
+                        if(blur.softEdge) softenCoverage(bitmap,blur.radius*sampling)
+                        else blurRgba(bitmap,kotlin.math.ceil(blur.radius*sampling/2f).toInt())
                         rgbaClip[sh]?.let { clip ->
                             val maskPaint=Paint().apply {
                                 xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)

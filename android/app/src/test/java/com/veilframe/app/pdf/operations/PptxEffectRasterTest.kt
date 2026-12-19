@@ -605,4 +605,70 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(2,2)))
         } finally { image.recycle() }
     }
+
+    @Test fun standaloneFillEffectsRequireOptInAndPreserveSourceReplacement() {
+        fun root(body: String): org.w3c.dom.Node {
+            val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                <a:effectLst>$body</a:effectLst></a:spPr>"""
+            return javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+                .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        }
+        for(body in listOf("<a:blur rad=\"101600\" grow=\"true\"/>","<a:softEdge rad=\"101600\"/>")) {
+            assertThrows(java.io.IOException::class.java) { PptxTablePaint.shadows(root(body),{null},{null},1f) }
+            val effect=PptxTablePaint.shadows(root(body),{null},{null},1f,true).single()
+            assertTrue(PptxTablePaint.replacesFace(effect))
+        }
+        assertThrows(java.io.IOException::class.java) {
+            PptxTablePaint.shadows(root("<a:softEdge/>"),{null},{null},1f,true)
+        }
+        val blur=PptxTablePaint.shadows(root("<a:blur rad=\"101600\"/>"),{null},{null},1f,true).single()
+        val soft=PptxTablePaint.shadows(root("<a:softEdge rad=\"101600\"/>"),{null},{null},1f,true).single()
+        val image=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,90f,90f)
+            val fill=PptxTablePaint.Fill.Solid(0x80ff0000.toInt())
+            PptxTablePaint.draw(Canvas(image),bounds,fill,blur)
+            assertTrue(Color.alpha(image.getPixel(27,60)) in 1..127)
+            image.eraseColor(Color.TRANSPARENT)
+            PptxTablePaint.draw(Canvas(image),bounds,fill,soft)
+            assertEquals(0x80ff0000.toInt(),image.getPixel(60,60))
+            assertTrue(Color.alpha(image.getPixel(33,60)) in 1..127)
+            assertEquals(0,Color.alpha(image.getPixel(27,60)))
+        } finally { image.recycle() }
+    }
+
+    @Test fun softEdgeKeepsInteriorColorsAndFeathersTransparentHoles() {
+        val image=Bitmap.createBitmap(80,80,Bitmap.Config.ARGB_8888)
+        try {
+            val c=Canvas(image)
+            val paint=android.graphics.Paint().apply { color=0x8000ff00.toInt() }
+            c.drawRect(5f,5f,75f,75f,paint)
+            paint.xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
+            c.drawRect(30f,30f,50f,50f,paint)
+            PptxTablePaint.softenCoverage(image,8f)
+            assertEquals(0x8000ff00.toInt(),image.getPixel(18,18))
+            val holeEdge=image.getPixel(27,40)
+            assertTrue(Color.alpha(holeEdge) in 1..127)
+            assertEquals(255,Color.green(holeEdge))
+            assertEquals(0,Color.alpha(image.getPixel(40,40)))
+            assertEquals(0,Color.alpha(image.getPixel(3,40)))
+        } finally { image.recycle() }
+    }
+
+    @Test fun dependentSoftEdgePreservesSourceAlphaAndComposesWithPixelStages() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectDag type="tree"><a:effect ref="fill"/><a:softEdge rad="101600"/>
+            <a:alphaModFix amt="50000"/></a:effectDag></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f,true).single()
+        assertTrue(PptxTablePaint.replacesFace(effect))
+        val image=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        try {
+            PptxTablePaint.draw(Canvas(image),RectF(20f,20f,80f,80f),PptxTablePaint.Fill.Solid(Color.BLUE),effect)
+            assertEquals(128,Color.alpha(image.getPixel(50,50)))
+            assertTrue(Color.alpha(image.getPixel(23,50)) in 1..127)
+            assertEquals(0,Color.alpha(image.getPixel(18,50)))
+        } finally { image.recycle() }
+    }
 }
