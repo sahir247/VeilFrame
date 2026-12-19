@@ -695,3 +695,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 77 — page-space kernels under general affine transforms
 
 - A28: when a page-fixed dependent blur cannot be expressed by a local circular kernel, allocate a separately bounded page-space mask, filter at the authored page radius and inverse-map its result to the local composite. Conservative inverse-affine padding and page raster/work preflight prevent unbounded allocations. Similarity fast path retained. Added nonuniform-scale raster and padding regression. Resampling and Office reference parity remain unverified; native execution pending.
+
+### Phase 78 — scanner CV governance boundary repair
+
+- A09/A10/A25/A29: the exact Phase 77 head failed `check_cv_governance.sh` because `ScannerPageJobs.kt` imported CV result/job types despite not admitting native work. Keep the registry and atomic output owner independent of CV; colocate the unchanged await/cancel/join/discard adapter with the existing governed scanner submission call sites. Package-level API and cancellation semantics are unchanged; no dummy gate reference, new exemption, or ratchet modification. Source guards checked; Android compilation, exact-head CI and native worker race acceptance remain pending. No finding-status promotion, merge or release.

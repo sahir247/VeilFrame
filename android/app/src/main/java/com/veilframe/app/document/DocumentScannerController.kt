@@ -59,15 +59,19 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.card.MaterialCardView
 import com.veilframe.app.R
 import com.veilframe.app.cv.core.BitmapBridge
+import com.veilframe.app.cv.core.CvJob
+import com.veilframe.app.cv.core.CvResult
 import com.veilframe.app.cv.document.DocumentScanner
 import com.veilframe.app.cv.document.QuadStabilizer
 import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.databinding.SheetDocumentExportBinding
 import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.ui.motion.VeilFrameInteraction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -2207,5 +2211,25 @@ class DocumentScannerController(
         scannerJob = null
         activeAnalysisJob?.cancel()
         activeAnalysisJob = null
+    }
+}
+
+/** Await a scanner job already admitted through CvRuntime; retain ownership until its worker exits. */
+internal suspend fun <T> CvJob<T>.awaitScannerResult(output: ScannerWorkerOutput<*>? = null): CvResult<T> {
+    try {
+        val result = await()
+        if (result is CvResult.Ok) output?.transfer()
+        else withContext(NonCancellable) {
+            joinWorker()
+            output?.discard()
+        }
+        return result
+    } catch (cancelled: CancellationException) {
+        cancel("scanner request retired")
+        withContext(NonCancellable) {
+            joinWorker()
+            output?.discard()
+        }
+        throw cancelled
     }
 }
