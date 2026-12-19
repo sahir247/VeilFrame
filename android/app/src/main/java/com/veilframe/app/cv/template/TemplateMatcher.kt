@@ -143,10 +143,7 @@ class TemplateMatcher(private val defaultOptions: Options = Options()) {
                     } else {
                         Imgproc.matchTemplate(image, scaledTemplate, result, options.method.code)
                         val mmr = Core.minMaxLoc(result)
-                        when (options.method) {
-                            Method.CCOEFF_NORMED, Method.CCORR_NORMED -> mmr.maxVal.coerceIn(0.0, 1.0) to mmr.maxLoc
-                            else -> mmr.maxVal.coerceIn(0.0, 1.0) to mmr.maxLoc
-                        }
+                        mmr.maxVal.coerceIn(0.0, 1.0) to mmr.maxLoc
                     }
                     val width = Math.round(template.cols() * scale).toInt()
                     val height = Math.round(template.rows() * scale).toInt()

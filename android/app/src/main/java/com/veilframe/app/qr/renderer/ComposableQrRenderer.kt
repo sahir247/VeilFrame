@@ -40,20 +40,11 @@ open class ComposableQrRenderer : BaseQrRenderer() {
                 )
                 val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
                     alpha = (design.resampleStyle.backdropOpacity.coerceIn(0f, 1f) * 255).toInt()
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                        when (design.resampleStyle.backdropBlendMode) {
-                            BackdropBlendMode.NORMAL -> {}
-                            BackdropBlendMode.MULTIPLY -> PaintCompat.setBlendMode(this, BlendModeCompat.MULTIPLY)
-                            BackdropBlendMode.SCREEN -> PaintCompat.setBlendMode(this, BlendModeCompat.SCREEN)
-                            BackdropBlendMode.OVERLAY -> PaintCompat.setBlendMode(this, BlendModeCompat.OVERLAY)
-                        }
-                    } else {
-                        when (design.resampleStyle.backdropBlendMode) {
-                            BackdropBlendMode.NORMAL -> {}
-                            BackdropBlendMode.MULTIPLY -> xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.MULTIPLY)
-                            BackdropBlendMode.SCREEN -> xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
-                            BackdropBlendMode.OVERLAY -> xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY)
-                        }
+                    when (design.resampleStyle.backdropBlendMode) {
+                        BackdropBlendMode.NORMAL -> {}
+                        BackdropBlendMode.MULTIPLY -> PaintCompat.setBlendMode(this, BlendModeCompat.MULTIPLY)
+                        BackdropBlendMode.SCREEN -> PaintCompat.setBlendMode(this, BlendModeCompat.SCREEN)
+                        BackdropBlendMode.OVERLAY -> PaintCompat.setBlendMode(this, BlendModeCompat.OVERLAY)
                     }
                 }
                 canvas.drawBitmap(sourceBitmap, srcRect, dstRect, paint)

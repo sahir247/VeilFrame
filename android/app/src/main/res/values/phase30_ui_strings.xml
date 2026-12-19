@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_merge_loading">Loading…</string>
+    <string name="pdf_merge_image">Image</string>
+    <plurals name="pdf_merge_pages">
+        <item quantity="one">%d page</item>
+        <item quantity="other">%d pages</item>
+    </plurals>
+    <string name="pdf_restore_review_required">The saved page selection no longer matches this document. Select the source again and review the operation.</string>
+    <string name="pdf_restore_source_required">The saved source is unavailable. Select it again to continue.</string>
+</resources>

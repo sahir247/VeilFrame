@@ -32,7 +32,7 @@
         android:backgroundTint="#CC1A1A1A"
         android:paddingHorizontal="18dp"
         android:paddingVertical="9dp"
-        android:text="Point camera at a QR code"
+        android:text="@string/ui_point_camera_at_a_qr_code"
         android:textColor="#FFFFFF"
         android:textAppearance="?attr/textAppearanceBodySmall"
         android:letterSpacing="0.02"
@@ -60,7 +60,7 @@
             android:layout_width="44dp"
             android:layout_height="36dp"
             android:gravity="center"
-            android:text="1x"
+            android:text="@string/ui_lbl_1x"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -72,7 +72,7 @@
             android:layout_width="44dp"
             android:layout_height="36dp"
             android:gravity="center"
-            android:text="2x"
+            android:text="@string/ui_lbl_2x"
             android:textColor="#B3FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -84,7 +84,7 @@
             android:layout_width="44dp"
             android:layout_height="36dp"
             android:gravity="center"
-            android:text="3x"
+            android:text="@string/ui_lbl_3x"
             android:textColor="#B3FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
@@ -101,7 +101,7 @@
         android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
         app:fabSize="mini"
-        android:contentDescription="Toggle flashlight"
+        android:contentDescription="@string/ui_toggle_flashlight"
         app:srcCompat="@drawable/ic_flash_off"
         app:tint="#FFFFFF"
         android:backgroundTint="#80000000"
@@ -132,14 +132,14 @@
                 android:layout_height="56dp"
                 android:src="@drawable/ic_tool_qr"
                 app:tint="?attr/colorOnSurfaceVariant"
-                android:contentDescription="Camera Disabled" />
+                android:contentDescription="@string/ui_camera_disabled" />
 
             <TextView
                 android:id="@+id/qr_camera_permission_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Camera access is disabled"
+                android:text="@string/ui_camera_access_is_disabled"
                 android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
 
@@ -149,7 +149,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="VeilFrame needs camera access to scan QR codes with your device."
+                android:text="@string/ui_veilframe_needs_camera_access_to_scan_qr_c"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -159,7 +159,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="Allow Camera" />
+                android:text="@string/ui_allow_camera" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/qr_open_settings_btn"
@@ -167,7 +167,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="Open Settings"
+                android:text="@string/ui_open_settings"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -176,7 +176,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Import from Gallery"
+                android:text="@string/ui_import_from_gallery"
                 app:icon="@drawable/ic_tab_image" />
         </LinearLayout>
     </LinearLayout>
@@ -204,13 +204,13 @@
                 android:layout_height="56dp"
                 android:src="@drawable/ic_info_outline"
                 app:tint="?attr/colorError"
-                android:contentDescription="Camera Error" />
+                android:contentDescription="@string/ui_camera_error" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Unable to start camera"
+                android:text="@string/ui_unable_to_start_camera"
                 android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="?attr/colorOnSurface" />
 
@@ -220,7 +220,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="Could not initialize CameraX hardware pipeline."
+                android:text="@string/ui_could_not_initialize_camerax_hardware_pipe"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -230,7 +230,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:text="Try Again" />
+                android:text="@string/ui_try_again" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/qr_error_import_gallery_btn"
@@ -238,7 +238,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Import from Gallery"
+                android:text="@string/ui_import_from_gallery"
                 app:icon="@drawable/ic_tab_image" />
         </LinearLayout>
     </LinearLayout>
@@ -268,7 +268,7 @@
             app:icon="@drawable/ic_tab_image"
             app:iconGravity="textStart"
             app:iconPadding="10dp"
-            android:text="Import from Gallery"
+            android:text="@string/ui_import_from_gallery"
             android:textAppearance="?attr/textAppearanceLabelLarge" />
 
         <!-- Scan result card (animated in when a QR is detected) -->
@@ -296,7 +296,7 @@
                     android:textAppearance="?attr/textAppearanceLabelSmall"
                     android:letterSpacing="0.06"
                     android:textColor="?attr/colorSecondary"
-                    android:text="Type" />
+                    android:text="@string/ui_type" />
 
                 <TextView
                     android:id="@+id/qr_result_text"
@@ -323,7 +323,7 @@
                         app:cornerRadius="12dp"
                         app:icon="@drawable/ic_visibility"
                         app:iconPadding="4dp"
-                        android:text="Show"
+                        android:text="@string/ui_show"
                         android:visibility="gone" />
 
                     <View
@@ -338,7 +338,7 @@
                         android:layout_height="wrap_content"
                         app:cornerRadius="12dp"
                         android:layout_marginEnd="8dp"
-                        android:text="Scan Another" />
+                        android:text="@string/ui_scan_another" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/qr_result_action_btn"
@@ -346,7 +346,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         app:cornerRadius="12dp"
-                        android:text="Open" />
+                        android:text="@string/ui_open" />
                 </LinearLayout>
 
             </LinearLayout>

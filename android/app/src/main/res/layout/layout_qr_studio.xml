@@ -26,10 +26,10 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="QR Studio"
+            app:title="@string/ui_qr_studio"
             app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Artistic Vector &amp; Offline Scanner"
+            app:subtitle="@string/ui_artistic_vector_offline_scanner"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.button.MaterialButton
@@ -40,7 +40,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="12dp"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.VeilFrame.Pill"
-                android:contentDescription="Reset to defaults"
+                android:contentDescription="@string/ui_reset_to_defaults"
                 app:icon="@drawable/ic_reset"
                 app:iconTint="?attr/colorOnSurface" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -83,7 +83,7 @@
                         android:insetBottom="0dp"
                         android:singleLine="true"
                         android:ellipsize="end"
-                        android:text="Design"
+                        android:text="@string/ui_design"
                         app:shapeAppearanceOverlay="@style/ShapeAppearance.VeilFrame.Pill"
                         app:strokeWidth="0dp"
                         app:icon="@drawable/ic_tool_qr"
@@ -101,7 +101,7 @@
                         android:insetBottom="0dp"
                         android:singleLine="true"
                         android:ellipsize="end"
-                        android:text="Scanner"
+                        android:text="@string/ui_scanner"
                         app:shapeAppearanceOverlay="@style/ShapeAppearance.VeilFrame.Pill"
                         app:strokeWidth="0dp"
                         app:icon="@drawable/ic_camera"

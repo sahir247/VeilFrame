@@ -86,17 +86,22 @@ class ParallelHashEngine:
         chunk_size: int = 1024 * 1024,
     ) -> None:
         self.algorithm = algorithm
-        self.max_workers = workers if workers is not None else max_workers
+        self.max_workers = max(1, workers if workers is not None else max_workers)
+        self.workers = self.max_workers
         self.chunk_size = chunk_size
         self._cancel_event = threading.Event()
 
     def cancel(self) -> None:
         self._cancel_event.set()
 
+    def is_cancelled(self) -> bool:
+        return self._cancel_event.is_set()
+
     def hash_files(
         self,
         files: List[FileRecord],
         on_progress: Optional[Callable[[int, int, str], None]] = None,
+        progress_callback: Optional[Callable[[int, int, FileRecord], None]] = None,
     ) -> List[Tuple[FileRecord, Optional[str], Optional[str]]]:
         results: List[Tuple[FileRecord, Optional[str], Optional[str]]] = []
         total = len(files)
@@ -135,5 +140,7 @@ class ParallelHashEngine:
                 completed += 1
                 if on_progress:
                     on_progress(completed, total, rec.path)
+                if progress_callback:
+                    progress_callback(completed, total, rec)
 
         return results

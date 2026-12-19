@@ -29,6 +29,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
+import androidx.core.net.toUri
 
 /**
  * Built-in GitHub Releases In-App Update Engine.
@@ -58,8 +59,27 @@ class AppUpdateManager(
         private const val PREFS_NAME = "veilframe_prefs"
         // VeilFrame official production APK release signing certificate fingerprint (SHA-256)
         const val PINNED_PRODUCTION_CERT_SHA256 = "76b85fb2b3341846bcaba14183ef8490785be4401f1243319f04f0d11530cea3"
-        // Embedded Base64 Ed25519 public key for verifying update.json release manifests
-        const val EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEAm+y6kG/gWd7rU6B6z7VpW3rM5s+bL1/uP4V5mK3Q0G8="
+        // VeilFrame Curve25519 Ed25519 SPKI public key for offline update.json & provenance manifest verification
+        const val EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY = "MCowBQYDK2VwAyEATiDeFdm/Hp36/RYZbg48Dp16PPBoIpXohXdK0SCw1U0="
+
+        /**
+         * Validates that [publicKeyX509] is a mathematically valid on-curve Ed25519 SPKI public key.
+         */
+        fun isValidEd25519PublicKey(publicKeyX509: ByteArray): Boolean {
+            if (publicKeyX509.size < 44) return false
+            return try {
+                val parsed = org.bouncycastle.crypto.util.PublicKeyFactory.createKey(publicKeyX509)
+                parsed is org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun isEmbeddedSigningKeyProvisioned(): Boolean = try {
+            isValidEd25519PublicKey(decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY))
+        } catch (_: Exception) {
+            false
+        }
 
         fun sanitizeApkFilename(rawName: String): String {
             val clean = File(rawName).name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
@@ -169,7 +189,7 @@ class AppUpdateManager(
         fun checkManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): ManifestSignatureStatus {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
-                onLog?.invoke("[SEC] Update manifest has no digital signature; relying on APK signature pinning and SHA-256.")
+                onLog?.invoke("[SEC] Update manifest is missing an Ed25519 digital signature.")
                 return ManifestSignatureStatus.Absent
             }
             return if (verifyManifestSignature(manifestJson, onLog)) {
@@ -179,10 +199,37 @@ class AppUpdateManager(
             }
         }
 
+        internal fun shouldAcceptManifestSignatureStatus(status: ManifestSignatureStatus): Boolean =
+            status is ManifestSignatureStatus.Valid
+
         /**
-         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         * Verifies an Ed25519 signature over [message] using [publicKeyX509] SPKI bytes
+         * via platform-native Android 13+ (API 33+) JCA Ed25519.
          */
-        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+        internal fun verifyEd25519Bytes(
+            publicKeyX509: ByteArray,
+            message: ByteArray,
+            signatureBytes: ByteArray
+        ): Boolean {
+            if (signatureBytes.size != 64 || publicKeyX509.isEmpty()) return false
+            if (!isValidEd25519PublicKey(publicKeyX509)) return false
+            return try {
+                val kf = java.security.KeyFactory.getInstance("Ed25519")
+                val pubKey = kf.generatePublic(java.security.spec.X509EncodedKeySpec(publicKeyX509))
+                val verifier = java.security.Signature.getInstance("Ed25519")
+                verifier.initVerify(pubKey)
+                verifier.update(message)
+                verifier.verify(signatureBytes)
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        internal fun verifyManifestSignatureWithKey(
+            manifestJson: JSONObject,
+            publicKeyX509: ByteArray,
+            onLog: ((String) -> Unit)? = null
+        ): Boolean {
             val signatureBase64 = manifestJson.optString("signature", "").trim()
             if (signatureBase64.isBlank()) {
                 onLog?.invoke("[SEC] Update manifest has no digital signature.")
@@ -195,29 +242,34 @@ class AppUpdateManager(
                     onLog?.invoke("[SEC] Update manifest signature is empty or unparsable.")
                     return false
                 }
-                try {
-                    val kf = java.security.KeyFactory.getInstance("Ed25519")
-                    val pubKeySpec = java.security.spec.X509EncodedKeySpec(
-                        decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY)
-                    )
-                    val pubKey = kf.generatePublic(pubKeySpec)
-                    val verifier = java.security.Signature.getInstance("Ed25519")
-                    verifier.initVerify(pubKey)
-                    verifier.update(canonicalBytes)
-                    val valid = verifier.verify(sigBytes)
-                    if (!valid) {
-                        onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
-                    }
-                    valid
-                } catch (e: java.security.NoSuchAlgorithmException) {
-                    // Platform lacks java.security Ed25519 (pre-API 33); fail closed
-                    onLog?.invoke("[SEC] Ed25519 algorithm unavailable on this Android platform (pre-API 33). Rejecting update manifest (fail-closed).")
-                    false
+                if (!isValidEd25519PublicKey(publicKeyX509)) {
+                    onLog?.invoke("[SEC] Embedded manifest Ed25519 public key failed curve validation; rejecting signed manifest fail-closed.")
+                    return false
                 }
+                val valid = verifyEd25519Bytes(
+                    publicKeyX509 = publicKeyX509,
+                    message = canonicalBytes,
+                    signatureBytes = sigBytes
+                )
+                if (!valid) {
+                    onLog?.invoke("[SEC] Update manifest Ed25519 signature is INVALID.")
+                }
+                valid
             } catch (e: Exception) {
                 onLog?.invoke("[SEC] Manifest signature verification exception: ${e.message}")
                 false
             }
+        }
+
+        /**
+         * Verifies the cryptographic Ed25519 signature of the update manifest against the embedded public key.
+         */
+        fun verifyManifestSignature(manifestJson: JSONObject, onLog: ((String) -> Unit)? = null): Boolean {
+            return verifyManifestSignatureWithKey(
+                manifestJson = manifestJson,
+                publicKeyX509 = decodeBase64(EMBEDDED_MANIFEST_ED25519_PUBLIC_KEY),
+                onLog = onLog
+            )
         }
     }
 
@@ -232,11 +284,9 @@ class AppUpdateManager(
     fun onResume() {
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = null
-                    promptInstallApk(apk)
-                }
+            if (activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = null
+                promptInstallApk(apk)
             }
         }
     }
@@ -257,12 +307,7 @@ class AppUpdateManager(
 
     fun verifyApkSignatureAndIdentity(archiveFile: File): String? {
         val pm = activity.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            @Suppress("DEPRECATION")
-            PackageManager.GET_SIGNATURES
-        }
+        val flags = PackageManager.GET_SIGNING_CERTIFICATES
 
         val archiveInfo = pm.getPackageArchiveInfo(archiveFile.absolutePath, flags)
             ?: return "The downloaded file could not be parsed as a valid Android package archive."
@@ -276,24 +321,15 @@ class AppUpdateManager(
         // 1. Extract installed app signing certificate fingerprints
         val installedCerts = mutableSetOf<String>()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-                val signingInfo = appInfo.signingInfo
-                if (signingInfo != null) {
-                    val sigs = if (signingInfo.hasMultipleSigners()) {
-                        signingInfo.apkContentsSigners
-                    } else {
-                        signingInfo.signingCertificateHistory
-                    }
-                    sigs?.forEach { sig ->
-                        installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                    }
+            val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = appInfo.signingInfo
+            if (signingInfo != null) {
+                val sigs = if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
                 }
-            } else {
-                @Suppress("DEPRECATION")
-                val appInfo = pm.getPackageInfo(activity.packageName, PackageManager.GET_SIGNATURES)
-                @Suppress("DEPRECATION")
-                appInfo.signatures?.forEach { sig ->
+                sigs?.forEach { sig ->
                     installedCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                 }
             }
@@ -304,22 +340,14 @@ class AppUpdateManager(
         // 2. Extract archive signing certificate fingerprints
         val archiveCerts = mutableSetOf<String>()
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val signingInfo = archiveInfo.signingInfo
-                if (signingInfo != null) {
-                    val sigs = if (signingInfo.hasMultipleSigners()) {
-                        signingInfo.apkContentsSigners
-                    } else {
-                        signingInfo.signingCertificateHistory
-                    }
-                    sigs?.forEach { sig ->
-                        archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
-                    }
+            val signingInfo = archiveInfo.signingInfo
+            if (signingInfo != null) {
+                val sigs = if (signingInfo.hasMultipleSigners()) {
+                    signingInfo.apkContentsSigners
+                } else {
+                    signingInfo.signingCertificateHistory
                 }
-            }
-            if (archiveCerts.isEmpty()) {
-                @Suppress("DEPRECATION")
-                archiveInfo.signatures?.forEach { sig ->
+                sigs?.forEach { sig ->
                     archiveCerts.add(digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) })
                 }
             }
@@ -378,12 +406,8 @@ class AppUpdateManager(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val installedVersionCode: Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val installedVersionCode: Long =
                     activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode
-                } else {
-                    @Suppress("DEPRECATION")
-                    activity.packageManager.getPackageInfo(activity.packageName, 0).versionCode.toLong()
-                }
 
                 // 1. Fetch update.json
                 var remoteVersionCode = 0L
@@ -411,12 +435,15 @@ class AppUpdateManager(
                             val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
                             val manifestJson = JSONObject(jsonStr)
                             val sigStatus = checkManifestSignature(manifestJson, onLog)
-                            if (sigStatus is ManifestSignatureStatus.Invalid) {
-                                onLog("[SEC] CRITICAL: Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering.")
-                            } else {
-                                if (sigStatus is ManifestSignatureStatus.Valid) {
-                                    onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
+                            if (!shouldAcceptManifestSignatureStatus(sigStatus)) {
+                                val reason = if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                    "Manifest signature present but invalid! Rejecting untrusted manifest to prevent tampering."
+                                } else {
+                                    "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
                                 }
+                                onLog("[SEC] CRITICAL: $reason")
+                            } else {
+                                onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
                                 remoteVersionCode = manifestJson.optLong("versionCode", 0L)
                                 remoteVersionName = manifestJson.optString("versionName", "").trim()
                                 remoteTagName = manifestJson.optString("tag", if (remoteVersionName.isNotEmpty()) "v$remoteVersionName" else "").trim()
@@ -907,18 +934,16 @@ class AppUpdateManager(
                 return
             }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!activity.packageManager.canRequestPackageInstalls()) {
-                    pendingInstallApk = apkFile
-                    setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
-                    binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
-                    Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
-                    val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = Uri.parse("package:${activity.packageName}")
-                    }
-                    activity.startActivity(permissionIntent)
-                    return
+            if (!activity.packageManager.canRequestPackageInstalls()) {
+                pendingInstallApk = apkFile
+                setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
+                binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
+                Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
+                val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                    data = "package:${activity.packageName}".toUri()
                 }
+                activity.startActivity(permissionIntent)
+                return
             }
 
             val apkUri = FileProvider.getUriForFile(

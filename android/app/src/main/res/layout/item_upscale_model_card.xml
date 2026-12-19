@@ -29,7 +29,7 @@
                     android:id="@+id/tvItemModelName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Model Name"
+                    android:text="@string/ui_model_name"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
@@ -38,7 +38,7 @@
                     android:id="@+id/tvItemModelDescription"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Model Description"
+                    android:text="@string/ui_model_description"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -47,7 +47,7 @@
                 android:id="@+id/tvItemModelStatus"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Not Installed"
+                android:text="@string/ui_not_installed"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -76,7 +76,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Download"
+                android:text="@string/ui_download"
                 app:icon="@drawable/ic_file_download"
                 app:iconTint="@color/vf_primary" />
 
@@ -85,7 +85,7 @@
                 style="@style/Widget.VeilFrame.Button.Quiet"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Delete"
+                android:text="@string/ui_delete"
                 android:textColor="@color/vf_accent_red"
                 app:icon="@drawable/ic_delete"
                 app:iconTint="@color/vf_accent_red"

@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="Verify PDF"
+            app:title="@string/ui_verify_pdf"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="PKIX Verification &amp; Checkmark Stamping"
+            app:subtitle="@string/ui_pkix_verification_checkmark_stamping"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <!-- All PDF Tools Hub -->
@@ -34,7 +36,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginEnd="4dp"
-                android:contentDescription="All PDF Tools"
+                android:contentDescription="@string/ui_all_pdf_tools"
                 app:icon="@drawable/ic_toc"
                 app:iconTint="?attr/colorOnSurface" />
 
@@ -46,7 +48,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginEnd="4dp"
-                android:contentDescription="Trust Store Management"
+                android:contentDescription="@string/ui_trust_store_management"
                 app:icon="@drawable/ic_certificate"
                 app:iconTint="?attr/colorOnSurface" />
 
@@ -59,7 +61,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close PDF"
+                android:contentDescription="@string/ui_close_pdf"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -101,15 +103,15 @@
                             android:layout_width="56dp"
                             android:layout_height="56dp"
                             android:layout_marginBottom="16dp"
-                            android:contentDescription="PDF Document"
+                            android:contentDescription="@string/ui_pdf_document"
                             android:src="@drawable/ic_pdf_file"
                             app:tint="?attr/colorPrimary" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Select Signed PDF Document"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_select_signed_pdf_document"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="18sp"
                             android:textStyle="bold" />
 
@@ -120,8 +122,8 @@
                             android:layout_marginBottom="20dp"
                             android:gravity="center"
                             android:lineSpacingExtra="2dp"
-                            android:text="Inspect CMS digital signatures, verify PKIX certificates against bundled CCA India roots, and rectify Adobe DC checkmarks offline."
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_inspect_cms_digital_signatures_verify_pkix"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -129,7 +131,7 @@
                             style="@style/Widget.VeilFrame.Button.Primary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Choose PDF Document"
+                            android:text="@string/ui_choose_pdf_document"
                             app:icon="@drawable/ic_folder_open" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -171,8 +173,8 @@
                                     android:layout_weight="1"
                                     android:ellipsize="middle"
                                     android:singleLine="true"
-                                    android:text="document.pdf"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:text="@string/ui_document_pdf"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="14sp"
                                     android:textStyle="bold" />
 
@@ -180,8 +182,8 @@
                                     android:id="@+id/tvPdfPageCount"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1 page"
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:text="@string/ui_lbl_1_page"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
 
@@ -195,7 +197,7 @@
                                     android:id="@+id/ivPdfPreview"
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
-                                    android:contentDescription="PDF Document Preview"
+                                    android:contentDescription="@string/ui_pdf_document_preview"
                                     android:scaleType="fitCenter" />
 
                                 <com.google.android.material.progressindicator.CircularProgressIndicator
@@ -228,13 +230,14 @@
                                         android:layout_height="16dp"
                                         android:src="@drawable/ic_signature_valid"
                                         app:tint="#FFFFFF"
-                                        android:layout_marginEnd="6dp" />
+                                        android:layout_marginEnd="6dp"
+                                        android:contentDescription="@string/ui_signature_verification_badge" />
 
                                     <TextView
                                         android:id="@+id/tvPreviewVerifiedLabel"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="Signature Valid"
+                                        android:text="@string/ui_signature_valid"
                                         android:textColor="#FFFFFF"
                                         android:textSize="11sp"
                                         android:textStyle="bold" />
@@ -267,7 +270,7 @@
                                 android:layout_width="36dp"
                                 android:layout_height="36dp"
                                 android:layout_marginEnd="16dp"
-                                android:contentDescription="Verification Status"
+                                android:contentDescription="@string/ui_verification_status"
                                 android:src="@drawable/ic_signature_valid" />
 
                             <LinearLayout
@@ -280,8 +283,8 @@
                                     android:id="@+id/tvPdfStatusTitle"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Signature Valid"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:text="@string/ui_signature_valid"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="15sp"
                                     android:textStyle="bold" />
 
@@ -291,8 +294,8 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
                                     android:lineSpacingExtra="2dp"
-                                    android:text="All digital signatures are cryptographically valid."
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:text="@string/ui_all_digital_signatures_are_cryptographical"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
                         </LinearLayout>
@@ -320,7 +323,7 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Trust Signer Certificate?"
+                                android:text="@string/ui_trust_signer_certificate"
                                 android:textColor="#B78103"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -332,7 +335,7 @@
                                 android:layout_marginTop="4dp"
                                 android:layout_marginBottom="12dp"
                                 android:lineSpacingExtra="2dp"
-                                android:text="The digital signature is cryptographically valid, but this signer is not in your trust store yet. Would you like to trust this signer?"
+                                android:text="@string/ui_the_digital_signature_is_cryptographically"
                                 android:textColor="#5D4037"
                                 android:textSize="12sp" />
 
@@ -341,7 +344,7 @@
                                 style="@style/Widget.VeilFrame.Button.Action"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Trust this Signer"
+                                android:text="@string/ui_trust_this_signer"
                                 app:icon="@drawable/ic_check_circle" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -352,7 +355,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:text="Digital Signatures" />
+                        android:text="@string/ui_digital_signatures" />
 
                     <!-- Container for Signature Cards -->
                     <LinearLayout
@@ -368,7 +371,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:text="Document Export" />
+                        android:text="@string/ui_document_export" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -382,8 +385,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="14dp"
-                            android:text="Rectify appearance with authentic Adobe 15w green tick mark and export."
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_rectify_appearance_with_authentic_adobe_15"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -392,7 +395,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:text="Save PDF"
+                            android:text="@string/ui_save_pdf"
                             app:icon="@drawable/ic_action_save" />
 
                         <LinearLayout
@@ -407,7 +410,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginEnd="6dp"
-                                android:text="Share PDF"
+                                android:text="@string/ui_share_pdf"
                                 app:icon="@drawable/ic_action_share" />
 
                             <com.google.android.material.button.MaterialButton
@@ -417,7 +420,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginStart="6dp"
-                                android:text="Print"
+                                android:text="@string/ui_print"
                                 app:icon="@drawable/ic_print" />
                         </LinearLayout>
                     </LinearLayout>

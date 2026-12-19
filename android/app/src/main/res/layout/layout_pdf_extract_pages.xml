@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="Extract Pages"
+            app:title="@string/ui_extract_pages"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Extract as PDF or Images"
+            app:subtitle="@string/ui_extract_as_pdf_or_images"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.button.MaterialButton
@@ -34,7 +36,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close PDF"
+                android:contentDescription="@string/ui_close_pdf"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -79,13 +81,14 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_file_download"
-                            app:tint="@color/vf_secondary" />
+                            app:tint="@color/vf_secondary"
+                            android:importantForAccessibility="no" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Select PDF to Extract Sheets"
+                            android:text="@string/ui_select_pdf_to_extract_sheets"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -95,7 +98,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center"
-                            android:text="Extract selected page ranges as a new document or high-res image gallery"
+                            android:text="@string/ui_extract_selected_page_ranges_as_a_new_docu"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -112,7 +115,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:src="@drawable/ic_pdf_file" />
+                            android:src="@drawable/ic_pdf_file"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -125,7 +129,7 @@
                                 android:id="@+id/tvExtractPagesDocName"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="document.pdf"
+                                android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:textColor="@color/vf_text_primary"
@@ -136,7 +140,7 @@
                                 android:id="@+id/tvExtractPagesDocMeta"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="18 pages • 3.7 MB"
+                                android:text="@string/ui_lbl_18_pages_3_7_mb"
                                 android:textSize="12sp"
                                 android:textColor="@color/vf_text_secondary"
                                 android:layout_marginTop="2dp" />
@@ -147,7 +151,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change" />
+                            android:text="@string/ui_change" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -178,7 +182,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="SELECT PAGES TO EXTRACT"
+                                android:text="@string/ui_select_pages_to_extract"
                                 android:textColor="@color/vf_secondary"
                                 android:textSize="11sp"
                                 android:textStyle="bold"
@@ -188,7 +192,7 @@
                                 android:id="@+id/tvExtractSelectionCount"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0 selected"
+                                android:text="@string/ui_lbl_0_selected"
                                 android:textSize="12sp"
                                 android:textStyle="bold"
                                 android:textColor="@color/vf_primary" />
@@ -209,7 +213,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 android:textSize="11sp"
-                                android:text="Select All"
+                                android:text="@string/ui_select_all"
                                 app:cornerRadius="8dp" />
 
                             <com.google.android.material.button.MaterialButton
@@ -220,7 +224,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 android:textSize="11sp"
-                                android:text="Clear All"
+                                android:text="@string/ui_clear_all_2"
                                 app:cornerRadius="8dp" />
                         </LinearLayout>
 
@@ -243,7 +247,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:hint="Page Range (e.g. 1-3, 5, 8-10)"
+                        android:hint="@string/ui_page_range_e_g_1_3_5_8_10"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -253,7 +257,7 @@
                             android:id="@+id/etExtractPagesRange"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="1-3"
+                            android:text="@string/ui_lbl_1_3"
                             android:inputType="text"
                             android:maxLines="1" />
                     </com.google.android.material.textfield.TextInputLayout>
@@ -276,28 +280,28 @@
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="All Pages" />
+                                android:text="@string/ui_all_pages" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetFirst"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="First Page" />
+                                android:text="@string/ui_first_page" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetOdd"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Odd Pages" />
+                                android:text="@string/ui_odd_pages" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetEven"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Even Pages" />
+                                android:text="@string/ui_even_pages" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -305,7 +309,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="EXTRACTION TARGET FORMAT"
+                        android:text="@string/ui_extraction_target_format"
                         android:textColor="@color/vf_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
@@ -325,7 +329,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="Extract as New PDF"
+                            android:text="@string/ui_extract_as_new_pdf"
                             app:chipIcon="@drawable/ic_pdf_file" />
 
                         <com.google.android.material.chip.Chip
@@ -333,7 +337,7 @@
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Extract as Images (Gallery)"
+                            android:text="@string/ui_extract_as_images_gallery"
                             app:chipIcon="@drawable/ic_tab_image" />
                     </com.google.android.material.chip.ChipGroup>
 
@@ -349,7 +353,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="IMAGE FORMAT &amp; RESOLUTION"
+                            android:text="@string/ui_image_format_resolution"
                             android:textColor="@color/vf_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -369,21 +373,21 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="WebP (Modern)" />
+                                android:text="@string/ui_webp_modern" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCodecPng"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="PNG (Lossless)" />
+                                android:text="@string/ui_png_lossless" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCodecJpeg"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="JPEG (Photo)" />
+                                android:text="@string/ui_jpeg_photo" />
                         </com.google.android.material.chip.ChipGroup>
 
                         <com.google.android.material.chip.ChipGroup
@@ -397,7 +401,7 @@
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="72 DPI (Draft)" />
+                                android:text="@string/ui_lbl_72_dpi_draft" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipDpi150"
@@ -405,14 +409,14 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="150 DPI (Standard)" />
+                                android:text="@string/ui_lbl_150_dpi_standard" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipDpi300"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="300 DPI (High Res)" />
+                                android:text="@string/ui_lbl_300_dpi_high_res" />
                         </com.google.android.material.chip.ChipGroup>
                     </LinearLayout>
 
@@ -424,7 +428,7 @@
                         android:layout_height="52dp"
                         android:layout_marginTop="8dp"
                         android:layout_marginBottom="32dp"
-                        android:text="Extract &amp; Export"
+                        android:text="@string/ui_extract_export"
                         app:cornerRadius="14dp"
                         app:icon="@drawable/ic_action_save" />
                 </LinearLayout>

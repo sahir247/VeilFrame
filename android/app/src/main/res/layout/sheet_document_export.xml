@@ -27,7 +27,7 @@
             android:id="@+id/tvExportTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Export Document"
+            android:text="@string/ui_export_document"
             android:textColor="@color/vf_text_primary"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -37,7 +37,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Configure document layout, paper size, and output format"
+            android:text="@string/ui_configure_document_layout_paper_size_and_o"
             android:textColor="@color/vf_text_secondary"
             android:textSize="13sp"
             android:layout_marginBottom="16dp" />
@@ -47,7 +47,7 @@
             android:id="@+id/tvExportScopeHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Export scope"
+            android:text="@string/ui_export_scope"
             android:textColor="@color/vf_primary"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -67,21 +67,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="All Pages (1)" />
+                android:text="@string/ui_all_pages_1" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipScopeCurrentPage"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Current Page Only" />
+                android:text="@string/ui_current_page_only" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- 2. Format Selection -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Output format"
+            android:text="@string/ui_output_format_2"
             android:textColor="@color/vf_primary"
             android:textSize="11sp"
             android:textStyle="bold"
@@ -101,21 +101,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Combined PDF" />
+                android:text="@string/ui_combined_pdf" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFormatSeparatePdfs"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Separate PDFs" />
+                android:text="@string/ui_separate_pdfs" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFormatImages"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="High-Res Images" />
+                android:text="@string/ui_high_res_images" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- Image File Format Selection -->
@@ -123,7 +123,7 @@
             android:id="@+id/tvExportImageFormatHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Image format"
+            android:text="@string/ui_image_format"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -143,21 +143,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="JPEG (.jpg)" />
+                android:text="@string/ui_jpeg_jpg" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipImageFormatPng"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="PNG (Lossless)" />
+                android:text="@string/ui_png_lossless" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipImageFormatWebp"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="WEBP" />
+                android:text="@string/ui_webp_2" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- Packaging Selection for Multi-Page Images -->
@@ -165,7 +165,7 @@
             android:id="@+id/tvExportPackagingHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Packaging"
+            android:text="@string/ui_packaging"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -185,14 +185,14 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Individual Images" />
+                android:text="@string/ui_individual_images" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipPackageZip"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ZIP Archive (.zip)" />
+                android:text="@string/ui_zip_archive_zip" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- 3. Paper Size Selection -->
@@ -200,7 +200,7 @@
             android:id="@+id/tvExportPaperHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Paper size"
+            android:text="@string/ui_paper_size"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -227,49 +227,49 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="A4" />
+                    android:text="@string/ui_a4" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperLetter"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="US Letter" />
+                    android:text="@string/ui_us_letter" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperLegal"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="US Legal" />
+                    android:text="@string/ui_us_legal" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperA3"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="A3" />
+                    android:text="@string/ui_a3" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperA5"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="A5" />
+                    android:text="@string/ui_a5" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperTabloid"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Tabloid" />
+                    android:text="@string/ui_tabloid" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipPaperOriginal"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Original (1:1)" />
+                    android:text="@string/ui_original_1_1" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -278,7 +278,7 @@
             android:id="@+id/tvExportOrientationHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Orientation"
+            android:text="@string/ui_orientation"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -298,21 +298,21 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Auto (Match Image)" />
+                android:text="@string/ui_auto_match_image" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipOrientPortrait"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Portrait" />
+                android:text="@string/ui_portrait" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipOrientLandscape"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Landscape" />
+                android:text="@string/ui_landscape" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- 5. Page Fit -->
@@ -320,7 +320,7 @@
             android:id="@+id/tvExportFitHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Page fitting"
+            android:text="@string/ui_page_fitting"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -347,14 +347,14 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="Fit Page" />
+                    android:text="@string/ui_fit_page" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFitFill"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fill (Crop)" />
+                    android:text="@string/ui_fill_crop" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -363,7 +363,7 @@
             android:id="@+id/tvExportMarginsHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Margins"
+            android:text="@string/ui_margins"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -390,21 +390,21 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
-                    android:text="Normal Margins" />
+                    android:text="@string/ui_normal_margins" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipMarginCompact"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Compact Margins" />
+                    android:text="@string/ui_compact_margins" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipMarginZero"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Zero Margins" />
+                    android:text="@string/ui_zero_margins" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
 
@@ -413,7 +413,7 @@
             android:id="@+id/tvExportQualityHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Image compression"
+            android:text="@string/ui_image_compression"
             android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_marginBottom="6dp"
@@ -433,28 +433,28 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
-                android:text="Original (100%)" />
+                android:text="@string/ui_original_100" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQualityHigh"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="High (95%)" />
+                android:text="@string/ui_high_95" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQualityBalanced"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Balanced (80%)" />
+                android:text="@string/ui_balanced_80" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQualityCompact"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Compact (60%)" />
+                android:text="@string/ui_compact_60" />
         </com.google.android.material.chip.ChipGroup>
 
         <!-- Progressive disclosure: secondary options collapse behind "More options"
@@ -464,7 +464,7 @@
             style="@style/Widget.VeilFrame.Button.Quiet"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="More options"
+            android:text="@string/ui_more_options_2"
             android:tag="closed"
             app:icon="@drawable/ic_expand_more"
             app:iconGravity="textStart" />
@@ -477,7 +477,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="8dp"
-            android:text="Export Document"
+            android:text="@string/ui_export_document"
             app:icon="@drawable/ic_action_save"
             app:iconGravity="textStart" />
 

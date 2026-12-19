@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Photo Blur &amp; Privacy"
+            android:text="@string/ui_photo_blur_privacy"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -31,7 +31,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Blur Dialog"
+            android:contentDescription="@string/ui_close_blur_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -62,7 +62,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Blur Live Preview" />
+                    android:contentDescription="@string/ui_blur_live_preview" />
 
                 <TextView
                     android:id="@+id/tvBlurBeforeBadge"
@@ -70,7 +70,7 @@
                     android:layout_height="wrap_content"
                     android:layout_gravity="top|start"
                     android:layout_margin="10dp"
-                    android:text="BEFORE"
+                    android:text="@string/ui_before"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="11sp"
                     android:textStyle="bold"
@@ -85,7 +85,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="BLUR SCOPE"
+                android:text="@string/ui_blur_scope"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -101,7 +101,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="BG Blur"
+                    android:text="@string/ui_bg_blur"
                     app:chipIcon="@drawable/ic_portrait"
                     android:checked="true" />
 
@@ -110,7 +110,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Full Blur"
+                    android:text="@string/ui_full_blur"
                     app:chipIcon="@drawable/ic_visibility" />
             </com.google.android.material.chip.ChipGroup>
 
@@ -120,7 +120,7 @@
                 style="@style/Widget.VeilFrame.Button.Pill"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Open Interactive Brush Canvas"
+                android:text="@string/ui_open_interactive_brush_canvas"
                 app:icon="@drawable/ic_brush"
                 app:iconGravity="textStart"
                 android:layout_marginBottom="4dp" />
@@ -129,7 +129,7 @@
                 android:id="@+id/tvBlurBrushStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="• Custom painted blur mask active"
+                android:text="@string/ui_custom_painted_blur_mask_active"
                 android:textSize="12sp"
                 android:textColor="?attr/colorPrimary"
                 android:layout_marginBottom="16dp"
@@ -140,7 +140,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="BLUR TYPE"
+                android:text="@string/ui_blur_type"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -161,7 +161,7 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Gaussian"
+                        android:text="@string/ui_gaussian"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -169,63 +169,63 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Box Blur" />
+                        android:text="@string/ui_box_blur" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurMosaic"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Mosaic / Pixelate" />
+                        android:text="@string/ui_mosaic_pixelate" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurGlass"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Frosted Glass" />
+                        android:text="@string/ui_frosted_glass" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurMotion"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Motion Blur" />
+                        android:text="@string/ui_motion_blur" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurBokeh"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Lens Bokeh" />
+                        android:text="@string/ui_lens_bokeh" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurSolid"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Blackout" />
+                        android:text="@string/ui_blackout" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurPaint"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Artistic Paint" />
+                        android:text="@string/ui_artistic_paint" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurWater"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Water Splash" />
+                        android:text="@string/ui_water_splash" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipBlurZoom"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Zoom Radial" />
+                        android:text="@string/ui_zoom_radial" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -241,7 +241,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="BLUR INTENSITY"
+                    android:text="@string/ui_blur_intensity"
                     android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -249,7 +249,7 @@
                     android:id="@+id/tvBlurRadiusValue"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="25 px"
+                    android:text="@string/ui_lbl_25_px"
                     android:textColor="@color/vf_primary"
                     android:textStyle="bold"
                     android:textSize="13sp" />
@@ -282,7 +282,7 @@
             style="@style/Widget.VeilFrame.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Remove Blur"
+            android:text="@string/ui_remove_blur"
             android:textColor="?attr/colorError" />
 
         <View
@@ -295,7 +295,7 @@
             style="@style/Widget.VeilFrame.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Cancel" />
+            android:text="@string/ui_cancel" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBlurApply"
@@ -303,6 +303,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:text="Apply Blur" />
+            android:text="@string/ui_apply_blur" />
     </LinearLayout>
 </LinearLayout>

@@ -59,11 +59,7 @@ class MotionLabForegroundService : Service() {
                 putExtra(EXTRA_LABEL, label)
             }
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    androidx.core.content.ContextCompat.startForegroundService(context, intent)
-                } else {
-                    context.startService(intent)
-                }
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.w(TAG, "MotionLab FGS start failed: ${e.message}")
             }
@@ -146,10 +142,8 @@ class MotionLabForegroundService : Service() {
         try {
             if (Build.VERSION.SDK_INT >= 35) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             } else {
-                startForeground(NOTIFICATION_ID, notification)
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             }
         } catch (e: Exception) {
             Log.w(TAG, "startForeground failed: ${e.message}")
@@ -167,7 +161,7 @@ class MotionLabForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "MOTION_LAB")
         }
@@ -200,7 +194,7 @@ class MotionLabForegroundService : Service() {
     }
 
     private fun showCompletionNotification(label: String, resultPath: String?) {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "MOTION_LAB")
             if (resultPath != null) putExtra("extra_media_path", resultPath)
@@ -228,31 +222,24 @@ class MotionLabForegroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Motion Lab Processing",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Progress for on-device video frame interpolation jobs"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Motion Lab Processing",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for on-device video frame interpolation jobs"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {}
         stopSelf()
     }

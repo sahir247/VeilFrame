@@ -22,7 +22,7 @@
             android:layout_width="28dp"
             android:layout_height="28dp"
             android:layout_marginEnd="12dp"
-            android:contentDescription="Certificate"
+            android:contentDescription="@string/ui_certificate"
             android:src="@drawable/ic_certificate"
             app:tint="?attr/colorPrimary" />
 
@@ -35,7 +35,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Signer Certificate Details"
+                android:text="@string/ui_signer_certificate_details"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -43,7 +43,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="X.509 Cryptographic Identity"
+                android:text="@string/ui_x_509_cryptographic_identity"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -53,7 +53,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -73,7 +73,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ISSUED TO (SUBJECT)"
+                android:text="@string/ui_issued_to_subject"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -84,7 +84,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
-                android:text="CN=Signer"
+                android:text="@string/ui_cn_signer"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -93,7 +93,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="ISSUED BY (CA)"
+                android:text="@string/ui_issued_by_ca"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -104,7 +104,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
-                android:text="CN=CA"
+                android:text="@string/ui_cn_ca"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -112,7 +112,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="VALIDITY PERIOD"
+                android:text="@string/ui_validity_period"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -123,7 +123,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
-                android:text="Valid from ... to ..."
+                android:text="@string/ui_valid_from_to"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -131,7 +131,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="SERIAL &amp; ALGORITHM"
+                android:text="@string/ui_serial_algorithm"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -142,7 +142,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
-                android:text="SHA-256 with RSA"
+                android:text="@string/ui_sha_256_with_rsa"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -150,7 +150,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="SHA-256 FINGERPRINT"
+                android:text="@string/ui_sha_256_fingerprint"
                 android:textColor="@color/vf_text_muted"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -163,7 +163,7 @@
                 android:layout_marginBottom="16dp"
                 android:background="@drawable/bg_pdf_code_box"
                 android:padding="8dp"
-                android:text="00:11:22:..."
+                android:text="@string/ui_lbl_00_11_22"
                 android:textColor="@color/vf_text_primary"
                 android:fontFamily="monospace"
                 android:textSize="11sp" />
@@ -175,7 +175,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="Trust this Signer Certificate"
+                android:text="@string/ui_trust_this_signer_certificate"
                 app:icon="@drawable/ic_check_circle" />
 
             <com.google.android.material.button.MaterialButton
@@ -183,7 +183,7 @@
                 style="@style/Widget.VeilFrame.Button.Quiet"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Dismiss"
+                android:text="@string/ui_dismiss"
                 android:textColor="@color/vf_text_secondary" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

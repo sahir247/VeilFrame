@@ -13,6 +13,8 @@ import android.view.View
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 
 /**
  * High-performance smooth fountain-pen signature canvas for signing PDF documents.
@@ -105,8 +107,8 @@ class SignaturePadView @JvmOverloads constructor(
     private fun updateDisplayPenColor() {
         displayColor = when {
             targetInkColor == Color.BLACK && isNightMode -> Color.WHITE
-            targetInkColor == Color.WHITE && !isNightMode -> Color.parseColor("#64748B")
-            targetInkColor == Color.BLACK && !isNightMode -> Color.parseColor("#18181B")
+            targetInkColor == Color.WHITE && !isNightMode -> "#64748B".toColorInt()
+            targetInkColor == Color.BLACK && !isNightMode -> "#18181B".toColorInt()
             else -> targetInkColor
         }
         inkPaint.color = displayColor
@@ -152,7 +154,7 @@ class SignaturePadView @JvmOverloads constructor(
         super.onSizeChanged(w, h, oldw, oldh)
         if (w > 0 && h > 0) {
             cacheBitmap?.recycle()
-            cacheBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            cacheBitmap = createBitmap(w, h, Bitmap.Config.ARGB_8888)
             cacheCanvas = Canvas(cacheBitmap!!)
             rebuildCacheBitmap()
         }
@@ -270,6 +272,7 @@ class SignaturePadView @JvmOverloads constructor(
                 }
                 onStrokeCompleted?.invoke()
                 invalidate()
+                performClick()
                 return true
             }
 
@@ -281,6 +284,10 @@ class SignaturePadView @JvmOverloads constructor(
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        return super.performClick()
     }
 
     private fun processNewPoint(x: Float, y: Float, timestamp: Long) {
@@ -435,7 +442,7 @@ class SignaturePadView @JvmOverloads constructor(
         val exportW = (cropW * supersampleScale).toInt().coerceAtLeast(1)
         val exportH = (cropH * supersampleScale).toInt().coerceAtLeast(1)
 
-        val bitmap = Bitmap.createBitmap(exportW, exportH, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(exportW, exportH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
 
         val finalColor = targetColor ?: targetInkColor

@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Color Filter"
+            android:text="@string/ui_color_filter"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -34,7 +34,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Filter Dialog"
+            android:contentDescription="@string/ui_close_filter_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -66,14 +66,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Color Filter Preview" />
+                    android:contentDescription="@string/ui_color_filter_preview" />
             </FrameLayout>
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="SELECT FILTER"
+                android:text="@string/ui_select_filter"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -95,7 +95,7 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Default"
+                        android:text="@string/ui_default"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -103,35 +103,35 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Grayscale" />
+                        android:text="@string/ui_grayscale" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipFilterSepia"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Sepia" />
+                        android:text="@string/ui_sepia" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipFilterVintage"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Vintage" />
+                        android:text="@string/ui_vintage" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipFilterCool"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Cool" />
+                        android:text="@string/ui_cool" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipFilterWarm"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Warm" />
+                        android:text="@string/ui_warm" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -139,7 +139,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="CANVAS BACKGROUND"
+                android:text="@string/ui_canvas_background"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -155,7 +155,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Transparent"
+                    android:text="@string/ui_transparent"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -163,21 +163,21 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Black" />
+                    android:text="@string/ui_black" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipBgWhite"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="White" />
+                    android:text="@string/ui_white" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipBgBlur"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Blurred Fill" />
+                    android:text="@string/ui_blurred_fill" />
             </com.google.android.material.chip.ChipGroup>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -201,7 +201,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -221,7 +221,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -235,6 +235,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

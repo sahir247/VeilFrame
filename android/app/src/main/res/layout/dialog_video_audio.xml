@@ -20,7 +20,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Audio Track &amp; Volume"
+            android:text="@string/ui_audio_track_volume"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -33,7 +33,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Audio Dialog"
+            android:contentDescription="@string/ui_close_audio_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -56,7 +56,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Strip audio track completely for privacy or re-encode with high efficiency AAC."
+                android:text="@string/ui_strip_audio_track_completely_for_privacy_o"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -72,7 +72,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Keep Audio (Original)"
+                    android:text="@string/ui_keep_audio_original"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -80,21 +80,21 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Mute / Strip Audio Stream" />
+                    android:text="@string/ui_mute_strip_audio_stream" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAudioAac128"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Compress AAC (128 kbps)" />
+                    android:text="@string/ui_compress_aac_128_kbps" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAudioAac64"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Low Bitrate Voice (64 kbps)" />
+                    android:text="@string/ui_low_bitrate_voice_64_kbps" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Audio Channels -->
@@ -102,7 +102,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="AUDIO CHANNELS"
+                android:text="@string/ui_audio_channels"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -118,7 +118,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Keep Original"
+                    android:text="@string/ui_keep_original"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -126,14 +126,14 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Stereo" />
+                    android:text="@string/ui_stereo" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipAudioChanMono"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Mono" />
+                    android:text="@string/ui_mono" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Volume Scaling Slider -->
@@ -147,7 +147,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Volume Scaling:"
+                    android:text="@string/ui_volume_scaling"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -157,7 +157,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="100%"
+                    android:text="@string/ui_lbl_100"
                     android:textColor="@color/vf_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -194,7 +194,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -214,7 +214,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -228,6 +228,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

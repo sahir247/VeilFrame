@@ -115,22 +115,26 @@ class UpscaleForegroundService : Service() {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "AI upscale"
                 startAsForeground(label, -1)
             }
+
             ACTION_PROGRESS -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "AI upscale"
                 val pct = intent.getIntExtra(EXTRA_PERCENT, -1)
                 val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 manager?.notify(NOTIFICATION_ID, buildNotification(label, pct))
             }
+
             ACTION_CANCEL -> {
                 cancelHook?.invoke()
                 stopSelfSafely(removeNotification = true)
             }
+
             ACTION_COMPLETE -> {
                 val label = intent.getStringExtra(EXTRA_LABEL) ?: "Image ready"
                 val resultPath = intent.getStringExtra(EXTRA_RESULT_PATH)
                 showCompletionNotification(label, resultPath)
                 stopSelfSafely(removeNotification = false)
             }
+
             else -> stopSelfSafely()
         }
         // Do NOT resurrect: a killed upscale is surfaced honestly, not re-run
@@ -154,27 +158,21 @@ class UpscaleForegroundService : Service() {
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
                 )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            } else {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
                 )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
             Log.w(TAG, "startForeground mediaProcessing failed: ${e.message}; attempting fallback")
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
             } catch (e2: Exception) {
                 Log.w(TAG, "Fallback startForeground failed: ${e2.message}")
                 try {
@@ -214,25 +212,23 @@ class UpscaleForegroundService : Service() {
     }
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "AI Upscaling",
-                    NotificationManager.IMPORTANCE_LOW
-                ).apply {
-                    description = "Progress for on-device AI image upscaling jobs"
-                    enableVibration(false)
-                    setSound(null, null)
-                }
-                manager.createNotificationChannel(channel)
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "AI Upscaling",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Progress for on-device AI image upscaling jobs"
+                enableVibration(false)
+                setSound(null, null)
             }
+            manager.createNotificationChannel(channel)
         }
     }
 
     private fun showCompletionNotification(label: String, resultPath: String?) {
-        val openIntent = Intent(this, com.veilframe.app.MainActivity::class.java).apply {
+        val openIntent = Intent(this, com.veilframe.app.navigation.InternalNotificationActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("extra_navigate_destination", "IMAGE_UPSCALER")
             if (resultPath != null) putExtra("extra_media_path", resultPath)
@@ -261,12 +257,7 @@ class UpscaleForegroundService : Service() {
 
     private fun stopSelfSafely(removeNotification: Boolean = true) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(removeNotification)
-            }
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         } catch (_: Exception) {
         }
         stopSelf()

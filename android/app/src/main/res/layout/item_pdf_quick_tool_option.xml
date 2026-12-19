@@ -29,7 +29,7 @@
             android:layout_width="24dp"
             android:layout_height="24dp"
             android:layout_marginEnd="12dp"
-            android:contentDescription="Tool Icon"
+            android:contentDescription="@string/ui_tool_icon"
             android:src="@drawable/ic_pdf_file"
             app:tint="?attr/colorPrimary" />
 
@@ -43,7 +43,7 @@
                 android:id="@+id/tvToolOptionTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tool Title"
+                android:text="@string/ui_tool_title"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
@@ -53,7 +53,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Tool Subtitle"
+                android:text="@string/ui_tool_subtitle"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="11sp" />
         </LinearLayout>
@@ -62,7 +62,7 @@
             android:layout_width="16dp"
             android:layout_height="16dp"
             android:layout_marginStart="8dp"
-            android:contentDescription="Select"
+            android:contentDescription="@string/ui_select"
             android:src="@drawable/ic_arrow_forward"
             app:tint="@color/vf_text_secondary" />
     </LinearLayout>

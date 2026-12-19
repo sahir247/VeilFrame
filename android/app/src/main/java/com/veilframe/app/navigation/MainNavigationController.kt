@@ -1,23 +1,24 @@
 package com.veilframe.app.navigation
 
-import android.graphics.Outline
 import android.view.View
 import android.view.ViewOutlineProvider
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import androidx.core.view.isVisible
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.navigation.NavigationBarView
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
-import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.databinding.*
-import com.veilframe.app.ui.motion.ExpressiveMotion
+import com.veilframe.app.ui.motion.NavigationMotionController
+import com.veilframe.app.ui.insets.AdaptiveNavigationPolicy
 import com.veilframe.app.workspace.SecondaryWorkspace
 import com.veilframe.app.workspace.WorkspaceHost
 
 /**
  * Controller orchestrating top-level screen navigation, view visibility toggles,
- * bottom navigation tab state, and system back-press routing for the VeilFrame Mobile Hub.
+ * bottom navigation / rail state, and system back-press routing for the VeilFrame Mobile Hub.
  */
 class MainNavigationController(
     private val activity: AppCompatActivity,
@@ -39,21 +40,49 @@ class MainNavigationController(
         private set
 
     /** Transactional back stack preserving intermediate transitions */
-    private val screenBackStack = java.util.ArrayDeque<ScreenState>()
+    private val screenBackStack = NavigationRouteStack()
 
     private var isNavigatingBack = false
+    private var transitionEpoch = 0L
+    private var stackVersion = 0L
+    private var handledExitScreen: ScreenState? = null
+    private var isSyncingBottomNav = false
+    var isRestoringState: Boolean = false
+    private var suppressNextTransitionAnimation = false
 
-    fun isRootScreen(screen: ScreenState): Boolean {
-        return screen == ScreenState.HOME ||
-               screen == ScreenState.TOOLS ||
-               screen == ScreenState.LIBRARY ||
-               screen == ScreenState.TOOL
+    private val predictiveBack = PredictiveBackCoordinator(
+        activity = activity,
+        binding = binding,
+        onInnerToolProgress = { progress, edge ->
+            (activity as? MainActivity)?.handleInnerToolBackProgressed(progress, edge)
+        },
+        onInnerToolCancel = {
+            (activity as? MainActivity)?.handleInnerToolBackCancelled()
+        }
+    )
+
+    @Volatile
+    private var isHandlingWorkStatePrompt = false
+
+    private fun proceedAfterExitAction(screen: ScreenState, action: () -> Unit, onProceed: () -> Unit) {
+        val previous = handledExitScreen
+        handledExitScreen = screen
+        try {
+            action()
+            onProceed()
+        } finally {
+            handledExitScreen = previous
+        }
     }
+
+    fun isRootScreen(screen: ScreenState): Boolean =
+        screen in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY, ScreenState.TOOL)
 
     private fun recordNavigationTo(newScreen: ScreenState) {
         if (isNavigatingBack) {
             previousScreen = currentScreen
             currentScreen = newScreen
+            screenBackStack.captureCurrent(activity, newScreen)
             updateBackCallbackState()
             return
         }
@@ -62,10 +91,12 @@ class MainNavigationController(
                 workspaceOriginScreen = currentScreen
             }
             screenBackStack.addLast(currentScreen)
+            stackVersion++
             previousScreen = currentScreen
             currentScreen = newScreen
             updateBackCallbackState()
         }
+        screenBackStack.captureCurrent(activity, newScreen)
     }
 
     internal fun setScreenForTesting(newScreen: ScreenState) {
@@ -77,9 +108,21 @@ class MainNavigationController(
 
     internal fun getBackStackForTesting(): List<ScreenState> = screenBackStack.toList()
 
-    private var isSyncingBottomNav = false
-    var isRestoringState: Boolean = false
-    private var pendingPopStart: com.veilframe.app.ui.motion.NavigationMotionController.PopStartState? = null
+    internal fun saveHistory(): NavigationHistory {
+        screenBackStack.captureCurrent(activity, currentScreen)
+        return screenBackStack.history(currentScreen, previousScreen, workspaceOriginScreen)
+    }
+
+    /** Restore only history: workspace activation has already reconstructed the visible destination. */
+    internal fun restoreHistory(history: NavigationHistory) {
+        if (history.current != currentScreen || !history.isValid()) return
+        screenBackStack.install(history)
+        screenBackStack.captureCurrent(activity, currentScreen)
+        previousScreen = history.previous
+        workspaceOriginScreen = history.origin
+        stackVersion++
+        updateBackCallbackState()
+    }
 
     private fun getRootOrWorkspaceView(screen: ScreenState): View = when (screen) {
         ScreenState.HOME -> binding.scrollHome
@@ -116,282 +159,179 @@ class MainNavigationController(
         ScreenState.HOME -> null
     }
 
-    private class PredictiveBackOutlineProvider(var radius: Float = 0f) : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-            val w = view.width
-            val h = view.height
-            if (w > 0 && h > 0) {
-                outline.setRoundRect(0, 0, w, h, radius.coerceAtLeast(0f))
-            } else {
-                outline.setEmpty()
-            }
+    /** Prepares a workspace View for stationary behind-page preview without mutating active state. */
+    private fun prepareSurfaceForPreview(screen: ScreenState): View {
+        val secondary = WorkspaceSurfaceRenderer.secondaryWorkspaceForScreen(screen)
+        val root = if (secondary != null) {
+            workspaceHost.prepareForPreview(secondary)
+        } else {
+            val view = getRootOrWorkspaceView(screen)
+            WorkspaceSurfaceRenderer.ensureOpaqueBackground(view)
+            view
+        }
+        when (screen) {
+            ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.scrollImageStudio.visibility = View.VISIBLE
+            ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE
+            else -> Unit
+        }
+        return root
+    }
+
+    private fun resolveChromeForTransition(
+        sourceScreen: ScreenState,
+        destinationScreen: ScreenState
+    ): ChromeSurfaceBinding = WorkspaceSurfaceRenderer.resolveChromeForTransition(
+        binding = binding,
+        activeNavBar = activeNavBar(),
+        sourceScreen = sourceScreen,
+        destinationScreen = destinationScreen
+    )
+
+    private fun requiresExitConfirmationForScreen(screen: ScreenState): Boolean {
+        val mainAct = activity as? MainActivity ?: return false
+        if (BackActionResolver.isRootDestination(screen)) return false
+        val contract = mainAct.getActiveToolWorkContract(screen) ?: return false
+        return contract.isProcessing || contract.hasPickedMedia() || contract.hasUnsavedWork()
+    }
+
+    internal fun currentBackResolutionInput(): BackResolutionInput {
+        val mainAct = activity as? MainActivity
+        return BackResolutionInput(
+            currentScreen = currentScreen,
+            isSettingsOpen = binding.containerSettings.isVisible,
+            isHandlingWorkStatePrompt = isHandlingWorkStatePrompt,
+            isInnerToolHandlingBack = mainAct?.canHandleInnerToolBack() == true,
+            innerToolPreviewView = mainAct?.getInnerToolPredictiveView(),
+            isMarkdownSearchActive = mainAct?.isMarkdownSearchActive() == true,
+            isMarkdownModified = mainAct?.isMarkdownModified() == true,
+            isToolWorkConfirmationRequired = requiresExitConfirmationForScreen(currentScreen),
+            hasBackStack = screenBackStack.isNotEmpty(),
+            peekBackStack = screenBackStack.peekLast(),
+            workspaceOriginScreen = workspaceOriginScreen
+        )
+    }
+
+    fun isBlockingTouchForTransition(): Boolean = predictiveBack.isBlockingInteraction()
+
+    internal fun rootTabSwipeContent(): View? {
+        if (isRestoringState || isHandlingWorkStatePrompt || binding.containerSettings.isVisible ||
+            isBlockingTouchForTransition()) return null
+        return when (currentScreen) {
+            ScreenState.HOME -> binding.scrollHome
+            ScreenState.TOOLS -> binding.layoutToolsCatalogue.root
+            else -> null
         }
     }
 
-    private val predictiveOutlineProvider = PredictiveBackOutlineProvider()
+    internal fun navigateRootTabBySwipe(target: ScreenState) {
+        if (rootTabSwipeContent() == null) return
+        when {
+            currentScreen == ScreenState.HOME && target == ScreenState.TOOLS ->
+                performBackNavigation { showToolsScreen() }
+            currentScreen == ScreenState.TOOLS && target == ScreenState.HOME ->
+                performBackNavigation { showHomeScreen() }
+        }
+    }
+
+    internal fun getTransitionState(): TransitionState = predictiveBack.currentState
+
+    internal fun getActiveBackSession(): BackSession? = predictiveBack.activeSession
+
+    internal fun resetRootTabGestures() {
+        (binding.scrollHome as? RootTabScrollView)?.resetTabGesture()
+        binding.layoutToolsCatalogue.root.resetTabGesture()
+    }
+
+    fun onDestroy() {
+        resetRootTabGestures()
+        predictiveBack.onDestroy()
+        NavigationMotionController.cancelActiveTransition()
+    }
 
     val backCallback = object : OnBackPressedCallback(false) {
-        private var isPredictiveForSettings = false
-        private var isPredictiveForInnerTool = false
-        private var isPredictiveForWorkspace = false
-        private var activeTargetView: View? = null
-        private var underlyingDestinationView: View? = null
-        private var lastSwipeEdgeSign: Float = 1f
-
         override fun handleOnBackStarted(backEvent: BackEventCompat) {
-            pendingPopStart = null
-            if (ExpressiveMotion.isReducedMotion(activity)) {
-                return
-            }
+            NavigationMotionController.cancelActiveTransition()
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
 
-            val edgeSign = if (backEvent.swipeEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-            lastSwipeEdgeSign = edgeSign
-
-            if (binding.containerSettings.visibility == View.VISIBLE) {
-                isPredictiveForSettings = true
-                isPredictiveForInnerTool = false
-                isPredictiveForWorkspace = false
-                activeTargetView = binding.containerSettings
-                underlyingDestinationView = null
-                return
-            }
-
-            val mainAct = activity as? MainActivity
-            if (mainAct?.canHandleInnerToolBack() == true) {
-                isPredictiveForSettings = false
-                isPredictiveForInnerTool = true
-                isPredictiveForWorkspace = false
-                activeTargetView = mainAct.getInnerToolPredictiveView()
-                underlyingDestinationView = null
-                return
-            }
-
-            isPredictiveForSettings = false
-            isPredictiveForInnerTool = false
-            val target = getActiveViewForScreen(currentScreen)
-            if (target != null && target.visibility == View.VISIBLE) {
-                isPredictiveForWorkspace = true
-                activeTargetView = target
-
-                val destination = when {
-                    currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY -> ScreenState.HOME
-                    screenBackStack.isNotEmpty() -> screenBackStack.peekLast() ?: workspaceOriginScreen
-                    else -> workspaceOriginScreen
-                }
-                val destView = getRootOrWorkspaceView(destination)
-                val w = (target.width.takeIf { it > 0 } ?: activity.resources.displayMetrics.widthPixels).toFloat()
-                if (destView !== target) {
-                    underlyingDestinationView = destView
-                    destView.visibility = View.VISIBLE
-                    destView.scaleX = 0.94f
-                    destView.scaleY = 0.94f
-                    destView.alpha = 0.72f
-                    destView.elevation = 0f
-                    destView.translationZ = 0f
-                    destView.translationX = -edgeSign * (w * 0.14f)
-                } else {
-                    underlyingDestinationView = null
-                }
-
-                val density = target.resources.displayMetrics.density
-                target.elevation = 16f * density
-                target.translationZ = 16f * density
-                target.alpha = 1f
-                predictiveOutlineProvider.radius = 0f
-                target.outlineProvider = predictiveOutlineProvider
-                target.clipToOutline = true
+            val action = BackActionResolver.resolve(currentBackResolutionInput())
+            val outgoingSurface = if (action is BackAction.CloseSettings) {
+                binding.containerSettings
             } else {
-                isPredictiveForWorkspace = false
-                activeTargetView = null
-                underlyingDestinationView = null
+                getRootOrWorkspaceView(currentScreen)
             }
+            predictiveBack.onBackStarted(
+                backEvent = backEvent,
+                action = action,
+                sourceScreen = currentScreen,
+                outgoingSurface = outgoingSurface,
+                prepareDestinationSurface = ::prepareSurfaceForPreview,
+                resolveChrome = ::resolveChromeForTransition,
+                stackVersion = stackVersion,
+                commitOnFinish = {
+                    if (action is BackAction.CloseSettings) {
+                        binding.containerSettings.translationX = binding.rootCoordinator.width.toFloat().coerceAtLeast(1f)
+                        (activity as? MainActivity)?.closeSettingsOverlay()
+                            ?: NavigationMotionController.closeSettings(
+                                binding.containerSettings,
+                                binding.scrimSettings
+                            )
+                        updateBackCallbackState()
+                    } else {
+                        suppressNextTransitionAnimation = true
+                        try {
+                            doActualBackNavigation()
+                        } finally {
+                            suppressNextTransitionAnimation = false
+                        }
+                    }
+                }
+            )
         }
 
         override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-            val progress = backEvent.progress.coerceIn(0f, 1f)
-            val edge = backEvent.swipeEdge
-            val edgeSign = if (edge == BackEventCompat.EDGE_LEFT) 1f else -1f
-            lastSwipeEdgeSign = edgeSign
-
-            if (isPredictiveForSettings && activeTargetView != null) {
-                val width = activeTargetView!!.width.toFloat().coerceAtLeast(100f)
-                activeTargetView!!.translationX = progress * width
-                binding.scrimSettings.alpha = (0.6f * (1f - progress)).coerceAtLeast(0f)
-                return
-            }
-
-            if (isPredictiveForInnerTool) {
-                (activity as? MainActivity)?.handleInnerToolBackProgressed(progress, edge)
-                return
-            }
-
-            if (isPredictiveForWorkspace && activeTargetView != null) {
-                val v = activeTargetView!!
-                val density = v.resources.displayMetrics.density
-                val w = v.width.toFloat().coerceAtLeast(300f)
-
-                // Outgoing stacked card: slide far enough to give a generous preview (~39% clear peek)
-                val scale = 1f - (progress * 0.10f)
-                v.scaleX = scale
-                v.scaleY = scale
-                v.translationX = progress * edgeSign * (w * 0.34f)
-
-                // Morph corners smoothly to rounded floating card
-                val cornerRadius = progress * 28f * density
-                predictiveOutlineProvider.radius = cornerRadius
-                v.invalidateOutline()
-
-                // Underlying destination page: crisp parallax glide & reveal
-                underlyingDestinationView?.let { dest ->
-                    dest.scaleX = 0.94f + (progress * 0.06f)
-                    dest.scaleY = 0.94f + (progress * 0.06f)
-                    dest.alpha = 0.72f + (progress * 0.28f)
-                    dest.translationX = -edgeSign * (w * 0.14f) * (1f - progress)
-                }
-            }
+            predictiveBack.onBackProgressed(backEvent)
         }
 
         override fun handleOnBackCancelled() {
-            pendingPopStart = null
-            if (isPredictiveForSettings && activeTargetView != null) {
-                activeTargetView?.animate()
-                    ?.translationX(0f)
-                    ?.setDuration(180L)
-                    ?.setInterpolator(FastOutSlowInInterpolator())
-                    ?.start()
-                binding.scrimSettings.animate()
-                    ?.alpha(0.6f)
-                    ?.setDuration(180L)
-                    ?.start()
-            }
-
-            if (isPredictiveForInnerTool) {
-                (activity as? MainActivity)?.handleInnerToolBackCancelled()
-            }
-
-            if (isPredictiveForWorkspace && activeTargetView != null) {
-                val v = activeTargetView!!
-                val w = v.width.toFloat().coerceAtLeast(300f)
-                v.animate()
-                    ?.scaleX(1f)
-                    ?.scaleY(1f)
-                    ?.translationX(0f)
-                    ?.setDuration(200L)
-                    ?.setInterpolator(FastOutSlowInInterpolator())
-                    ?.withEndAction {
-                        v.clipToOutline = false
-                        v.elevation = 0f
-                        v.translationZ = 0f
-                        v.outlineProvider = ViewOutlineProvider.BACKGROUND
-                    }
-                    ?.start()
-
-                underlyingDestinationView?.let { dest ->
-                    dest.animate()
-                        ?.alpha(0f)
-                        ?.scaleX(0.94f)
-                        ?.scaleY(0.94f)
-                        ?.translationX(-lastSwipeEdgeSign * w * 0.14f)
-                        ?.setDuration(180L)
-                        ?.setInterpolator(FastOutSlowInInterpolator())
-                        ?.withEndAction {
-                            dest.visibility = View.GONE
-                            dest.scaleX = 1f
-                            dest.scaleY = 1f
-                            dest.alpha = 1f
-                            dest.translationX = 0f
-                        }
-                        ?.start()
-                }
-            }
-
-            isPredictiveForSettings = false
-            isPredictiveForInnerTool = false
-            isPredictiveForWorkspace = false
-            activeTargetView = null
-            underlyingDestinationView = null
+            predictiveBack.onBackCancelled()
         }
 
         override fun handleOnBackPressed() {
-            if (binding.containerSettings.visibility == View.VISIBLE) {
-                if (isPredictiveForSettings && activeTargetView != null) {
-                    activeTargetView?.translationX = 0f
-                }
-                isPredictiveForSettings = false
-                isPredictiveForInnerTool = false
-                isPredictiveForWorkspace = false
-                activeTargetView = null
-                underlyingDestinationView = null
-                pendingPopStart = null
-                (activity as? MainActivity)?.closeSettingsOverlay() ?: com.veilframe.app.ui.motion.NavigationMotionController.closeSettings(
-                    binding.containerSettings,
-                    binding.scrimSettings
-                )
-                updateBackCallbackState()
-                return
-            }
-
             val mainAct = activity as? MainActivity
-            if (mainAct?.handleToolBackPressed(currentScreen) == true) {
-                isPredictiveForSettings = false
-                isPredictiveForInnerTool = false
-                isPredictiveForWorkspace = false
-                activeTargetView = null
-                underlyingDestinationView = null
-                pendingPopStart = null
-                updateBackCallbackState()
-                return
-            }
-
-            if (isPredictiveForWorkspace && activeTargetView != null) {
-                val v = activeTargetView!!
-                val dest = underlyingDestinationView
-                pendingPopStart = com.veilframe.app.ui.motion.NavigationMotionController.PopStartState(
-                    topTranslationX = v.translationX,
-                    topScale = v.scaleX,
-                    topCornerRadius = predictiveOutlineProvider.radius,
-                    underTranslationX = dest?.translationX ?: Float.NaN,
-                    underScale = dest?.scaleX ?: 0.94f,
-                    underAlpha = dest?.alpha ?: 0.72f,
-                    exitDirectionSign = lastSwipeEdgeSign
-                )
-            } else {
-                activeTargetView?.let { v ->
-                    v.scaleX = 1f
-                    v.scaleY = 1f
-                    v.translationX = 0f
-                    v.translationZ = 0f
-                    v.elevation = 0f
-                    v.alpha = 1f
-                    v.clipToOutline = false
-                    v.outlineProvider = ViewOutlineProvider.BACKGROUND
-                }
-                underlyingDestinationView?.let { dest ->
-                    if (dest !== activeTargetView) {
-                        dest.visibility = View.GONE
+            predictiveBack.onBackPressed(
+                requiresExitConfirmationNow = {
+                    BackActionResolver.resolve(currentBackResolutionInput()) is BackAction.RequestExitConfirmation
+                },
+                onExecuteSettingsClose = {
+                    if (binding.containerSettings.translationX != 0f) {
+                        binding.containerSettings.translationX = binding.rootCoordinator.width.toFloat().coerceAtLeast(1f)
                     }
-                    dest.scaleX = 1f
-                    dest.scaleY = 1f
-                    dest.alpha = 1f
-                    dest.elevation = 0f
-                    dest.translationZ = 0f
-                    dest.translationX = 0f
+                    mainAct?.closeSettingsOverlay() ?: NavigationMotionController.closeSettings(
+                        binding.containerSettings,
+                        binding.scrimSettings
+                    )
+                    updateBackCallbackState()
+                },
+                onExecuteInnerTool = {
+                    mainAct?.handleToolBackPressed(currentScreen)
+                    updateBackCallbackState()
+                },
+                onExecuteMarkdownBack = {
+                    onMarkdownBackPressed()
+                    updateBackCallbackState()
+                },
+                onExecuteConfirmationDialog = {
+                    performBackNavigation()
+                },
+                onFallbackStandardBack = {
+                    performBackNavigation()
                 }
-                pendingPopStart = null
-            }
-
-            isPredictiveForSettings = false
-            isPredictiveForInnerTool = false
-            isPredictiveForWorkspace = false
-            activeTargetView = null
-            underlyingDestinationView = null
-
-            performBackNavigation()
+            )
         }
     }
 
     fun updateBackCallbackState() {
-        val isSettingsOpen = binding.containerSettings.visibility == View.VISIBLE
+        val isSettingsOpen = binding.containerSettings.isVisible
         val isToolHandlingBack = (activity as? MainActivity)?.canHandleInnerToolBack() == true
         val isNotHomeScreen = currentScreen != ScreenState.HOME
         val hasBackStack = screenBackStack.isNotEmpty()
@@ -410,7 +350,19 @@ class MainNavigationController(
             performBackNavigation { showHomeScreen() }
         }
 
-        binding.bottomNavigation.setOnItemSelectedListener { item ->
+        configureNavigationBar(binding.bottomNavigation)
+        configureNavigationBar(binding.navigationRail)
+        binding.rootCoordinator.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshAdaptiveChrome() }
+        for (host in listOf(binding.scrollHome, binding.layoutToolsCatalogue.root)) {
+            (host as? RootTabScrollView)?.bindTabNavigation(
+                current = { currentScreen.takeIf { rootTabSwipeContent() === host } },
+                navigate = ::navigateRootTabBySwipe
+            )
+        }
+    }
+
+    private fun configureNavigationBar(navBar: NavigationBarView) {
+        navBar.setOnItemSelectedListener { item ->
             if (isSyncingBottomNav) return@setOnItemSelectedListener true
             when (item.itemId) {
                 R.id.nav_home -> {
@@ -437,131 +389,110 @@ class MainNavigationController(
             }
         }
 
-        binding.bottomNavigation.setOnItemReselectedListener { item ->
+        navBar.setOnItemReselectedListener { item ->
             when (item.itemId) {
                 R.id.nav_home -> binding.scrollHome.smoothScrollTo(0, 0)
                 R.id.nav_tools -> binding.layoutToolsCatalogue.scrollToolsCatalogue.smoothScrollTo(0, 0)
-                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollTo(0, 0)
-            }
-        }
-
-        binding.navigationRail.setOnItemReselectedListener { item ->
-            when (item.itemId) {
-                R.id.nav_home -> binding.scrollHome.smoothScrollTo(0, 0)
-                R.id.nav_tools -> binding.layoutToolsCatalogue.scrollToolsCatalogue.smoothScrollTo(0, 0)
-                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollTo(0, 0)
-            }
-        }
-
-        binding.navigationRail.setOnItemSelectedListener { item ->
-            if (isSyncingBottomNav) return@setOnItemSelectedListener true
-            when (item.itemId) {
-                R.id.nav_home -> {
-                    if (currentScreen != ScreenState.HOME) {
-                        performBackNavigation { showHomeScreen() }
-                    }
-                    true
-                }
-                R.id.nav_tools -> {
-                    (activity as? MainActivity)?.clearHomeFileIntake()
-                    if (currentScreen != ScreenState.TOOLS) {
-                        performBackNavigation { showToolsScreen() }
-                    }
-                    true
-                }
-                R.id.nav_library -> {
-                    (activity as? MainActivity)?.clearHomeFileIntake()
-                    if (currentScreen != ScreenState.LIBRARY) {
-                        performBackNavigation { showLibraryScreen() }
-                    }
-                    true
-                }
-                else -> false
+                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollToPosition(0)
             }
         }
     }
 
-    @Volatile
-    private var isHandlingWorkStatePrompt = false
-
     fun performBackNavigation(onProceed: () -> Unit = { doActualBackNavigation() }) {
         if (isHandlingWorkStatePrompt) return
+        predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = false)
         val mainAct = activity as? MainActivity
         if (mainAct?.handleToolBackPressed(currentScreen) == true) {
             return
         }
-        val contract = mainAct?.getActiveToolWorkContract(currentScreen)
-        val isRootScreen = currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY
+        val promptScreen = currentScreen
+        val contract = mainAct?.getActiveToolWorkContract(promptScreen)
+        val isRootDestination = currentScreen == ScreenState.HOME ||
+            currentScreen == ScreenState.TOOLS ||
+            currentScreen == ScreenState.LIBRARY
 
-        if (!isRootScreen && contract != null) {
-            if (contract.isProcessing) {
-                if (contract.supportsBackgroundExecution) {
-                    // Option to work in background for Image Upscale, Motion Lab, and Video Studio
-                    isHandlingWorkStatePrompt = true
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
-                        .setTitle("Active Task Running")
-                        .setMessage("Processing is currently active. Would you like to let it finish in the background, or cancel and discard now?")
-                        .setPositiveButton("Work in Background") { _, _ ->
-                            isHandlingWorkStatePrompt = false
-                            contract.moveToBackground()
-                            onProceed()
+        if (!isRootDestination && contract != null) {
+            when {
+                contract.isProcessing && contract.supportsBackgroundExecution -> {
+                    showExitConfirmationDialog(
+                        title = "Active Task Running",
+                        message = "Processing is currently active. Would you like to let it finish in the background, or cancel and discard now?",
+                        positiveText = "Work in Background",
+                        onPositive = {
+                            if (currentScreen == promptScreen) {
+                                proceedAfterExitAction(promptScreen, contract::moveToBackground, onProceed)
+                            }
+                        },
+                        neutralText = "Leave & Discard",
+                        onNeutral = {
+                            if (currentScreen == promptScreen) {
+                                proceedAfterExitAction(promptScreen, contract::discardAndReleaseAllResources, onProceed)
+                            }
                         }
-                        .setNeutralButton("Leave & Discard") { _, _ ->
-                            isHandlingWorkStatePrompt = false
-                            contract.discardAndReleaseAllResources()
-                            onProceed()
-                        }
-                        .setNegativeButton("Stay") { _, _ ->
-                            isHandlingWorkStatePrompt = false
-                        }
-                        .setOnCancelListener {
-                            isHandlingWorkStatePrompt = false
-                        }
-                        .show()
-                    return
-                } else {
-                    // Non-backgroundable active processing
-                    isHandlingWorkStatePrompt = true
-                    com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
-                        .setTitle("Cancel Active Work?")
-                        .setMessage("A task is currently running. Leaving now will cancel the process immediately and discard unsaved results.")
-                        .setPositiveButton("Leave & Discard") { _, _ ->
-                            isHandlingWorkStatePrompt = false
-                            contract.discardAndReleaseAllResources()
-                            onProceed()
-                        }
-                        .setNegativeButton("Stay") { _, _ ->
-                            isHandlingWorkStatePrompt = false
-                        }
-                        .setOnCancelListener {
-                            isHandlingWorkStatePrompt = false
-                        }
-                        .show()
+                    )
                     return
                 }
-            } else if (contract.hasPickedMedia() || contract.hasUnsavedWork()) {
-                // Media is picked or unsaved work exists
-                isHandlingWorkStatePrompt = true
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
-                    .setTitle("Unsaved Work")
-                    .setMessage("You have unsaved changes or media loaded in this tool. Are you sure you want to leave?")
-                    .setPositiveButton("Leave & Discard") { _, _ ->
-                        isHandlingWorkStatePrompt = false
-                        contract.discardAndReleaseAllResources()
-                        onProceed()
-                    }
-                    .setNegativeButton("Stay") { _, _ ->
-                        isHandlingWorkStatePrompt = false
-                    }
-                    .setOnCancelListener {
-                        isHandlingWorkStatePrompt = false
-                    }
-                    .show()
-                return
+                contract.isProcessing -> {
+                    showExitConfirmationDialog(
+                        title = "Cancel Active Work?",
+                        message = "A task is currently running. Leaving now will cancel the process immediately and discard unsaved results.",
+                        positiveText = "Leave & Discard",
+                        onPositive = {
+                            if (currentScreen == promptScreen) {
+                                proceedAfterExitAction(promptScreen, contract::discardAndReleaseAllResources, onProceed)
+                            }
+                        }
+                    )
+                    return
+                }
+                contract.hasPickedMedia() || contract.hasUnsavedWork() -> {
+                    showExitConfirmationDialog(
+                        title = "Unsaved Work",
+                        message = "You have unsaved changes or media loaded in this tool. Are you sure you want to leave?",
+                        positiveText = "Leave & Discard",
+                        onPositive = {
+                            if (currentScreen == promptScreen) {
+                                proceedAfterExitAction(promptScreen, contract::discardAndReleaseAllResources, onProceed)
+                            }
+                        }
+                    )
+                    return
+                }
             }
         }
 
         onProceed()
+    }
+
+    private fun showExitConfirmationDialog(
+        title: String,
+        message: String,
+        positiveText: String,
+        onPositive: () -> Unit,
+        neutralText: String? = null,
+        onNeutral: (() -> Unit)? = null
+    ) {
+        isHandlingWorkStatePrompt = true
+        val builder = MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(positiveText) { _, _ ->
+                isHandlingWorkStatePrompt = false
+                onPositive()
+            }
+            .setNegativeButton("Stay") { _, _ ->
+                isHandlingWorkStatePrompt = false
+            }
+            .setOnCancelListener {
+                isHandlingWorkStatePrompt = false
+            }
+        if (neutralText != null && onNeutral != null) {
+            builder.setNeutralButton(neutralText) { _, _ ->
+                isHandlingWorkStatePrompt = false
+                onNeutral()
+            }
+        }
+        builder.show()
     }
 
     /**
@@ -576,28 +507,29 @@ class MainNavigationController(
     }
 
     private fun cleanupOutgoingWorkspace(closingScreen: ScreenState) {
-        if (isRootScreen(closingScreen)) return
+        if (isRootScreen(closingScreen) || handledExitScreen == closingScreen) return
         val mainAct = activity as? MainActivity ?: return
         val closingContract = mainAct.getActiveToolWorkContract(closingScreen)
         if (closingContract != null && (!closingContract.supportsBackgroundExecution || !closingContract.isProcessing)) {
             closingContract.discardAndReleaseAllResources()
         }
-        if (closingScreen == ScreenState.QR_STUDIO && mainAct.isQrStudioControllerInitialized) {
-            mainAct.qrStudioController.discardAndReleaseAllResources()
-        }
     }
 
     private fun popWorkspaceAndNavigate() {
         val closingScreen = currentScreen
-        cleanupOutgoingWorkspace(closingScreen)
-        val destination = if (screenBackStack.isNotEmpty()) {
+        val entry = if (screenBackStack.isNotEmpty()) {
+            stackVersion++
             screenBackStack.removeLast()
-        } else {
-            workspaceOriginScreen
+        } else NavigationRouteEntry(BackActionResolver.resolveDestinationForPop(
+            closingScreen, false, null, workspaceOriginScreen))
+        val destination = entry.screen
+        if (destination !in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY)) {
+            cleanupOutgoingWorkspace(closingScreen)
         }
         isNavigatingBack = true
         try {
             previousScreen = currentScreen
+            entry.restoreMode(activity)
             when (destination) {
                 ScreenState.TOOLS -> showToolsScreen()
                 ScreenState.LIBRARY -> showLibraryScreen()
@@ -624,6 +556,7 @@ class MainNavigationController(
                 ScreenState.PDF_FLATTEN -> showPdfFlattenScreen()
                 ScreenState.PDF_IMPOSITION -> showPdfImpositionScreen()
                 ScreenState.PDF_QUICK_TOOL -> showPdfQuickToolScreen()
+                ScreenState.MARKDOWN_VIEWER -> showMarkdownViewerScreen()
                 else -> showHomeScreen()
             }
         } finally {
@@ -648,20 +581,25 @@ class MainNavigationController(
         updateBackCallbackState()
     }
 
-    private fun setAdaptiveNavigationVisibility(visible: Boolean) {
-        val isExpanded = activity.resources.configuration.smallestScreenWidthDp >= 600
-        if (!visible) {
-            binding.bottomNavigation.visibility = View.GONE
-            binding.navigationRail.visibility = View.GONE
+    private fun activeNavBar(): NavigationBarView =
+        if (AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)) {
+            binding.navigationRail
         } else {
-            if (isExpanded) {
-                binding.navigationRail.visibility = View.VISIBLE
-                binding.bottomNavigation.visibility = View.GONE
-            } else {
-                binding.navigationRail.visibility = View.GONE
-                binding.bottomNavigation.visibility = View.VISIBLE
-            }
+            binding.bottomNavigation
         }
+
+    private fun refreshAdaptiveChrome() {
+        if (!BackActionResolver.isRootDestination(currentScreen) || (!binding.bottomNavigation.isVisible && !binding.navigationRail.isVisible)) return
+        if (binding.navigationRail.isVisible != AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)) {
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
+            setAdaptiveNavigationVisibility(BackActionResolver.isRootDestination(currentScreen))
+        }
+    }
+
+    private fun setAdaptiveNavigationVisibility(visible: Boolean) {
+        val rail = visible && AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator)
+        binding.navigationRail.isVisible = rail
+        binding.bottomNavigation.isVisible = visible && !rail
     }
 
     private fun syncBottomNavSelection(itemId: Int) {
@@ -684,11 +622,13 @@ class MainNavigationController(
         view.translationY = 0f
         view.translationZ = 0f
         view.elevation = 0f
+        view.clipBounds = null
         view.clipToOutline = false
         view.outlineProvider = ViewOutlineProvider.BACKGROUND
     }
 
     private fun hideAllToolViewsExcept(activeView: View?, preserveView: View? = null) {
+        NavigationMotionController.cancelActiveTransition()
         androidx.transition.TransitionManager.endTransitions(binding.rootCoordinator)
         if (activeView != binding.scrollTool && preserveView != binding.scrollTool) {
             resetAndHideToolView(binding.scrollTool)
@@ -704,66 +644,32 @@ class MainNavigationController(
         if (activeView != binding.layoutMarkdownViewer.layoutMarkdownRoot && preserveView != binding.layoutMarkdownViewer.layoutMarkdownRoot) {
             resetAndHideToolView(binding.layoutMarkdownViewer.layoutMarkdownRoot)
         }
-        workspaceHost.imageUpscalerRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.qrStudioRoot?.let { view ->
-            if (activeView != view && preserveView != view) {
-                resetAndHideToolView(view)
-                workspaceHost.deactivate(SecondaryWorkspace.QR_STUDIO)
-            }
-        }
+        workspaceHost.hideInactive(activeView, preserveView)
         if (activeView != binding.layoutToolsCatalogue.scrollToolsCatalogue && preserveView != binding.layoutToolsCatalogue.scrollToolsCatalogue) {
             resetAndHideToolView(binding.layoutToolsCatalogue.scrollToolsCatalogue)
         }
         if (activeView != binding.layoutLibrary.scrollLibrary && preserveView != binding.layoutLibrary.scrollLibrary) {
             resetAndHideToolView(binding.layoutLibrary.scrollLibrary)
         }
-        workspaceHost.docScannerRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.backgroundRemoverRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
         if (activeView != binding.layoutImageQuality.layoutImageQualityRoot && preserveView != binding.layoutImageQuality.layoutImageQualityRoot) {
             resetAndHideToolView(binding.layoutImageQuality.layoutImageQualityRoot)
         }
-        workspaceHost.motionLabRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.provenanceRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfSignatureRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfUnlockRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfStudioRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfWatermarkRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfExtractTextRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfExtractPagesRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfFlattenRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfImpositionRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
-        workspaceHost.pdfQuickToolRoot?.let { view ->
-            if (activeView != view && preserveView != view) resetAndHideToolView(view)
-        }
     }
 
-    fun showHomeScreen() {
+    private fun navigateToRootTab(
+        targetScreen: ScreenState,
+        navItemId: Int,
+        targetView: View,
+        activeExceptTarget: View?,
+        shouldAnimateExit: (closingScreen: ScreenState, outgoingToolView: View?) -> Boolean,
+        beforeNavigate: () -> Unit = {},
+        afterNavigate: () -> Unit = {}
+    ) {
+        if (!suppressNextTransitionAnimation && !isRestoringState) {
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
+        }
+        val epoch = ++transitionEpoch
+        beforeNavigate()
         val closingScreen = currentScreen
         cleanupOutgoingWorkspace(closingScreen)
         onPauseVideoPlayback()
@@ -771,47 +677,46 @@ class MainNavigationController(
             onSaveActiveToolState()
         }
         val outgoingToolView = getActiveViewForScreen(currentScreen)
-        val popStart = pendingPopStart
-        pendingPopStart = null
+
         if (!isNavigatingBack) {
             screenBackStack.clear()
-            workspaceOriginScreen = ScreenState.HOME
+            stackVersion++
+            workspaceOriginScreen = targetScreen
         }
         previousScreen = currentScreen
-        currentScreen = ScreenState.HOME
+        currentScreen = targetScreen
+        screenBackStack.captureCurrent(activity, targetScreen)
 
-        binding.appBarLayout.visibility = View.VISIBLE
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-        syncBottomNavSelection(R.id.nav_home)
-
-        val animOutgoingView = if (
+        val safeExitAnimation = !suppressNextTransitionAnimation &&
             outgoingToolView != null &&
-            outgoingToolView.visibility == View.VISIBLE &&
-            !isRestoringState &&
-            (popStart != null ||
-                (outgoingToolView != binding.layoutToolsCatalogue.scrollToolsCatalogue &&
-                    outgoingToolView != binding.layoutLibrary.scrollLibrary))
-        ) outgoingToolView else null
+            outgoingToolView !== targetView &&
+            shouldAnimateExit(closingScreen, outgoingToolView) &&
+            !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(outgoingToolView) &&
+            !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(targetView)
 
-        if (animOutgoingView != null) {
-            val navView = if (activity.resources.configuration.smallestScreenWidthDp >= 600) {
-                binding.navigationRail
-            } else {
-                binding.bottomNavigation
+        syncBottomNavSelection(navItemId)
+
+        if (safeExitAnimation) {
+            val nonNullOutgoing = outgoingToolView
+            if (targetScreen != ScreenState.HOME) {
+                binding.scrollHome.visibility = View.GONE
+                hideAllToolViewsExcept(activeExceptTarget, preserveView = nonNullOutgoing)
             }
-            com.veilframe.app.ui.motion.NavigationMotionController.hideTool(
-                homeView = binding.scrollHome,
-                toolView = animOutgoingView,
+            val chrome = resolveChromeForTransition(closingScreen, targetScreen)
+            NavigationMotionController.hideTool(
+                homeView = targetView,
+                toolView = nonNullOutgoing,
                 toolbarHome = binding.toolbarHome,
-                bottomNav = navView,
-                popStart = popStart
+                bottomNav = activeNavBar(),
+                chrome = chrome
             ) {
-                if (currentScreen == ScreenState.HOME) {
-                    hideAllToolViewsExcept(null)
+                if (currentScreen == targetScreen && epoch == transitionEpoch) {
+                    hideAllToolViewsExcept(activeExceptTarget)
                     binding.appBarLayout.visibility = View.VISIBLE
                     binding.toolbarHome.visibility = View.VISIBLE
+                    binding.toolbarTool.visibility = View.GONE
+                    binding.cardCleanerActionDock.visibility = View.GONE
+                    binding.bottomActionDock.visibility = View.GONE
                     binding.toolbarHome.alpha = 1f
                     setAdaptiveNavigationVisibility(true)
                 }
@@ -819,212 +724,138 @@ class MainNavigationController(
         } else {
             binding.appBarLayout.visibility = View.VISIBLE
             binding.toolbarHome.visibility = View.VISIBLE
+            binding.toolbarTool.visibility = View.GONE
+            binding.cardCleanerActionDock.visibility = View.GONE
+            binding.bottomActionDock.visibility = View.GONE
             setAdaptiveNavigationVisibility(true)
-            binding.scrollHome.visibility = View.VISIBLE
-            binding.scrollHome.alpha = 1.0f
-            binding.scrollHome.translationX = 0f
-            hideAllToolViewsExcept(null)
-            if (previousScreen == ScreenState.QR_STUDIO) {
-                (activity as? MainActivity)?.let { act ->
-                    if (act.isQrStudioControllerInitialized) {
-                        act.qrStudioController.discardAndReleaseAllResources()
-                    }
-                }
+            hideAllToolViewsExcept(activeExceptTarget)
+            if (targetScreen == ScreenState.HOME) {
+                WorkspaceSurfaceRenderer.ensureOpaqueBackground(binding.scrollHome)
+                binding.scrollHome.visibility = View.VISIBLE
+                binding.scrollHome.alpha = 1.0f
+                binding.scrollHome.translationX = 0f
+                binding.scrollHome.clipBounds = null
+            } else {
+                WorkspaceSurfaceRenderer.ensureOpaqueBackground(targetView)
+                binding.scrollHome.visibility = View.GONE
+                targetView.visibility = View.VISIBLE
+                targetView.alpha = 1.0f
+                targetView.translationX = 0f
+                targetView.clipBounds = null
             }
         }
 
-        onHomeScreenEntered()
+        afterNavigate()
         updateBackCallbackState()
+    }
+
+    fun showHomeScreen() {
+        navigateToRootTab(
+            targetScreen = ScreenState.HOME,
+            navItemId = R.id.nav_home,
+            targetView = binding.scrollHome,
+            activeExceptTarget = null,
+            shouldAnimateExit = { _, outgoing ->
+                outgoing != null &&
+                    outgoing.isVisible &&
+                    !isRestoringState &&
+                    outgoing != binding.layoutToolsCatalogue.scrollToolsCatalogue &&
+                    outgoing != binding.layoutLibrary.scrollLibrary
+            },
+            afterNavigate = onHomeScreenEntered
+        )
     }
 
     fun showToolsScreen() {
-        (activity as? MainActivity)?.clearHomeFileIntake()
-        val closingScreen = currentScreen
-        cleanupOutgoingWorkspace(closingScreen)
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val outgoingToolView = getActiveViewForScreen(currentScreen)
-        val popStart = pendingPopStart
-        pendingPopStart = null
-        val returningFromTool = (isNavigatingBack && closingScreen != ScreenState.HOME && closingScreen != ScreenState.LIBRARY) || popStart != null
-
-        if (!isNavigatingBack) {
-            screenBackStack.clear()
-            workspaceOriginScreen = ScreenState.TOOLS
-        }
-        previousScreen = currentScreen
-        currentScreen = ScreenState.TOOLS
-
-        binding.appBarLayout.visibility = View.VISIBLE
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-        syncBottomNavSelection(R.id.nav_tools)
-
         val toolsView = binding.layoutToolsCatalogue.scrollToolsCatalogue
-        toolsView.scrollTo(0, 0)
-
-        if (returningFromTool && outgoingToolView != null && outgoingToolView !== toolsView &&
-            outgoingToolView.visibility == View.VISIBLE && !isRestoringState
-        ) {
-            binding.scrollHome.visibility = View.GONE
-            hideAllToolViewsExcept(toolsView, preserveView = outgoingToolView)
-            val navView = if (activity.resources.configuration.smallestScreenWidthDp >= 600) {
-                binding.navigationRail
-            } else {
-                binding.bottomNavigation
+        navigateToRootTab(
+            targetScreen = ScreenState.TOOLS,
+            navItemId = R.id.nav_tools,
+            targetView = toolsView,
+            activeExceptTarget = toolsView,
+            beforeNavigate = {
+                (activity as? MainActivity)?.clearHomeFileIntake()
+            },
+            shouldAnimateExit = { closing, outgoing ->
+                val returningFromTool = isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.LIBRARY
+                returningFromTool && outgoing != null && outgoing !== toolsView &&
+                    outgoing.isVisible && !isRestoringState
             }
-            com.veilframe.app.ui.motion.NavigationMotionController.hideTool(
-                homeView = toolsView,
-                toolView = outgoingToolView,
-                toolbarHome = binding.toolbarHome,
-                bottomNav = navView,
-                popStart = popStart
-            ) {
-                if (currentScreen == ScreenState.TOOLS) {
-                    hideAllToolViewsExcept(toolsView)
-                    binding.appBarLayout.visibility = View.VISIBLE
-                    binding.toolbarHome.visibility = View.VISIBLE
-                    binding.toolbarHome.alpha = 1f
-                    setAdaptiveNavigationVisibility(true)
-                }
-            }
-        } else {
-            binding.toolbarHome.visibility = View.VISIBLE
-            setAdaptiveNavigationVisibility(true)
-            hideAllToolViewsExcept(toolsView)
-            binding.scrollHome.visibility = View.GONE
-            toolsView.visibility = View.VISIBLE
-            toolsView.alpha = 1.0f
-            toolsView.translationX = 0f
-        }
-        updateBackCallbackState()
+        )
     }
 
     fun showLibraryScreen() {
-        val closingScreen = currentScreen
-        cleanupOutgoingWorkspace(closingScreen)
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val outgoingToolView = getActiveViewForScreen(currentScreen)
-        val popStart = pendingPopStart
-        pendingPopStart = null
-        val returningFromTool = (isNavigatingBack && closingScreen != ScreenState.HOME && closingScreen != ScreenState.TOOLS) || popStart != null
-
-        if (!isNavigatingBack) {
-            screenBackStack.clear()
-            workspaceOriginScreen = ScreenState.LIBRARY
-        }
-        previousScreen = currentScreen
-        currentScreen = ScreenState.LIBRARY
-
-        binding.appBarLayout.visibility = View.VISIBLE
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-        syncBottomNavSelection(R.id.nav_library)
-
         val libraryView = binding.layoutLibrary.scrollLibrary
-
-        if (returningFromTool && outgoingToolView != null && outgoingToolView !== libraryView &&
-            outgoingToolView.visibility == View.VISIBLE && !isRestoringState
-        ) {
-            binding.scrollHome.visibility = View.GONE
-            hideAllToolViewsExcept(libraryView, preserveView = outgoingToolView)
-            val navView = if (activity.resources.configuration.smallestScreenWidthDp >= 600) {
-                binding.navigationRail
-            } else {
-                binding.bottomNavigation
-            }
-            com.veilframe.app.ui.motion.NavigationMotionController.hideTool(
-                homeView = libraryView,
-                toolView = outgoingToolView,
-                toolbarHome = binding.toolbarHome,
-                bottomNav = navView,
-                popStart = popStart
-            ) {
-                if (currentScreen == ScreenState.LIBRARY) {
-                    hideAllToolViewsExcept(libraryView)
-                    binding.appBarLayout.visibility = View.VISIBLE
-                    binding.toolbarHome.visibility = View.VISIBLE
-                    binding.toolbarHome.alpha = 1f
-                    setAdaptiveNavigationVisibility(true)
-                }
-            }
-        } else {
-            binding.toolbarHome.visibility = View.VISIBLE
-            setAdaptiveNavigationVisibility(true)
-            hideAllToolViewsExcept(libraryView)
-            binding.scrollHome.visibility = View.GONE
-            libraryView.visibility = View.VISIBLE
-            libraryView.alpha = 1.0f
-            libraryView.translationX = 0f
-        }
-
-        onLibraryScreenEntered?.invoke()
-        updateBackCallbackState()
+        navigateToRootTab(
+            targetScreen = ScreenState.LIBRARY,
+            navItemId = R.id.nav_library,
+            targetView = libraryView,
+            activeExceptTarget = libraryView,
+            shouldAnimateExit = { closing, outgoing ->
+                val returningFromTool = isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.TOOLS
+                returningFromTool && outgoing != null && outgoing !== libraryView &&
+                    outgoing.isVisible && !isRestoringState
+            },
+            afterNavigate = { onLibraryScreenEntered?.invoke() }
+        )
     }
 
     private fun transitionToTool(
         targetView: View,
-        @Suppress("UNUSED_PARAMETER") wasHome: Boolean,
         onPrepare: () -> Unit = {}
     ) {
+        val epoch = ++transitionEpoch
+        val targetScreen = currentScreen
         val isStandardTool = (targetView == binding.scrollTool)
         val fromView = getRootOrWorkspaceView(previousScreen)
-        val popStart = pendingPopStart
-        pendingPopStart = null
+        val allowMotion = !suppressNextTransitionAnimation &&
+            fromView !== targetView &&
+            fromView.isVisible &&
+            !isRestoringState &&
+            !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(fromView) &&
+            !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(targetView)
 
-        if (!isStandardTool) {
+        if (!isStandardTool && !allowMotion) {
             binding.appBarLayout.visibility = View.GONE
         }
 
-        if (fromView !== targetView && fromView.visibility == View.VISIBLE && !isRestoringState) {
-            val navView = if (activity.resources.configuration.smallestScreenWidthDp >= 600) {
-                binding.navigationRail
-            } else {
-                binding.bottomNavigation
-            }
+        if (allowMotion) {
             if (isNavigatingBack) {
                 hideAllToolViewsExcept(targetView, preserveView = fromView)
                 onPrepare()
-                com.veilframe.app.ui.motion.NavigationMotionController.hideTool(
+                val chrome = resolveChromeForTransition(previousScreen, targetScreen)
+                NavigationMotionController.hideTool(
                     homeView = targetView,
                     toolView = fromView,
-                    toolbarHome = if (isStandardTool) binding.toolbarHome else null,
+                    toolbarHome = if (isStandardTool) binding.toolbarTool else null,
                     bottomNav = null,
-                    popStart = popStart
+                    chrome = chrome
                 ) {
+                    if (epoch != transitionEpoch || currentScreen != targetScreen) return@hideTool
                     hideAllToolViewsExcept(targetView)
                     if (fromView !== binding.scrollHome) {
                         binding.scrollHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
-                    if (isStandardTool) {
-                        binding.appBarLayout.visibility = View.VISIBLE
-                    }
+                    binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
                 }
             } else {
                 hideAllToolViewsExcept(targetView, preserveView = fromView)
                 onPrepare()
-                com.veilframe.app.ui.motion.NavigationMotionController.showTool(
+                val pushToolbar = if (BackActionResolver.isRootDestination(previousScreen)) binding.appBarLayout else null
+                NavigationMotionController.showTool(
                     homeView = fromView,
                     toolView = targetView,
-                    toolbarHome = binding.toolbarHome,
-                    bottomNav = navView
+                    toolbarHome = pushToolbar,
+                    bottomNav = activeNavBar()
                 ) {
+                    if (epoch != transitionEpoch || currentScreen != targetScreen) return@showTool
                     hideAllToolViewsExcept(targetView)
                     if (fromView !== binding.scrollHome) {
                         binding.scrollHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
-                    if (isStandardTool) {
-                        binding.appBarLayout.visibility = View.VISIBLE
-                    }
+                    binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
                 }
             }
         } else {
@@ -1032,20 +863,63 @@ class MainNavigationController(
             binding.toolbarHome.visibility = View.GONE
             setAdaptiveNavigationVisibility(false)
             binding.scrollHome.visibility = View.GONE
+            WorkspaceSurfaceRenderer.ensureOpaqueBackground(targetView)
             targetView.visibility = View.VISIBLE
             targetView.alpha = 1.0f
             targetView.translationX = 0f
+            targetView.clipBounds = null
             hideAllToolViewsExcept(targetView)
             onPrepare()
         }
     }
 
-    fun showToolScreen() {
+    private fun openWorkspaceScreen(
+        targetScreen: ScreenState,
+        beforeRecord: () -> Unit = {},
+        resolveTargetView: () -> View,
+        beforeTransition: () -> Unit = {},
+        onPrepare: () -> Unit = {}
+    ) {
+        if (!suppressNextTransitionAnimation && !isRestoringState) {
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
+        }
         onPauseVideoPlayback()
         if (currentScreen == ScreenState.TOOL) {
             onSaveActiveToolState()
         }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
+        beforeRecord()
+        recordNavigationTo(targetScreen)
+
+        binding.toolbarTool.visibility = View.GONE
+        binding.cardCleanerActionDock.visibility = View.GONE
+        binding.bottomActionDock.visibility = View.GONE
+
+        val targetView = resolveTargetView()
+        beforeTransition()
+        transitionToTool(targetView, onPrepare)
+    }
+
+    private fun openSecondaryWorkspaceScreen(
+        targetScreen: ScreenState,
+        workspace: SecondaryWorkspace,
+        beforeRecord: () -> Unit = {},
+        beforeTransition: () -> Unit = {}
+    ) = openWorkspaceScreen(
+        targetScreen = targetScreen,
+        beforeRecord = beforeRecord,
+        resolveTargetView = { workspaceHost.activate(workspace) },
+        beforeTransition = beforeTransition
+    )
+
+    fun showToolScreen() = showToolScreen {}
+
+    fun showToolScreen(prepareMode: () -> Unit) {
+        if (!suppressNextTransitionAnimation && !isRestoringState) {
+            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
+        }
+        onPauseVideoPlayback()
+        if (currentScreen == ScreenState.TOOL && !isNavigatingBack) onSaveActiveToolState()
+        prepareMode()
         recordNavigationTo(ScreenState.TOOL)
 
         binding.toolbarHome.visibility = View.GONE
@@ -1053,319 +927,67 @@ class MainNavigationController(
         binding.cardCleanerActionDock.visibility = View.VISIBLE
         binding.bottomActionDock.visibility = View.VISIBLE
 
-        transitionToTool(binding.scrollTool, wasHome)
+        transitionToTool(binding.scrollTool)
     }
 
-    fun showImageStudioScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.IMAGE_STUDIO)
+    fun showImageStudioScreen() = openWorkspaceScreen(
+        targetScreen = ScreenState.IMAGE_STUDIO,
+        resolveTargetView = { binding.layoutImageStudio.root },
+        onPrepare = { binding.layoutImageStudio.scrollImageStudio.visibility = View.VISIBLE }
+    )
 
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
+    fun showVideoStudioScreen() = openWorkspaceScreen(
+        targetScreen = ScreenState.VIDEO_STUDIO,
+        resolveTargetView = { binding.layoutVideoStudio.root },
+        onPrepare = { binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE }
+    )
 
-        transitionToTool(binding.layoutImageStudio.root, wasHome) {
-            binding.layoutImageStudio.scrollImageStudio.visibility = View.VISIBLE
-        }
-    }
+    fun showMarkdownViewerScreen() = openWorkspaceScreen(
+        targetScreen = ScreenState.MARKDOWN_VIEWER,
+        resolveTargetView = { binding.layoutMarkdownViewer.layoutMarkdownRoot }
+    )
 
-    fun showVideoStudioScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.VIDEO_STUDIO)
+    fun showImageUpscalerScreen() = openSecondaryWorkspaceScreen(ScreenState.IMAGE_UPSCALER, SecondaryWorkspace.IMAGE_UPSCALER)
 
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        transitionToTool(binding.layoutVideoStudio.root, wasHome) {
-            binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE
-        }
-    }
-
-    fun showMarkdownViewerScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.MARKDOWN_VIEWER)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        transitionToTool(binding.layoutMarkdownViewer.layoutMarkdownRoot, wasHome)
-    }
-
-    fun showImageUpscalerScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.IMAGE_UPSCALER)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val upscalerRoot = workspaceHost.activate(SecondaryWorkspace.IMAGE_UPSCALER)
-        transitionToTool(upscalerRoot, wasHome)
-    }
-
-    fun showQrStudioScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val enteringFresh = currentScreen != ScreenState.QR_STUDIO && !isRestoringState
-        if (enteringFresh) {
-            (activity as? MainActivity)?.let { act ->
-                if (act.isQrStudioControllerInitialized) {
-                    act.qrStudioController.discardAndReleaseAllResources()
+    fun showQrStudioScreen() = openSecondaryWorkspaceScreen(
+        targetScreen = ScreenState.QR_STUDIO,
+        workspace = SecondaryWorkspace.QR_STUDIO,
+        beforeRecord = {
+            if (currentScreen != ScreenState.QR_STUDIO && !isRestoringState) {
+                (activity as? MainActivity)?.let { act ->
+                    if (act.isQrStudioControllerInitialized) {
+                        act.qrStudioController.discardAndReleaseAllResources()
+                    }
                 }
             }
         }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.QR_STUDIO)
+    )
 
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
+    fun showDocumentScannerScreen(state: ScreenState = ScreenState.DOCUMENT_SCANNER_ENTRY) =
+        openSecondaryWorkspaceScreen(state, SecondaryWorkspace.DOCUMENT_SCANNER)
 
-        val qrRoot = workspaceHost.activate(SecondaryWorkspace.QR_STUDIO)
-        transitionToTool(qrRoot, wasHome)
-    }
+    fun showBackgroundRemoverScreen() =
+        openSecondaryWorkspaceScreen(ScreenState.BACKGROUND_REMOVER, SecondaryWorkspace.BACKGROUND_REMOVER)
 
-    fun showDocumentScannerScreen(state: ScreenState = ScreenState.DOCUMENT_SCANNER_ENTRY) {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(state)
+    fun showMotionLabScreen() = openSecondaryWorkspaceScreen(
+        targetScreen = ScreenState.MOTION_LAB,
+        workspace = SecondaryWorkspace.MOTION_LAB,
+        beforeTransition = { (activity as? MainActivity)?.syncMotionLabIfActive() }
+    )
 
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
+    fun showImageQualityScreen() = openWorkspaceScreen(
+        targetScreen = ScreenState.IMAGE_QUALITY,
+        resolveTargetView = { binding.layoutImageQuality.layoutImageQualityRoot }
+    )
 
-        val docRoot = workspaceHost.activate(SecondaryWorkspace.DOCUMENT_SCANNER)
-        transitionToTool(docRoot, wasHome)
-    }
-
-    fun showBackgroundRemoverScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.BACKGROUND_REMOVER)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val bgRoot = workspaceHost.activate(SecondaryWorkspace.BACKGROUND_REMOVER)
-        transitionToTool(bgRoot, wasHome)
-    }
-
-    fun showMotionLabScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.MOTION_LAB)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val motionRoot = workspaceHost.activate(SecondaryWorkspace.MOTION_LAB)
-        (activity as? MainActivity)?.syncMotionLabIfActive()
-        transitionToTool(motionRoot, wasHome)
-    }
-
-    fun showImageQualityScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.IMAGE_QUALITY)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        transitionToTool(binding.layoutImageQuality.layoutImageQualityRoot, wasHome)
-    }
-
-    fun showProvenanceScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PROVENANCE)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val provRoot = workspaceHost.activate(SecondaryWorkspace.PROVENANCE)
-        transitionToTool(provRoot, wasHome)
-    }
-
-    fun showPdfSignatureScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_SIGNATURE)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val pdfSigRoot = workspaceHost.activate(SecondaryWorkspace.PDF_SIGNATURE)
-        transitionToTool(pdfSigRoot, wasHome)
-    }
-
-    fun showPdfUnlockScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_UNLOCK)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val pdfUnlockRoot = workspaceHost.activate(SecondaryWorkspace.PDF_UNLOCK)
-        transitionToTool(pdfUnlockRoot, wasHome)
-    }
-
-    fun showPdfStudioScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_STUDIO)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_STUDIO)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfWatermarkScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_WATERMARK)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_WATERMARK)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfExtractTextScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_EXTRACT_TEXT)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_EXTRACT_TEXT)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfExtractPagesScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_EXTRACT_PAGES)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_EXTRACT_PAGES)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfFlattenScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_FLATTEN)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_FLATTEN)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfImpositionScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_IMPOSITION)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_IMPOSITION)
-        transitionToTool(root, wasHome)
-    }
-
-    fun showPdfQuickToolScreen() {
-        onPauseVideoPlayback()
-        if (currentScreen == ScreenState.TOOL) {
-            onSaveActiveToolState()
-        }
-        val wasHome = (currentScreen == ScreenState.HOME || currentScreen == ScreenState.TOOLS || currentScreen == ScreenState.LIBRARY)
-        recordNavigationTo(ScreenState.PDF_QUICK_TOOL)
-
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
-        val root = workspaceHost.activate(SecondaryWorkspace.PDF_QUICK_TOOL)
-        transitionToTool(root, wasHome)
-    }
+    fun showProvenanceScreen() = openSecondaryWorkspaceScreen(ScreenState.PROVENANCE, SecondaryWorkspace.PROVENANCE)
+    fun showPdfSignatureScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_SIGNATURE, SecondaryWorkspace.PDF_SIGNATURE)
+    fun showPdfUnlockScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_UNLOCK, SecondaryWorkspace.PDF_UNLOCK)
+    fun showPdfStudioScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_STUDIO, SecondaryWorkspace.PDF_STUDIO)
+    fun showPdfWatermarkScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_WATERMARK, SecondaryWorkspace.PDF_WATERMARK)
+    fun showPdfExtractTextScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_EXTRACT_TEXT, SecondaryWorkspace.PDF_EXTRACT_TEXT)
+    fun showPdfExtractPagesScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_EXTRACT_PAGES, SecondaryWorkspace.PDF_EXTRACT_PAGES)
+    fun showPdfFlattenScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_FLATTEN, SecondaryWorkspace.PDF_FLATTEN)
+    fun showPdfImpositionScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_IMPOSITION, SecondaryWorkspace.PDF_IMPOSITION)
+    fun showPdfQuickToolScreen() = openSecondaryWorkspaceScreen(ScreenState.PDF_QUICK_TOOL, SecondaryWorkspace.PDF_QUICK_TOOL)
 }

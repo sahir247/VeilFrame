@@ -19,6 +19,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import java.util.Locale
 import kotlin.math.roundToInt
+import androidx.core.graphics.toColorInt
 
 /**
  * Material 3 Expressive Color Picker Dialog.
@@ -268,7 +269,7 @@ class QrColorPickerDialog(
                 val text = s?.toString()?.trim()?.removePrefix("#").orEmpty()
                 if (text.length == 6) {
                     try {
-                        val parsed = Color.parseColor("#$text")
+                        val parsed = "#$text".toColorInt()
                         val newHsv = FloatArray(3)
                         Color.colorToHSV(parsed, newHsv)
                         activeHue = (newHsv[0] % 360f).coerceIn(0f, 359.9f)
@@ -278,7 +279,7 @@ class QrColorPickerDialog(
                     } catch (_: Exception) {}
                 } else if (text.length == 8) {
                     try {
-                        val parsed = Color.parseColor("#$text")
+                        val parsed = "#$text".toColorInt()
                         val newHsv = FloatArray(3)
                         Color.colorToHSV(parsed, newHsv)
                         activeHue = (newHsv[0] % 360f).coerceIn(0f, 359.9f)

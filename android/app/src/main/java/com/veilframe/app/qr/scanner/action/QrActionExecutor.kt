@@ -21,6 +21,7 @@ import android.widget.Toast
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.qr.scanner.QrAction
 import com.veilframe.app.qr.scanner.UrlDisposition
+import androidx.core.net.toUri
 
 /**
  * Executes native Android system actions for parsed [QrAction] payloads
@@ -78,7 +79,7 @@ object QrActionExecutor {
 
     private fun openBrowser(context: Context, uriString: String) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString)).apply {
+            val intent = Intent(Intent.ACTION_VIEW, uriString.toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
@@ -112,68 +113,59 @@ object QrActionExecutor {
         val isWpa3 = action.type.equals("WPA3", ignoreCase = true) ||
                 action.type.equals("SAE", ignoreCase = true)
 
-        // 1. Android 11+ (API 30+): Official system network addition dialog
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                val suggestionBuilder = WifiNetworkSuggestion.Builder()
-                    .setSsid(action.ssid)
-                    .setIsHiddenSsid(action.hidden)
+        // 1. Official system network addition dialog
+        try {
+            val suggestionBuilder = WifiNetworkSuggestion.Builder()
+                .setSsid(action.ssid)
+                .setIsHiddenSsid(action.hidden)
 
-                if (isWpa3) {
-                    if (action.password.isNotBlank()) suggestionBuilder.setWpa3Passphrase(action.password)
-                } else if (!isOpen) {
-                    if (action.password.isNotBlank()) suggestionBuilder.setWpa2Passphrase(action.password)
-                }
-
-                val suggestion = suggestionBuilder.build()
-                val bundle = Bundle().apply {
-                    putParcelableArrayList(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(suggestion))
-                }
-                val intent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).apply {
-                    putExtras(bundle)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-                return
-            } catch (_: Exception) {
-                // Fallback to NetworkSuggestion / Specifier below
+            if (isWpa3) {
+                if (action.password.isNotBlank()) suggestionBuilder.setWpa3Passphrase(action.password)
+            } else if (!isOpen) {
+                if (action.password.isNotBlank()) suggestionBuilder.setWpa2Passphrase(action.password)
             }
-        }
 
-        // 2. Android 10 (API 29): Add network suggestions or specifier
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-                val suggestionBuilder = WifiNetworkSuggestion.Builder()
-                    .setSsid(action.ssid)
-                    .setIsHiddenSsid(action.hidden)
-
-                if (isWpa3) {
-                    if (action.password.isNotBlank()) suggestionBuilder.setWpa3Passphrase(action.password)
-                } else if (!isOpen) {
-                    if (action.password.isNotBlank()) suggestionBuilder.setWpa2Passphrase(action.password)
-                }
-
-                val status = wifiManager.addNetworkSuggestions(listOf(suggestionBuilder.build()))
-                if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
-                    Toast.makeText(context, "Network added. Connecting to ${action.ssid}...", Toast.LENGTH_SHORT).show()
-                    return
-                }
-            } catch (_: Exception) {}
-
-            // Specifier path on Android Q (without bindProcessToNetwork!)
-            connectViaNetworkSpecifierApi29(context, action, isOpen)
+            val suggestion = suggestionBuilder.build()
+            val bundle = Bundle().apply {
+                putParcelableArrayList(Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(suggestion))
+            }
+            val intent = Intent(Settings.ACTION_WIFI_ADD_NETWORKS).apply {
+                putExtras(bundle)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
             return
+        } catch (_: Exception) {
+            // Fallback to NetworkSuggestion / Specifier below
         }
 
-        // 3. Android 9 and below (API <= 28): Direct WifiConfiguration
-        connectWifiLegacy(context, action, isOpen)
+        // 2. Fallback: addNetworkSuggestions or WifiNetworkSpecifier
+        try {
+            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+            val suggestionBuilder = WifiNetworkSuggestion.Builder()
+                .setSsid(action.ssid)
+                .setIsHiddenSsid(action.hidden)
+
+            if (isWpa3) {
+                if (action.password.isNotBlank()) suggestionBuilder.setWpa3Passphrase(action.password)
+            } else if (!isOpen) {
+                if (action.password.isNotBlank()) suggestionBuilder.setWpa2Passphrase(action.password)
+            }
+
+            val status = wifiManager.addNetworkSuggestions(listOf(suggestionBuilder.build()))
+            if (status == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) {
+                Toast.makeText(context, "Network added. Connecting to ${action.ssid}...", Toast.LENGTH_SHORT).show()
+                return
+            }
+        } catch (_: Exception) {}
+
+        // Specifier path (without bindProcessToNetwork!)
+        connectViaNetworkSpecifier(context, action, isOpen)
     }
 
     private var activeWifiCallback: ConnectivityManager.NetworkCallback? = null
 
-    private fun connectViaNetworkSpecifierApi29(context: Context, action: QrAction.Wifi, isOpen: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    private fun connectViaNetworkSpecifier(context: Context, action: QrAction.Wifi, isOpen: Boolean) {
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         try {
             activeWifiCallback?.let { oldCb ->
@@ -211,41 +203,6 @@ object QrActionExecutor {
             activeWifiCallback = callback
             cm.requestNetwork(request, callback, 30_000)
             Toast.makeText(context, "Requesting connection to ${action.ssid}...", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            openWifiSettingsFallback(context, action)
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun connectWifiLegacy(context: Context, action: QrAction.Wifi, isOpen: Boolean) {
-        try {
-            val wifiManager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val wifiConfig = android.net.wifi.WifiConfiguration().apply {
-                SSID = "\"${action.ssid}\""
-                if (isOpen) {
-                    allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.NONE)
-                } else if (action.type.equals("WEP", ignoreCase = true)) {
-                    val isHex = action.password.matches(Regex("^[0-9a-fA-F]+$")) &&
-                            (action.password.length == 10 || action.password.length == 26 || action.password.length == 32)
-                    wepKeys[0] = if (isHex) action.password else "\"${action.password}\""
-                    wepTxKeyIndex = 0
-                    allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.NONE)
-                    allowedAuthAlgorithms.set(android.net.wifi.WifiConfiguration.AuthAlgorithm.SHARED)
-                } else {
-                    preSharedKey = "\"${action.password}\""
-                }
-                hiddenSSID = action.hidden
-            }
-
-            val netId = wifiManager.addNetwork(wifiConfig)
-            if (netId != -1) {
-                wifiManager.disconnect()
-                wifiManager.enableNetwork(netId, true)
-                wifiManager.reconnect()
-                Toast.makeText(context, "Connecting to ${action.ssid}...", Toast.LENGTH_SHORT).show()
-            } else {
-                openWifiSettingsFallback(context, action)
-            }
         } catch (e: Exception) {
             openWifiSettingsFallback(context, action)
         }
@@ -398,7 +355,7 @@ object QrActionExecutor {
             .setTitle("Confirm Phone Call")
             .setMessage("Do you want to open the dialer for:\n\n${action.number}")
             .setPositiveButton("Dial") { _, _ ->
-                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${action.number}")).apply {
+                val intent = Intent(Intent.ACTION_DIAL, "tel:${action.number}".toUri()).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 try { context.startActivity(intent) } catch (_: Exception) {
@@ -415,7 +372,7 @@ object QrActionExecutor {
             .setTitle("Send SMS")
             .setMessage("Recipient: ${action.number}$msgPreview\n\nOpen messaging app?")
             .setPositiveButton("Open") { _, _ ->
-                val uri = Uri.parse("smsto:${action.number}")
+                val uri = "smsto:${action.number}".toUri()
                 val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
                     action.message?.let { putExtra("sms_body", it) }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -439,7 +396,7 @@ object QrActionExecutor {
             .setTitle("Send Email")
             .setMessage(details)
             .setPositiveButton("Open") { _, _ ->
-                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${action.address}")).apply {
+                val intent = Intent(Intent.ACTION_SENDTO, "mailto:${action.address}".toUri()).apply {
                     action.subject?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
                     action.body?.let { putExtra(Intent.EXTRA_TEXT, it) }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -462,7 +419,7 @@ object QrActionExecutor {
             .setTitle("View Location")
             .setMessage(details)
             .setPositiveButton("Open Map") { _, _ ->
-                val uri = Uri.parse("geo:${action.lat},${action.lon}?q=${action.label ?: "${action.lat},${action.lon}"}")
+                val uri = ("geo:${action.lat},${action.lon}?q=${action.label ?: "${action.lat},${action.lon}"}").toUri()
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }

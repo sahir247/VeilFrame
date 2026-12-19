@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="@color/vf_text_primary"
-            app:title="Provenance &amp; Verify"
+            app:title="@string/ui_provenance_verify"
             app:titleTextColor="@color/vf_text_primary"
-            app:subtitle="Ed25519 &amp; SHA-256 Cryptographic Audit"
+            app:subtitle="@string/ui_ed25519_sha_256_cryptographic_audit"
             app:subtitleTextColor="@color/vf_text_secondary" />
 
         <androidx.core.widget.NestedScrollView
@@ -46,7 +48,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="20dp"
                     android:paddingBottom="8dp"
-                    android:text="Selected Artifact" />
+                    android:text="@string/ui_selected_artifact" />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.VeilFrame.Card.Featured"
@@ -66,7 +68,7 @@
                             android:id="@+id/tvProvenanceFileName"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="No file selected"
+                            android:text="@string/ui_no_file_selected"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -76,7 +78,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Select any file or archive to compute hash and verify signature"
+                            android:text="@string/ui_select_any_file_or_archive_to_compute_hash"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -96,7 +98,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="SHA-256 Checksum" />
+                        android:text="@string/ui_sha_256_checksum" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnProvenanceCopyHash"
@@ -104,7 +106,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:enabled="false"
-                        android:text="Copy"
+                        android:text="@string/ui_copy_2"
                         app:icon="@drawable/ic_action_copy"
                         app:iconSize="14dp" />
                 </LinearLayout>
@@ -128,7 +130,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:fontFamily="monospace"
-                            android:text="—"
+                            android:text="@string/ui_symbol"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -141,7 +143,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="20dp"
                     android:paddingBottom="8dp"
-                    android:text="Ed25519 Manifest Audit" />
+                    android:text="@string/ui_ed25519_manifest_audit" />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.VeilFrame.Card.Section"
@@ -161,7 +163,7 @@
                             android:id="@+id/tvProvenanceEd25519Status"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="No manifest audited"
+                            android:text="@string/ui_no_manifest_audited"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -172,7 +174,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:fontFamily="monospace"
-                            android:text="Awaiting artifact inspection"
+                            android:text="@string/ui_awaiting_artifact_inspection"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -202,7 +204,7 @@
                             android:layout_height="32dp"
                             android:src="@drawable/ic_info_outline"
                             app:tint="?attr/colorOnSurfaceVariant"
-                            android:contentDescription="Status" />
+                            android:contentDescription="@string/ui_status" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -215,7 +217,7 @@
                                 android:id="@+id/tvProvenanceStatusTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Awaiting Artifact Selection"
+                                android:text="@string/ui_awaiting_artifact_selection"
                                 android:textColor="@color/vf_text_primary"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
@@ -225,7 +227,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:text="Select an artifact below to compute SHA-256 checksum and audit Ed25519 manifest signature"
+                                android:text="@string/ui_select_an_artifact_below_to_compute_sha_25"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -251,7 +253,7 @@
                     android:id="@+id/btnProvenanceSelectFile"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Choose File to Audit"
+                    android:text="@string/ui_choose_file_to_audit"
                     app:icon="@drawable/ic_file_pick"
                     app:iconSize="18dp" />
             </LinearLayout>

@@ -34,7 +34,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="RIFE AI Motion Models"
+                android:text="@string/ui_rife_ai_motion_models"
                 android:textAppearance="?attr/textAppearanceTitleLarge"
                 android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />
@@ -44,7 +44,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="Vulkan GPU Accelerated • Neural Interpolation"
+                android:text="@string/ui_vulkan_gpu_accelerated_neural_interpolatio"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
@@ -54,7 +54,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
             app:iconTint="?attr/colorOnSurface" />
     </LinearLayout>
@@ -94,7 +94,8 @@
                         android:layout_width="24dp"
                         android:layout_height="24dp"
                         android:src="@drawable/ic_speed"
-                        app:tint="?attr/colorPrimary" />
+                        app:tint="?attr/colorPrimary"
+                        android:importantForAccessibility="no" />
 
                     <LinearLayout
                         android:layout_width="0dp"
@@ -107,7 +108,7 @@
                             android:id="@+id/tvMotionModelStorageSummary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Installed: 10.8 MB used"
+                            android:text="@string/ui_installed_10_8_mb_used"
                             android:textAppearance="?attr/textAppearanceLabelLarge"
                             android:textColor="?attr/colorOnSurface"
                             android:textStyle="bold" />
@@ -116,7 +117,7 @@
                             android:id="@+id/tvMotionModelActiveInfo"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Active: RIFE v4.25 (Flagship Quality)"
+                            android:text="@string/ui_active_rife_v4_25_flagship_quality"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>

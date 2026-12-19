@@ -158,7 +158,7 @@ object WhatsappStatusMediaPipeline {
                 )
                 Log.d(TAG, "Executing Stage 1 (trim/remux): ${stage1Args.joinToString(" ")}")
 
-                val s1Session = executeAsyncCancellable(stage1Args)
+                val s1Session = executeAsyncCancellable(stage1Args, onSessionId = onSessionId)
                 var stage1Verified = false
 
                 if (ReturnCode.isSuccess(s1Session.returnCode) && tempIntermediate.exists() && tempIntermediate.length() > 0L) {
@@ -289,7 +289,9 @@ object WhatsappStatusMediaPipeline {
                     error = errorMsg
                 )
             }
-        } catch (e: Throwable) {
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
             Log.e(TAG, "WhatsApp Status pipeline exception: ${e.message}", e)
             CompressionResult(
                 success = false,
@@ -348,7 +350,9 @@ object WhatsappStatusMediaPipeline {
                     error = "Photo-to-Status failed (code $returnCode):\n$tailLogs"
                 )
             }
-        } catch (e: Throwable) {
+        } catch (c: kotlinx.coroutines.CancellationException) {
+            throw c
+        } catch (e: Exception) {
             Log.e(TAG, "Photo-to-Status exception: ${e.message}", e)
             CompressionResult(
                 success = false,

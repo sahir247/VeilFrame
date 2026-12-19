@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import androidx.core.graphics.createBitmap
 
 /**
  * Result of attempting to decode a QR code image.
@@ -420,7 +421,7 @@ class MlKitQrDecoder : QrDecoder {
             val cropB = (box.bottom + pad).coerceIn(cropT + 1, bitmap.height)
             val srcW = cropR - cropL
             val srcH = cropB - cropT
-            val out = Bitmap.createBitmap(srcW + pad * 2, srcH + pad * 2, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(srcW + pad * 2, srcH + pad * 2, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(out)
             canvas.drawColor(android.graphics.Color.WHITE)
             canvas.drawBitmap(
@@ -442,7 +443,7 @@ class MlKitQrDecoder : QrDecoder {
             val drawW = (bitmap.width * scale).toInt().coerceAtLeast(1)
             val drawH = (bitmap.height * scale).toInt().coerceAtLeast(1)
             val pad = (baseDim * 0.14f).toInt().coerceAtLeast(24)
-            val out = Bitmap.createBitmap(drawW + pad * 2, drawH + pad * 2, Bitmap.Config.ARGB_8888)
+            val out = createBitmap(drawW + pad * 2, drawH + pad * 2, Bitmap.Config.ARGB_8888)
             val canvas = android.graphics.Canvas(out)
             canvas.drawColor(android.graphics.Color.WHITE)
             val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)

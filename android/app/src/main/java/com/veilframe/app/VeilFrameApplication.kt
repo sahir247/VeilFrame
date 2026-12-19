@@ -13,6 +13,7 @@ class VeilFrameApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         com.veilframe.app.settings.ThemeSettingsManager.init(this)
+        com.veilframe.app.pdf.operations.PptxTextLayout.initPlatformFonts(this)
         // CV native bootstrap (idempotent — OpenCVInitProvider normally ran first).
         runCatching { CvRuntime.initialize() }
         // Initialize the primary QR engine asynchronously to avoid cold-start disk I/O and hashing.

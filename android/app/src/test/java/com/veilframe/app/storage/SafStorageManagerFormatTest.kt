@@ -25,6 +25,13 @@ class SafStorageManagerFormatTest {
     }
 
     @Test
+    fun `maps PDF and SVG names without requiring filesystem access`() {
+        assertEquals("application/pdf", SafStorageManager.getExportMimeTypeForName("report.PDF"))
+        assertEquals("image/svg+xml", SafStorageManager.getExportMimeTypeForName("vector.svg"))
+        assertEquals("application/octet-stream", SafStorageManager.getExportMimeTypeForName("unknown"))
+    }
+
+    @Test
     fun `maps standard media and bundle formats`() {
         assertEquals("video/mp4", SafStorageManager.getExportMimeType(File("clean.mp4")))
         assertEquals("video/webm", SafStorageManager.getExportMimeType(File("clean.webm")))

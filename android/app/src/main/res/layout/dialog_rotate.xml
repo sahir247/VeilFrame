@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Rotate Image"
+            android:text="@string/ui_rotate_image"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -34,7 +34,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Rotate Dialog"
+            android:contentDescription="@string/ui_close_rotate_dialog"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>
@@ -65,7 +65,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Rotate Preview" />
+                    android:contentDescription="@string/ui_rotate_preview" />
             </FrameLayout>
 
             <LinearLayout
@@ -78,7 +78,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Degrees:"
+                    android:text="@string/ui_degrees"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -88,7 +88,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="0°"
+                    android:text="@string/ui_lbl_0_2"
                     android:textColor="@color/vf_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -122,7 +122,7 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="-90°"
+                    android:text="@string/ui_lbl_90"
                     app:icon="@drawable/ic_rotate"
                     app:iconTint="@color/vf_primary" />
 
@@ -136,7 +136,7 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="+90°"
+                    android:text="@string/ui_lbl_90_2"
                     app:icon="@drawable/ic_rotate"
                     app:iconTint="@color/vf_primary" />
             </LinearLayout>
@@ -147,7 +147,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:layout_marginBottom="6dp"
-                android:text="FLIP ORIENTATION"
+                android:text="@string/ui_flip_orientation"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -166,7 +166,7 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="Flip Horizontal"
+                    android:text="@string/ui_flip_horizontal"
                     app:icon="@drawable/ic_rotate"
                     app:iconTint="@color/vf_primary" />
 
@@ -180,7 +180,7 @@
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
-                    android:text="Flip Vertical"
+                    android:text="@string/ui_flip_vertical"
                     app:icon="@drawable/ic_rotate"
                     app:iconTint="@color/vf_primary" />
             </LinearLayout>
@@ -206,7 +206,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Reset"
+            android:text="@string/ui_reset"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -226,7 +226,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -240,6 +240,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

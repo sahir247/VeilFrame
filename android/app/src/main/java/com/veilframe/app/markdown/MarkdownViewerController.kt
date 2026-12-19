@@ -16,6 +16,8 @@ import android.view.inputmethod.EditorInfo
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -28,6 +30,8 @@ import com.veilframe.app.databinding.DialogMarkdownTocBinding
 import com.veilframe.app.databinding.LayoutMarkdownViewerBinding
 import com.veilframe.app.storage.SafStorageManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -63,12 +67,53 @@ class MarkdownViewerController(
     }
 
     private val state = MarkdownViewerState()
+    private var webView: WebView? = null
+    private var released = false
+    private val documentEpoch = MarkdownDocumentEpoch()
+    val saveGeneration: Long get() = documentEpoch.current
+    private var documentReady = false
+    private var directSaveActive = false
+    private var pendingSaveAsGeneration: Long?=null
+
+    private fun saving(): Boolean=directSaveActive || pendingSaveAsGeneration!=null
+
+    fun beginSaveAs(generation: Long,content: String): Boolean {
+        if(saving() || !isCurrentSave(generation,content)) return false
+        pendingSaveAsGeneration=generation
+        return true
+    }
+
+    fun finishSaveAs(generation: Long) {
+        if(pendingSaveAsGeneration==generation) pendingSaveAsGeneration=null
+    }
+
+    private fun beginDocument(ready: Boolean): Long {
+        pendingRenderTask = null
+        resourceResolver.setDocumentBase(null)
+        hasPromptedNetworkAccess = false
+        networkAccessConsent = false
+        webView?.settings?.let { MarkdownSecurityPolicy.setNetworkAccessEnabled(it, false) }
+        documentReady=ready
+        // Programmatic editor updates cannot dirty the new document.
+        state.isEditMode=false
+        if(!ready) {
+            state.rawMarkdown=""
+            binding.etMarkdownSource.setText("")
+        }
+        return documentEpoch.advance()
+    }
+
+    private fun visibleContent(): String =
+        if(state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
+
+    private fun isCurrentSave(generation: Long, content: String): Boolean =
+        documentReady && documentEpoch.matches(generation) && visibleContent()==content
     val currentDocumentUri: Uri? get() = state.documentUri
     val currentDocumentFile: File? get() = state.documentFile
     private val resourceResolver = MarkdownResourceResolver(activity)
     private var isPageLoaded = false
     private var pendingRenderTask: (() -> Unit)? = null
-    private val scrollPositions = mutableMapOf<String, Int>()
+    private val scrollPositions = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var watchdogStartTime: Long = 0L
     private var watchdogRunnable: Runnable? = null
@@ -84,27 +129,58 @@ class MarkdownViewerController(
         setupToolbar()
         setupModeSwitcher()
         setupEditor()
+        binding.root.isSaveFromParentEnabled = false
+        binding.etMarkdownSource.isSaveEnabled = false
         setupSearch()
         setupErrorView()
     }
 
     @SuppressLint("JavascriptInterface")
     private fun setupWebView() {
+        if (released || webView != null) return
         Log.d(TAG, "[MARKDOWN] Viewer initializing")
-        MarkdownSecurityPolicy.configureWebSettings(binding.wvMarkdown.settings)
+        val instance = WebView(activity).apply {
+            id = R.id.wvMarkdown
+            isSaveEnabled = false
+            setBackgroundResource(R.color.vf_bg_dark)
+        }
+        webView = instance
+        binding.markdownWebSurface.addView(instance, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        state.lifecycleState = ViewerLifecycleState.LOADING_VIEWER
+        MarkdownSecurityPolicy.configureWebSettings(instance.settings)
+        MarkdownSecurityPolicy.setNetworkAccessEnabled(instance.settings, networkAccessConsent)
 
-        binding.wvMarkdown.webViewClient = MarkdownWebViewClient(
+        instance.webViewClient = MarkdownWebViewClient(
             context = activity,
             resourceResolver = resourceResolver,
             onPageFinishedDiagnostic = { url ->
                 Log.d(TAG, "[MARKDOWN] onPageFinished diagnostic callback: $url")
+            },
+            onRenderProcessGoneCallback = { detail ->
+                // WebViewClient invokes this on the UI thread. Retire exactly the dead
+                // instance before acknowledging recovery; never reuse it for Retry.
+                if (webView === instance && !released) {
+                    stopWatchdog()
+                    isPageLoaded = false
+                    pendingRenderTask = null
+                    webView = null
+                    binding.markdownWebSurface.removeView(instance)
+                    instance.destroy()
+                    state.lifecycleState = ViewerLifecycleState.ERROR
+                    binding.progressMarkdownLoading.visibility = View.GONE
+                    binding.layoutMarkdownError.visibility = if (state.isEditMode) View.GONE else View.VISIBLE
+                    binding.tvMarkdownErrorDetails.text =
+                        "Viewer renderer stopped (didCrash=${detail?.didCrash() ?: false}). Tap Retry to reload."
+                }
             }
         )
 
-        binding.wvMarkdown.addJavascriptInterface(object {
+        instance.addJavascriptInterface(object {
             @JavascriptInterface
             fun onViewerReady() {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     Log.d(TAG, "[MARKDOWN] Viewer ready (JS onViewerReady signal)")
                     isPageLoaded = true
                     state.lifecycleState = ViewerLifecycleState.VIEWER_READY
@@ -124,6 +200,7 @@ class MarkdownViewerController(
             @JavascriptInterface
             fun onStageChanged(stage: String) {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     when (stage) {
                         "RENDERING" -> {
                             Log.d(TAG, "[MARKDOWN] Render started")
@@ -144,6 +221,7 @@ class MarkdownViewerController(
             @JavascriptInterface
             fun onTableOfContents(json: String) {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     parseTocJson(json)
                 }
             }
@@ -151,6 +229,7 @@ class MarkdownViewerController(
             @JavascriptInterface
             fun onRenderFinished() {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     Log.d(TAG, "[MARKDOWN] Render finished")
                     stopWatchdog()
                     state.lifecycleState = ViewerLifecycleState.RENDERED
@@ -171,6 +250,7 @@ class MarkdownViewerController(
             @JavascriptInterface
             fun onRenderError(stage: String, error: String) {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     Log.e(TAG, "[MARKDOWN] Render error in $stage: $error")
                     stopWatchdog()
                     state.lifecycleState = ViewerLifecycleState.ERROR
@@ -182,14 +262,18 @@ class MarkdownViewerController(
 
             @JavascriptInterface
             fun onScrollPositionChanged(scrollPos: Int, docHeight: Int) {
-                val key = getDocumentKey()
-                scrollPositions[key] = scrollPos
-                state.scrollPosition = scrollPos
+                activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
+                    val key = getDocumentKey()
+                    scrollPositions[key] = scrollPos
+                    state.scrollPosition = scrollPos
+                }
             }
 
             @JavascriptInterface
             fun onSearchMatchChanged(current: Int, total: Int) {
                 activity.runOnUiThread {
+                    if (released || webView !== instance) return@runOnUiThread
                     state.currentMatchIndex = current
                     state.totalMatches = total
                     if (total > 0) {
@@ -204,7 +288,7 @@ class MarkdownViewerController(
         }, "VeilFrameBridge")
 
         binding.progressMarkdownLoading.visibility = View.VISIBLE
-        binding.wvMarkdown.loadUrl(VIEWER_URL)
+        instance.loadUrl(VIEWER_URL)
         startWatchdog()
     }
 
@@ -310,25 +394,60 @@ class MarkdownViewerController(
             loadMarkdown(edited, state.documentUri, getDocumentKey())
         }
         state.isEditMode = false
-        binding.wvMarkdown.visibility = View.VISIBLE
+        binding.markdownWebSurface.visibility = View.VISIBLE
         binding.layoutMarkdownEditor.visibility = View.GONE
         binding.layoutMarkdownError.visibility = View.GONE
         binding.btnMarkdownSaveAs.visibility = View.VISIBLE
     }
 
     fun switchToWriteMode() {
-        state.isEditMode = true
-        binding.wvMarkdown.visibility = View.GONE
+        if (state.isEditMode) return
+        if(!documentReady) {
+            Toast.makeText(activity,"Open a readable document first",Toast.LENGTH_SHORT).show()
+            return
+        }
+        binding.markdownWebSurface.visibility = View.GONE
         binding.layoutMarkdownEditor.visibility = View.VISIBLE
         binding.layoutMarkdownError.visibility = View.GONE
 
         binding.etMarkdownSource.setText(state.rawMarkdown)
         binding.etMarkdownSource.setSelection(binding.etMarkdownSource.text.length)
+        state.isEditMode = true
 
         binding.btnMarkdownSaveAs.visibility = View.VISIBLE
     }
 
+    internal fun snapshotDraft(): MarkdownDraft? = if (!documentReady) null else MarkdownDraft(
+        state.documentUri, state.documentFile, state.documentTitle, visibleContent(), state.isEditMode,
+        state.isModified, binding.etMarkdownSource.selectionStart, binding.etMarkdownSource.selectionEnd
+    )
+
+    internal fun restoreDraft(draft: MarkdownDraft) {
+        beginDocument(true)
+        state.documentUri = draft.uri
+        state.documentFile = draft.file
+        state.documentTitle = draft.title
+        state.rawMarkdown = draft.content
+        state.isModified = draft.modified
+        binding.tvMarkdownTitle.text = draft.title
+        binding.etMarkdownSource.setText(draft.content)
+        if (draft.editing) {
+            binding.toggleMarkdownMode.check(R.id.btnMarkdownTabWrite)
+            switchToWriteMode()
+            val start = draft.selectionStart.coerceIn(0, draft.content.length)
+            val end = draft.selectionEnd.coerceIn(0, draft.content.length)
+            binding.etMarkdownSource.setSelection(minOf(start, end), maxOf(start, end))
+        } else {
+            binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
+            switchToPreviewMode()
+            loadMarkdown(draft.content, draft.uri, getDocumentKey())
+        }
+        state.isModified = draft.modified
+        binding.progressMarkdownLoading.visibility = View.GONE
+    }
+
     fun createNewDocument() {
+        beginDocument(true)
         state.documentUri = null
         state.documentFile = null
         state.documentTitle = "Untitled.md"
@@ -341,50 +460,56 @@ class MarkdownViewerController(
         Toast.makeText(activity, "New Markdown document created", Toast.LENGTH_SHORT).show()
     }
 
-    fun saveCurrentDocument() {
-        val content = if (state.isEditMode) {
-            val edited = binding.etMarkdownSource.text.toString()
-            state.rawMarkdown = edited
-            edited
-        } else {
-            state.rawMarkdown
+    fun saveCurrentDocument(onSaved: ()->Unit = {}) {
+        if(!documentReady || saving()) {
+            Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
+            return
         }
-
-        // 1. Direct local file save
-        val localFile = state.documentFile
-        if (localFile != null && localFile.canWrite()) {
-            try {
-                localFile.writeText(content, Charsets.UTF_8)
-                state.isModified = false
-                Toast.makeText(activity, "Saved ${localFile.name}", Toast.LENGTH_SHORT).show()
-                return
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed writing to local file: ${e.message}", e)
-            }
+        val content=visibleContent()
+        val generation=saveGeneration
+        val local=state.documentFile?.takeIf { it.canWrite() }
+        val uri=state.documentUri?.takeIf { it.scheme=="content" }
+        if(local==null && uri==null) {
+            // Save As adopts the destination only after successful verification.
+            // Stay in the viewer until the user can see the result.
+            saveAsDocument()
+            return
         }
-
-        // 2. SAF Content URI in-place overwrite
-        val uri = state.documentUri
-        if (uri != null && uri.scheme == "content") {
+        directSaveActive=true
+        activity.lifecycleScope.launch {
             try {
-                activity.contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                    out.write(content.toByteArray(Charsets.UTF_8))
-                    out.flush()
+                val saved=withContext(Dispatchers.IO) {
+                    val bytes=content.toByteArray(Charsets.UTF_8)
+                    if(local!=null) {
+                        val cc=kotlinx.coroutines.currentCoroutineContext()
+                        MarkdownAtomicSave.write(local,bytes) { cc.ensureActive() }
+                        true
+                    } else SafStorageManager(activity).copyBytesToUriVerified(bytes,requireNotNull(uri),allowEmpty=true)
                 }
-                state.isModified = false
-                Toast.makeText(activity, "Saved document", Toast.LENGTH_SHORT).show()
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "In-place URI write not permitted or failed: ${e.message}")
-            }
+                if(!saved) {
+                    Toast.makeText(activity,"Save could not be verified; use Save As to a new destination",Toast.LENGTH_LONG).show()
+                    return@launch
+                }
+                if(isCurrentSave(generation,content)) {
+                    state.rawMarkdown=content
+                    state.isModified=false
+                    Toast.makeText(activity,"Saved document",Toast.LENGTH_SHORT).show()
+                    onSaved()
+                } else Toast.makeText(activity,"Earlier document version saved; current edits retained",Toast.LENGTH_LONG).show()
+            } catch(cancelled: CancellationException) {
+                throw cancelled
+            } catch(e: Exception) {
+                Log.w(TAG,"Document save failed",e)
+                Toast.makeText(activity,"Save failed; current edits retained",Toast.LENGTH_LONG).show()
+            } finally { directSaveActive=false }
         }
-
-        // 3. Fallback to Save As
-        Toast.makeText(activity, "Please select destination to save file", Toast.LENGTH_SHORT).show()
-        saveAsDocument()
     }
 
     fun saveAsDocument() {
+        if(!documentReady || saving()) {
+            Toast.makeText(activity,"Document not ready or save in progress",Toast.LENGTH_SHORT).show()
+            return
+        }
         val content = if (state.isEditMode) {
             val edited = binding.etMarkdownSource.text.toString()
             state.rawMarkdown = edited
@@ -401,14 +526,25 @@ class MarkdownViewerController(
         onSaveAsMarkdownRequest(suggestedName, content)
     }
 
-    fun onDocumentSavedAs(newUri: Uri, newName: String) {
+    fun onDocumentSavedAs(newUri: Uri, newName: String, generation: Long, content: String) {
+        if(!isCurrentSave(generation,content)) {
+            Toast.makeText(activity,"Earlier document version saved; current edits retained",Toast.LENGTH_LONG).show()
+            return
+        }
+        documentEpoch.advance()
+        state.rawMarkdown=content
         state.documentUri = newUri
+        resourceResolver.setDocumentBase(newUri.toString())
         state.documentFile = null
         state.documentTitle = newName
         state.isModified = false
         binding.tvMarkdownTitle.text = newName
         Toast.makeText(activity, "Saved as $newName", Toast.LENGTH_SHORT).show()
     }
+
+    fun isSearchActive(): Boolean = state.isSearchActive
+
+    fun isModified(): Boolean = state.isModified
 
     /**
      * Handles back press with dirty-state guard. Returns true if consumed (e.g. showing unsaved dialog).
@@ -424,8 +560,7 @@ class MarkdownViewerController(
                 .setTitle("Unsaved changes")
                 .setMessage("You have unsaved changes in '${state.documentTitle}'. Do you want to save before leaving?")
                 .setPositiveButton("Save") { _, _ ->
-                    saveCurrentDocument()
-                    onNavigateBack()
+                    saveCurrentDocument { onNavigateBack() }
                 }
                 .setNegativeButton("Discard") { _, _ ->
                     state.isModified = false
@@ -458,6 +593,7 @@ class MarkdownViewerController(
     }
 
     fun openDocument(uri: Uri, title: String? = null) {
+        val generation=beginDocument(false)
         val resolvedTitle = title ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.md"
         Log.d(TAG, "[MARKDOWN] Document loaded: $resolvedTitle")
         state.documentUri = uri
@@ -472,14 +608,24 @@ class MarkdownViewerController(
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
                 activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
+                    val cc=kotlinx.coroutines.currentCoroutineContext()
+                    MarkdownTextInput.read(stream) { cc.ensureActive() }
+                } ?: throw java.io.IOException("Provider returned no input stream")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to read document from URI: ${e.message}", e)
-                "# Error Opening Document\n\nCould not read file: `${e.message}`"
+                null
             }
 
             withContext(Dispatchers.Main) {
+                if(!documentEpoch.matches(generation)) return@withContext
+                if(content==null) {
+                    binding.progressMarkdownLoading.visibility=View.GONE
+                    binding.layoutMarkdownError.visibility=View.VISIBLE
+                    return@withContext
+                }
+                documentReady=true
                 state.rawMarkdown = content
                 binding.etMarkdownSource.setText(content)
                 binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
@@ -490,6 +636,7 @@ class MarkdownViewerController(
     }
 
     fun openDocument(file: File) {
+        val generation=beginDocument(false)
         Log.d(TAG, "[MARKDOWN] Document loaded: ${file.name}")
         state.documentFile = file
         state.documentUri = Uri.fromFile(file)
@@ -502,13 +649,23 @@ class MarkdownViewerController(
 
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val content = try {
-                file.readText(Charsets.UTF_8)
+                val cc=kotlinx.coroutines.currentCoroutineContext()
+                file.inputStream().use { MarkdownTextInput.read(it) { cc.ensureActive() } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to read document from File: ${e.message}", e)
-                "# Error Opening Document\n\nCould not read `${file.name}`: ${e.message}"
+                null
             }
 
             withContext(Dispatchers.Main) {
+                if(!documentEpoch.matches(generation)) return@withContext
+                if(content==null) {
+                    binding.progressMarkdownLoading.visibility=View.GONE
+                    binding.layoutMarkdownError.visibility=View.VISIBLE
+                    return@withContext
+                }
+                documentReady=true
                 state.rawMarkdown = content
                 binding.etMarkdownSource.setText(content)
                 binding.toggleMarkdownMode.check(R.id.btnMarkdownTabPreview)
@@ -519,6 +676,7 @@ class MarkdownViewerController(
     }
 
     fun openMarkdownContent(content: String, title: String, baseUri: Uri? = null) {
+        beginDocument(true)
         Log.d(TAG, "[MARKDOWN] Document loaded: $title")
         state.documentFile = null
         state.documentUri = baseUri
@@ -533,12 +691,17 @@ class MarkdownViewerController(
     }
 
     override fun loadMarkdown(content: String, baseUri: Uri?, documentId: String?) {
+        if (released) return
+        if (webView == null) setupWebView()
         state.rawMarkdown = content
+        resourceResolver.setDocumentBase(baseUri?.toString())
         checkAndPromptRemoteContent(content)
         val sanitized = MarkdownSecurityPolicy.sanitizeMarkdown(content)
         val safeBaseUri = baseUri?.toString() ?: ""
 
-        val execute = {
+        val generation = documentEpoch.current
+        val execute: () -> Unit = execute@{
+            if (!documentEpoch.matches(generation)) return@execute
             state.lifecycleState = ViewerLifecycleState.RENDERING
             Log.d(TAG, "[MARKDOWN] Render started")
             binding.progressMarkdownLoading.visibility = View.VISIBLE
@@ -548,7 +711,7 @@ class MarkdownViewerController(
             val escapedContent = escapeJsString(sanitized)
             val escapedBase = escapeJsString(safeBaseUri)
             val js = "window.VeilFrameMarkdown.render('$escapedContent', '$escapedBase');"
-            binding.wvMarkdown.evaluateJavascript(js, null)
+            webView?.evaluateJavascript(js, null)
         }
 
         if (isPageLoaded) {
@@ -589,7 +752,10 @@ class MarkdownViewerController(
                     }
                     Log.w(TAG, "[MARKDOWN] Watchdog timeout in stage $stageName after ${elapsed}ms")
 
-                    binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.getDiagnostics() : '{}'") { diag ->
+                    val instance = webView ?: return
+                    val generation = documentEpoch.current
+                    instance.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.getDiagnostics() : '{}'") { diag ->
+                        if (released || webView !== instance || !documentEpoch.matches(generation)) return@evaluateJavascript
                         Log.w(TAG, "[MARKDOWN] JS diagnostics on timeout: $diag")
                         state.lifecycleState = ViewerLifecycleState.ERROR
                         binding.progressMarkdownLoading.visibility = View.GONE
@@ -613,69 +779,113 @@ class MarkdownViewerController(
     }
 
     override fun reload() {
-        loadMarkdown(state.rawMarkdown, state.documentUri, getDocumentKey())
+        if(documentReady) {
+            loadMarkdown(visibleContent(),state.documentUri,getDocumentKey())
+        } else {
+            val file=state.documentFile
+            val uri=state.documentUri
+            when {
+                file!=null -> openDocument(file)
+                uri!=null -> openDocument(uri,state.documentTitle)
+                else -> Toast.makeText(activity,"No document to reopen",Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     override fun clear() {
+        if (released) return
+        beginDocument(false)
         stopWatchdog()
         state.lifecycleState = ViewerLifecycleState.IDLE
+        state.documentUri=null
+        state.documentFile=null
+        state.isModified=false
         state.rawMarkdown = ""
         state.tableOfContents = emptyList()
-        binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.render('', '') : null;", null)
+        webView?.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.render('', '') : null;", null)
+    }
+
+    /** Destruction is terminal; unlike clear(), do not leave a live renderer behind. */
+    fun release() {
+        if (released) return
+        released = true
+        documentEpoch.advance()
+        documentReady = false
+        pendingRenderTask = null
+        resourceResolver.setDocumentBase(null)
+        stopWatchdog()
+        mainHandler.removeCallbacksAndMessages(null)
+        val instance = webView
+        webView = null
+        isPageLoaded = false
+        if (instance != null) {
+            binding.markdownWebSurface.removeView(instance)
+            instance.removeJavascriptInterface("VeilFrameBridge")
+            instance.stopLoading()
+            instance.destroy()
+        }
+        state.rawMarkdown = ""
+        state.documentUri = null
+        state.documentFile = null
+        state.tableOfContents = emptyList()
+        scrollPositions.clear()
     }
 
     override fun setTheme(theme: MarkdownTheme) {
         state.theme = theme
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.setTheme('${theme.jsValue}') : null;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     override fun setTextScale(scale: Float) {
         state.textScale = scale.coerceIn(0.75f, 2.0f)
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.setTextScale(${state.textScale}) : null;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     override fun setReadingWidth(width: ReadingWidth) {
         state.readingWidth = width
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.setReadingWidth('${width.jsValue}') : null;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     override fun scrollToHeading(id: String) {
         val safeId = escapeJsString(id)
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.scrollToHeading('$safeId') : null;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     override fun find(query: String) {
         val escaped = escapeJsString(query)
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.find('$escaped') : 0;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     override fun findNext() {
-        binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.findNext() : null;", null)
+        webView?.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.findNext() : null;", null)
     }
 
     override fun findPrevious() {
-        binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.findPrevious() : null;", null)
+        webView?.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.findPrevious() : null;", null)
     }
 
     override fun clearFind() {
-        binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.clearFind() : null;", null)
+        webView?.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.clearFind() : null;", null)
     }
 
     override fun getScrollPosition(callback: (Int) -> Unit) {
-        binding.wvMarkdown.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.getScrollY() : 0;") { res ->
-            val pos = res?.toIntOrNull() ?: 0
-            callback(pos)
+        val instance = webView ?: run { callback(0); return }
+        val generation = documentEpoch.current
+        instance.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.getScrollY() : 0;") { res ->
+            if (!released && webView === instance && documentEpoch.matches(generation)) {
+                callback(res?.toIntOrNull() ?: 0)
+            }
         }
     }
 
     override fun setScrollPosition(position: Int) {
         val js = "window.VeilFrameMarkdown ? window.VeilFrameMarkdown.setScrollY($position) : null;"
-        binding.wvMarkdown.evaluateJavascript(js, null)
+        webView?.evaluateJavascript(js, null)
     }
 
     private fun toggleSearch(show: Boolean) {
@@ -734,7 +944,7 @@ class MarkdownViewerController(
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 20 -> {
-                    createNewDocument()
+                    confirmDocumentReplacement { createNewDocument() }
                     true
                 }
                 10 -> {
@@ -746,7 +956,7 @@ class MarkdownViewerController(
                     true
                 }
                 12 -> {
-                    onOpenMarkdownFileRequest()
+                    confirmDocumentReplacement(onOpenMarkdownFileRequest)
                     true
                 }
                 21 -> {
@@ -786,7 +996,7 @@ class MarkdownViewerController(
                 31 -> {
                     if (networkAccessConsent) {
                         networkAccessConsent = false
-                        MarkdownSecurityPolicy.setNetworkAccessEnabled(binding.wvMarkdown.settings, false)
+                        webView?.settings?.let { MarkdownSecurityPolicy.setNetworkAccessEnabled(it, false) }
                         Toast.makeText(activity, "Internet access disabled (Offline mode)", Toast.LENGTH_SHORT).show()
                     } else {
                         enableInternetAccess()
@@ -803,14 +1013,29 @@ class MarkdownViewerController(
         popup.show()
     }
 
+    private fun confirmDocumentReplacement(action: () -> Unit) {
+        if (saving()) {
+            Toast.makeText(activity, "Save in progress", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!state.isModified) { action(); return }
+        AlertDialog.Builder(activity)
+            .setTitle("Unsaved changes")
+            .setMessage("Discard current edits before opening another document?")
+            .setPositiveButton("Discard") { _, _ -> action() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
     private fun checkAndPromptRemoteContent(content: String) {
         if (!hasPromptedNetworkAccess && !networkAccessConsent && MarkdownSecurityPolicy.hasRemoteImageResources(content)) {
             hasPromptedNetworkAccess = true
+            val generation = documentEpoch.current
             AlertDialog.Builder(activity)
                 .setTitle("Load Remote Images & Badges?")
                 .setMessage("This Markdown document contains external web images or badges (such as shields.io badges). VeilFrame keeps documents offline by default to protect your privacy. Would you like to enable internet access to load these external images?")
                 .setPositiveButton("Allow") { _, _ ->
-                    enableInternetAccess()
+                    if (documentEpoch.matches(generation) && documentReady) enableInternetAccess()
                 }
                 .setNegativeButton("Keep Offline", null)
                 .show()
@@ -819,7 +1044,7 @@ class MarkdownViewerController(
 
     private fun enableInternetAccess() {
         networkAccessConsent = true
-        MarkdownSecurityPolicy.setNetworkAccessEnabled(binding.wvMarkdown.settings, true)
+        webView?.settings?.let { MarkdownSecurityPolicy.setNetworkAccessEnabled(it, true) }
         Toast.makeText(activity, "Internet access enabled for remote images", Toast.LENGTH_SHORT).show()
         if (state.rawMarkdown.isNotEmpty()) {
             val sanitized = MarkdownSecurityPolicy.sanitizeMarkdown(state.rawMarkdown)
@@ -827,7 +1052,7 @@ class MarkdownViewerController(
             val escapedContent = escapeJsString(sanitized)
             val escapedBase = escapeJsString(safeBaseUri)
             val js = "window.VeilFrameMarkdown.render('$escapedContent', '$escapedBase');"
-            binding.wvMarkdown.evaluateJavascript(js, null)
+            webView?.evaluateJavascript(js, null)
         }
     }
 
@@ -851,20 +1076,23 @@ class MarkdownViewerController(
     }
 
     fun exportToPdfWithTheme(targetTheme: MarkdownTheme) {
-        val previousTheme = state.theme
-
-        // Temporarily switch theme for PDF print
-        setTheme(targetTheme)
-
-        // Allow brief delay for WebView styles to reflow before printing
+        val instance = webView
+        if (released || instance == null || state.isEditMode || !documentReady ||
+            state.lifecycleState != ViewerLifecycleState.RENDERED) {
+            Toast.makeText(activity, "Open the finished preview before exporting PDF", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val generation = documentEpoch.current
+        // Temporary print palette must not mutate the persistent reading preference.
+        instance.evaluateJavascript("window.VeilFrameMarkdown.setTheme('${targetTheme.jsValue}');", null)
         mainHandler.postDelayed({
-            exportRenderedToPdf()
-            // Restore original viewing theme if it differed
-            if (previousTheme != targetTheme) {
-                mainHandler.postDelayed({
-                    setTheme(previousTheme)
-                }, 1200L)
+            if (!released && webView === instance && documentEpoch.matches(generation) &&
+                !state.isEditMode && state.lifecycleState == ViewerLifecycleState.RENDERED) {
+                exportRenderedToPdf()
             }
+            mainHandler.postDelayed({
+                if (!released && webView === instance) setTheme(state.theme)
+            }, 1200L)
         }, 350L)
     }
 
@@ -894,7 +1122,7 @@ class MarkdownViewerController(
             }
             val baseName = state.documentTitle.substringBeforeLast(".")
             val jobName = "${baseName}_Rendered"
-            val printAdapter = binding.wvMarkdown.createPrintDocumentAdapter(jobName)
+            val printAdapter = webView?.createPrintDocumentAdapter(jobName) ?: return
             val printAttributes = PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                 .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
@@ -910,9 +1138,12 @@ class MarkdownViewerController(
     private fun exportToDocx() {
         try {
             val content = if (state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
-            val baseName = state.documentTitle.substringBeforeLast(".")
+            val baseName = SafStorageManager.sanitizeLeafFilename(
+                state.documentTitle.substringBeforeLast("."),
+                "document"
+            )
             val docxFileName = "$baseName.docx"
-            val tempFile = File(activity.cacheDir, docxFileName)
+            val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, docxFileName)
             MarkdownDocxExporter.exportToDocx(content, tempFile, state.documentTitle)
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", tempFile)
             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -935,7 +1166,8 @@ class MarkdownViewerController(
     private fun openWithExternalApp() {
         try {
             val file = state.documentFile ?: run {
-                val tempFile = File(activity.cacheDir, state.documentTitle)
+                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
+                val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle)
                 tempFile.writeText(state.rawMarkdown, Charsets.UTF_8)
                 tempFile
             }
@@ -982,7 +1214,8 @@ class MarkdownViewerController(
         try {
             val content = if (state.isEditMode) binding.etMarkdownSource.text.toString() else state.rawMarkdown
             val file = state.documentFile ?: run {
-                val tempFile = File(activity.cacheDir, state.documentTitle)
+                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
+                val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle)
                 tempFile.writeText(content, Charsets.UTF_8)
                 tempFile
             }

@@ -12,7 +12,7 @@
         android:id="@+id/tvWarningMessage"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Processing videos longer than 30 seconds requires intense on-device neural synthesis. This can cause high device temperatures, lag, and extended render times."
+        android:text="@string/ui_processing_videos_longer_than_30_seconds_r"
         android:textAppearance="@style/TextAppearance.VeilFrame.Body"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:lineSpacingExtra="3dp"
@@ -22,7 +22,7 @@
         android:id="@+id/cbDoNotShowAgain"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Do not show again"
+        android:text="@string/ui_do_not_show_again"
         android:textAppearance="@style/TextAppearance.VeilFrame.Body.Sub"
         android:textColor="?attr/colorOnSurface" />
 </LinearLayout>

@@ -24,11 +24,18 @@ class DuplicateFinder:
         hash_algorithm: Optional[str] = None,
         workers: int = 4,
         staged: bool = True,
+        chunk_size: int = 1024 * 1024,
     ) -> None:
         self.algorithm = hash_algorithm or algorithm
+        self.hash_algorithm = self.algorithm
         self.workers = workers
         self.staged = staged
-        self.hash_engine = ParallelHashEngine(algorithm=self.algorithm, max_workers=workers)
+        self.chunk_size = chunk_size
+        self.hash_engine = ParallelHashEngine(
+            algorithm=self.algorithm,
+            max_workers=workers,
+            chunk_size=chunk_size,
+        )
 
     def cancel(self) -> None:
         self.hash_engine.cancel()
@@ -38,10 +45,15 @@ class DuplicateFinder:
         files: List[FileRecord],
         staged: Optional[bool] = None,
         on_progress: Optional[Callable[[int, int, str], None]] = None,
+        progress_callback: Optional[Callable[[str, int, int], None]] = None,
     ) -> List[DuplicateGroup]:
         """Group files by exact content match."""
+        if not files or len(files) < 2:
+            return []
         use_staged = self.staged if staged is None else staged
         # Stage 1: Group by file size (> 0 bytes)
+        if progress_callback:
+            progress_callback("Stage 1: Grouping by size...", 0, len(files))
         size_groups: Dict[int, List[FileRecord]] = defaultdict(list)
         for f in files:
             if f.size > 0 and not f.error:
@@ -78,7 +90,17 @@ class DuplicateFinder:
         # Stage 3: Full Cryptographic Hash on collisions
         unhashed = [f for f in candidates if not f.hash_value]
         if unhashed:
-            self.hash_engine.hash_files(unhashed, on_progress=on_progress)
+            if progress_callback:
+                progress_callback("Stage 3: Full cryptographic hashing...", 0, len(unhashed))
+
+            def _progress(done: int, tot: int, _path: str) -> None:
+                if progress_callback:
+                    progress_callback(f"Stage 3: Hashing ({done}/{tot})...", done, tot)
+
+            self.hash_engine.hash_files(
+                unhashed,
+                on_progress=on_progress or (_progress if progress_callback else None),
+            )
 
         # Stage 4: Construct Duplicate Groups
         hash_groups: Dict[str, List[FileRecord]] = defaultdict(list)

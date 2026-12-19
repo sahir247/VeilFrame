@@ -11,7 +11,9 @@
     android:id="@+id/layoutMotionLabRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
+    android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:orientation="vertical"
     android:visibility="gone">
 
@@ -30,7 +32,7 @@
             android:layout_width="48dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Back"
+            android:contentDescription="@string/ui_back"
             android:padding="12dp"
             android:src="@drawable/ic_arrow_back"
             app:tint="?attr/colorOnSurface" />
@@ -46,13 +48,13 @@
             <com.google.android.material.textview.MaterialTextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Motion Lab"
+                android:text="@string/ui_motion_lab"
                 android:textAppearance="@style/TextAppearance.VeilFrame.Title.Workspace" />
 
             <com.google.android.material.textview.MaterialTextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Optical-flow frame interpolation"
+                android:text="@string/ui_optical_flow_frame_interpolation"
                 android:textAppearance="@style/TextAppearance.VeilFrame.Body.Sub"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
@@ -77,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="20dp"
                 android:paddingBottom="8dp"
-                android:text="Source Video" />
+                android:text="@string/ui_source_video" />
 
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.VeilFrame.Card.Featured"
@@ -98,7 +100,7 @@
                         style="@style/Widget.VeilFrame.Button.Elevated"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Select Video"
+                        android:text="@string/ui_select_video"
                         app:icon="@drawable/ic_tab_video" />
 
                     <com.google.android.material.textview.MaterialTextView
@@ -106,7 +108,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="No video selected"
+                        android:text="@string/ui_no_video_selected"
                         android:textAppearance="@style/TextAppearance.VeilFrame.Body.Sub"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -116,7 +118,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Trim Video Clip"
+                        android:text="@string/ui_trim_video_clip"
                         android:visibility="gone"
                         app:icon="@drawable/ic_trim" />
                 </LinearLayout>
@@ -128,7 +130,7 @@
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="20dp"
                 android:paddingBottom="8dp"
-                android:text="Interpolation &amp; Frame Rate" />
+                android:text="@string/ui_interpolation_frame_rate" />
 
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.VeilFrame.Card.Section"
@@ -147,7 +149,7 @@
                 <com.google.android.material.textview.MaterialTextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Interpolation Method"
+                    android:text="@string/ui_interpolation_method"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -165,21 +167,21 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="RIFE v4 (AI Neural)" />
+                        android:text="@string/ui_rife_v4_ai_neural" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotionFast"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fast (DIS)" />
+                        android:text="@string/ui_fast_dis" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotionQuality"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Quality (Farnebäck)" />
+                        android:text="@string/ui_quality_farneb_ck" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Active RIFE Model Card -->
@@ -206,7 +208,8 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@drawable/ic_speed"
-                            app:tint="?attr/colorPrimary" />
+                            app:tint="?attr/colorPrimary"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -219,7 +222,7 @@
                                 android:id="@+id/textMotionActiveModelName"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="RIFE v4.25 (Flagship Quality)"
+                                android:text="@string/ui_rife_v4_25_flagship_quality"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textStyle="bold" />
@@ -228,7 +231,7 @@
                                 android:id="@+id/textMotionActiveModelDetails"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="10.8 MB • 64px padding • Highest fidelity"
+                                android:text="@string/ui_lbl_10_8_mb_64px_padding_highest_fidelity"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -238,7 +241,7 @@
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Models"
+                            android:text="@string/ui_models"
                             app:icon="@drawable/ic_settings"
                             app:iconSize="16dp" />
                     </LinearLayout>
@@ -248,7 +251,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
-                    android:text="Target Frame Rate"
+                    android:text="@string/ui_target_frame_rate"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -266,40 +269,31 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="60 fps" />
+                        android:text="@string/ui_lbl_60_fps_cfr" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotion2x"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="2× frames" />
+                        android:text="@string/ui_lbl_2_cadence" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipMotion4x"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="4× frames" />
+                        android:text="@string/ui_lbl_4_cadence" />
                 </com.google.android.material.chip.ChipGroup>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnMotionLabRun"
-                style="@style/Widget.VeilFrame.Button.Primary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="16dp"
-                android:enabled="false"
-                android:text="Interpolate" />
 
             <LinearLayout
                 android:id="@+id/containerMotionLabProgress"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
-                android:layout_marginTop="12dp"
+                android:layout_marginBottom="12dp"
                 android:orientation="vertical"
                 android:visibility="gone">
 
@@ -316,15 +310,16 @@
                     android:layout_marginTop="8dp"
                     android:textAppearance="@style/TextAppearance.VeilFrame.Body.Sub"
                     android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnCancelMotionLab"
-                    style="@style/Widget.VeilFrame.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="Cancel" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMotionLabRun"
+                style="@style/Widget.VeilFrame.Button.Primary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:enabled="false"
+                android:text="@string/ui_interpolate" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardMotionLabResult"
@@ -344,7 +339,7 @@
                     <com.google.android.material.textview.MaterialTextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Result"
+                        android:text="@string/ui_result"
                         android:textAppearance="@style/TextAppearance.VeilFrame.Title.Section" />
 
                     <com.google.android.material.textview.MaterialTextView
@@ -366,19 +361,25 @@
                             style="@style/Widget.VeilFrame.Button.Utility"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
+                            android:layout_weight="0.8"
                             android:layout_marginEnd="8dp"
+                            android:maxLines="1"
+                            android:paddingHorizontal="8dp"
                             android:textColor="?attr/colorError"
                             app:strokeColor="?attr/colorError"
-                            android:text="Discard" />
+                            android:text="@string/ui_discard" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnMotionLabSave"
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:text="Save" />
+                            android:layout_weight="1.2"
+                            android:maxLines="1"
+                            android:paddingHorizontal="10dp"
+                            app:icon="@drawable/ic_action_save"
+                            app:iconPadding="6dp"
+                            android:text="@string/ui_save_video" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

@@ -72,9 +72,9 @@
                     android:background="@drawable/bg_pdf_badge"
                     android:paddingHorizontal="6dp"
                     android:paddingVertical="1dp"
-                    android:text="#1"
-                    android:textColor="@color/vf_on_primary"
-                    android:textSize="10sp"
+                    android:text="@string/ui_lbl_1"
+                    android:textColor="?attr/colorOnPrimary"
+                    android:textSize="11sp"
                     android:textStyle="bold"
                     android:layout_marginEnd="6dp" />
 
@@ -82,21 +82,20 @@
                     android:id="@+id/tvMergeFileName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="document.pdf"
+                    android:text="@string/ui_document_pdf"
                     android:textStyle="bold"
                     android:textSize="13sp"
-                    android:textColor="@color/vf_text_primary"
-                    android:ellipsize="middle"
-                    android:singleLine="true" />
+                    android:textColor="?attr/colorOnSurface"
+                    android:breakStrategy="high_quality" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/tvMergeFileMeta"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="10 pages • 2.4 MB"
+                android:text="@string/ui_lbl_10_pages_2_4_mb"
                 android:textSize="11sp"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:layout_marginTop="4dp" />
         </LinearLayout>
 
@@ -112,10 +111,10 @@
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Drag to Arrange"
+                android:contentDescription="@string/ui_drag_to_arrange"
                 android:src="@drawable/ic_drag_handle"
                 android:scaleType="centerInside"
-                app:tint="@color/vf_text_secondary"
+                app:tint="?attr/colorOnSurfaceVariant"
                 android:padding="6dp" />
 
             <ImageButton
@@ -123,27 +122,27 @@
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Move Up"
+                android:contentDescription="@string/ui_move_up"
                 android:src="@drawable/ic_arrow_up"
-                app:tint="@color/vf_text_primary" />
+                app:tint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/btnMergeMoveDown"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Move Down"
+                android:contentDescription="@string/ui_move_down"
                 android:src="@drawable/ic_arrow_down"
-                app:tint="@color/vf_text_primary" />
+                app:tint="?attr/colorOnSurface" />
 
             <ImageButton
                 android:id="@+id/btnMergeRemove"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Remove File"
+                android:contentDescription="@string/ui_remove_file"
                 android:src="@drawable/ic_close"
-                app:tint="@color/vf_text_secondary" />
+                app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

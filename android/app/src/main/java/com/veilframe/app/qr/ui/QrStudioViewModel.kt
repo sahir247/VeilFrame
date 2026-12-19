@@ -69,6 +69,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
         // Complete Structured Form State (Hydrated on Fragment restoration)
         val activePresetId: Int = com.veilframe.app.R.id.chip_preset_text,
+        val plainTextDraft: String = "",
         val wifiSsid: String = "",
         val wifiPassword: String = "",
         val wifiSecurityPos: Int = 0,
@@ -198,6 +199,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val isLoading: Boolean get() = isRenderingPreview || isExporting
     }
 
+    // In-memory only: allow changing animation frame limits after recreation.
+    internal var animatedSourceUri: Uri? = null
+    internal var animatedLogoUri: Uri? = null
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
@@ -317,8 +321,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 block()
             } finally {
-                _state.value = _state.value.copy(isExporting = false)
-                activeExportCount.decrementAndGet()
+                val remaining=activeExportCount.decrementAndGet()
+                check(remaining>=0) { "Unbalanced QR export ownership" }
+                _state.value = _state.value.copy(isExporting = remaining>0)
                 drainSupersededBitmaps()
             }
         }
@@ -353,7 +358,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateContent(text: String) {
-        _state.value = _state.value.copy(content = text, repairNotice = null)
+        val current = _state.value
+        _state.value = current.copy(content = text, repairNotice = null,
+            plainTextDraft = if (current.activePresetId == com.veilframe.app.R.id.chip_preset_text) text else current.plainTextDraft)
         regenerate(debounceMs = 250)
     }
 
@@ -678,13 +685,15 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun terminateSession() {
+        animatedSourceUri = null
+        animatedLogoUri = null
         val currentGen = renderGeneration.incrementAndGet()
         generateJob?.cancel()
         generateJob = null
         exportJob?.cancel()
         exportJob = null
-        activeExportCount.set(0)
-
+        // Cancel requests, not readers: their finally blocks own the
+        // count and may still be using native bitmaps during cancellation.
         val s = _state.value
         val candidates = listOfNotNull(
             s.bitmap,
@@ -947,7 +956,6 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        super.onCleared()
         terminateSession()
     }
 
@@ -1467,12 +1475,17 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateLogoAnimatedFrames(frames: List<Bitmap>, delays: List<Int> = emptyList()) {
-        _state.value = _state.value.copy(
+        val previous = _state.value
+        _state.value = previous.copy(
             logo = frames.firstOrNull(),
             logoAnimatedFrames = frames,
             logoFrameDelaysMs = delays,
             repairNotice = null
         )
+        val generation = renderGeneration.get()
+        (listOfNotNull(previous.logo) + previous.logoAnimatedFrames).distinct().forEach { old ->
+            if (frames.none { it === old }) retireBitmap(old, generation, BitmapOwnership.USER_SUPPLIED)
+        }
         regenerate(debounceMs = 0)
     }
 
@@ -1508,14 +1521,17 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
             try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
+                if (!QrExporter.isVerified(report, content)) {
                     _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
+                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
+                        lastSavedUri = null,
                         scanabilityReport = report
                     )
+                    return@launchExportJob
                 }
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveBitmapTyped(getApplication(), bmp, Bitmap.CompressFormat.JPEG, 95)
+                    QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.JPEG, 95)
                 }
                 when (exportResult) {
                     is QrOutputResult.Success -> {
@@ -1765,7 +1781,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateBackdropImage(image: Bitmap?) {
+        val previous = _state.value.backdropImage
         _state.value = _state.value.copy(backdropImage = image)
+        if (previous !== image) retireBitmap(previous, renderGeneration.get(), BitmapOwnership.USER_SUPPLIED)
         regenerate(debounceMs = 0)
     }
 
@@ -1870,14 +1888,17 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
             try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
+                if (!QrExporter.isVerified(report, content)) {
                     _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
+                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
+                        lastSavedUri = null,
                         scanabilityReport = report
                     )
+                    return@launchExportJob
                 }
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.saveBitmapTyped(getApplication(), bmp, Bitmap.CompressFormat.PNG, 100)
+                    QrExporter.saveVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix, Bitmap.CompressFormat.PNG, 100)
                 }
                 when (exportResult) {
                     is QrOutputResult.Success -> {
@@ -1964,14 +1985,17 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
             try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
+                if (!QrExporter.isVerified(report, content)) {
                     _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Exported anyway.",
+                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
+                        lastSavedUri = null,
                         scanabilityReport = report
                     )
+                    return@launchExportJob
                 }
+                val verified = renderResult
                 val exportResult = withContext(Dispatchers.IO) {
-                    QrExporter.savePdfTyped(getApplication(), bmp)
+                    QrExporter.savePdfTyped(getApplication(), bmp, content = content, design = verified.design, matrix = verified.matrix)
                 }
                 when (exportResult) {
                     is QrOutputResult.Success -> {
@@ -2150,8 +2174,15 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun share() {
-        val content = _state.value.content
+    fun share() = shareWithRenderer { app,content,design,mode ->
+        QrGenerator.generateStrictWithResult(app,content,design,mode=mode)
+    }
+
+    /** Inject the strict renderer at the ownership boundary, so failure
+     * paths can be verified without relying on a broken headless Bitmap. */
+    internal fun shareWithRenderer(render: (Application,String,QrDesign,GenerationMode)->QrRenderResult) {
+        val requested=_state.value
+        val content = requested.content
         if (content.isBlank()) {
             _state.value = _state.value.copy(
                 saveResult = "Content is required to share QR code",
@@ -2161,10 +2192,10 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (exportJob?.isActive == true) return
         exportJob = launchExportJob {
-            val exportDesign = buildDesignFromState(_state.value, isPreview = false)
-            val mode = _state.value.generationMode
+            val exportDesign = buildDesignFromState(requested, isPreview = false)
+            val mode = requested.generationMode
             val renderResult = withContext(Dispatchers.Default) {
-                QrGenerator.generateStrictWithResult(getApplication(), content, exportDesign, mode = mode)
+                render(getApplication(),content,exportDesign,mode)
             }
             val (bmp, report) = when (renderResult) {
                 is QrRenderResult.Success -> renderResult.bitmap to renderResult.report
@@ -2182,13 +2213,19 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 return@launchExportJob
             }
             try {
-                if (!report.isScanReady && !report.validationSkipped && !report.decodeResult.success) {
+                if (!QrExporter.isVerified(report, content)) {
                     _state.value = _state.value.copy(
-                        repairNotice = "Warning: Verification unconfirmed (${report.warnings.firstOrNull() ?: "Low contrast"}). Sharing anyway.",
+                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
+                        lastSavedUri = null,
                         scanabilityReport = report
                     )
+                    return@launchExportJob
                 }
-                QrExporter.share(getApplication(), bmp)
+                val verified = renderResult
+                val shared = QrExporter.shareVerifiedRaster(getApplication(), bmp, content, verified.design, verified.matrix)
+                if (shared is QrOutputResult.Failure) {
+                    _state.value = _state.value.copy(saveResult = "Share failed: ${shared.error.description}", lastSavedUri = null)
+                }
             } finally {
                 if (bmp !== _state.value.bitmap && bmp !== preRepairSnapshot?.bitmap) {
                     bmp.recycle()

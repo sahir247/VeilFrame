@@ -6,6 +6,7 @@ import android.view.View
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutSettingsPanelBinding
 import com.veilframe.app.settings.ThemeSettingsManager
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.view.isVisible
 
 /**
  * Coordinates settings slide-over overlay bindings:
@@ -72,7 +74,7 @@ class SettingsOverlayCoordinator(
                     else -> ThemeSettingsManager.ThemeMode.SYSTEM
                 }
                 if (mode != ThemeSettingsManager.getThemeMode(activity)) {
-                    ThemeSettingsManager.setThemeMode(activity, mode, applyImmediately = true)
+                    ThemeSettingsManager.setThemeMode(activity, mode, applyImmediately = false)
                     seamlessRecreate()
                 }
             }
@@ -89,7 +91,7 @@ class SettingsOverlayCoordinator(
             panelBinding.tvDynamicColorNotice.visibility = if (dynamicActive) View.VISIBLE else View.GONE
         }
 
-        val isDynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val isDynamicSupported = true
         val dynamicInitial = ThemeSettingsManager.isDynamicColorEnabled(activity) && isDynamicSupported
         panelBinding.switchDynamicColor.isEnabled = isDynamicSupported
         panelBinding.switchDynamicColor.isChecked = dynamicInitial
@@ -106,7 +108,7 @@ class SettingsOverlayCoordinator(
 
         // 3. Custom accent palette swatches (5 colored circle swatches)
         fun updateSwatchSelection(selected: ThemeSettingsManager.AccentPalette) {
-            val primaryColor = activity.getColor(R.color.vf_primary)
+            val primaryColor = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, activity.getColor(R.color.vf_primary))
             fun updateCard(card: MaterialCardView, checkView: View, isSelected: Boolean) {
                 checkView.visibility = if (isSelected) View.VISIBLE else View.GONE
                 card.strokeWidth = if (isSelected) 6 else 0
@@ -144,8 +146,8 @@ class SettingsOverlayCoordinator(
 
         // 4. Typography style (2x2 Visual Cards)
         fun updateTypographySelection(selected: ThemeSettingsManager.TypographyStyle) {
-            val primaryColor = activity.getColor(R.color.vf_primary)
-            val outlineVariantColor = activity.getColor(R.color.vf_outline_variant)
+            val primaryColor = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, activity.getColor(R.color.vf_primary))
+            val outlineVariantColor = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOutlineVariant, activity.getColor(R.color.vf_outline_variant))
 
             fun highlight(card: MaterialCardView, isSelected: Boolean) {
                 card.strokeWidth = if (isSelected) 4 else 0
@@ -237,7 +239,7 @@ class SettingsOverlayCoordinator(
         panelBinding.btnSettingsRepairApp.setOnClickListener { onRepairApp() }
 
         panelBinding.layoutSettingsWhatsNewHeader.setOnClickListener {
-            val isVisible = panelBinding.cardSettingsWhatsNew.visibility == View.VISIBLE
+            val isVisible = panelBinding.cardSettingsWhatsNew.isVisible
             if (isVisible) {
                 panelBinding.cardSettingsWhatsNew.visibility = View.GONE
                 panelBinding.ivSettingsWhatsNewChevron.animate().rotation(0f).setDuration(200).start()
@@ -287,7 +289,9 @@ class SettingsOverlayCoordinator(
 
     fun close(animate: Boolean = true) {
         if (settingsContainer.visibility != View.VISIBLE) return
-        if (animate) {
+        val alreadySlidOut = kotlin.math.abs(settingsContainer.translationX) >=
+            (settingsContainer.width.takeIf { it > 0 }?.toFloat()?.times(0.9f) ?: Float.MAX_VALUE)
+        if (animate && !alreadySlidOut) {
             NavigationMotionController.closeSettings(
                 settingsContainer = settingsContainer,
                 scrimView = scrimSettings
@@ -299,7 +303,10 @@ class SettingsOverlayCoordinator(
             }
         } else {
             settingsContainer.visibility = View.GONE
+            settingsContainer.translationX = 0f
             scrimSettings.visibility = View.GONE
+            scrimSettings.alpha = 1f
+            scrimSettings.clipBounds = null
             (activity as? com.veilframe.app.MainActivity)?.navigationController?.updateBackCallbackState()
             if (ThemeSettingsManager.consumePendingRecreate()) {
                 activity.recreate()

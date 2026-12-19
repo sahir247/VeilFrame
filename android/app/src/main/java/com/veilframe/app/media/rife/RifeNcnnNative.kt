@@ -1,14 +1,18 @@
 package com.veilframe.app.media.rife
 
 import android.graphics.Bitmap
+import java.nio.ByteBuffer
 
 /**
  * NCNN native JNI interface for RIFE v4 Real-Time Intermediate Flow Estimation.
  * Provides AI neural frame interpolation and FPS boost with Vulkan GPU acceleration.
  */
 object RifeNcnnNative {
-    init {
+    val isNativeLoaded: Boolean = try {
         System.loadLibrary("veilframe_ncnn")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
     }
 
     @JvmStatic
@@ -26,6 +30,75 @@ object RifeNcnnNative {
         timestep: Float
     ): Bitmap?
 
+    /**
+     * Zero-copy direct-ByteBuffer RIFE interpolation over packed RGB24 frames (`width * height * 3`).
+     * Eliminates per-row Bitmap lock/getPixels/setPixels JNI crossings and Bitmap allocations.
+     */
+    @JvmStatic
+    external fun nativeInterpolateRgbBuffer(
+        buf0: ByteBuffer,
+        buf1: ByteBuffer,
+        outBuf: ByteBuffer,
+        width: Int,
+        height: Int,
+        timestep: Float
+    ): Boolean
+
+    /**
+     * Converts packed RGB24 (`isBgr=false`) or BGR24 (`isBgr=true`) direct buffer into
+     * Image/MediaCodec YUV_420_888 planes directly in C++, padding odd edges to [padW]x[padH] black.
+     */
+    @JvmStatic
+    external fun nativePackToYuv420Planes(
+        srcBuf: ByteBuffer,
+        isBgr: Boolean,
+        srcW: Int,
+        srcH: Int,
+        padW: Int,
+        padH: Int,
+        yPlane: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uPlane: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vPlane: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int
+    ): Boolean
+
+    /** Swaps packed RGB24 <-> BGR24 in native memory into [dstBytes] for optical-flow fallback. */
+    @JvmStatic
+    external fun nativeRgbBufferToBgrArray(
+        rgbBuf: ByteBuffer,
+        dstBgr: ByteArray,
+        width: Int,
+        height: Int
+    ): Boolean
+
+    /**
+     * Applies deterministic zero-mean temporal PRNU dithering to a packed YUV420p direct buffer
+     * (`width * height * 3 / 2`) and copies into MediaCodec YUV_420_888 input planes in C++.
+     */
+    @JvmStatic
+    external fun nativeApplyTemporalNoiseAndPackYuv420(
+        yuv420pBuf: ByteBuffer,
+        width: Int,
+        height: Int,
+        frameIndex: Int,
+        lumaNoiseAmp: Int,
+        chromaNoiseAmp: Int,
+        yPlane: ByteBuffer,
+        yRowStride: Int,
+        yPixelStride: Int,
+        uPlane: ByteBuffer,
+        uRowStride: Int,
+        uPixelStride: Int,
+        vPlane: ByteBuffer,
+        vRowStride: Int,
+        vPixelStride: Int
+    ): Boolean
+
     @JvmStatic
     external fun nativeRelease()
 
@@ -39,6 +112,9 @@ object RifeNcnnNative {
     fun getGpuDeviceName(): String {
         if (isEmulator()) {
             return "Host Emulator Vulkan"
+        }
+        if (!isNativeLoaded) {
+            return "Vulkan GPU"
         }
         return try {
             val name = nativeGetGpuName().trim()

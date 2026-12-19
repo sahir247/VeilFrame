@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="PDF Operation"
+            app:title="@string/ui_pdf_operation"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Offline Processing"
+            app:subtitle="@string/ui_offline_processing"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.button.MaterialButton
@@ -34,7 +36,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close Document"
+                android:contentDescription="@string/ui_close_document"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -80,15 +82,16 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_pdf_file"
-                            app:tint="@color/vf_secondary" />
+                            app:tint="@color/vf_secondary"
+                            android:contentDescription="@string/ui_pdf_file_icon" />
 
                         <TextView
                             android:id="@+id/tvQuickToolPickPrompt"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Select Document"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_select_document"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -98,8 +101,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center"
-                            android:text="Tap to browse local device storage"
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_tap_to_browse_local_device_storage"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -115,7 +118,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:src="@drawable/ic_pdf_file" />
+                            android:src="@drawable/ic_pdf_file"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -128,10 +132,10 @@
                                 android:id="@+id/tvQuickToolDocName"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="document.pdf"
+                                android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:ellipsize="middle"
                                 android:singleLine="true" />
 
@@ -139,9 +143,9 @@
                                 android:id="@+id/tvQuickToolDocMeta"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="10 pages • 1.8 MB"
+                                android:text="@string/ui_lbl_10_pages_1_8_mb"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 
@@ -150,7 +154,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change" />
+                            android:text="@string/ui_change" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -176,8 +180,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="SELECTED FILES (0)"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_selected_files_0"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -186,8 +190,8 @@
                             android:id="@+id/chipMergeReverse"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:text="Reverse"
+                            android:layout_height="48dp"
+                            android:text="@string/ui_reverse"
                             android:textSize="11sp"
                             android:layout_marginEnd="4dp" />
 
@@ -195,8 +199,8 @@
                             android:id="@+id/chipMergeSortName"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:text="A-Z"
+                            android:layout_height="48dp"
+                            android:text="@string/ui_a_z"
                             android:textSize="11sp"
                             android:layout_marginEnd="4dp" />
 
@@ -204,8 +208,8 @@
                             android:id="@+id/chipMergeClear"
                             style="@style/Widget.Material3.Chip.Assist"
                             android:layout_width="wrap_content"
-                            android:layout_height="32dp"
-                            android:text="Clear"
+                            android:layout_height="48dp"
+                            android:text="@string/ui_clear"
                             android:textSize="11sp" />
                     </LinearLayout>
 
@@ -213,8 +217,8 @@
                         android:id="@+id/tvMergeDragTip"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Touch &amp; drag the handle ⠿ or hold any card to arrange order."
-                        android:textColor="@color/vf_text_secondary"
+                        android:text="@string/ui_touch_drag_the_handle_or_hold_any_card_to"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp"
                         android:layout_marginBottom="8dp" />
 
@@ -231,7 +235,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Add Another File"
+                        android:text="@string/ui_add_another_file"
                         app:icon="@drawable/ic_add" />
 
                     <!-- Merge Mode Selector: File Sequence vs Granular Page Interleave -->
@@ -249,14 +253,14 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="File Sequence" />
+                            android:text="@string/ui_file_sequence" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipMergeModePages"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Custom Page Interleave" />
+                            android:text="@string/ui_custom_page_interleave" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <!-- Page-Level Interleaving View -->
@@ -270,8 +274,8 @@
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Drag cards to interleave in custom order (e.g. 1, 2, 7, 6, 3, 4, 5, 10, 8, 9). Tap ⤢ to preview."
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_drag_cards_to_interleave_in_custom_order_e"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp"
                             android:layout_marginBottom="8dp" />
 
@@ -280,7 +284,7 @@
                             style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="Custom Page Sequence (e.g. 1, 2, 7, 6, 3, 4, 5, 10, 8, 9)"
+                            android:hint="@string/ui_custom_page_sequence_e_g_1_2_7_6_3_4_5_10"
                             app:boxCornerRadiusBottomEnd="12dp"
                             app:boxCornerRadiusBottomStart="12dp"
                             app:boxCornerRadiusTopEnd="12dp"
@@ -308,7 +312,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
-                                android:text="Apply Order" />
+                                android:text="@string/ui_apply_order" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnResetMergeOrder"
@@ -317,7 +321,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
-                                android:text="Reset Natural" />
+                                android:text="@string/ui_reset_natural" />
                         </LinearLayout>
 
                         <androidx.recyclerview.widget.RecyclerView
@@ -344,8 +348,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="SPLIT METHOD"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_split_method"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -364,21 +368,21 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="Burst to Single Pages" />
+                            android:text="@string/ui_burst_to_single_pages" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipSplitSelected"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Extract Selected Pages" />
+                            android:text="@string/ui_extract_selected_pages" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipSplitFixedRanges"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Split by Custom Ranges" />
+                            android:text="@string/ui_split_by_custom_ranges" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -388,7 +392,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="12dp"
                         android:visibility="gone"
-                        android:hint="Page Ranges (e.g. 1-2, 3-5)"
+                        android:hint="@string/ui_page_ranges_e_g_1_2_3_5"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -414,8 +418,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="DOCUMENT PAGES PREVIEW"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_document_pages_preview"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -424,10 +428,10 @@
                             android:id="@+id/tvSplitSelectionCount"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="All pages will be split"
+                            android:text="@string/ui_all_pages_will_be_split"
                             android:textSize="12sp"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_primary" />
+                            android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
 
                     <!-- Fast Selection Buttons Row -->
@@ -443,54 +447,54 @@
                             android:id="@+id/btnSplitSelectAll"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="All"
+                            android:textSize="11sp"
+                            android:text="@string/ui_all"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSplitOdd"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Odd"
+                            android:textSize="11sp"
+                            android:text="@string/ui_odd"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSplitEven"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Even"
+                            android:textSize="11sp"
+                            android:text="@string/ui_even"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSplitInvert"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Invert"
+                            android:textSize="11sp"
+                            android:text="@string/ui_invert"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSplitDeselectAll"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:textSize="10sp"
-                            android:text="Clear"
+                            android:textSize="11sp"
+                            android:text="@string/ui_clear"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -516,8 +520,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="COMPRESSION ENGINE"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_compression_engine"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -527,7 +531,8 @@
                         android:id="@+id/chipGroupCompressEngine"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="12dp"
+                        android:layout_marginBottom="8dp"
+                        app:selectionRequired="true"
                         app:singleSelection="true">
 
                         <com.google.android.material.chip.Chip
@@ -536,15 +541,24 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="Image Optimization (Preserve Vectors)" />
+                            android:text="@string/ui_image_optimization_preserve_vectors" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCompressFullRender"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Full Re-Render (Maximum Shrink)" />
+                            android:text="@string/ui_image_only_pdf_lossy" />
                     </com.google.android.material.chip.ChipGroup>
+
+                    <TextView
+                        android:id="@+id/tvCompressionScope"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
+                        android:text="@string/ui_optimizes_eligible_images_retains_page_dra"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -555,8 +569,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="QUALITY / TARGET PROFILE"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_quality_target_profile"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
@@ -564,7 +578,7 @@
                             android:id="@+id/tvCompressQualityVal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Balanced (65%)"
+                            android:text="@string/ui_balanced_65"
                             android:textStyle="bold"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -594,7 +608,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="12dp"
-                        android:hint="Set Password (AES-256)"
+                        android:hint="@string/ui_set_password_aes_256"
                         app:endIconMode="password_toggle"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
@@ -612,8 +626,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DOCUMENT PERMISSIONS"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_document_permissions"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -624,28 +638,28 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="Allow High-Quality Printing" />
+                        android:text="@string/ui_allow_high_quality_printing" />
 
                     <com.google.android.material.checkbox.MaterialCheckBox
                         android:id="@+id/cbLockAllowCopy"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="false"
-                        android:text="Allow Content Copying &amp; Extraction" />
+                        android:text="@string/ui_allow_content_copying_extraction" />
 
                     <com.google.android.material.checkbox.MaterialCheckBox
                         android:id="@+id/cbLockAllowAnnotate"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="false"
-                        android:text="Allow Annotations &amp; Commenting" />
+                        android:text="@string/ui_allow_annotations_commenting" />
 
                     <com.google.android.material.checkbox.MaterialCheckBox
                         android:id="@+id/cbLockAllowFillForms"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="Allow Interactive Form Filling" />
+                        android:text="@string/ui_allow_interactive_form_filling" />
                 </LinearLayout>
 
                 <!-- Panel C: ROTATE / REORDER / DELETE -->
@@ -661,8 +675,8 @@
                         android:id="@+id/tvRotateAngleLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="ROTATION ANGLE"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_rotation_angle"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -681,21 +695,21 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="90° Clockwise" />
+                            android:text="@string/ui_lbl_90_clockwise" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipRotate180"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="180° Half Turn" />
+                            android:text="@string/ui_lbl_180_half_turn" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipRotate270"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="270° Counter-Clockwise" />
+                            android:text="@string/ui_lbl_270_counter_clockwise" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -703,7 +717,7 @@
                         style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="Pages to Rotate (leave blank for all)"
+                        android:hint="@string/ui_pages_to_rotate_leave_blank_for_all"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -721,8 +735,8 @@
                         android:id="@+id/tvRotateGridTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PAGE PREVIEWS &amp; SELECTION"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_page_previews_selection"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -733,8 +747,8 @@
                         android:id="@+id/tvRotateHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Drag cards to reorder (e.g. 3 &gt; 4 &gt; 2 &gt; 1 &gt; 5). Tap ⤢ to preview."
-                        android:textColor="@color/vf_text_secondary"
+                        android:text="@string/ui_drag_cards_to_reorder_e_g_3_4_2_1_5_tap_to"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:visibility="gone"
                         android:layout_marginBottom="8dp" />
@@ -762,7 +776,7 @@
                                 android:layout_height="wrap_content"
                                 android:checked="true"
                                 app:chipIcon="@drawable/ic_drag_handle"
-                                android:text="Drag &amp; Arrange" />
+                                android:text="@string/ui_drag_arrange" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipReorderManual"
@@ -770,7 +784,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 app:chipIcon="@drawable/ic_edit"
-                                android:text="Custom Sequence" />
+                                android:text="@string/ui_custom_sequence" />
                         </com.google.android.material.chip.ChipGroup>
 
                         <!-- Drag & Arrange tip banner -->
@@ -791,14 +805,15 @@
                                 android:layout_height="20dp"
                                 android:src="@drawable/ic_drag_handle"
                                 app:tint="?attr/colorPrimary"
-                                android:layout_marginEnd="8dp" />
+                                android:layout_marginEnd="8dp"
+                                android:importantForAccessibility="no" />
 
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Touch &amp; drag the handle or hold any card to arrange. Order updates live."
-                                android:textColor="@color/vf_text_primary"
+                                android:text="@string/ui_touch_drag_the_handle_or_hold_any_card_to_2"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
@@ -816,7 +831,7 @@
                                 style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:hint="Custom Page Sequence (e.g. 3, 4, 2, 1, 5 or 3&gt;4&gt;2&gt;1&gt;5)"
+                                android:hint="@string/ui_custom_page_sequence_e_g_3_4_2_1_5_or_3_4"
                                 app:boxCornerRadiusBottomEnd="12dp"
                                 app:boxCornerRadiusBottomStart="12dp"
                                 app:boxCornerRadiusTopEnd="12dp"
@@ -837,7 +852,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginBottom="6dp"
-                                android:text="Apply Sequence" />
+                                android:text="@string/ui_apply_sequence" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -853,7 +868,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
-                                android:text="Reverse" />
+                                android:text="@string/ui_reverse" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnResetPageOrder"
@@ -862,7 +877,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
-                                android:text="Reset" />
+                                android:text="@string/ui_reset" />
                         </LinearLayout>
 
                         <com.google.android.material.chip.ChipGroup
@@ -877,28 +892,28 @@
                                 style="@style/Widget.Material3.Chip.Assist"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1..N" />
+                                android:text="@string/ui_lbl_1_n" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetReverse"
                                 style="@style/Widget.Material3.Chip.Assist"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Reverse" />
+                                android:text="@string/ui_reverse" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetOdd"
                                 style="@style/Widget.Material3.Chip.Assist"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Odd (1,3,5...)" />
+                                android:text="@string/ui_odd_1_3_5" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPresetEven"
                                 style="@style/Widget.Material3.Chip.Assist"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Even (2,4,6...)" />
+                                android:text="@string/ui_even_2_4_6" />
                         </com.google.android.material.chip.ChipGroup>
                     </LinearLayout>
 
@@ -915,43 +930,43 @@
                             android:id="@+id/btnDeleteOdd"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Mark Odd"
+                            android:textSize="11sp"
+                            android:text="@string/ui_mark_odd"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDeleteEven"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Mark Even"
+                            android:textSize="11sp"
+                            android:text="@string/ui_mark_even"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDeleteAll"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Mark All"
+                            android:textSize="11sp"
+                            android:text="@string/ui_mark_all"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnDeleteClear"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:textSize="10sp"
-                            android:text="Clear"
+                            android:textSize="11sp"
+                            android:text="@string/ui_clear"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -971,8 +986,8 @@
                             android:layout_height="36dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="All"
+                            android:textSize="11sp"
+                            android:text="@string/ui_all"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -982,8 +997,8 @@
                             android:layout_height="36dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Odd"
+                            android:textSize="11sp"
+                            android:text="@string/ui_odd"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -993,8 +1008,8 @@
                             android:layout_height="36dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
-                            android:textSize="10sp"
-                            android:text="Even"
+                            android:textSize="11sp"
+                            android:text="@string/ui_even"
                             app:cornerRadius="8dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -1003,8 +1018,8 @@
                             android:layout_width="0dp"
                             android:layout_height="36dp"
                             android:layout_weight="1"
-                            android:textSize="10sp"
-                            android:text="Clear"
+                            android:textSize="11sp"
+                            android:text="@string/ui_clear"
                             app:cornerRadius="8dp" />
                     </LinearLayout>
 
@@ -1037,8 +1052,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="DRAW SIGNATURE"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_draw_signature"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1048,7 +1063,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Save Signature"
+                            android:text="@string/ui_save_signature"
                             app:icon="@drawable/ic_sd_card"
                             app:iconTint="?attr/colorPrimary" />
 
@@ -1057,7 +1072,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Clear" />
+                            android:text="@string/ui_clear" />
                     </LinearLayout>
 
                     <!-- Touch Canvas -->
@@ -1082,8 +1097,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="INK COLOUR"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_ink_colour"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1107,28 +1122,28 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Classic Black" />
+                                android:text="@string/ui_classic_black" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignColorBlue"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Deep Blue" />
+                                android:text="@string/ui_deep_blue" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignColorRed"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Crimson Red" />
+                                android:text="@string/ui_crimson_red" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignColorWhite"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Pure White" />
+                                android:text="@string/ui_pure_white" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignColorCustom"
@@ -1136,7 +1151,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 app:chipIcon="@drawable/ic_color_filter"
-                                android:text="Color Wheel..." />
+                                android:text="@string/ui_color_wheel" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -1152,8 +1167,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="STROKE THICKNESS"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_stroke_thickness"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1162,9 +1177,9 @@
                             android:id="@+id/tvSignStrokeThicknessVal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Medium (4.0 dp)"
+                            android:text="@string/ui_medium_4_0_dp"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1189,8 +1204,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="OPACITY"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_opacity_2"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1199,9 +1214,9 @@
                             android:id="@+id/tvSignOpacityVal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="100%"
+                            android:text="@string/ui_lbl_100"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1227,8 +1242,8 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="SIGNATURE SIZE"
-                            android:textColor="@color/vf_secondary"
+                            android:text="@string/ui_signature_size"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -1237,9 +1252,9 @@
                             android:id="@+id/tvSignScaleVal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="100%"
+                            android:text="@string/ui_lbl_100"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -1256,17 +1271,17 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Use drag bar or pinch-to-zoom on the PDF preview"
+                        android:text="@string/ui_use_drag_bar_or_pinch_to_zoom_on_the_pdf_p"
                         android:textSize="11sp"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:layout_marginBottom="12dp" />
 
                     <!-- Target Page Selection -->
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TARGET PAGE"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_target_page"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1290,28 +1305,28 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Last Page" />
+                                android:text="@string/ui_last_page" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignPageFirst"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="First Page" />
+                                android:text="@string/ui_first_page" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignPageAll"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="All Pages" />
+                                android:text="@string/ui_all_pages" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSignPageCustom"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Specific Page" />
+                                android:text="@string/ui_specific_page" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -1320,7 +1335,7 @@
                         style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="Target Page Number"
+                        android:hint="@string/ui_target_page_number"
                         android:visibility="gone"
                         android:layout_marginBottom="12dp">
 
@@ -1329,7 +1344,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:inputType="number"
-                            android:text="1" />
+                            android:text="@string/ui_lbl_1_2" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <!-- Interactive Visual Placement Card (Acrobat-grade Touch/Drag/Pinch-Zoom) -->
@@ -1362,8 +1377,8 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="SIGNATURE PLACEMENT (TOUCH &amp; DRAG)"
-                                    android:textColor="@color/vf_secondary"
+                                    android:text="@string/ui_signature_placement_touch_drag"
+                                    android:textColor="?attr/colorSecondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold"
                                     android:letterSpacing="0.08" />
@@ -1372,7 +1387,7 @@
                                     android:id="@+id/tvSignCoordBadge"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="X: 70% | Y: 10% • 100%"
+                                    android:text="@string/ui_x_70_y_10_100"
                                     android:textColor="?attr/colorPrimary"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
@@ -1381,8 +1396,8 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Drag signature to position • Pinch to resize or use the size slider"
-                                android:textColor="@color/vf_text_secondary"
+                                android:text="@string/ui_drag_signature_to_position_pinch_to_resize"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp"
                                 android:layout_marginBottom="8dp" />
 
@@ -1401,7 +1416,7 @@
                                     android:layout_height="match_parent"
                                     android:scaleType="fitCenter"
                                     android:background="#FFFFFF"
-                                    android:contentDescription="Page Preview for Signature Placement" />
+                                    android:contentDescription="@string/ui_page_preview_for_signature_placement" />
 
                                 <!-- Loading spinner -->
                                 <ProgressBar
@@ -1433,14 +1448,15 @@
                                             android:layout_width="match_parent"
                                             android:layout_height="match_parent"
                                             android:scaleType="fitCenter"
-                                            android:visibility="gone" />
+                                            android:visibility="gone"
+                                            android:contentDescription="@string/ui_signature_miniature_preview" />
 
                                         <TextView
                                             android:id="@+id/tvSignIndicatorPlaceholder"
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
                                             android:layout_gravity="center"
-                                            android:text="Signature"
+                                            android:text="@string/ui_signature"
                                             android:textColor="#FFFFFF"
                                             android:textSize="11sp"
                                             android:textStyle="bold" />
@@ -1465,7 +1481,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:hint="Title">
+                        android:hint="@string/ui_title">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etMetaTitle"
                             android:layout_width="match_parent"
@@ -1477,7 +1493,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:hint="Author">
+                        android:hint="@string/ui_author">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etMetaAuthor"
                             android:layout_width="match_parent"
@@ -1489,19 +1505,27 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="12dp"
-                        android:hint="Keywords / Tags">
+                        android:hint="@string/ui_keywords_tags">
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etMetaKeywords"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content" />
                     </com.google.android.material.textfield.TextInputLayout>
 
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/ui_removes_explicit_pdf_info_xmp_and_private"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnStripAllMetadata"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Sanitize &amp; Strip All Forensic Traces"
+                        android:text="@string/ui_remove_pdf_metadata"
                         app:icon="@drawable/ic_exif" />
                 </LinearLayout>
 
@@ -1519,7 +1543,7 @@
                         style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:hint="HTML Code (e.g. &lt;h1&gt;Document Title&lt;/h1&gt;)">
+                        android:hint="@string/ui_html_code_e_g_h1_document_title_h1">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etSourceInput"
@@ -1531,7 +1555,7 @@
                             android:fontFamily="monospace"
                             android:textSize="12sp"
                             android:inputType="textMultiLine"
-                            android:hint="Type or paste HTML code here..." />
+                            android:hint="@string/ui_type_or_paste_html_code_here" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
 
@@ -1548,8 +1572,8 @@
                         android:id="@+id/tvDocPreviewTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DOCUMENT PREVIEW"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_document_preview"
+                        android:textColor="?attr/colorSecondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.08"
@@ -1582,9 +1606,9 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="PAGE 1 VISUAL PREVIEW"
-                                android:textColor="@color/vf_secondary"
-                                android:textSize="10sp"
+                                android:text="@string/ui_page_1_visual_preview"
+                                android:textColor="?attr/colorSecondary"
+                                android:textSize="11sp"
                                 android:textStyle="bold"
                                 android:letterSpacing="0.08" />
 
@@ -1592,8 +1616,8 @@
                                 android:id="@+id/tvDocVisualPageSize"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="A4 Document"
-                                android:textColor="@color/vf_text_secondary"
+                                android:text="@string/ui_a4_document"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp" />
                         </LinearLayout>
 
@@ -1610,7 +1634,7 @@
                                 android:layout_height="match_parent"
                                 android:scaleType="fitCenter"
                                 android:background="#FFFFFF"
-                                android:contentDescription="Document visual page preview" />
+                                android:contentDescription="@string/ui_document_visual_page_preview" />
 
                             <ProgressBar
                                 android:id="@+id/pbDocVisualLoading"
@@ -1650,7 +1674,7 @@
                             android:layout_height="wrap_content"
                             android:maxLines="15"
                             android:ellipsize="end"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:lineSpacingExtra="3dp"
                             android:fontFamily="sans-serif"
@@ -1668,7 +1692,7 @@
                     android:layout_height="52dp"
                     android:layout_marginTop="8dp"
                     android:layout_marginBottom="32dp"
-                    android:text="Execute Operation"
+                    android:text="@string/ui_execute_operation"
                     app:cornerRadius="14dp"
                     app:icon="@drawable/ic_sd_card" />
 
@@ -1696,7 +1720,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
                 android:background="?attr/colorSurface"
-                app:title="Sign PDF"
+                app:title="@string/ui_sign_pdf"
                 app:titleTextColor="?attr/colorOnSurface">
 
                 <LinearLayout
@@ -1705,6 +1729,7 @@
                     android:layout_gravity="end"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
+                    android:paddingStart="0dp"
                     android:paddingEnd="4dp">
 
                     <!-- Draw new signature (Plus SVG) -->
@@ -1713,7 +1738,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Draw New Signature"
+                        android:contentDescription="@string/ui_draw_new_signature"
                         app:icon="@drawable/ic_add"
                         app:iconTint="?attr/colorOnSurface" />
 
@@ -1723,7 +1748,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Copy Selected Signature"
+                        android:contentDescription="@string/ui_copy_selected_signature"
                         app:icon="@drawable/ic_action_copy"
                         app:iconTint="?attr/colorOnSurface" />
 
@@ -1733,7 +1758,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Reuse Saved Signature"
+                        android:contentDescription="@string/ui_reuse_saved_signature"
                         app:icon="@drawable/ic_sign_pdf"
                         app:iconTint="?attr/colorOnSurface" />
 
@@ -1743,7 +1768,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Manage Signatures"
+                        android:contentDescription="@string/ui_manage_signatures"
                         app:icon="@drawable/ic_settings"
                         app:iconTint="?attr/colorOnSurface" />
 
@@ -1753,7 +1778,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Save and Export Signed PDF"
+                        android:contentDescription="@string/ui_save_and_export_signed_pdf"
                         app:icon="@drawable/ic_sd_card"
                         app:iconTint="?attr/colorPrimary" />
 
@@ -1763,7 +1788,7 @@
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
                         android:layout_width="40dp"
                         android:layout_height="40dp"
-                        android:contentDescription="Exit Canvas"
+                        android:contentDescription="@string/ui_exit_canvas"
                         app:icon="@drawable/ic_close"
                         app:iconTint="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>

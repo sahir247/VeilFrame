@@ -22,12 +22,18 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 /**
  * Unit tests verifying that QrStudioViewModel does not silently export fallback URLs
  * like "https://example.com" when the user-provided content is blank, and properly sets
  * user-facing validation error messages.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class QrStudioViewModelExportValidationTest {
 
@@ -43,7 +49,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testExportRejectedWhenContentIsBlank() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // Ensure content starts blank or is set to whitespace
@@ -93,7 +99,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testBlankContentDoesNotGeneratePreviewOrExampleCom() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateContent("   ")
@@ -108,7 +114,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testAutoRepairRefusesBlankContent() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateContent("")
@@ -121,7 +127,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testSeparatePreviewAndExportLoadingStates() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         assertFalse(vm.state.value.isRenderingPreview)
@@ -131,7 +137,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testFormStateAndStyleStateUpdates() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // Preset and Form Hydration
@@ -184,7 +190,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testRepairNoticeCanBeCleared() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.clearRepairNotice()
@@ -206,7 +212,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testIndependentDsjSizes() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateDsjLineSize(0.42f)
@@ -226,7 +232,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testMultiDimensionalD25Style() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateD25Depth(1.4f)
@@ -243,7 +249,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testLineVariantAndTopology() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateLineVariant(LineVariant.CIRCUIT)
@@ -259,7 +265,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testBubbleFunctionAndJitterUpdaters() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateBubbleCluster(ambient = false, density = 0.35f)
@@ -293,7 +299,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testSingleFlightExportSerialization() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // Multiple rapid export attempts on blank content are rejected safely
@@ -333,7 +339,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testBuildDesignFromStatePopulatesAllStyleParameters() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateContent("https://veilframe.app")
@@ -468,27 +474,12 @@ class QrStudioViewModelExportValidationTest {
         assertNotEquals("SVG output must differ when jitter offset is modified", svg0, svg03)
     }
 
-    private fun createTestBitmap(): Bitmap {
-        val bmp: Bitmap? = try {
-            Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
-        } catch (_: Throwable) {
-            null
-        }
-        return bmp ?: allocateBitmapReflectively()
-    }
-
-    private fun allocateBitmapReflectively(): Bitmap {
-        val unsafeClass = Class.forName("sun.misc.Unsafe")
-        val field = unsafeClass.getDeclaredField("theUnsafe")
-        field.isAccessible = true
-        val unsafe = field.get(null)
-        val method = unsafeClass.getMethod("allocateInstance", Class::class.java)
-        return method.invoke(unsafe, Bitmap::class.java) as Bitmap
-    }
+    private fun createTestBitmap(): Bitmap =
+        Bitmap.createBitmap(2,2,Bitmap.Config.ARGB_8888)
 
     @Test
     fun testImageStyleSourcePhotoRequirementPredicates() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // Case A: IMAGE style, no source photo, no background -> banner visible
@@ -766,7 +757,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testBuildDesignFromStateParity() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.updateContent("https://veilframe.app/parity-test")
 
@@ -826,7 +817,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testAnimationExportsRejectWhenNoArtworkSourcesProvidedEvenIfPreviewBitmapExists() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.updateContent("https://veilframe.app")
 
@@ -859,7 +850,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testLogoFractionCappedAt33Percent() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.updateLogoFraction(0.45f)
@@ -877,10 +868,8 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testShareDoesNotFallBackToStalePreviewBitmapOnFailure() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
-        vm.updateContent("https://veilframe.app")
-
         val stalePreviewBmp = createTestBitmap()
         val field = QrStudioViewModel::class.java.getDeclaredField("_state")
         field.isAccessible = true
@@ -894,14 +883,23 @@ class QrStudioViewModelExportValidationTest {
         val exportJobField = QrStudioViewModel::class.java.getDeclaredField("exportJob")
         exportJobField.isAccessible = true
 
-        // On headless JVM, generateWithResult creates a matrix but bitmap is null.
-        // share() must NOT fall back to stalePreviewBmp; it must cleanly fail with a structured message.
-        vm.share()
+        // Force a real structured renderer failure rather than assuming
+        // Robolectric cannot render valid QR pixels.
+        val failure=QrError.Rendering.BitmapAllocationFailed(512,512)
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        vm.shareWithRenderer { _,content,_,_ ->
+            assertEquals("https://veilframe.app",content)
+            calls.incrementAndGet()
+            com.veilframe.app.qr.QrRenderResult.Failure(failure)
+        }
         val job = exportJobField.get(vm) as? kotlinx.coroutines.Job
         kotlinx.coroutines.runBlocking {
             job?.join()
         }
-        assertTrue(vm.state.value.saveResult?.startsWith("Share failed") == true)
+        assertEquals(1,calls.get())
+        assertEquals("Share failed: ${failure.description}",vm.state.value.saveResult)
+        assertSame(stalePreviewBmp,vm.state.value.bitmap)
+        assertFalse(stalePreviewBmp.isRecycled)
     }
 
     @Test
@@ -922,7 +920,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testGeometryPolicySeparatesEfParityFromSafeProduction() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.updateStyle(QrStyle.BASIC)
 
@@ -953,7 +951,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testExplicitGenerationModeSelection() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         assertEquals(com.veilframe.app.qr.GenerationMode.PARITY_EF, vm.state.value.generationMode)
@@ -1000,7 +998,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testResolutionTieringPreviewVsExport() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // 1. Output size is coerced in [256, 4096]
@@ -1068,7 +1066,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testSaveSvgFailClosedOnStrictValidationFailure() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.updateContent("https://veilframe.app/strict-fail-closed")
         // Set identical foreground and background colors to force strict validation failure
@@ -1085,7 +1083,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testAutoRepairWithUndoRestoresSnapshotState() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.updateContent("https://veilframe.app/undo-test")
         // Initial state before repair
@@ -1160,7 +1158,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testClearAnimationResetsFramesAndPreview() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         vm.clearAnimation()
@@ -1173,7 +1171,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testAnimatedPreviewFramesGeneratedWhenAnimatedDesignPresent() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmp = createTestBitmap()
@@ -1189,7 +1187,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testStaleStateClearedOnRenderFailure() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val initialDesign = QrDesign()
@@ -1220,7 +1218,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testAnimatedSourceFramesWiredIntoQrDesign() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         val bmp1 = createTestBitmap()
@@ -1237,7 +1235,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testEffectiveQuietZoneResolutionDefaults() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         // Default PARITY_EF mode with no explicit override -> 1
@@ -1264,7 +1262,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testExpansionStateTogglesPersistInState() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
 
         assertFalse(vm.state.value.isAdvancedExpanded)
@@ -1282,7 +1280,7 @@ class QrStudioViewModelExportValidationTest {
 
     @Test
     fun testClearSaveResultResetsLastSavedUri() {
-        val app = Application()
+        val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
         vm.clearSaveResult()
         assertNull(vm.state.value.saveResult)

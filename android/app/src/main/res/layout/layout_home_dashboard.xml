@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.veilframe.app.navigation.RootTabScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
         android:id="@+id/scrollHome"
@@ -7,7 +7,6 @@
         android:layout_height="match_parent"
         android:background="?android:attr/colorBackground"
         android:fillViewport="true"
-        android:paddingBottom="48dp"
         android:clipToPadding="false"
         android:visibility="visible"
         app:layout_behavior="@string/appbar_scrolling_view_behavior">
@@ -46,7 +45,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="QUICK FILE INTAKE"
+                            android:text="@string/ui_quick_file_intake"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="11sp"
                             android:letterSpacing="0.08"
@@ -60,9 +59,9 @@
                             android:paddingEnd="8dp"
                             android:paddingTop="3dp"
                             android:paddingBottom="3dp"
-                            android:text="Auto-Routing"
+                            android:text="@string/ui_auto_routing"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="10sp"
+                            android:textSize="11sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
@@ -70,7 +69,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:text="Select or Drop Any File"
+                        android:text="@string/ui_select_or_drop_any_file"
                         android:textAppearance="?attr/textAppearanceTitleMediumEmphasized"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -78,7 +77,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Pick a photo, video, or PDF to immediately route to matching privacy &amp; forensics engines."
+                        android:text="@string/ui_pick_a_photo_video_or_pdf_to_immediately_r"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -114,7 +113,7 @@
                                 android:textSize="12sp"
                                 android:singleLine="true"
                                 android:ellipsize="end"
-                                android:text="Photo"
+                                android:text="@string/ui_photo"
                                 app:icon="@drawable/ic_tab_image" />
 
                             <com.google.android.material.button.MaterialButton
@@ -135,7 +134,7 @@
                                 android:textSize="12sp"
                                 android:singleLine="true"
                                 android:ellipsize="end"
-                                android:text="Video"
+                                android:text="@string/ui_video"
                                 app:icon="@drawable/ic_tab_video" />
 
                             <com.google.android.material.button.MaterialButton
@@ -155,7 +154,7 @@
                                 android:textSize="12sp"
                                 android:singleLine="true"
                                 android:ellipsize="end"
-                                android:text="PDF"
+                                android:text="@string/home_intake_doc_label"
                                 app:icon="@drawable/ic_pdf_file" />
                         </LinearLayout>
 
@@ -173,7 +172,7 @@
                             app:iconPadding="8dp"
                             app:iconSize="16dp"
                             app:iconGravity="textStart"
-                            android:text="Browse Any File"
+                            android:text="@string/ui_browse_any_file"
                             app:icon="@drawable/ic_file_pick" />
                     </LinearLayout>
 
@@ -217,8 +216,8 @@
                                     android:id="@+id/tvHomeIntakeFileName"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="sample_file.jpg"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:text="@string/ui_sample_file_jpg"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="12sp"
                                     android:textStyle="bold"
                                     android:singleLine="true"
@@ -228,17 +227,17 @@
                                     android:id="@+id/tvHomeIntakeMeta"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="2.4 MB • image/jpeg"
-                                    android:textColor="@color/vf_text_secondary"
-                                    android:textSize="10sp"
+                                    android:text="@string/ui_lbl_2_4_mb_image_jpeg"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="11sp"
                                     android:singleLine="true" />
                             </LinearLayout>
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnHomeIntakeClear"
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                                android:layout_width="32dp"
-                                android:layout_height="32dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
                                 android:minWidth="0dp"
                                 android:minHeight="0dp"
                                 android:insetTop="0dp"
@@ -246,11 +245,11 @@
                                 android:insetLeft="0dp"
                                 android:insetRight="0dp"
                                 android:padding="0dp"
-                                android:contentDescription="Remove mounted file"
+                                android:contentDescription="@string/ui_remove_mounted_file"
                                 app:icon="@drawable/ic_close"
                                 app:iconSize="16dp"
                                 app:iconGravity="textStart"
-                                app:iconTint="@color/vf_text_secondary" />
+                                app:iconTint="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <!-- Suggested Engines Header -->
@@ -258,9 +257,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="RECOMMENDED ENGINES"
+                            android:text="@string/ui_recommended_engines"
                             android:textColor="@color/vf_accent_green"
-                            android:textSize="10sp"
+                            android:textSize="11sp"
                             android:letterSpacing="0.08"
                             android:textStyle="bold" />
 
@@ -290,7 +289,7 @@
                                 android:textStyle="bold"
                                 android:singleLine="true"
                                 android:ellipsize="end"
-                                android:text="Engine 1" />
+                                android:text="@string/ui_engine_1" />
 
                             <!-- Secondary Recommended Engines (2 Columns, Harmonious Action Buttons) -->
                             <LinearLayout
@@ -317,7 +316,7 @@
                                     android:textSize="12sp"
                                     android:singleLine="true"
                                     android:ellipsize="end"
-                                    android:text="Engine 2" />
+                                    android:text="@string/ui_engine_2" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnSuggestEngine3"
@@ -336,7 +335,7 @@
                                     android:textSize="12sp"
                                     android:singleLine="true"
                                     android:ellipsize="end"
-                                    android:text="Engine 3" />
+                                    android:text="@string/ui_engine_3" />
                             </LinearLayout>
                         </LinearLayout>
                     </LinearLayout>
@@ -357,7 +356,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Recent &amp; Pinned Engines"
+                    android:text="@string/ui_recent_pinned_engines"
                     android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                     android:textColor="?attr/colorOnSurface" />
 
@@ -368,7 +367,7 @@
                     android:layout_height="wrap_content"
                     android:paddingStart="4dp"
                     android:paddingEnd="4dp"
-                    android:text="See all 17 tools →"
+                    android:text="@string/ui_see_all_17_tools"
                     android:textSize="12sp"
                     android:textColor="?attr/colorPrimary" />
             </LinearLayout>
@@ -425,9 +424,9 @@
                                 android:background="@drawable/bg_badge_pill"
                                 android:paddingHorizontal="6dp"
                                 android:paddingVertical="2dp"
-                                android:text="Offline"
+                                android:text="@string/ui_offline"
                                 android:textColor="@color/vf_accent_green"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -435,8 +434,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Video Cleaner"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_video_cleaner"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold"
                             android:singleLine="true"
@@ -446,8 +445,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Metadata &amp; GPS wipe"
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_metadata_gps_wipe"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -499,9 +498,9 @@
                                 android:background="@drawable/bg_badge_pill"
                                 android:paddingHorizontal="6dp"
                                 android:paddingVertical="2dp"
-                                android:text="Forensic"
+                                android:text="@string/ui_forensic"
                                 android:textColor="@color/vf_accent_green"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -509,8 +508,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Image Cleaner"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_image_cleaner"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold"
                             android:singleLine="true"
@@ -520,8 +519,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="EXIF &amp; sensor wipe"
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_exif_sensor_wipe"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -573,9 +572,9 @@
                                 android:background="@drawable/bg_badge_pill"
                                 android:paddingHorizontal="6dp"
                                 android:paddingVertical="2dp"
-                                android:text="Neural"
+                                android:text="@string/ui_neural"
                                 android:textColor="@color/vf_accent_amber"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -583,8 +582,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="AI Upscaler"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_ai_upscaler"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold"
                             android:singleLine="true"
@@ -594,8 +593,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Super-resolution"
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_super_resolution"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -647,9 +646,9 @@
                                 android:background="@drawable/bg_badge_pill"
                                 android:paddingHorizontal="6dp"
                                 android:paddingVertical="2dp"
-                                android:text="LLM Pack"
+                                android:text="@string/ui_llm_pack"
                                 android:textColor="?attr/colorTertiary"
-                                android:textSize="9sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
 
@@ -657,8 +656,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:text="Code Bundler"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_code_bundler"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp"
                             android:textStyle="bold"
                             android:singleLine="true"
@@ -668,8 +667,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Context packing"
-                            android:textColor="@color/vf_text_secondary"
+                            android:text="@string/ui_context_packing"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -714,8 +713,8 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="100% Local • Zero Cloud Telemetry"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_lbl_100_local_zero_cloud_telemetry"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:textStyle="bold" />
 
@@ -723,9 +722,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="1dp"
-                            android:text="Forensic Grade • SHA-256 Integrity • Air-Gapped Safe"
-                            android:textColor="@color/vf_text_secondary"
-                            android:textSize="10sp" />
+                            android:text="@string/ui_forensic_grade_sha_256_integrity_air_gappe"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp" />
                     </LinearLayout>
 
                     <TextView
@@ -734,12 +733,12 @@
                         android:background="@drawable/bg_badge_pill"
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="3dp"
-                        android:text="PROTECTED"
+                        android:text="@string/ui_protected"
                         android:textColor="@color/vf_accent_green"
-                        android:textSize="9sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
         </LinearLayout>
-    </androidx.core.widget.NestedScrollView>
+    </com.veilframe.app.navigation.RootTabScrollView>

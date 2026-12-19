@@ -31,7 +31,8 @@ class FloatingDockStateController(
     private val secondaryButton: MaterialButton?,
     private val onPrimaryClick: () -> Unit,
     private val onSecondaryClick: (() -> Unit)? = null,
-    private val onCancelClick: (() -> Unit)? = null
+    private val onCancelClick: (() -> Unit)? = null,
+    private val onStateChanged: (() -> Unit)? = null
 ) {
     var currentState: FloatingActionState = FloatingActionState.EMPTY
         private set
@@ -115,16 +116,19 @@ class FloatingDockStateController(
 
                 if (secondaryButton != null) {
                     secondaryButton.visibility = View.VISIBLE
+                    secondaryButton.isEnabled = true
+                    secondaryButton.alpha = 1f
                     secondaryButton.text = secondaryTitle.ifBlank { "Share" }
                     secondaryButton.setIconResource(secondaryIcon ?: R.drawable.ic_action_share)
                 }
 
                 showDockWithSpring(animate && !isReduced)
-                if (animate && !isReduced) {
+                if (onStateChanged == null && animate && !isReduced) {
                     ExpressiveMotion.playJellyBounce(dockCard)
                 }
             }
         }
+        onStateChanged?.invoke()
     }
 
     /**
@@ -164,9 +168,12 @@ class FloatingDockStateController(
         revertSaveRunnable?.let { mainHandler.removeCallbacks(it) }
         revertSaveRunnable = null
         mainHandler.removeCallbacksAndMessages(null)
+        dockCard.animate().cancel()
+        ExpressiveMotion.cancel(dockCard)
     }
 
     private fun showDockWithSpring(animate: Boolean) {
+        if (onStateChanged != null) return // External owner synchronizes visibility without crossfade.
         dockCard.visibility = View.VISIBLE
         if (animate) {
             dockCard.alpha = 0f

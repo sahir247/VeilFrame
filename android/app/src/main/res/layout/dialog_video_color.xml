@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Video Colour Profile &amp; Grading"
+            android:text="@string/ui_video_colour_profile_grading"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -31,7 +31,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Colour Dialog"
+            android:contentDescription="@string/ui_close_colour_dialog"
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
@@ -65,7 +65,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Colour Profile Live Frame Preview" />
+                    android:contentDescription="@string/ui_colour_profile_live_frame_preview" />
 
                 <!-- Active Profile Label Badge -->
                 <TextView
@@ -80,7 +80,7 @@
                     android:paddingEnd="8dp"
                     android:paddingTop="2dp"
                     android:paddingBottom="2dp"
-                    android:text="Original"
+                    android:text="@string/ui_original"
                     android:textColor="@color/vf_primary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -91,7 +91,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="Select a color profile for live playback and export."
+                android:text="@string/ui_select_a_color_profile_for_live_playback_a"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
 
@@ -100,7 +100,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="NATURAL &amp; VIBRANT"
+                android:text="@string/ui_natural_vibrant"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -117,7 +117,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Original"
+                    android:text="@string/ui_original"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -125,28 +125,28 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Vivid" />
+                    android:text="@string/ui_vivid" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorHdr"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="HDR Punch" />
+                    android:text="@string/ui_hdr_punch" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorSunset"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Sunset Glow" />
+                    android:text="@string/ui_sunset_glow" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorForest"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Forest Green" />
+                    android:text="@string/ui_forest_green" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Profile Category: Cinematic -->
@@ -154,7 +154,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="CINEMATIC GRADES"
+                android:text="@string/ui_cinematic_grades"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -171,28 +171,28 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Teal &amp; Orange" />
+                    android:text="@string/ui_teal_orange" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorCinematicWarm"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cinematic Warm" />
+                    android:text="@string/ui_cinematic_warm" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorCoolBlue"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cool Blue" />
+                    android:text="@string/ui_cool_blue" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorBleachBypass"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Bleach Bypass" />
+                    android:text="@string/ui_bleach_bypass" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Profile Category: Vintage & Stylized -->
@@ -200,7 +200,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="VINTAGE &amp; STYLIZED"
+                android:text="@string/ui_vintage_stylized"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -217,28 +217,28 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Moody Film" />
+                    android:text="@string/ui_moody_film" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorRetro90s"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Retro 90s" />
+                    android:text="@string/ui_retro_90s" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorSepia"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Sepia" />
+                    android:text="@string/ui_sepia" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorCyberpunk"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cyberpunk" />
+                    android:text="@string/ui_cyberpunk" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Profile Category: Monochrome -->
@@ -246,7 +246,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="MONOCHROME &amp; B&amp;W"
+                android:text="@string/ui_monochrome_b_w"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -262,14 +262,14 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="B&amp;W Classic" />
+                    android:text="@string/ui_b_w_classic" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipColorBwDramatic"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="B&amp;W Dramatic" />
+                    android:text="@string/ui_b_w_dramatic" />
             </com.google.android.material.chip.ChipGroup>
         </LinearLayout>
     </com.veilframe.app.ui.MaxHeightNestedScrollView>
@@ -293,7 +293,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Original"
+            android:text="@string/ui_original"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -313,7 +313,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -327,6 +327,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

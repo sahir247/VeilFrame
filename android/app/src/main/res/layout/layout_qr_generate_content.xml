@@ -41,7 +41,7 @@
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
                     android:padding="20dp"
-                    android:contentDescription="QR Code Preview" />
+                    android:contentDescription="@string/ui_qr_code_preview" />
 
                 <!-- Empty State -->
                 <LinearLayout
@@ -58,13 +58,13 @@
                         android:layout_height="48dp"
                         android:src="@drawable/ic_tool_qr"
                         app:tint="?attr/colorOnSurfaceVariant"
-                        android:contentDescription="No QR preview" />
+                        android:contentDescription="@string/ui_no_qr_preview" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Enter content below"
+                        android:text="@string/ui_enter_content_below"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -73,7 +73,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="Type text or select a preset to generate a vector QR"
+                        android:text="@string/ui_type_text_or_select_a_preset_to_generate_a"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -114,14 +114,14 @@
                             android:layout_height="12dp"
                             android:src="@drawable/ic_action_play"
                             app:tint="#FFFFFF"
-                            android:contentDescription="Playing animation" />
+                            android:contentDescription="@string/ui_playing_animation" />
 
                         <TextView
                             android:id="@+id/qr_preview_animation_badge_text"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="4dp"
-                            android:text="ANIMATED"
+                            android:text="@string/ui_animated"
                             android:textColor="#FFFFFF"
                             android:textAppearance="?attr/textAppearanceLabelSmall"
                             android:letterSpacing="0.05"
@@ -163,7 +163,7 @@
                         android:layout_height="20dp"
                         android:src="@drawable/ic_check_circle"
                         app:tint="?attr/colorSecondary"
-                        android:contentDescription="Scanability icon" />
+                        android:contentDescription="@string/ui_scanability_icon" />
 
                     <TextView
                         android:id="@+id/qr_scanability_status"
@@ -171,7 +171,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="8dp"
-                        android:text="Validating scanability..."
+                        android:text="@string/ui_validating_scanability"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -181,7 +181,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="Auto-Repair"
+                        android:text="@string/ui_auto_repair"
                         android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
@@ -190,7 +190,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
-                        android:text="Details"
+                        android:text="@string/ui_details"
                         app:icon="@drawable/ic_arrow_down"
                         app:iconGravity="textEnd"
                         app:iconSize="16dp" />
@@ -221,7 +221,7 @@
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:fontFamily="monospace"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:text="Module contrast: OK • Quiet zone: 4 modules" />
+                        android:text="@string/ui_module_contrast_ok_quiet_zone_4_modules" />
                 </LinearLayout>
 
             </LinearLayout>
@@ -243,12 +243,13 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Content" />
+                android:text="@string/ui_content" />
 
             <ImageButton
                 android:id="@+id/qr_info_content"
                 style="@style/Widget.VeilFrame.InfoButton"
-                app:tint="?attr/colorOnSurfaceVariant" />
+                app:tint="?attr/colorOnSurfaceVariant"
+                android:contentDescription="@string/ui_content_information" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
@@ -287,7 +288,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Plain Text"
+                        android:text="@string/ui_plain_text"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -295,35 +296,35 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Wi-Fi" />
+                        android:text="@string/ui_wi_fi" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_preset_vcard"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Contact" />
+                        android:text="@string/ui_contact" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_preset_email"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Email" />
+                        android:text="@string/ui_email" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_preset_sms"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="SMS" />
+                        android:text="@string/ui_sms" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_preset_upi"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="UPI" />
+                        android:text="@string/ui_upi" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -341,7 +342,7 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Content or URL"
+                    android:hint="@string/ui_content_or_url"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -350,7 +351,7 @@
                         android:layout_height="wrap_content"
                         android:inputType="textMultiLine"
                         android:maxLines="5"
-                        android:text="https://veilframe.app" />
+                        android:text="@string/ui_https_veilframe_app" />
                 </com.google.android.material.textfield.TextInputLayout>
             </LinearLayout>
 
@@ -368,7 +369,7 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Network Name (SSID)"
+                    android:hint="@string/ui_network_name_ssid"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -383,7 +384,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Password"
+                    android:hint="@string/ui_password"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -403,7 +404,7 @@
                     <TextView
                         android:layout_width="116dp"
                         android:layout_height="wrap_content"
-                        android:text="Security"
+                        android:text="@string/ui_security"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -421,7 +422,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Hidden network" />
+                    android:text="@string/ui_hidden_network" />
             </LinearLayout>
 
             <!-- 3. vCard Container -->
@@ -437,7 +438,8 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:baselineAligned="false">
 
                     <com.google.android.material.textfield.TextInputLayout
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
@@ -445,7 +447,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginEnd="4dp"
-                        android:hint="First Name"
+                        android:hint="@string/ui_first_name"
                         app:boxBackgroundMode="filled">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -461,7 +463,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="4dp"
-                        android:hint="Last Name"
+                        android:hint="@string/ui_last_name"
                         app:boxBackgroundMode="filled">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -477,7 +479,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Phone Number"
+                    android:hint="@string/ui_phone_number"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -492,7 +494,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Email"
+                    android:hint="@string/ui_email"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -507,7 +509,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Organization"
+                    android:hint="@string/ui_organization"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -522,7 +524,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Website URL"
+                    android:hint="@string/ui_website_url"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -547,7 +549,7 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Recipient Email"
+                    android:hint="@string/ui_recipient_email"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -562,7 +564,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Subject"
+                    android:hint="@string/ui_subject"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -577,7 +579,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Email Body"
+                    android:hint="@string/ui_email_body"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -603,7 +605,7 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Recipient Phone Number"
+                    android:hint="@string/ui_recipient_phone_number"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -618,7 +620,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Message Text"
+                    android:hint="@string/ui_message_text"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -645,7 +647,7 @@
                     android:id="@+id/layout_upi_vpa"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="UPI ID / VPA (e.g. name@upi)"
+                    android:hint="@string/ui_upi_id_vpa_e_g_name_upi"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -660,7 +662,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Payee Name"
+                    android:hint="@string/ui_payee_name"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -683,7 +685,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:hint="Amount (\u20B9 optional)"
+                        android:hint="@string/ui_amount_u20b9_optional"
                         app:boxBackgroundMode="filled">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -699,7 +701,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="Clear" />
+                        android:text="@string/ui_clear" />
                 </LinearLayout>
 
                 <!-- Quick Amount Chips Carousel -->
@@ -721,77 +723,77 @@
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Any" />
+                            android:text="@string/ui_any" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_50"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B950" />
+                            android:text="@string/ui_u20b950" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_100"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B9100" />
+                            android:text="@string/ui_u20b9100" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_200"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B9200" />
+                            android:text="@string/ui_u20b9200" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_500"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B9500" />
+                            android:text="@string/ui_u20b9500" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_1000"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B91,000" />
+                            android:text="@string/ui_u20b91_000" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_2000"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B92,000" />
+                            android:text="@string/ui_u20b92_000" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_5000"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B95,000" />
+                            android:text="@string/ui_u20b95_000" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_10000"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B910,000" />
+                            android:text="@string/ui_u20b910_000" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_50000"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B950,000" />
+                            android:text="@string/ui_u20b950_000" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chip_upi_1lakh"
                             style="@style/Widget.VeilFrame.Chip.Assist"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="\u20B91,00,000" />
+                            android:text="@string/ui_u20b91_00_000" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 
@@ -800,7 +802,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Quick Amount"
+                    android:text="@string/ui_quick_amount"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -821,14 +823,14 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="?attr/textAppearanceLabelSmall"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:text="Any amount accepted" />
+                    android:text="@string/ui_any_amount_accepted" />
 
                 <com.google.android.material.textfield.TextInputLayout
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:hint="Transaction Note (optional)"
+                    android:hint="@string/ui_transaction_note_optional"
                     app:boxBackgroundMode="filled">
 
                     <com.google.android.material.textfield.TextInputEditText
@@ -858,12 +860,13 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Visual Style" />
+                android:text="@string/ui_visual_style" />
 
             <ImageButton
                 android:id="@+id/qr_info_style"
                 style="@style/Widget.VeilFrame.InfoButton"
-                app:tint="?attr/colorOnSurfaceVariant" />
+                app:tint="?attr/colorOnSurfaceVariant"
+                android:contentDescription="@string/ui_style_information" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
@@ -902,7 +905,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Classic Vector"
+                        android:text="@string/ui_classic_vector"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -910,77 +913,77 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bubble Cluster" />
+                        android:text="@string/ui_bubble_cluster" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_line"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Line &amp; Circuit" />
+                        android:text="@string/ui_line_circuit" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_d25"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="2.5D Isometric" />
+                        android:text="@string/ui_lbl_2_5d_isometric" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_dsj"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DSJ Matrix" />
+                        android:text="@string/ui_dsj_matrix" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_image"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Image Mask" />
+                        android:text="@string/ui_image_mask" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_composite"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Composite" />
+                        android:text="@string/ui_composite" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_image_resample"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Image Resample" />
+                        android:text="@string/ui_image_resample" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_random_rect"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Random Rect" />
+                        android:text="@string/ui_random_rect" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_func"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Function Radial" />
+                        android:text="@string/ui_function_radial" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_style_func"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Parametric Wave" />
+                        android:text="@string/ui_parametric_wave" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chip_style_image_fill"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Image Fill" />
+                        android:text="@string/ui_image_fill" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -1015,7 +1018,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="Style Parameters"
+                            android:text="@string/ui_style_parameters"
                             android:textAppearance="?attr/textAppearanceLabelLarge"
                             android:textStyle="bold"
                             android:textColor="?attr/colorOnSurface" />
@@ -1023,7 +1026,8 @@
                         <ImageButton
                             android:id="@+id/qr_info_style_params"
                             style="@style/Widget.VeilFrame.InfoButton"
-                            app:tint="?attr/colorOnSurfaceVariant" />
+                            app:tint="?attr/colorOnSurfaceVariant"
+                            android:contentDescription="@string/ui_style_params_information" />
                     </LinearLayout>
 
                     <!-- Style 1: BUBBLE -->
@@ -1038,7 +1042,7 @@
                             android:id="@+id/qr_bubble_ambient_switch"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Ambient Bubble Field"
+                            android:text="@string/ui_ambient_bubble_field"
                             android:checked="true" />
 
                         <LinearLayout
@@ -1052,14 +1056,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Cluster Density"
+                                android:text="@string/ui_cluster_density"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_bubble_density_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.15"
+                                android:text="@string/ui_lbl_0_15"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1088,7 +1092,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Center" />
+                                android:text="@string/ui_center" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_bubble_outline_color_btn"
@@ -1098,7 +1102,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginHorizontal="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Outline" />
+                                android:text="@string/ui_outline" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_bubble_pos_color_btn"
@@ -1108,7 +1112,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Position" />
+                                android:text="@string/ui_position_2" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1130,19 +1134,19 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Extrusion Depth"
+                                android:text="@string/ui_extrusion_depth"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_d25_depth"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                android:contentDescription="Extrusion depth info" />
+                                android:contentDescription="@string/ui_extrusion_depth_info" />
 
                             <TextView
                                 android:id="@+id/qr_d25_depth_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1.0"
+                                android:text="@string/ui_lbl_1_0"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1168,14 +1172,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Position Depth"
+                                android:text="@string/ui_position_depth"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_d25_pos_depth_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="1.0"
+                                android:text="@string/ui_lbl_1_0"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1201,14 +1205,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Projection Angle"
+                                android:text="@string/ui_projection_angle"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_d25_angle_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="45\u00B0"
+                                android:text="@string/ui_lbl_45_u00b0"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1237,7 +1241,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Top Face" />
+                                android:text="@string/ui_top_face" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_d25_left_color_btn"
@@ -1247,7 +1251,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginHorizontal="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Left Face" />
+                                android:text="@string/ui_left_face" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_d25_right_color_btn"
@@ -1257,7 +1261,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Right Face" />
+                                android:text="@string/ui_right_face" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1279,14 +1283,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Line Thickness"
+                                android:text="@string/ui_line_thickness"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_dsj_line_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.70"
+                                android:text="@string/ui_lbl_0_70"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1312,14 +1316,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Cross Size"
+                                android:text="@string/ui_cross_size"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_dsj_x_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.70"
+                                android:text="@string/ui_lbl_0_70"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1348,7 +1352,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="H-Line" />
+                                android:text="@string/ui_h_line" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_dsj_v_color_btn"
@@ -1358,7 +1362,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginHorizontal="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="V-Line" />
+                                android:text="@string/ui_v_line" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_dsj_x_color_btn"
@@ -1368,7 +1372,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Cross" />
+                                android:text="@string/ui_cross" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1383,7 +1387,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Orientation"
+                            android:text="@string/ui_orientation"
                             android:textAppearance="?attr/textAppearanceLabelMedium"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -1406,7 +1410,7 @@
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Horizontal"
+                                    android:text="@string/ui_horizontal_2"
                                     android:checked="true" />
 
                                 <com.google.android.material.chip.Chip
@@ -1414,42 +1418,42 @@
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Vertical" />
+                                    android:text="@string/ui_vertical_2" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chip_line_dir_cross"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Cross" />
+                                    android:text="@string/ui_cross" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chip_line_dir_tl_br"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Diagonal \u2198" />
+                                    android:text="@string/ui_diagonal_u2198" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chip_line_dir_tr_bl"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Diagonal \u2199" />
+                                    android:text="@string/ui_diagonal_u2199" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chip_line_dir_x_pattern"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="X-Pattern" />
+                                    android:text="@string/ui_x_pattern" />
 
                                 <com.google.android.material.chip.Chip
                                     android:id="@+id/chip_line_dir_loopback"
                                     style="@style/Widget.VeilFrame.Chip.Filter"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Loopback" />
+                                    android:text="@string/ui_loopback" />
                             </com.google.android.material.chip.ChipGroup>
                         </HorizontalScrollView>
 
@@ -1466,7 +1470,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Standard"
+                                android:text="@string/ui_standard"
                                 android:checked="true" />
 
                             <com.google.android.material.chip.Chip
@@ -1474,7 +1478,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="PCB Circuit" />
+                                android:text="@string/ui_pcb_circuit" />
                         </com.google.android.material.chip.ChipGroup>
 
                         <LinearLayout
@@ -1488,19 +1492,19 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Line Thickness"
+                                android:text="@string/ui_line_thickness"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_line_thickness"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                android:contentDescription="Line thickness info" />
+                                android:contentDescription="@string/ui_line_thickness_info" />
 
                             <TextView
                                 android:id="@+id/qr_line_thickness_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.50"
+                                android:text="@string/ui_lbl_0_50"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1519,14 +1523,14 @@
                             android:id="@+id/qr_line_circuit_bridges_switch"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Circuit Bridge Nodes"
+                            android:text="@string/ui_circuit_bridge_nodes"
                             android:checked="false" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/qr_line_accent_rings_switch"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Accent Rings"
+                            android:text="@string/ui_accent_rings"
                             android:checked="false" />
 
                         <LinearLayout
@@ -1543,7 +1547,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Main" />
+                                android:text="@string/ui_main" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_line_h_color_btn"
@@ -1554,7 +1558,7 @@
                                 android:layout_marginHorizontal="4dp"
                                 android:visibility="gone"
                                 app:cornerRadius="12dp"
-                                android:text="H-Branch" />
+                                android:text="@string/ui_h_branch" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_line_v_color_btn"
@@ -1565,7 +1569,7 @@
                                 android:layout_marginStart="4dp"
                                 android:visibility="gone"
                                 app:cornerRadius="12dp"
-                                android:text="V-Branch" />
+                                android:text="@string/ui_v_branch" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1583,7 +1587,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             app:cornerRadius="12dp"
-                            android:text="Rect Base Color" />
+                            android:text="@string/ui_rect_base_color" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -1596,14 +1600,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Scale Jitter"
+                                android:text="@string/ui_scale_jitter"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_random_jitter_scale_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.25"
+                                android:text="@string/ui_lbl_0_25"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1629,14 +1633,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Offset Jitter"
+                                android:text="@string/ui_offset_jitter"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_random_jitter_offset_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.00"
+                                android:text="@string/ui_lbl_0_00"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1662,14 +1666,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Color Jitter"
+                                android:text="@string/ui_color_jitter"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_random_jitter_color_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.10"
+                                android:text="@string/ui_lbl_0_10"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1696,7 +1700,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:hint="RNG Seed"
+                                android:hint="@string/ui_rng_seed"
                                 app:boxBackgroundMode="filled">
 
                                 <com.google.android.material.textfield.TextInputEditText
@@ -1704,7 +1708,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:inputType="number"
-                                    android:text="42" />
+                                    android:text="@string/ui_lbl_42" />
                             </com.google.android.material.textfield.TextInputLayout>
 
                             <com.google.android.material.button.MaterialButton
@@ -1714,7 +1718,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="8dp"
                                 app:cornerRadius="12dp"
-                                android:text="Roll" />
+                                android:text="@string/ui_roll" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1738,7 +1742,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Circle Gradient"
+                                android:text="@string/ui_circle_gradient"
                                 android:checked="true" />
 
                             <com.google.android.material.chip.Chip
@@ -1746,7 +1750,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Linear Fade" />
+                                android:text="@string/ui_linear_fade" />
                         </com.google.android.material.chip.ChipGroup>
 
                         <com.google.android.material.chip.ChipGroup
@@ -1762,7 +1766,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Sharp Rect"
+                                android:text="@string/ui_sharp_rect"
                                 android:checked="true" />
 
                             <com.google.android.material.chip.Chip
@@ -1770,7 +1774,7 @@
                                 style="@style/Widget.VeilFrame.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Smooth Round" />
+                                android:text="@string/ui_smooth_round" />
                         </com.google.android.material.chip.ChipGroup>
 
                         <LinearLayout
@@ -1787,7 +1791,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Halo" />
+                                android:text="@string/ui_halo" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_function_data_color_btn"
@@ -1797,7 +1801,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Data" />
+                                android:text="@string/ui_data" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -1818,14 +1822,15 @@
                             <TextView
                                 android:layout_width="104dp"
                                 android:layout_height="wrap_content"
-                                android:text="Wave Type"
+                                android:text="@string/ui_wave_type"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_style_function_wave"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_style_function_wave_information" />
 
                             <Spinner
                                 android:id="@+id/qr_style_func_type_spinner"
@@ -1847,20 +1852,21 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Amplitude"
+                                android:text="@string/ui_amplitude"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_style_function_amp"
                                 style="@style/Widget.VeilFrame.InfoButton"
                                 android:layout_marginEnd="6dp"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_style_function_amp_information" />
 
                             <TextView
                                 android:id="@+id/qr_style_func_amp_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.25"
+                                android:text="@string/ui_lbl_0_25"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1886,20 +1892,21 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Frequency"
+                                android:text="@string/ui_frequency"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_style_function_freq"
                                 style="@style/Widget.VeilFrame.InfoButton"
                                 android:layout_marginEnd="6dp"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_style_function_freq_information" />
 
                             <TextView
                                 android:id="@+id/qr_style_func_freq_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.50"
+                                android:text="@string/ui_lbl_0_50"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1933,14 +1940,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Bridge Thickness"
+                                android:text="@string/ui_bridge_thickness"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_connected_thickness_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0.20"
+                                android:text="@string/ui_lbl_0_20"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -1977,7 +1984,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Fill BG" />
+                                android:text="@string/ui_fill_bg" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_image_fill_mask_color_btn"
@@ -1987,7 +1994,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginStart="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Mask Tint" />
+                                android:text="@string/ui_mask_tint" />
                         </LinearLayout>
                     </LinearLayout>
 
@@ -2004,7 +2011,7 @@
                             android:id="@+id/qr_image_backdrop_required_hint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="Requires a source photo or continuous artwork (also supports GIF/video)."
+                            android:text="@string/ui_requires_a_source_photo_or_continuous_artw"
                             android:textAppearance="?attr/textAppearanceBodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -2015,7 +2022,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             app:cornerRadius="12dp"
-                            android:text="Choose Source"
+                            android:text="@string/ui_choose_source"
                             app:icon="@drawable/ic_tab_image" />
                     </LinearLayout>
 
@@ -2041,12 +2048,13 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Color &amp; Media" />
+                android:text="@string/ui_color_media" />
 
             <ImageButton
                 android:id="@+id/qr_info_color_media"
                 style="@style/Widget.VeilFrame.InfoButton"
-                app:tint="?attr/colorOnSurfaceVariant" />
+                app:tint="?attr/colorOnSurfaceVariant"
+                android:contentDescription="@string/ui_color_media_information" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView
@@ -2079,7 +2087,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="5dp"
-                    android:text="Foreground"
+                    android:text="@string/ui_foreground"
                     app:icon="@drawable/ic_color_filter" />
 
                 <com.google.android.material.button.MaterialButton
@@ -2089,14 +2097,15 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="5dp"
-                    android:text="Background"
+                    android:text="@string/ui_background"
                     app:icon="@drawable/ic_color_filter" />
 
                 <ImageButton
                     android:id="@+id/qr_info_fg_bg"
                     style="@style/Widget.VeilFrame.InfoButton"
                     android:layout_marginStart="4dp"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_fg_bg_information" />
             </LinearLayout>
 
             <!-- Compact 2-Column Media Grid (Row 1: Logo & Source) -->
@@ -2124,7 +2133,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Logo"
+                        android:text="@string/ui_logo"
                         app:icon="@drawable/ic_tab_image" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2134,7 +2143,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         app:icon="@drawable/ic_close"
-                        android:contentDescription="Remove Logo"
+                        android:contentDescription="@string/ui_remove_logo"
                         android:visibility="gone" />
                 </LinearLayout>
 
@@ -2154,7 +2163,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Source"
+                        android:text="@string/ui_source"
                         app:icon="@drawable/ic_tab_image" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2164,7 +2173,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         app:icon="@drawable/ic_close"
-                        android:contentDescription="Remove Source Image"
+                        android:contentDescription="@string/ui_remove_source_image"
                         android:visibility="gone" />
                 </LinearLayout>
 
@@ -2172,7 +2181,8 @@
                     android:id="@+id/qr_info_logo_source"
                     style="@style/Widget.VeilFrame.InfoButton"
                     android:layout_marginStart="4dp"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_logo_source_information" />
             </LinearLayout>
 
             <!-- Compact 2-Column Media Grid (Row 2: BG Photo & Backdrop) -->
@@ -2200,7 +2210,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="BG Photo"
+                        android:text="@string/ui_bg_photo"
                         app:icon="@drawable/ic_tab_image" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2210,7 +2220,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         app:icon="@drawable/ic_close"
-                        android:contentDescription="Remove Background Photo"
+                        android:contentDescription="@string/ui_remove_background_photo"
                         android:visibility="gone" />
                 </LinearLayout>
 
@@ -2229,7 +2239,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Backdrop"
+                        android:text="@string/ui_backdrop"
                         app:icon="@drawable/ic_tab_image" />
 
                     <com.google.android.material.button.MaterialButton
@@ -2239,7 +2249,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="4dp"
                         app:icon="@drawable/ic_close"
-                        android:contentDescription="Remove Backdrop"
+                        android:contentDescription="@string/ui_remove_backdrop"
                         android:visibility="gone" />
                 </LinearLayout>
 
@@ -2247,7 +2257,8 @@
                     android:id="@+id/qr_info_bg_backdrop"
                     style="@style/Widget.VeilFrame.InfoButton"
                     android:layout_marginStart="4dp"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_bg_backdrop_information" />
             </LinearLayout>
 
             </LinearLayout>
@@ -2286,7 +2297,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Advanced Settings"
+                        android:text="@string/ui_advanced_settings"
                         android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -2294,7 +2305,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Matrix, shapes, quiet zone &amp; media tuning"
+                        android:text="@string/ui_matrix_shapes_quiet_zone_media_tuning"
                         android:textAppearance="?attr/textAppearanceBodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
@@ -2306,7 +2317,7 @@
                     android:layout_marginStart="12dp"
                     android:src="@drawable/ic_arrow_down"
                     app:tint="?attr/colorOnSurfaceVariant"
-                    android:contentDescription="Toggle advanced settings" />
+                    android:contentDescription="@string/ui_toggle_advanced_settings" />
             </LinearLayout>
 
             <!-- Accordion Body -->
@@ -2339,12 +2350,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Matrix &amp; Geometry" />
+                                android:text="@string/ui_matrix_geometry" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_geometry"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_geometry_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -2372,14 +2384,15 @@
                             <TextView
                                 android:layout_width="100dp"
                                 android:layout_height="wrap_content"
-                                android:text="Data Module"
+                                android:text="@string/ui_data_module"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_data_shape"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_data_shape_information" />
 
                             <Spinner
                                 android:id="@+id/qr_data_shape_spinner"
@@ -2408,20 +2421,21 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Data Scale"
+                                    android:text="@string/ui_data_scale"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_data_scale"
                                     style="@style/Widget.VeilFrame.InfoButton"
                                     android:layout_marginEnd="6dp"
-                                    app:tint="?attr/colorOnSurfaceVariant" />
+                                    app:tint="?attr/colorOnSurfaceVariant"
+                                    android:contentDescription="@string/ui_data_scale_information" />
 
                                 <TextView
                                     android:id="@+id/qr_data_scale_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -2454,14 +2468,15 @@
                                 <TextView
                                     android:layout_width="100dp"
                                     android:layout_height="wrap_content"
-                                    android:text="Finder Eyes"
+                                    android:text="@string/ui_finder_eyes"
                                     android:textAppearance="?attr/textAppearanceLabelLarge"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_finder"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    app:tint="?attr/colorOnSurfaceVariant" />
+                                    app:tint="?attr/colorOnSurfaceVariant"
+                                    android:contentDescription="@string/ui_finder_information" />
 
                                 <Spinner
                                     android:id="@+id/qr_finder_shape_spinner"
@@ -2483,14 +2498,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Finder Scale"
+                                    android:text="@string/ui_finder_scale"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_position_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -2520,7 +2535,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Outer Eye" />
+                                    android:text="@string/ui_outer_eye" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_finder_inner_color_btn"
@@ -2530,7 +2545,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Inner Eye" />
+                                    android:text="@string/ui_inner_eye" />
                             </LinearLayout>
                         </LinearLayout>
 
@@ -2551,14 +2566,15 @@
                                 <TextView
                                     android:layout_width="100dp"
                                     android:layout_height="wrap_content"
-                                    android:text="Timing"
+                                    android:text="@string/ui_timing"
                                     android:textAppearance="?attr/textAppearanceLabelLarge"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_timing"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    app:tint="?attr/colorOnSurfaceVariant" />
+                                    app:tint="?attr/colorOnSurfaceVariant"
+                                    android:contentDescription="@string/ui_timing_information" />
 
                                 <Spinner
                                     android:id="@+id/qr_timing_shape_spinner"
@@ -2580,14 +2596,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Timing Scale"
+                                    android:text="@string/ui_timing_scale"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_timing_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -2614,7 +2630,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     app:cornerRadius="12dp"
-                                    android:text="Timing Color" />
+                                    android:text="@string/ui_timing_color" />
 
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/qr_timing_only_white_switch"
@@ -2622,7 +2638,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:layout_marginStart="12dp"
-                                    android:text="Only White"
+                                    android:text="@string/ui_only_white"
                                     android:checked="false" />
                             </LinearLayout>
                         </LinearLayout>
@@ -2644,14 +2660,15 @@
                                 <TextView
                                     android:layout_width="100dp"
                                     android:layout_height="wrap_content"
-                                    android:text="Alignment"
+                                    android:text="@string/ui_alignment"
                                     android:textAppearance="?attr/textAppearanceLabelLarge"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_alignment"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    app:tint="?attr/colorOnSurfaceVariant" />
+                                    app:tint="?attr/colorOnSurfaceVariant"
+                                    android:contentDescription="@string/ui_alignment_information" />
 
                                 <Spinner
                                     android:id="@+id/qr_align_shape_spinner"
@@ -2673,14 +2690,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Align Scale"
+                                    android:text="@string/ui_align_scale"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_align_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -2707,7 +2724,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     app:cornerRadius="12dp"
-                                    android:text="Align Color" />
+                                    android:text="@string/ui_align_color" />
 
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/qr_align_only_white_switch"
@@ -2715,7 +2732,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:layout_marginStart="12dp"
-                                    android:text="Only White"
+                                    android:text="@string/ui_only_white"
                                     android:checked="false" />
                             </LinearLayout>
                         </LinearLayout>
@@ -2726,7 +2743,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Independent Edge Quiet Zones"
+                            android:text="@string/ui_independent_edge_quiet_zones"
                             android:checked="false" />
 
                         <LinearLayout
@@ -2741,14 +2758,15 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Quiet Zone Margin: 4 modules (Default)"
+                                android:text="@string/ui_quiet_zone_margin_4_modules_default"
                                 android:textAppearance="?attr/textAppearanceBodyMedium"
                                 android:textColor="?attr/colorOnSurface" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_quiet_zone"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_quiet_zone_information" />
                         </LinearLayout>
 
                         <com.google.android.material.slider.Slider
@@ -2779,14 +2797,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Top Zone"
+                                    android:text="@string/ui_top_zone"
                                     android:textAppearance="?attr/textAppearanceBodySmall" />
 
                                 <TextView
                                     android:id="@+id/qr_qz_top_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="4.0"
+                                    android:text="@string/ui_lbl_4_0"
                                     android:textAppearance="?attr/textAppearanceLabelSmall" />
                             </LinearLayout>
 
@@ -2810,14 +2828,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Bottom Zone"
+                                    android:text="@string/ui_bottom_zone"
                                     android:textAppearance="?attr/textAppearanceBodySmall" />
 
                                 <TextView
                                     android:id="@+id/qr_qz_bottom_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="4.0"
+                                    android:text="@string/ui_lbl_4_0"
                                     android:textAppearance="?attr/textAppearanceLabelSmall" />
                             </LinearLayout>
 
@@ -2841,14 +2859,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Left Zone"
+                                    android:text="@string/ui_left_zone"
                                     android:textAppearance="?attr/textAppearanceBodySmall" />
 
                                 <TextView
                                     android:id="@+id/qr_qz_left_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="4.0"
+                                    android:text="@string/ui_lbl_4_0"
                                     android:textAppearance="?attr/textAppearanceLabelSmall" />
                             </LinearLayout>
 
@@ -2872,14 +2890,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Right Zone"
+                                    android:text="@string/ui_right_zone"
                                     android:textAppearance="?attr/textAppearanceBodySmall" />
 
                                 <TextView
                                     android:id="@+id/qr_qz_right_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="4.0"
+                                    android:text="@string/ui_lbl_4_0"
                                     android:textAppearance="?attr/textAppearanceLabelSmall" />
                             </LinearLayout>
 
@@ -2905,14 +2923,15 @@
                             <TextView
                                 android:layout_width="100dp"
                                 android:layout_height="wrap_content"
-                                android:text="Error Correction"
+                                android:text="@string/ui_error_correction"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_ec"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_ec_information" />
 
                             <Spinner
                                 android:id="@+id/qr_ec_spinner"
@@ -2948,12 +2967,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Gradients" />
+                                android:text="@string/ui_gradients" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_gradients"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_gradients_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -2978,7 +2998,7 @@
                             <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Gradient"
+                                android:text="@string/ui_gradient"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -3005,7 +3025,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginEnd="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Start" />
+                                android:text="@string/ui_start" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_gradient_end_color_btn"
@@ -3015,7 +3035,7 @@
                                 android:layout_weight="1"
                                 android:layout_marginHorizontal="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="End" />
+                                android:text="@string/ui_end" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/qr_gradient_clear_btn"
@@ -3023,7 +3043,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="4dp"
-                                android:text="Clear" />
+                                android:text="@string/ui_clear" />
                         </LinearLayout>
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
@@ -3051,12 +3071,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Watermark Calibration" />
+                                android:text="@string/ui_watermark_calibration" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_source_media"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_source_media_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -3089,7 +3110,7 @@
                                 <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Scaling"
+                                android:text="@string/ui_scaling"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -3114,19 +3135,19 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Opacity"
+                                    android:text="@string/ui_opacity_3"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_source_opacity"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    android:contentDescription="Source opacity info" />
+                                    android:contentDescription="@string/ui_source_opacity_info" />
 
                                 <TextView
                                     android:id="@+id/qr_source_opacity_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="100%"
+                                    android:text="@string/ui_lbl_100"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3153,14 +3174,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Contrast"
+                                    android:text="@string/ui_contrast"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_source_contrast_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="0.00"
+                                    android:text="@string/ui_lbl_0_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3187,14 +3208,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Exposure"
+                                    android:text="@string/ui_exposure"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_source_exposure_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="0.00"
+                                    android:text="@string/ui_lbl_0_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3221,14 +3242,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Finder Mask Size"
+                                    android:text="@string/ui_finder_mask_size"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_image_pos_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3254,14 +3275,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Timing Mask Size"
+                                    android:text="@string/ui_timing_mask_size"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_image_timing_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3287,14 +3308,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Align Mask Size"
+                                    android:text="@string/ui_align_mask_size"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_image_align_size_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="1.00"
+                                    android:text="@string/ui_lbl_1_00"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3320,14 +3341,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Data Scale"
+                                    android:text="@string/ui_data_scale"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_image_data_scale_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="100%"
+                                    android:text="@string/ui_lbl_100"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3357,7 +3378,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Data Dark" />
+                                    android:text="@string/ui_data_dark" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_data_light_color_btn"
@@ -3367,7 +3388,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Data Light" />
+                                    android:text="@string/ui_data_light" />
                             </LinearLayout>
 
                             <com.google.android.material.button.MaterialButton
@@ -3376,7 +3397,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Set Light Pixels Transparent" />
+                                android:text="@string/ui_set_light_pixels_transparent" />
 
                             <LinearLayout
                                 android:layout_width="match_parent"
@@ -3392,7 +3413,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Pos Dark" />
+                                    android:text="@string/ui_pos_dark" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_pos_light_color_btn"
@@ -3402,7 +3423,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Pos Light" />
+                                    android:text="@string/ui_pos_light" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -3419,7 +3440,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Timing Dark" />
+                                    android:text="@string/ui_timing_dark" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_timing_light_color_btn"
@@ -3429,7 +3450,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Timing Light" />
+                                    android:text="@string/ui_timing_light" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -3446,7 +3467,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Align Dark" />
+                                    android:text="@string/ui_align_dark" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_align_light_color_btn"
@@ -3456,7 +3477,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Align Light" />
+                                    android:text="@string/ui_align_light" />
                             </LinearLayout>
 
                             <com.google.android.material.materialswitch.MaterialSwitch
@@ -3464,7 +3485,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
-                                android:text="Alpha Transparency"
+                                android:text="@string/ui_alpha_transparency"
                                 android:checked="false" />
 
                             <LinearLayout
@@ -3481,7 +3502,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Contrast" />
+                                    android:text="@string/ui_contrast" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_strategy_palette_btn"
@@ -3491,7 +3512,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginHorizontal="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Adaptive" />
+                                    android:text="@string/ui_adaptive" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_strategy_fixed_btn"
@@ -3501,7 +3522,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Fixed" />
+                                    android:text="@string/ui_fixed" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -3518,7 +3539,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Sample Tone" />
+                                    android:text="@string/ui_sample_tone" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_image_apply_standard_ef_btn"
@@ -3528,7 +3549,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Standard Tone" />
+                                    android:text="@string/ui_standard_tone" />
                             </LinearLayout>
                         </LinearLayout>
 
@@ -3554,7 +3575,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginEnd="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Reseed" />
+                                    android:text="@string/ui_reseed" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_resample_data_color_btn"
@@ -3564,7 +3585,7 @@
                                     android:layout_weight="1"
                                     android:layout_marginStart="4dp"
                                     app:cornerRadius="12dp"
-                                    android:text="Resample Color" />
+                                    android:text="@string/ui_resample_color" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -3579,13 +3600,13 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Floyd-Steinberg Halftone"
+                                    android:text="@string/ui_floyd_steinberg_halftone"
                                     android:checked="true" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_resample_dither"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    android:contentDescription="Floyd-Steinberg halftone info" />
+                                    android:contentDescription="@string/ui_floyd_steinberg_halftone_info" />
                             </LinearLayout>
 
                             <LinearLayout
@@ -3599,20 +3620,20 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Detail Grid (Min QR Version)"
+                                    android:text="@string/ui_detail_grid_min_qr_version"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <ImageButton
                                     android:id="@+id/qr_info_resample_density"
                                     style="@style/Widget.VeilFrame.InfoButton"
-                                    android:contentDescription="Detail grid resolution info" />
+                                    android:contentDescription="@string/ui_detail_grid_resolution_info" />
 
                                 <TextView
                                     android:id="@+id/qr_resample_min_version_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="6dp"
-                                    android:text="V6 (41x41)"
+                                    android:text="@string/ui_v6_41x41"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3632,7 +3653,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Deterministic RNG"
+                                android:text="@string/ui_deterministic_rng"
                                 android:checked="false" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
@@ -3640,7 +3661,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:text="Resample Backdrop"
+                                android:text="@string/ui_resample_backdrop"
                                 android:checked="false" />
 
                             <LinearLayout
@@ -3657,7 +3678,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     app:cornerRadius="12dp"
-                                    android:text="Choose Image" />
+                                    android:text="@string/ui_choose_image" />
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/qr_resample_backdrop_img_remove_btn"
@@ -3665,7 +3686,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="8dp"
-                                    android:text="Remove"
+                                    android:text="@string/ui_remove"
                                     android:visibility="gone" />
                             </LinearLayout>
 
@@ -3679,7 +3700,7 @@
                                 <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Backdrop Fit"
+                                android:text="@string/ui_backdrop_fit"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -3703,14 +3724,14 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="Radius"
+                                    android:text="@string/ui_radius"
                                     android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                 <TextView
                                     android:id="@+id/qr_resample_backdrop_radius_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="0 dp"
+                                    android:text="@string/ui_lbl_0_dp"
                                     android:textAppearance="?attr/textAppearanceLabelMedium"
                                     android:textColor="?attr/colorPrimary" />
                             </LinearLayout>
@@ -3742,14 +3763,14 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:text="Opacity"
+                                        android:text="@string/ui_opacity_3"
                                         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                                     <TextView
                                         android:id="@+id/qr_resample_backdrop_opacity_label"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:text="100%"
+                                        android:text="@string/ui_lbl_100"
                                         android:textAppearance="?attr/textAppearanceLabelMedium"
                                         android:textColor="?attr/colorPrimary" />
                                 </LinearLayout>
@@ -3772,7 +3793,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 app:cornerRadius="12dp"
-                                android:text="Backdrop Tint" />
+                                android:text="@string/ui_backdrop_tint" />
                         </LinearLayout>
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
@@ -3801,12 +3822,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Background Photo Opacity" />
+                                android:text="@string/ui_background_photo_opacity" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_bg_image"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_bg_image_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -3832,14 +3854,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Opacity"
+                                android:text="@string/ui_opacity_3"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_bg_opacity_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="25%"
+                                android:text="@string/ui_lbl_25"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -3879,12 +3901,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Backdrop Canvas Frame" />
+                                android:text="@string/ui_backdrop_canvas_frame" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_backdrop"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_backdrop_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -3909,7 +3932,7 @@
                             <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Backdrop Fit"
+                                android:text="@string/ui_backdrop_fit"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -3933,14 +3956,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Corner Radius"
+                                android:text="@string/ui_corner_radius"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_backdrop_radius_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0 dp"
+                                android:text="@string/ui_lbl_0_dp"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -3962,7 +3985,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             app:cornerRadius="12dp"
-                            android:text="Backdrop Color" />
+                            android:text="@string/ui_backdrop_color" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -3975,14 +3998,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Image Alpha"
+                                android:text="@string/ui_image_alpha"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_backdrop_image_alpha_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="100%"
+                                android:text="@string/ui_lbl_100"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -4022,12 +4045,13 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Logo Fine-Tuning" />
+                                android:text="@string/ui_logo_fine_tuning" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_logo"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                app:tint="?attr/colorOnSurfaceVariant" />
+                                app:tint="?attr/colorOnSurfaceVariant"
+                                android:contentDescription="@string/ui_logo_information" />
                         </LinearLayout>
 
                         <com.google.android.material.card.MaterialCardView
@@ -4054,19 +4078,19 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Size Ratio"
+                                android:text="@string/ui_size_ratio"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <ImageButton
                                 android:id="@+id/qr_info_logo_size"
                                 style="@style/Widget.VeilFrame.InfoButton"
-                                android:contentDescription="Logo size ratio info" />
+                                android:contentDescription="@string/ui_logo_size_ratio_info" />
 
                             <TextView
                                 android:id="@+id/qr_logo_size_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="20%"
+                                android:text="@string/ui_lbl_20"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -4091,7 +4115,7 @@
                             <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Logo Shape"
+                                android:text="@string/ui_logo_shape"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -4115,14 +4139,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Opacity"
+                                android:text="@string/ui_opacity_3"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_logo_alpha_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="100%"
+                                android:text="@string/ui_lbl_100"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -4148,14 +4172,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Border Width"
+                                android:text="@string/ui_border_width"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />
 
                             <TextView
                                 android:id="@+id/qr_logo_border_width_label"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="0 dp"
+                                android:text="@string/ui_lbl_0_dp"
                                 android:textAppearance="?attr/textAppearanceLabelMedium"
                                 android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
@@ -4177,7 +4201,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             app:cornerRadius="12dp"
-                            android:text="Border Color" />
+                            android:text="@string/ui_border_color" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -4189,7 +4213,7 @@
                             <TextView
                                 android:layout_width="116dp"
                                 android:layout_height="wrap_content"
-                                android:text="Logo Fit"
+                                android:text="@string/ui_logo_fit"
                                 android:textAppearance="?attr/textAppearanceLabelLarge"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -4232,12 +4256,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Motion" />
+                    android:text="@string/ui_motion" />
 
                 <ImageButton
                     android:id="@+id/qr_info_motion"
                     style="@style/Widget.VeilFrame.InfoButton"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_motion_information" />
             </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView
@@ -4261,7 +4286,7 @@
                 android:background="@drawable/bg_m3_status_banner"
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp"
-                android:text="Static QR • Import GIF, WebP or MP4 to animate"
+                android:text="@string/ui_static_qr_import_gif_webp_or_mp4_to_animat"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -4283,7 +4308,7 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Max Animation Frames"
+                        android:text="@string/ui_max_animation_frames"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurface" />
 
@@ -4291,13 +4316,14 @@
                         android:id="@+id/qr_info_max_frames"
                         style="@style/Widget.VeilFrame.InfoButton"
                         android:layout_marginEnd="6dp"
-                        app:tint="?attr/colorOnSurfaceVariant" />
+                        app:tint="?attr/colorOnSurfaceVariant"
+                        android:contentDescription="@string/ui_max_frames_information" />
 
                     <TextView
                         android:id="@+id/qr_anim_max_frames_label"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="120 frames"
+                        android:text="@string/ui_lbl_120_frames"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:textColor="?attr/colorPrimary" />
                 </LinearLayout>
@@ -4336,7 +4362,7 @@
                     android:textSize="12sp"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
-                    android:text="Animated Backdrop"
+                    android:text="@string/ui_animated_backdrop"
                     app:iconSize="16dp"
                     app:iconPadding="4dp"
                     app:icon="@drawable/ic_tab_image" />
@@ -4355,7 +4381,7 @@
                     android:textSize="12sp"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
-                    android:text="Animated Logo"
+                    android:text="@string/ui_animated_logo"
                     app:iconSize="16dp"
                     app:iconPadding="4dp"
                     app:icon="@drawable/ic_tab_image" />
@@ -4364,7 +4390,8 @@
                     android:id="@+id/qr_info_anim_sources"
                     style="@style/Widget.VeilFrame.InfoButton"
                     android:layout_marginStart="4dp"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_anim_sources_information" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -4373,7 +4400,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Clear Animation"
+                android:text="@string/ui_clear_animation"
                 android:visibility="gone" />
 
             <!-- Animated Export Container -->
@@ -4389,7 +4416,7 @@
                     android:id="@+id/qr_animated_export_label"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Export Animated Media"
+                    android:text="@string/ui_export_animated_media"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
                     android:textColor="?attr/colorOnSurface" />
 
@@ -4410,7 +4437,7 @@
                         android:paddingBottom="8dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="4dp"
-                        android:text="GIF" />
+                        android:text="@string/ui_gif" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/qr_save_video_btn"
@@ -4422,7 +4449,7 @@
                         android:paddingBottom="8dp"
                         android:layout_weight="1"
                         android:layout_marginHorizontal="4dp"
-                        android:text="MP4" />
+                        android:text="@string/ui_mp4" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/qr_save_animated_svg_btn"
@@ -4439,7 +4466,7 @@
                         android:textSize="12sp"
                         android:paddingStart="6dp"
                         android:paddingEnd="6dp"
-                        android:text="Animated SVG" />
+                        android:text="@string/ui_animated_svg" />
                 </LinearLayout>
             </LinearLayout>
                 </LinearLayout>
@@ -4469,12 +4496,13 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Export" />
+                    android:text="@string/ui_export" />
 
                 <ImageButton
                     android:id="@+id/qr_info_export"
                     style="@style/Widget.VeilFrame.InfoButton"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_export_information" />
             </LinearLayout>
 
             <com.google.android.material.card.MaterialCardView
@@ -4498,7 +4526,7 @@
                 android:background="@drawable/bg_m3_status_banner"
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="10dp"
-                android:text="Ready to export"
+                android:text="@string/ui_ready_to_export"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -4514,14 +4542,15 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Output Resolution"
+                    android:text="@string/ui_output_resolution"
                     android:textAppearance="?attr/textAppearanceLabelLarge"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <ImageButton
                     android:id="@+id/qr_info_resolution"
                     style="@style/Widget.VeilFrame.InfoButton"
-                    app:tint="?attr/colorOnSurfaceVariant" />
+                    app:tint="?attr/colorOnSurfaceVariant"
+                    android:contentDescription="@string/ui_resolution_information" />
             </LinearLayout>
 
             <Spinner
@@ -4536,7 +4565,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="1024 × 1024 px • Crisp for print and screen"
+                android:text="@string/ui_lbl_1024_1024_px_crisp_for_print_and_scree"
                 android:textAppearance="?attr/textAppearanceLabelSmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -4548,7 +4577,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 app:cornerRadius="28dp"
-                android:text="Save PNG"
+                android:text="@string/ui_save_png"
                 app:icon="@drawable/ic_action_save" />
 
             <!-- Secondary Actions: SVG, JPEG, Share -->
@@ -4565,7 +4594,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginEnd="4dp"
-                    android:text="SVG" />
+                    android:text="@string/ui_svg" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/qr_save_jpeg_btn"
@@ -4574,7 +4603,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="4dp"
-                    android:text="JPEG" />
+                    android:text="@string/ui_jpeg" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/qr_share_btn"
@@ -4583,7 +4612,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="4dp"
-                    android:text="Share"
+                    android:text="@string/ui_share"
                     app:icon="@drawable/ic_action_share" />
             </LinearLayout>
                 </LinearLayout>

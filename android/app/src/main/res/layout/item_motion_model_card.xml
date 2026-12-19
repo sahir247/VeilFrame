@@ -47,7 +47,7 @@
                         android:id="@+id/tvMotionModelTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="RIFE v4.25"
+                        android:text="@string/ui_rife_v4_25"
                         android:textAppearance="?attr/textAppearanceTitleMedium"
                         android:textColor="?attr/colorOnSurface"
                         android:textStyle="bold" />
@@ -60,7 +60,7 @@
                         android:background="@drawable/bg_badge_neutral"
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="2dp"
-                        android:text="Flagship"
+                        android:text="@string/ui_flagship"
                         android:textAppearance="?attr/textAppearanceLabelSmall"
                         android:textColor="?attr/colorPrimary"
                         android:textStyle="bold" />
@@ -71,7 +71,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Highest visual fidelity, artifact-free vectors."
+                    android:text="@string/ui_highest_visual_fidelity_artifact_free_vect"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -81,7 +81,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="Downloaded"
+                android:text="@string/ui_downloaded"
                 android:textAppearance="?attr/textAppearanceLabelMedium"
                 android:textColor="?attr/colorPrimary"
                 android:textStyle="bold" />
@@ -93,7 +93,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="10.8 MB • 64px padding • GPU: 185ms @ 720p"
+            android:text="@string/ui_lbl_10_8_mb_64px_padding_gpu_185ms_720p"
             android:textAppearance="?attr/textAppearanceLabelSmall"
             android:textColor="?attr/colorOutline" />
 
@@ -112,7 +112,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Downloading weights…"
+            android:text="@string/ui_downloading_weights"
             android:textAppearance="?attr/textAppearanceLabelSmall"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone" />
@@ -132,7 +132,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Select Model"
+                android:text="@string/ui_select_model"
                 app:icon="@drawable/ic_check_circle"
                 app:iconSize="16dp" />
 
@@ -142,7 +142,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="Download"
+                android:text="@string/ui_download"
                 app:icon="@drawable/ic_file_download"
                 app:iconSize="16dp"
                 android:visibility="gone" />
@@ -153,7 +153,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="Delete"
+                android:text="@string/ui_delete"
                 android:textColor="@color/vf_accent_red"
                 app:icon="@drawable/ic_delete"
                 app:iconSize="16dp"

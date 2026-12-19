@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="Watermark Studio"
+            app:title="@string/ui_watermark_studio"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Tamper-Proof Live Security Patterns"
+            app:subtitle="@string/ui_tamper_proof_live_security_patterns"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.button.MaterialButton
@@ -34,7 +36,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close PDF"
+                android:contentDescription="@string/ui_close_pdf"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -79,13 +81,14 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_color_filter"
-                            app:tint="@color/vf_secondary" />
+                            app:tint="@color/vf_secondary"
+                            android:importantForAccessibility="no" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Select PDF to Watermark"
+                            android:text="@string/ui_select_pdf_to_watermark"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -95,7 +98,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center"
-                            android:text="Supports real-time preview and multi-angle mesh protection"
+                            android:text="@string/ui_supports_real_time_preview_and_multi_angle"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -112,7 +115,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:src="@drawable/ic_pdf_file" />
+                            android:src="@drawable/ic_pdf_file"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -125,7 +129,7 @@
                                 android:id="@+id/tvWatermarkDocName"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="document.pdf"
+                                android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:textColor="@color/vf_text_primary"
@@ -136,7 +140,7 @@
                                 android:id="@+id/tvWatermarkDocMeta"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="12 pages • 2.4 MB"
+                                android:text="@string/ui_lbl_12_pages_2_4_mb"
                                 android:textSize="12sp"
                                 android:textColor="@color/vf_text_secondary"
                                 android:layout_marginTop="2dp" />
@@ -147,7 +151,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change" />
+                            android:text="@string/ui_change" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -185,7 +189,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="LIVE PREVIEW"
+                                    android:text="@string/ui_live_preview_2"
                                     android:textColor="@color/vf_secondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold"
@@ -195,21 +199,22 @@
                                     android:id="@+id/tvWatermarkPageIndicator"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Page 1 of 1"
+                                    android:text="@string/ui_page_1_of_1"
                                     android:textSize="12sp"
                                     android:textColor="@color/vf_text_secondary" />
                             </LinearLayout>
 
-                            <FrameLayout
+                            <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                                 android:layout_width="match_parent"
-                                android:layout_height="320dp"
-                                android:background="@color/vf_container">
+                                android:layout_height="wrap_content"
+                                android:background="?attr/colorSurfaceContainer">
 
                                 <ImageView
                                     android:id="@+id/ivWatermarkPreview"
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
-                                    android:scaleType="fitCenter" />
+                                    android:scaleType="fitCenter"
+                                    android:contentDescription="@string/ui_watermarked_pdf_preview" />
 
                                 <ProgressBar
                                     android:id="@+id/pbWatermarkPreviewLoading"
@@ -217,7 +222,7 @@
                                     android:layout_height="36dp"
                                     android:layout_gravity="center"
                                     android:visibility="gone" />
-                            </FrameLayout>
+                            </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -228,13 +233,13 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="16dp"
-                        android:hint="Watermark Text">
+                        android:hint="@string/ui_watermark_text">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etWatermarkText"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="CONFIDENTIAL"
+                            android:text="@string/ui_confidential"
                             android:inputType="text"
                             android:maxLines="1" />
                     </com.google.android.material.textfield.TextInputLayout>
@@ -243,7 +248,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="PROTECTION PATTERN"
+                        android:text="@string/ui_protection_pattern"
                         android:textColor="@color/vf_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
@@ -267,7 +272,7 @@
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Center" />
+                                android:text="@string/ui_center" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPatternDiagonalAsc"
@@ -275,35 +280,35 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Diagonal ↗" />
+                                android:text="@string/ui_diagonal" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPatternDiagonalDesc"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Diagonal ↘" />
+                                android:text="@string/ui_diagonal_2" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPatternHorizontal"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Horizontal ═" />
+                                android:text="@string/ui_horizontal" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPatternVertical"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Vertical ║" />
+                                android:text="@string/ui_vertical" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipPatternMesh"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Security Mesh ✕" />
+                                android:text="@string/ui_security_mesh" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -318,7 +323,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="OPACITY"
+                            android:text="@string/ui_opacity_2"
                             android:textColor="@color/vf_secondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
@@ -328,7 +333,7 @@
                             android:id="@+id/tvWatermarkOpacityVal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="25%"
+                            android:text="@string/ui_lbl_25"
                             android:textStyle="bold"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="13sp" />
@@ -368,7 +373,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="FONT SIZE"
+                                    android:text="@string/ui_font_size_2"
                                     android:textColor="@color/vf_secondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
@@ -377,7 +382,7 @@
                                     android:id="@+id/tvWatermarkFontSizeVal"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="36 pt"
+                                    android:text="@string/ui_lbl_36_pt"
                                     android:textSize="12sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
@@ -408,7 +413,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="ROTATION"
+                                    android:text="@string/ui_rotation"
                                     android:textColor="@color/vf_secondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
@@ -417,7 +422,7 @@
                                     android:id="@+id/tvWatermarkAngleVal"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="45°"
+                                    android:text="@string/ui_lbl_45_2"
                                     android:textSize="12sp"
                                     android:textStyle="bold" />
                             </LinearLayout>
@@ -441,7 +446,7 @@
                         android:layout_height="52dp"
                         android:layout_marginTop="8dp"
                         android:layout_marginBottom="32dp"
-                        android:text="Apply Watermark &amp; Export"
+                        android:text="@string/ui_apply_watermark_export"
                         app:cornerRadius="14dp"
                         app:icon="@drawable/ic_action_save" />
                 </LinearLayout>

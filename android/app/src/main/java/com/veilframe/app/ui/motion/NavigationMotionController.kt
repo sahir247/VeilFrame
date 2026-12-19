@@ -3,7 +3,6 @@ package com.veilframe.app.ui.motion
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.graphics.Outline
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -11,7 +10,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.animation.PathInterpolator
 import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.transition.Fade
@@ -20,45 +18,43 @@ import androidx.transition.Transition
 import androidx.transition.TransitionListenerAdapter
 import androidx.transition.TransitionManager
 import androidx.transition.TransitionSet
+import com.veilframe.app.navigation.BackAction
+import com.veilframe.app.navigation.BackEdge
+import com.veilframe.app.navigation.BackSession
+import com.veilframe.app.navigation.ChromeSurfaceBinding
+import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.navigation.TransitionState
+import com.veilframe.app.navigation.ViewVisualSnapshot
+import com.veilframe.app.navigation.WorkspaceSurfaceRenderer
 import kotlin.math.abs
 
 /**
- * Orchestrates stacked-page screen transitions and Settings overlay motion, aligned with
- * Android 17 / OxygenOS stacked card physics (`coui_open_slide_*` / `coui_close_slide_*`).
+ * Orchestrates stacked-page push/pop transitions and Settings overlay motion using the same
+ * solid-sheet horizontal displacement model (`scale = 1, alpha = 1, radius = 0`) as
+ * [com.veilframe.app.navigation.PredictiveBackCoordinator].
  */
 object NavigationMotionController {
 
     private const val SETTINGS_DURATION_MS = 280L
-    private const val STACK_DURATION_MS = 350L
+    private const val STACK_DURATION_MS = WorkspaceSurfaceRenderer.COMMIT_DURATION_MS
 
-    // Exact Settings.apk PathInterpolators for stacked push/pop card choreography
-    private val OPEN_ENTER_INTERP = PathInterpolator(0.3f, 0.1f, 0.3f, 1.0f)
-    private val OPEN_EXIT_INTERP = PathInterpolator(0.3f, 0.15f, 0.3f, 1.0f)
-    private val CLOSE_ENTER_INTERP = PathInterpolator(0.3f, 0.26f, 0.4f, 1.0f)
-    private val CLOSE_EXIT_INTERP = PathInterpolator(0.25f, 0.1f, 0.3f, 1.0f)
+    private val PUSH_INTERP = WorkspaceSurfaceRenderer.createDeceleratedInterpolator()
+    private val POP_INTERP = WorkspaceSurfaceRenderer.createDeceleratedInterpolator()
 
     private var activeStackAnimator: ValueAnimator? = null
+    private var transitionGeneration: Long = 0L
 
-    data class PopStartState(
-        val topTranslationX: Float = 0f,
-        val topScale: Float = 1f,
-        val topCornerRadius: Float = 0f,
-        val underTranslationX: Float = Float.NaN,
-        val underScale: Float = 0.94f,
-        val underAlpha: Float = 0.55f,
-        val exitDirectionSign: Float = 1f
-    )
-
-    private class CardOutlineProvider(var radius: Float = 0f) : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-            val w = view.width
-            val h = view.height
-            if (w > 0 && h > 0) {
-                outline.setRoundRect(0, 0, w, h, radius.coerceAtLeast(0f))
-            } else {
-                outline.setEmpty()
-            }
-        }
+    /**
+     * Cancels any active non-gesture push/pop animator immediately without firing its stale
+     * completion callback so a new gesture or navigation can take ownership cleanly.
+     */
+    fun cancelActiveTransition() {
+        transitionGeneration++
+        val anim = activeStackAnimator
+        activeStackAnimator = null
+        anim?.removeAllUpdateListeners()
+        anim?.removeAllListeners()
+        anim?.cancel()
     }
 
     private fun resetViewTransform(view: View) {
@@ -70,13 +66,15 @@ object NavigationMotionController {
         view.scaleX = 1f
         view.scaleY = 1f
         view.alpha = 1f
+        view.clipBounds = null
         view.clipToOutline = false
         view.outlineProvider = ViewOutlineProvider.BACKGROUND
     }
 
     /**
-     * Pushes [toolView] on top of [homeView] (any outgoing screen) using opaque stacked card
-     * translation over a dimmed, subtle parallax-shifted underlying page.
+     * Pushes [toolView] on top of [homeView] (any outgoing screen) as a solid full-height
+     * opaque sheet sliding cleanly from right to left while keeping [homeView] stationary and
+     * clipped to the uncovered strip `[0, incoming.translationX]`.
      */
     fun showTool(
         homeView: View,
@@ -88,16 +86,19 @@ object NavigationMotionController {
         val context = toolView.context
         val parent = (homeView.parent as? ViewGroup) ?: (toolView.parent as? ViewGroup)
 
-        activeStackAnimator?.cancel()
-        activeStackAnimator = null
+        cancelActiveTransition()
+        val generation = transitionGeneration
 
         if (parent == null || ExpressiveMotion.isReducedMotion(context) || homeView === toolView) {
             homeView.isVisible = false
             resetViewTransform(homeView)
             toolbarHome?.isVisible = false
+            toolbarHome?.let(::resetViewTransform)
             bottomNav?.isVisible = false
+            bottomNav?.let(::resetViewTransform)
             resetViewTransform(toolView)
             toolView.isVisible = true
+            WorkspaceSurfaceRenderer.ensureOpaqueBackground(toolView)
             onComplete?.invoke()
             return
         }
@@ -105,55 +106,53 @@ object NavigationMotionController {
         TransitionManager.endTransitions(parent)
         resetViewTransform(homeView)
         resetViewTransform(toolView)
-        toolbarHome?.animate()?.cancel()
-        bottomNav?.animate()?.cancel()
+        WorkspaceSurfaceRenderer.ensureOpaqueBackground(homeView)
+        WorkspaceSurfaceRenderer.ensureOpaqueBackground(toolView)
 
-        val width = (parent.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels).toFloat()
+        val outgoingChrome = buildList {
+            if (toolbarHome != null && toolbarHome.isVisible) {
+                toolbarHome.animate().cancel()
+                add(toolbarHome)
+            }
+            if (bottomNav != null && bottomNav.isVisible) {
+                bottomNav.animate().cancel()
+                add(bottomNav)
+            }
+        }
+
+        val width = (parent.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels)
+        val height = (parent.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels)
         val density = context.resources.displayMetrics.density
-        val outline = CardOutlineProvider(16f * density)
 
         homeView.isVisible = true
-        homeView.elevation = 0f
-        homeView.translationZ = 0f
-
         toolView.isVisible = true
-        toolView.alpha = 1f
-        toolView.elevation = 16f * density
-        toolView.translationZ = 16f * density
-        toolView.translationX = width
-        toolView.outlineProvider = outline
-        toolView.clipToOutline = true
+        toolView.translationZ = WorkspaceSurfaceRenderer.OUTGOING_EDGE_ELEVATION_DP * density
 
-        toolbarHome?.let { tb ->
-            if (tb.isVisible) {
-                tb.animate().alpha(0f).setDuration(160L).withEndAction {
-                    tb.isVisible = false
-                    tb.alpha = 1f
-                }.start()
-            }
-        }
-        bottomNav?.let { nav ->
-            if (nav.isVisible) {
-                nav.animate().translationY(nav.height.toFloat().coerceAtLeast(64f * density)).alpha(0f).setDuration(180L).withEndAction {
-                    nav.isVisible = false
-                    nav.translationY = 0f
-                    nav.alpha = 1f
-                }.start()
-            }
-        }
+        WorkspaceSurfaceRenderer.renderForwardPushStep(
+            incomingView = toolView,
+            outgoingView = homeView,
+            outgoingChrome = outgoingChrome,
+            incomingOffsetPx = width.toFloat(),
+            viewportWidth = width,
+            viewportHeight = height,
+            containerView = parent
+        )
 
         var finished = false
+        var cancelledExternally = false
         fun finishPush() {
             if (finished) return
             finished = true
             activeStackAnimator = null
+            if (cancelledExternally || generation != transitionGeneration) {
+                return
+            }
             toolbarHome?.animate()?.cancel()
             toolbarHome?.isVisible = false
-            toolbarHome?.alpha = 1f
+            toolbarHome?.let(::resetViewTransform)
             bottomNav?.animate()?.cancel()
             bottomNav?.isVisible = false
-            bottomNav?.translationY = 0f
-            bottomNav?.alpha = 1f
+            bottomNav?.let(::resetViewTransform)
             homeView.isVisible = false
             resetViewTransform(homeView)
             resetViewTransform(toolView)
@@ -161,27 +160,28 @@ object NavigationMotionController {
             onComplete?.invoke()
         }
 
-        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
+        val anim = ValueAnimator.ofFloat(width.toFloat(), 0f).apply {
             duration = STACK_DURATION_MS
-            interpolator = null
+            interpolator = PUSH_INTERP
             addUpdateListener { va ->
-                val raw = va.animatedFraction
-                val tEnter = OPEN_ENTER_INTERP.getInterpolation(raw)
-                val tExit = OPEN_EXIT_INTERP.getInterpolation(raw)
-
-                toolView.translationX = width * (1f - tEnter)
-                outline.radius = (1f - tEnter) * 16f * density
-                toolView.invalidateOutline()
-
-                homeView.translationX = -width * 0.18f * tExit
-                val underScale = 1f - 0.06f * tExit
-                homeView.scaleX = underScale
-                homeView.scaleY = underScale
-                homeView.alpha = 1f - 0.45f * tExit
+                if (generation != transitionGeneration) return@addUpdateListener
+                val offset = va.animatedValue as Float
+                WorkspaceSurfaceRenderer.renderForwardPushStep(
+                    incomingView = toolView,
+                    outgoingView = homeView,
+                    outgoingChrome = outgoingChrome,
+                    incomingOffsetPx = offset,
+                    viewportWidth = width,
+                    viewportHeight = height,
+                    containerView = parent
+                )
             }
             addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelledExternally = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) = finishPush()
-                override fun onAnimationCancel(animation: Animator) = finishPush()
             })
         }
         activeStackAnimator = anim
@@ -189,134 +189,135 @@ object NavigationMotionController {
     }
 
     /**
-     * Pops [toolView] off top of [homeView] (any destination screen) as a solid stacked card,
-     * optionally continuing seamlessly from a predictive-back swipe [popStart].
+     * Pops [toolView] off top of [homeView] using the exact same [WorkspaceSurfaceRenderer]
+     * horizontal edge-reveal contract as predictive back.
      */
     fun hideTool(
         homeView: View,
         toolView: View,
         toolbarHome: View? = null,
         bottomNav: View? = null,
-        popStart: PopStartState? = null,
+        chrome: ChromeSurfaceBinding? = null,
+        edge: BackEdge = BackEdge.LEFT,
         onComplete: (() -> Unit)? = null
     ) {
         val context = homeView.context
         val parent = (homeView.parent as? ViewGroup) ?: (toolView.parent as? ViewGroup)
 
-        activeStackAnimator?.cancel()
-        activeStackAnimator = null
+        cancelActiveTransition()
+        val generation = transitionGeneration
 
         if (parent == null || ExpressiveMotion.isReducedMotion(context) || homeView === toolView) {
             toolView.isVisible = false
             resetViewTransform(toolView)
             resetViewTransform(homeView)
             homeView.isVisible = true
-            toolbarHome?.isVisible = true
-            toolbarHome?.alpha = 1f
-            bottomNav?.isVisible = true
-            bottomNav?.alpha = 1f
-            bottomNav?.translationY = 0f
+            toolbarHome?.let {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
+            bottomNav?.let {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
+            chrome?.stationaryDestinationChrome?.forEach { resetViewTransform(it) }
+            chrome?.slidingOutgoingChrome?.forEach { resetViewTransform(it) }
+            chrome?.sharedAboveContentChrome?.forEach { resetViewTransform(it) }
             onComplete?.invoke()
             return
         }
 
         TransitionManager.endTransitions(parent)
-        homeView.animate().cancel()
-        toolView.animate().cancel()
-        toolbarHome?.animate()?.cancel()
-        bottomNav?.animate()?.cancel()
 
+        val resolvedChrome = chrome ?: ChromeSurfaceBinding(
+            stationaryDestinationChrome = listOfNotNull(toolbarHome, bottomNav)
+        )
         val width = (parent.width.takeIf { it > 0 } ?: context.resources.displayMetrics.widthPixels).toFloat()
-        val density = context.resources.displayMetrics.density
+        val height = (parent.height.takeIf { it > 0 } ?: context.resources.displayMetrics.heightPixels).toFloat()
 
-        val startTopTx = popStart?.topTranslationX ?: 0f
-        val startTopScale = popStart?.topScale ?: 1f
-        val startRadius = popStart?.topCornerRadius ?: (16f * density)
-        val sign = popStart?.exitDirectionSign ?: 1f
-        val endTopTx = sign * width
+        val touchedViews = buildList {
+            add(toolView)
+            add(homeView)
+            addAll(resolvedChrome.stationaryDestinationChrome)
+            addAll(resolvedChrome.slidingOutgoingChrome)
+            addAll(resolvedChrome.sharedAboveContentChrome)
+            addAll(resolvedChrome.zeroElevationDuringPreview)
+        }.distinct()
 
-        val defaultUnderTx = -sign * width * 0.18f
-        val startUnderTx = if (popStart != null && !popStart.underTranslationX.isNaN()) popStart.underTranslationX else defaultUnderTx
-        val startUnderScale = popStart?.underScale ?: 0.94f
-        val startUnderAlpha = popStart?.underAlpha ?: 0.55f
+        val session = BackSession(
+            id = generation,
+            generation = generation,
+            action = BackAction.WorkspacePop(ScreenState.HOME),
+            sourceScreen = ScreenState.TOOL,
+            destinationScreen = ScreenState.HOME,
+            outgoingSurface = toolView,
+            destinationSurface = homeView,
+            chrome = resolvedChrome,
+            edge = edge,
+            viewportWidth = width,
+            viewportHeight = height,
+            stackVersion = generation,
+            isEdgeRevealSupported = true,
+            snapshots = touchedViews.associateWith(ViewVisualSnapshot::capture),
+            displacement = 0f,
+            state = TransitionState.COMMITTING
+        )
 
-        val outline = CardOutlineProvider(startRadius)
-        homeView.isVisible = true
-        homeView.elevation = 0f
-        homeView.translationZ = 0f
-        homeView.translationX = startUnderTx
-        homeView.scaleX = startUnderScale
-        homeView.scaleY = startUnderScale
-        homeView.alpha = startUnderAlpha
-
-        toolView.isVisible = true
-        toolView.alpha = 1f
-        toolView.elevation = 16f * density
-        toolView.translationZ = 16f * density
-        toolView.translationX = startTopTx
-        toolView.scaleX = startTopScale
-        toolView.scaleY = startTopScale
-        toolView.outlineProvider = outline
-        toolView.clipToOutline = true
-
-        toolbarHome?.let { tb ->
-            tb.isVisible = true
-            tb.alpha = 0f
-            tb.animate().alpha(1f).setDuration(240L).start()
-        }
-        bottomNav?.let { nav ->
-            nav.isVisible = true
-            nav.alpha = 0f
-            nav.translationY = 24f * density
-            nav.animate().translationY(0f).alpha(1f).setDuration(240L).start()
-        }
-
-        val remainingFraction = (1f - (abs(startTopTx) / width.coerceAtLeast(1f))).coerceIn(0.35f, 1f)
-        val animDuration = (STACK_DURATION_MS * remainingFraction).toLong().coerceIn(190L, STACK_DURATION_MS)
+        WorkspaceSurfaceRenderer.prepareSessionSurfaces(session)
 
         var finished = false
+        var cancelledExternally = false
         fun finishPop() {
             if (finished) return
             finished = true
             activeStackAnimator = null
-            toolbarHome?.animate()?.cancel()
-            bottomNav?.animate()?.cancel()
+            if (cancelledExternally || generation != transitionGeneration) {
+                return
+            }
             toolView.isVisible = false
             resetViewTransform(toolView)
             resetViewTransform(homeView)
             homeView.isVisible = true
-            toolbarHome?.isVisible = true
-            toolbarHome?.alpha = 1f
-            bottomNav?.isVisible = true
-            bottomNav?.alpha = 1f
-            bottomNav?.translationY = 0f
+            resolvedChrome.slidingOutgoingChrome.forEach {
+                it.isVisible = false
+                resetViewTransform(it)
+            }
+            resolvedChrome.stationaryDestinationChrome.forEach {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
+            resolvedChrome.sharedAboveContentChrome.forEach {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
+            resolvedChrome.zeroElevationDuringPreview.forEach {
+                resetViewTransform(it)
+            }
+            toolbarHome?.let {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
+            bottomNav?.let {
+                resetViewTransform(it)
+                it.isVisible = true
+            }
             onComplete?.invoke()
         }
 
-        val anim = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = animDuration
-            interpolator = null
+        val anim = ValueAnimator.ofFloat(0f, width).apply {
+            duration = STACK_DURATION_MS
+            interpolator = POP_INTERP
             addUpdateListener { va ->
-                val raw = va.animatedFraction
-                val tEnter = CLOSE_ENTER_INTERP.getInterpolation(raw)
-                val tExit = CLOSE_EXIT_INTERP.getInterpolation(raw)
-
-                toolView.translationX = startTopTx + (endTopTx - startTopTx) * tExit
-                val topScale = startTopScale + (0.96f - startTopScale) * tExit
-                toolView.scaleX = topScale
-                toolView.scaleY = topScale
-                outline.radius = startRadius.coerceAtLeast(16f * density)
-                toolView.invalidateOutline()
-
-                homeView.translationX = startUnderTx * (1f - tEnter)
-                val underScale = startUnderScale + (1f - startUnderScale) * tEnter
-                homeView.scaleX = underScale
-                homeView.scaleY = underScale
-                homeView.alpha = startUnderAlpha + (1f - startUnderAlpha) * tEnter
+                if (generation != transitionGeneration) return@addUpdateListener
+                val distance = va.animatedValue as Float
+                WorkspaceSurfaceRenderer.renderDisplacement(session, distance, parent)
             }
             addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelledExternally = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) = finishPop()
-                override fun onAnimationCancel(animation: Animator) = finishPop()
             })
         }
         activeStackAnimator = anim
@@ -337,8 +338,12 @@ object NavigationMotionController {
         if (parent == null || ExpressiveMotion.isReducedMotion(context)) {
             scrimView?.isVisible = true
             scrimView?.alpha = 0.6f
+            scrimView?.clipBounds = null
             settingsContainer.isVisible = true
             settingsContainer.translationX = 0f
+            settingsContainer.scaleX = 1f
+            settingsContainer.scaleY = 1f
+            settingsContainer.alpha = 1f
             onComplete?.invoke()
             return
         }
@@ -358,8 +363,12 @@ object NavigationMotionController {
 
         TransitionManager.beginDelayedTransition(parent, transition)
         scrimView?.isVisible = true
+        scrimView?.clipBounds = null
         settingsContainer.isVisible = true
         settingsContainer.translationX = 0f
+        settingsContainer.scaleX = 1f
+        settingsContainer.scaleY = 1f
+        settingsContainer.alpha = 1f
     }
 
     /**
@@ -376,7 +385,12 @@ object NavigationMotionController {
         if (parent == null || ExpressiveMotion.isReducedMotion(context)) {
             settingsContainer.isVisible = false
             scrimView?.isVisible = false
+            scrimView?.clipBounds = null
+            scrimView?.alpha = 1f
             settingsContainer.translationX = 0f
+            settingsContainer.scaleX = 1f
+            settingsContainer.scaleY = 1f
+            settingsContainer.alpha = 1f
             onComplete?.invoke()
             return
         }
@@ -390,6 +404,11 @@ object NavigationMotionController {
             addListener(object : TransitionListenerAdapter() {
                 override fun onTransitionEnd(transition: Transition) {
                     settingsContainer.translationX = 0f
+                    settingsContainer.scaleX = 1f
+                    settingsContainer.scaleY = 1f
+                    settingsContainer.alpha = 1f
+                    scrimView?.clipBounds = null
+                    scrimView?.alpha = 1f
                     onComplete?.invoke()
                 }
             })
@@ -403,6 +422,7 @@ object NavigationMotionController {
     /**
      * Attaches left-to-right swipe-to-dismiss gesture handling to the Settings panel.
      */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun attachSwipeToDismiss(
         settingsContainer: View,
         scrimView: View? = null,

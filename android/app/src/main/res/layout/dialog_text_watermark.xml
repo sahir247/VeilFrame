@@ -21,7 +21,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Text Watermark &amp; Overlay"
+            android:text="@string/ui_text_watermark_overlay"
             android:textColor="@color/vf_text_primary"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -31,7 +31,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Watermark Dialog"
+            android:contentDescription="@string/ui_close_watermark_dialog"
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
@@ -66,7 +66,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Watermark Preview" />
+                    android:contentDescription="@string/ui_watermark_preview" />
             </FrameLayout>
 
             <!-- Watermark Text Input -->
@@ -76,7 +76,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:hint="Watermark Text"
+                android:hint="@string/ui_watermark_text"
                 app:boxStrokeColor="@color/vf_primary"
                 app:hintTextColor="@color/vf_primary">
 
@@ -107,28 +107,28 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="CONFIDENTIAL" />
+                        android:text="@string/ui_confidential" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipWmDraft"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DRAFT" />
+                        android:text="@string/ui_draft" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipWmCopy"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="COPY" />
+                        android:text="@string/ui_copy" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipWmDoNotShare"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="DO NOT SHARE" />
+                        android:text="@string/ui_do_not_share" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
 
@@ -137,7 +137,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:text="POSITION"
+                android:text="@string/ui_position"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -158,63 +158,63 @@
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Top-Left" />
+                        android:text="@string/ui_top_left" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosTopCenter"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Top-Center" />
+                        android:text="@string/ui_top_center" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosTopRight"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Top-Right" />
+                        android:text="@string/ui_top_right" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosCenterLeft"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Center-Left" />
+                        android:text="@string/ui_center_left" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosCenter"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Center" />
+                        android:text="@string/ui_center" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosCenterRight"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Center-Right" />
+                        android:text="@string/ui_center_right" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosBottomLeft"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bottom-Left" />
+                        android:text="@string/ui_bottom_left" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosBottomCenter"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bottom-Center" />
+                        android:text="@string/ui_bottom_center" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipPosBottomRight"
                         style="@style/Widget.Material3.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bottom-Right"
+                        android:text="@string/ui_bottom_right"
                         android:checked="true" />
                 </com.google.android.material.chip.ChipGroup>
             </HorizontalScrollView>
@@ -230,7 +230,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Font Size:"
+                    android:text="@string/ui_font_size"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -240,7 +240,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="32 sp"
+                    android:text="@string/ui_lbl_32_sp"
                     android:textColor="@color/vf_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -268,7 +268,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Opacity:"
+                    android:text="@string/ui_opacity"
                     android:textColor="@color/vf_text_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -278,7 +278,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
-                    android:text="100%"
+                    android:text="@string/ui_lbl_100"
                     android:textColor="@color/vf_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
@@ -300,7 +300,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:layout_marginBottom="6dp"
-                android:text="FONT STYLE"
+                android:text="@string/ui_font_style"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -316,7 +316,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Sans-Serif"
+                    android:text="@string/ui_sans_serif"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -324,77 +324,77 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Bold" />
+                    android:text="@string/ui_bold" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontLight"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Light" />
+                    android:text="@string/ui_light" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontCondensed"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Condensed" />
+                    android:text="@string/ui_condensed" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontSerif"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Serif" />
+                    android:text="@string/ui_serif" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontSerifBold"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Serif Bold" />
+                    android:text="@string/ui_serif_bold" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontSerifItalic"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Serif Italic" />
+                    android:text="@string/ui_serif_italic" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontMono"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Monospace" />
+                    android:text="@string/ui_monospace" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontMonoBold"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Mono Bold" />
+                    android:text="@string/ui_mono_bold" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontCursive"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cursive" />
+                    android:text="@string/ui_cursive" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontCasual"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Casual" />
+                    android:text="@string/ui_casual" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFontBlack"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Heavy Black" />
+                    android:text="@string/ui_heavy_black" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Color Selection -->
@@ -403,7 +403,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="6dp"
-                android:text="TEXT COLOR"
+                android:text="@string/ui_text_color"
                 android:textAppearance="?attr/textAppearanceTitleSmallEmphasized"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -419,7 +419,7 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="White"
+                    android:text="@string/ui_white"
                     android:checked="true" />
 
                 <com.google.android.material.chip.Chip
@@ -427,105 +427,105 @@
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Black" />
+                    android:text="@string/ui_black" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorRed"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Red" />
+                    android:text="@string/ui_red" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorYellow"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Yellow" />
+                    android:text="@string/ui_yellow" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorBlue"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Blue" />
+                    android:text="@string/ui_blue" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorGreen"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Green" />
+                    android:text="@string/ui_green" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorCyan"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Cyan" />
+                    android:text="@string/ui_cyan" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorMagenta"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Magenta" />
+                    android:text="@string/ui_magenta" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorOrange"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Orange" />
+                    android:text="@string/ui_orange" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorGold"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Gold" />
+                    android:text="@string/ui_gold" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorEmerald"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Emerald" />
+                    android:text="@string/ui_emerald" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorTeal"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Teal" />
+                    android:text="@string/ui_teal" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorViolet"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Violet" />
+                    android:text="@string/ui_violet" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorPink"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Pink" />
+                    android:text="@string/ui_pink" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorCoral"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Coral" />
+                    android:text="@string/ui_coral" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipWmColorSlate"
                     style="@style/Widget.Material3.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Slate" />
+                    android:text="@string/ui_slate" />
             </com.google.android.material.chip.ChipGroup>
 
             <!-- Custom Hex Color Input -->
@@ -542,7 +542,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:hint="Custom Hex Color (e.g. #FF5722)"
+                    android:hint="@string/ui_custom_hex_color_e_g_ff5722"
                     app:boxStrokeColor="@color/vf_primary"
                     app:hintTextColor="@color/vf_primary">
 
@@ -594,7 +594,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Clear"
+            android:text="@string/ui_clear"
             android:textColor="@color/vf_text_secondary" />
 
         <View
@@ -614,7 +614,7 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Cancel"
+            android:text="@string/ui_cancel"
             android:textColor="@color/vf_text_secondary" />
 
         <com.google.android.material.button.MaterialButton
@@ -628,6 +628,6 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Apply" />
+            android:text="@string/ui_apply" />
     </LinearLayout>
 </LinearLayout>

@@ -42,11 +42,14 @@ class PdfMergeFileListAdapter(
     var onStartDrag: ((RecyclerView.ViewHolder) -> Unit)? = null
 
     fun setUris(newUris: List<Uri>) {
+        val next = newUris.toList()
+        val before = uris.toList()
+        if (before == next) return
         orderRevision++
-        documentNameCache.clear()
         uris.clear()
-        uris.addAll(newUris)
-        notifyDataSetChanged()
+        uris.addAll(next)
+        documentNameCache.keys.retainAll(next.toSet())
+        dispatchPdfListUpdate(this, before, next, SEQUENCE_PAYLOAD)
         onOrderChanged?.invoke(uris.toList())
     }
 
@@ -67,9 +70,10 @@ class PdfMergeFileListAdapter(
 
     fun reverseOrder() {
         if (uris.size <= 1) return
+        val before = uris.toList()
         uris.reverse()
         orderRevision++
-        notifyDataSetChanged()
+        dispatchPdfListUpdate(this, before, uris.toList(), SEQUENCE_PAYLOAD)
         onOrderChanged?.invoke(uris.toList())
     }
 
@@ -93,7 +97,7 @@ class PdfMergeFileListAdapter(
                 uris.clear()
                 uris.addAll(sorted)
                 orderRevision++
-                notifyDataSetChanged()
+                dispatchPdfListUpdate(this@PdfMergeFileListAdapter, snapshot, uris.toList(), SEQUENCE_PAYLOAD)
                 onOrderChanged?.invoke(uris.toList())
             }
         }
@@ -102,8 +106,9 @@ class PdfMergeFileListAdapter(
     fun clearAll() {
         orderRevision++
         documentNameCache.clear()
+        val count = uris.size
         uris.clear()
-        notifyDataSetChanged()
+        if (count > 0) notifyItemRangeRemoved(0, count)
         onOrderChanged?.invoke(emptyList())
     }
 
@@ -144,12 +149,14 @@ class PdfMergeFileListAdapter(
             binding.tvMergeFileName.text = documentNameCache[uri]
                 ?: uri.lastPathSegment ?: "document.pdf"
             updateSequence(position)
-            binding.tvMergeFileMeta.text = "Loading..."
+            binding.tvMergeFileMeta.setText(R.string.pdf_merge_loading)
 
             // Touch handle starts drag immediately
-            binding.btnMergeDragHandle.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    onStartDrag?.invoke(this)
+            @Suppress("ClickableViewAccessibility")
+            binding.btnMergeDragHandle.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> onStartDrag?.invoke(this)
+                    MotionEvent.ACTION_UP -> v.performClick()
                 }
                 false
             }
@@ -215,13 +222,13 @@ class PdfMergeFileListAdapter(
                     } else {
                         binding.ivMergeThumb.setImageResource(if (isImg) R.drawable.ic_tab_image else R.drawable.ic_pdf_file)
                     }
-                    binding.tvMergeFileMeta.text = if (isImg) "Image" else "$pageCount ${if (pageCount == 1) "page" else "pages"}"
+                    binding.tvMergeFileMeta.text = if (isImg) context.getString(R.string.pdf_merge_image) else context.resources.getQuantityString(R.plurals.pdf_merge_pages, pageCount, pageCount)
                 }
             }
         }
 
         fun updateSequence(position: Int) {
-            binding.tvMergeSequence.text = "#${position + 1}"
+            binding.tvMergeSequence.text = context.getString(R.string.pdf_page_sequence, position + 1)
             binding.btnMergeMoveUp.isEnabled = position > 0
             binding.btnMergeMoveUp.alpha = if (position > 0) 1.0f else 0.35f
             binding.btnMergeMoveDown.isEnabled = position < uris.lastIndex
@@ -242,7 +249,7 @@ class PdfMergeFileListAdapter(
 
     private fun queryDocumentName(uri: Uri): String {
         return try {
-            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (nameIndex >= 0 && cursor.moveToFirst()) {
                     cursor.getString(nameIndex)

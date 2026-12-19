@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="BG Remover"
+            app:title="@string/ui_bg_remover"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="On-Device Neural Matting"
+            app:subtitle="@string/ui_on_device_neural_matting"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <!-- Model Manager Action Button -->
@@ -34,7 +36,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="end"
                 android:layout_marginEnd="4dp"
-                android:contentDescription="AI Model Manager"
+                android:contentDescription="@string/ui_ai_model_manager"
                 app:icon="@drawable/ic_system_update"
                 app:iconTint="?attr/colorOnSurface" />
 
@@ -47,7 +49,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="4dp"
                 android:visibility="gone"
-                android:contentDescription="Export cutout"
+                android:contentDescription="@string/ui_export_cutout"
                 app:icon="@drawable/ic_action_save"
                 app:iconTint="?attr/colorOnSurface" />
 
@@ -92,7 +94,7 @@
                             android:paddingTop="4dp"
                             android:paddingBottom="4dp"
                             android:layout_marginEnd="8dp"
-                            android:text="On-Device AI"
+                            android:text="@string/ui_on_device_ai"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -106,7 +108,7 @@
                             android:paddingTop="4dp"
                             android:paddingBottom="4dp"
                             android:layout_marginEnd="8dp"
-                            android:text="Zero Cloud"
+                            android:text="@string/ui_zero_cloud"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -119,7 +121,7 @@
                             android:paddingEnd="10dp"
                             android:paddingTop="4dp"
                             android:paddingBottom="4dp"
-                            android:text="100% Private"
+                            android:text="@string/ui_lbl_100_private"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="11sp"
                             android:textStyle="bold" />
@@ -130,13 +132,13 @@
                         android:layout_height="64dp"
                         android:src="@drawable/ic_crop"
                         app:tint="@color/vf_primary"
-                        android:contentDescription="Select Image" />
+                        android:contentDescription="@string/ui_select_image" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="Remove Backgrounds in One Tap"
+                        android:text="@string/ui_remove_backgrounds_in_one_tap"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="20sp"
                         android:textStyle="bold" />
@@ -145,7 +147,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Private, fast, and high-precision subject matting with SOTA neural models."
+                        android:text="@string/ui_private_fast_and_high_precision_subject_ma"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp"
                         android:gravity="center"
@@ -157,7 +159,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="24dp"
-                        android:text="Choose Photo"
+                        android:text="@string/ui_choose_photo"
                         app:icon="@drawable/ic_tab_image" />
                 </LinearLayout>
             </androidx.core.widget.NestedScrollView>
@@ -209,8 +211,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="45%"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_lbl_45"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
@@ -219,8 +221,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Removing background…"
-                        android:textColor="@color/vf_text_secondary"
+                        android:text="@string/ui_removing_background"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:gravity="center" />
                 </LinearLayout>
@@ -265,14 +267,14 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="Matting Engine Mode" />
+                                android:text="@string/ui_matting_engine_mode" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnBgModelInfo"
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
-                                android:contentDescription="Model Information"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:contentDescription="@string/ui_model_information"
                                 app:icon="@drawable/ic_info"
                                 app:iconSize="18dp"
                                 app:iconTint="?attr/colorOnSurfaceVariant" />
@@ -305,7 +307,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
                                 android:layout_weight="1"
-                                android:text="Hybrid"
+                                android:text="@string/ui_hybrid"
                                 android:textSize="11sp"
                                 android:gravity="center"
                                 android:includeFontPadding="false"
@@ -321,7 +323,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
                                 android:layout_weight="1"
-                                android:text="U²-Net-P"
+                                android:text="@string/ui_u_net_p"
                                 android:textSize="11sp"
                                 android:gravity="center"
                                 android:includeFontPadding="false"
@@ -337,7 +339,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
                                 android:layout_weight="1"
-                                android:text="MODNet"
+                                android:text="@string/ui_modnet"
                                 android:textSize="11sp"
                                 android:gravity="center"
                                 android:includeFontPadding="false"
@@ -353,7 +355,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="match_parent"
                                 android:layout_weight="1"
-                                android:text="Lift &amp; Shift"
+                                android:text="@string/ui_lift_shift"
                                 android:textSize="11sp"
                                 android:gravity="center"
                                 android:includeFontPadding="false"
@@ -381,8 +383,8 @@
                                 android:singleLine="true"
                                 android:ellipsize="end"
                                 android:includeFontPadding="false"
-                                android:text="Hybrid (Smart Auto)"
-                                android:textColor="@color/vf_text_primary"
+                                android:text="@string/ui_hybrid_smart_auto"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:textStyle="bold" />
 
@@ -398,9 +400,9 @@
                                 android:paddingTop="2dp"
                                 android:paddingBottom="2dp"
                                 android:includeFontPadding="false"
-                                android:text="Smart Auto"
+                                android:text="@string/ui_smart_auto"
                                 android:textColor="@color/vf_accent_green"
-                                android:textSize="10sp"
+                                android:textSize="11sp"
                                 android:textStyle="bold" />
                         </LinearLayout>
                             </LinearLayout>
@@ -416,7 +418,7 @@
                     android:layout_marginTop="4dp"
                     android:layout_marginBottom="8dp"
                     android:paddingHorizontal="4dp"
-                    android:text="Processing Options" />
+                    android:text="@string/ui_processing_options" />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.VeilFrame.Card.Section"
@@ -447,16 +449,16 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Trim transparent borders"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:text="@string/ui_trim_transparent_borders"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp"
                                     android:textStyle="bold" />
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Crops empty margin space around cutout"
-                                    android:textColor="@color/vf_text_secondary"
+                                    android:text="@string/ui_crops_empty_margin_space_around_cutout"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="11sp" />
                             </LinearLayout>
 
@@ -497,21 +499,21 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Transparent" />
+                                android:text="@string/ui_transparent" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipBackdropWhite"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="White BG" />
+                                android:text="@string/ui_white_bg" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipBackdropBlack"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Black BG" />
+                                android:text="@string/ui_black_bg" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -530,14 +532,14 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="PNG" />
+                            android:text="@string/ui_png" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFormatJpg"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="JPG" />
+                            android:text="@string/ui_jpg" />
                     </com.google.android.material.chip.ChipGroup>
                 </LinearLayout>
             </LinearLayout>
@@ -574,16 +576,16 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBgChangeImage"
                     style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:minWidth="40dp"
-                    android:minHeight="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:padding="0dp"
-                    android:contentDescription="Change Photo"
+                    android:contentDescription="@string/ui_change_photo"
                     app:icon="@drawable/ic_tab_image"
                     app:iconSize="20dp"
                     app:iconTint="?attr/colorOnSurfaceVariant" />
@@ -604,11 +606,11 @@
                         android:id="@+id/btnBgExecuteRemoval"
                         style="@style/Widget.VeilFrame.Button.Primary"
                         android:layout_width="match_parent"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:includeFontPadding="false"
-                        android:text="Remove Background"
+                        android:text="@string/ui_remove_background"
                         app:icon="@drawable/ic_eraser"
                         app:iconSize="18dp" />
 
@@ -616,7 +618,7 @@
                         android:id="@+id/btnBgRefineBrush"
                         style="@style/Widget.VeilFrame.Button.Action"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:layout_marginEnd="4dp"
                         android:insetLeft="0dp"
@@ -628,7 +630,7 @@
                         android:paddingEnd="6dp"
                         android:includeFontPadding="false"
                         android:visibility="gone"
-                        android:text="Refine"
+                        android:text="@string/ui_refine"
                         android:textSize="13sp"
                         app:icon="@drawable/ic_brush"
                         app:iconPadding="4dp"
@@ -638,7 +640,7 @@
                         android:id="@+id/btnBgSavePng"
                         style="@style/Widget.VeilFrame.Button.Primary"
                         android:layout_width="0dp"
-                        android:layout_height="44dp"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
                         android:layout_marginStart="4dp"
                         android:insetLeft="0dp"
@@ -650,7 +652,7 @@
                         android:paddingEnd="6dp"
                         android:includeFontPadding="false"
                         android:visibility="gone"
-                        android:text="Save"
+                        android:text="@string/ui_save"
                         android:textSize="13sp"
                         app:icon="@drawable/ic_action_save"
                         app:iconPadding="4dp"
@@ -660,17 +662,17 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBgMoreOptions"
                     style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:minWidth="40dp"
-                    android:minHeight="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
                     android:insetLeft="0dp"
                     android:insetRight="0dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:padding="0dp"
                     android:visibility="gone"
-                    android:contentDescription="More Options"
+                    android:contentDescription="@string/ui_more_options"
                     app:icon="@drawable/ic_more_vert"
                     app:iconSize="20dp"
                     app:iconTint="?attr/colorOnSurfaceVariant" />
@@ -717,7 +719,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
-                            android:text="Erase"
+                            android:text="@string/ui_erase"
                             android:textSize="12sp"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
@@ -732,7 +734,7 @@
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
                             android:layout_height="match_parent"
-                            android:text="Restore"
+                            android:text="@string/ui_restore"
                             android:textSize="12sp"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
@@ -751,50 +753,50 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineUndo"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:padding="0dp"
-                        android:contentDescription="Undo stroke"
+                        android:contentDescription="@string/ui_undo_stroke"
                         app:icon="@drawable/ic_undo"
                         app:iconSize="18dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineRedo"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:padding="0dp"
                         android:layout_marginStart="4dp"
-                        android:contentDescription="Redo stroke"
+                        android:contentDescription="@string/ui_redo_stroke"
                         app:icon="@drawable/ic_redo"
                         app:iconSize="18dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRefineResetZoom"
                         style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:minWidth="40dp"
-                        android:minHeight="40dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:padding="0dp"
                         android:layout_marginStart="4dp"
-                        android:contentDescription="Reset zoom"
+                        android:contentDescription="@string/ui_reset_zoom"
                         app:icon="@drawable/ic_reset"
                         app:iconSize="18dp" />
                 </LinearLayout>
@@ -812,7 +814,7 @@
                         android:layout_height="20dp"
                         android:src="@drawable/ic_brush"
                         app:tint="@color/vf_text_muted"
-                        android:contentDescription="Brush Size" />
+                        android:contentDescription="@string/ui_brush_size_2" />
 
                     <com.google.android.material.slider.Slider
                         android:id="@+id/sliderBrushSize"
@@ -828,8 +830,8 @@
                         android:id="@+id/tvBrushSizeVal"
                         android:layout_width="48dp"
                         android:layout_height="wrap_content"
-                        android:text="30 px"
-                        android:textColor="@color/vf_text_secondary"
+                        android:text="@string/ui_lbl_30_px"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:gravity="end" />
                 </LinearLayout>
@@ -848,7 +850,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
-                        android:text="Cancel"
+                        android:text="@string/ui_cancel"
                         app:icon="@drawable/ic_close"
                         app:iconSize="16dp" />
 
@@ -859,7 +861,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="6dp"
-                        android:text="Apply"
+                        android:text="@string/ui_apply"
                         app:icon="@drawable/ic_done"
                         app:iconSize="16dp" />
                 </LinearLayout>

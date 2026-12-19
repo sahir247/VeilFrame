@@ -22,7 +22,7 @@
             android:layout_width="26dp"
             android:layout_height="26dp"
             android:layout_marginEnd="12dp"
-            android:contentDescription="PDF Quick Tools"
+            android:contentDescription="@string/ui_pdf_quick_tools"
             android:src="@drawable/ic_pdf_file"
             app:tint="?attr/colorPrimary" />
 
@@ -36,7 +36,7 @@
                 android:id="@+id/tvPdfToolPickerTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="PDF Quick Tools"
+                android:text="@string/ui_pdf_quick_tools"
                 android:textColor="@color/vf_text_primary"
                 android:textSize="16sp"
                 android:textStyle="bold" />
@@ -45,7 +45,7 @@
                 android:id="@+id/tvPdfToolPickerSubtitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Select an offline tool to apply"
+                android:text="@string/ui_select_an_offline_tool_to_apply"
                 android:textColor="@color/vf_text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -55,7 +55,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close"
+            android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
             app:iconTint="@color/vf_text_secondary" />
     </LinearLayout>

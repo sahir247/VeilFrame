@@ -6,6 +6,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <LinearLayout
@@ -21,9 +23,9 @@
             android:background="?attr/colorSurface"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:title="Print Imposition Studio"
+            app:title="@string/ui_print_imposition_studio"
             app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="Booklets, N-Up &amp; Mini-Zines"
+            app:subtitle="@string/ui_booklets_n_up_mini_zines"
             app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.button.MaterialButton
@@ -34,7 +36,7 @@
                 android:layout_gravity="end"
                 android:layout_marginEnd="8dp"
                 android:visibility="gone"
-                android:contentDescription="Close PDF"
+                android:contentDescription="@string/ui_close_pdf"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.appbar.MaterialToolbar>
@@ -79,13 +81,14 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_print"
-                            app:tint="@color/vf_secondary" />
+                            app:tint="@color/vf_secondary"
+                            android:importantForAccessibility="no" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
-                            android:text="Select PDF for Print Imposition"
+                            android:text="@string/ui_select_pdf_for_print_imposition"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
                             android:textStyle="bold" />
@@ -95,7 +98,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:gravity="center"
-                            android:text="Automatically arranges pages for physical double-sided folding, binding &amp; booklets"
+                            android:text="@string/ui_automatically_arranges_pages_for_physical"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
                     </LinearLayout>
@@ -112,7 +115,8 @@
                         <ImageView
                             android:layout_width="36dp"
                             android:layout_height="36dp"
-                            android:src="@drawable/ic_pdf_file" />
+                            android:src="@drawable/ic_pdf_file"
+                            android:importantForAccessibility="no" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -125,7 +129,7 @@
                                 android:id="@+id/tvImpositionDocName"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="manuscript.pdf"
+                                android:text="@string/ui_manuscript_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
                                 android:textColor="@color/vf_text_primary"
@@ -136,7 +140,7 @@
                                 android:id="@+id/tvImpositionDocMeta"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="16 pages • 4.2 MB"
+                                android:text="@string/ui_lbl_16_pages_4_2_mb"
                                 android:textSize="12sp"
                                 android:textColor="@color/vf_text_secondary"
                                 android:layout_marginTop="2dp" />
@@ -147,7 +151,7 @@
                             style="@style/Widget.Material3.Button.TextButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change" />
+                            android:text="@string/ui_change" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -185,7 +189,7 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="LIVE SHEET PREVIEW"
+                                    android:text="@string/ui_live_sheet_preview"
                                     android:textColor="@color/vf_secondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold"
@@ -195,7 +199,7 @@
                                     android:id="@+id/tvImpositionSheetIndicator"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Sheet 1 of 1"
+                                    android:text="@string/ui_sheet_1_of_1"
                                     android:textSize="12sp"
                                     android:textColor="@color/vf_text_secondary" />
                             </LinearLayout>
@@ -211,7 +215,7 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
                                     android:scaleType="fitCenter"
-                                    android:contentDescription="Imposed Sheet Preview" />
+                                    android:contentDescription="@string/ui_imposed_sheet_preview" />
 
                                 <ProgressBar
                                     android:id="@+id/pbImpositionLoading"
@@ -235,7 +239,7 @@
                                     style="@style/Widget.Material3.Button.TextButton"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Previous"
+                                    android:text="@string/ui_previous"
                                     app:icon="@drawable/ic_arrow_back" />
 
                                 <TextView
@@ -244,7 +248,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:gravity="center"
-                                    android:text="Sheet 1 / 1"
+                                    android:text="@string/ui_sheet_1_1"
                                     android:textStyle="bold"
                                     android:textSize="12sp"
                                     android:textColor="@color/vf_text_primary" />
@@ -254,7 +258,7 @@
                                     style="@style/Widget.Material3.Button.TextButton"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="Next"
+                                    android:text="@string/ui_next"
                                     app:icon="@drawable/ic_arrow_forward"
                                     app:iconGravity="end" />
                             </LinearLayout>
@@ -265,7 +269,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="IMPOSITION SCHEME"
+                        android:text="@string/ui_imposition_scheme"
                         android:textColor="@color/vf_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
@@ -290,35 +294,35 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:checked="true"
-                                android:text="Saddle Stitch Booklet" />
+                                android:text="@string/ui_saddle_stitch_booklet" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipScheme2Up"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="2-Up (Side-by-Side)" />
+                                android:text="@string/ui_lbl_2_up_side_by_side" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipScheme4Up"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="4-Up (Grid)" />
+                                android:text="@string/ui_lbl_4_up_grid" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSchemeCutStack"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Cut &amp; Stack" />
+                                android:text="@string/ui_cut_stack" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipSchemeMiniZine"
                                 style="@style/Widget.Material3.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="8-Page Mini-Zine" />
+                                android:text="@string/ui_lbl_8_page_mini_zine" />
                         </com.google.android.material.chip.ChipGroup>
                     </HorizontalScrollView>
 
@@ -326,7 +330,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="TARGET SHEET SIZE"
+                        android:text="@string/ui_target_sheet_size"
                         android:textColor="@color/vf_secondary"
                         android:textSize="11sp"
                         android:textStyle="bold"
@@ -346,21 +350,21 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="A4 (210 × 297 mm)" />
+                            android:text="@string/ui_a4_210_297_mm" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPaperLetter"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Letter (8.5 × 11 in)" />
+                            android:text="@string/ui_letter_8_5_11_in" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPaperLegal"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Legal (8.5 × 14 in)" />
+                            android:text="@string/ui_legal_8_5_14_in" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <!-- Guides & Cut Marks Switch -->
@@ -369,7 +373,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:checked="true"
-                        android:text="Draw Fold Creases &amp; Cutting Guides"
+                        android:text="@string/ui_draw_fold_creases_cutting_guides"
                         android:textSize="13sp"
                         android:textColor="@color/vf_text_primary"
                         android:layout_marginBottom="16dp" />
@@ -393,7 +397,7 @@
                                 android:id="@+id/tvImpositionPlanTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Saddle-Stitch Booklet Plan"
+                                android:text="@string/ui_saddle_stitch_booklet_plan"
                                 android:textStyle="bold"
                                 android:textSize="13sp"
                                 android:textColor="@color/vf_text_primary" />
@@ -402,7 +406,7 @@
                                 android:id="@+id/tvImpositionPlanDetails"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="16 source pages will be imposed onto 4 physical duplex sheets (8 sheets total). Fold in half and staple along the spine."
+                                android:text="@string/ui_lbl_16_source_pages_will_be_imposed_onto_4"
                                 android:textSize="12sp"
                                 android:textColor="@color/vf_text_secondary"
                                 android:layout_marginTop="4dp" />
@@ -417,7 +421,7 @@
                         android:layout_height="52dp"
                         android:layout_marginTop="8dp"
                         android:layout_marginBottom="32dp"
-                        android:text="Generate Imposed Print PDF"
+                        android:text="@string/ui_generate_imposed_print_pdf"
                         app:cornerRadius="14dp"
                         app:icon="@drawable/ic_print" />
                 </LinearLayout>

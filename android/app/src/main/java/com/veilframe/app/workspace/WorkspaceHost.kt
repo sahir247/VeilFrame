@@ -190,6 +190,7 @@ class WorkspaceHost(
                 imageUpscalerBinding = b
                 applyInsetsToDefault(b.root)
                 onImageUpscalerInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return imageUpscalerBinding!!
@@ -210,6 +211,7 @@ class WorkspaceHost(
                 docScannerBinding = b
                 applyInsetsToDefault(b.root)
                 onDocScannerInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return docScannerBinding!!
@@ -230,6 +232,7 @@ class WorkspaceHost(
                 backgroundRemoverBinding = b
                 applyInsetsToDefault(b.root)
                 onBackgroundRemoverInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return backgroundRemoverBinding!!
@@ -250,6 +253,7 @@ class WorkspaceHost(
                 motionLabBinding = b
                 applyInsetsToDefault(b.root)
                 onMotionLabInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return motionLabBinding!!
@@ -270,6 +274,7 @@ class WorkspaceHost(
                 provenanceBinding = b
                 applyInsetsToDefault(b.root)
                 onProvenanceInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return provenanceBinding!!
@@ -290,6 +295,7 @@ class WorkspaceHost(
                 pdfSignatureBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfSignatureInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfSignatureBinding!!
@@ -310,6 +316,7 @@ class WorkspaceHost(
                 pdfUnlockBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfUnlockInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfUnlockBinding!!
@@ -330,6 +337,7 @@ class WorkspaceHost(
                 pdfStudioBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfStudioInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfStudioBinding!!
@@ -350,6 +358,7 @@ class WorkspaceHost(
                 pdfWatermarkBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfWatermarkInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfWatermarkBinding!!
@@ -370,6 +379,7 @@ class WorkspaceHost(
                 pdfExtractTextBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfExtractTextInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfExtractTextBinding!!
@@ -390,6 +400,7 @@ class WorkspaceHost(
                 pdfExtractPagesBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfExtractPagesInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfExtractPagesBinding!!
@@ -410,6 +421,7 @@ class WorkspaceHost(
                 pdfFlattenBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfFlattenInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfFlattenBinding!!
@@ -430,6 +442,7 @@ class WorkspaceHost(
                 pdfImpositionBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfImpositionInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfImpositionBinding!!
@@ -450,6 +463,7 @@ class WorkspaceHost(
                 pdfQuickToolBinding = b
                 applyInsetsToDefault(b.root)
                 onPdfQuickToolInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return pdfQuickToolBinding!!
@@ -470,6 +484,7 @@ class WorkspaceHost(
                 qrStudioBinding = b
                 applyInsetsToDefault(b.root)
                 onQrStudioInflated?.invoke(b)
+                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
             }
         }
         return qrStudioBinding!!
@@ -494,11 +509,38 @@ class WorkspaceHost(
     }
 
     @MainThread
+    fun prepareForPreview(workspace: SecondaryWorkspace): View {
+        val root = getOrInflate(workspace)
+        com.veilframe.app.navigation.WorkspaceSurfaceRenderer.ensureOpaqueBackground(root)
+        return root
+    }
+
+    @MainThread
     fun activate(workspace: SecondaryWorkspace): View {
         val root = getOrInflate(workspace)
+        com.veilframe.app.navigation.WorkspaceSurfaceRenderer.ensureOpaqueBackground(root)
         activeWorkspace = workspace
         return root
     }
+
+    fun asSurface(workspace: SecondaryWorkspace): com.veilframe.app.navigation.WorkspaceSurface =
+        object : com.veilframe.app.navigation.WorkspaceSurface {
+            override val rootView: View get() = getOrInflate(workspace)
+            override fun prepareForPreview() {
+                prepareForPreview(workspace)
+            }
+            override fun activate() {
+                activate(workspace)
+            }
+            override fun deactivate() {
+                deactivate(workspace)
+            }
+            override fun restoreVisualState() {
+                getRoot(workspace)?.let {
+                    com.veilframe.app.navigation.WorkspaceSurfaceRenderer.clearVisualOverrides(it)
+                }
+            }
+        }
 
     @MainThread
     fun deactivate(workspace: SecondaryWorkspace) {
@@ -512,11 +554,24 @@ class WorkspaceHost(
             it.translationY = 0f
             it.translationZ = 0f
             it.elevation = 0f
+            it.clipBounds = null
             it.clipToOutline = false
+            it.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
         }
         if (activeWorkspace == workspace) {
             activeWorkspace = null
         }
+    }
+
+    /** The outgoing animation view may remain visible, but it is not the active workspace. */
+    @MainThread
+    fun hideInactive(activeView: View?, preserveView: View? = null) {
+        val active = SecondaryWorkspace.values().firstOrNull { activeView != null && getRoot(it) === activeView }
+        for (workspace in SecondaryWorkspace.values()) {
+            val root = getRoot(workspace) ?: continue
+            if (root !== activeView && root !== preserveView) deactivate(workspace)
+        }
+        activeWorkspace = active
     }
 
     @MainThread
@@ -564,7 +619,7 @@ class WorkspaceHost(
             imeBottom = cachedInsets.imeBottom,
             navBarLeft = cachedInsets.navBarLeft,
             navBarRight = cachedInsets.navBarRight,
-            contract = WorkspaceInsets.SCROLLED_APPBAR
+            contract = WorkspaceInsets.SCROLLED_APPBAR.copy(padLeft = true, padRight = true)
         )
     }
 
@@ -577,11 +632,12 @@ class WorkspaceHost(
             imeBottom = cachedInsets.imeBottom,
             navBarLeft = cachedInsets.navBarLeft,
             navBarRight = cachedInsets.navBarRight,
-            contract = WorkspaceInsets.DEFAULT
+            contract = WorkspaceInsets.DEFAULT.copy(padLeft = true, padRight = true)
         )
     }
 
     fun onDestroy() {
+        hideInactive(null)
         activeWorkspace = null
         imageUpscalerBinding = null
         docScannerBinding = null

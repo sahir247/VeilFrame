@@ -24,6 +24,7 @@ import com.veilframe.app.databinding.DialogTextWatermarkBinding
 import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageBlurType
 import com.veilframe.app.media.ImageEditState
+import com.veilframe.app.media.transform.ImageTransformEngine
 import com.veilframe.app.media.blur.ImageBlurEngine
 import com.veilframe.app.ui.views.BlurBrushCanvasView
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.graphics.toColorInt
 
 /**
  * Isolated dialog controller for Image Studio editing tools.
@@ -149,15 +151,26 @@ class ImageStudioDialogController(
         var draftKeepAspect = editState.keepAspect
         var isUpdatingText = false
         var debounceJob: Job? = null
+        val resizeRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = origW,
+                originalHeight = origH,
+                onRendered = { bitmap -> dialogBinding.imgResizePreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateResizePreview() {
-            val previewDraft = editState.deepCopy().apply {
-                resizeScale = draftScale
-                resizeWidth = draftW
-                resizeHeight = draftH
+            val previewDraft = editState.copy(
+                resizeScale = draftScale,
+                resizeWidth = draftW,
+                resizeHeight = draftH,
                 keepAspect = draftKeepAspect
-            }
-            dialogBinding.imgResizePreview.setImageBitmap(renderLivePreview(previewDraft))
+            )
+            // One worker per dialog. Repeated slider changes replace pending work,
+            // and no expensive image transformation executes in the UI callback.
+            resizeRenderer?.request(previewDraft)
             dialogBinding.tvResizeLiveBadge.text = "${draftW} × ${draftH} px (${draftScale}%)"
             val scaleFactor = (draftScale.toFloat() / 100f).coerceIn(0.15f, 2.0f)
             dialogBinding.imgResizePreview.scaleX = scaleFactor
@@ -326,6 +339,8 @@ class ImageStudioDialogController(
         }
         dialog.setOnDismissListener {
             debounceJob?.cancel()
+            resizeRenderer?.close()
+            dialogBinding.imgResizePreview.setImageDrawable(null)
         }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
@@ -338,14 +353,24 @@ class ImageStudioDialogController(
         var draftAngle = editState.rotationAngle
         var draftFlipH = editState.flipH
         var draftFlipV = editState.flipV
+        val (fullW, fullH) = getOriginalDimensions()
+        val rotateRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgRotatePreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateRotatePreview() {
-            val draft = editState.deepCopy().apply {
-                rotationAngle = draftAngle
-                flipH = draftFlipH
+            val draft = editState.copy(
+                rotationAngle = draftAngle,
+                flipH = draftFlipH,
                 flipV = draftFlipV
-            }
-            dialogBinding.imgRotatePreview.setImageBitmap(renderLivePreview(draft))
+            )
+            rotateRenderer?.request(draft)
             dialogBinding.btnFlipHorizontal.text = if (draftFlipH) "Flip H (On)" else "Flip Horizontal"
             dialogBinding.btnFlipVertical.text = if (draftFlipV) "Flip V (On)" else "Flip Vertical"
             dialogBinding.tvRotateAngleLabel.text = "${draftAngle.toInt()}°"
@@ -408,6 +433,10 @@ class ImageStudioDialogController(
         dialogBinding.btnRotateClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
         }
+        dialog.setOnDismissListener {
+            rotateRenderer?.close()
+            dialogBinding.imgRotatePreview.setImageDrawable(null)
+        }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
 
@@ -422,17 +451,27 @@ class ImageStudioDialogController(
         var draftColor = editState.watermarkColor
         var draftOpacity = if (editState.watermarkOpacity > 1.0f) (editState.watermarkOpacity / 100f).coerceIn(0.1f, 1.0f) else editState.watermarkOpacity.coerceIn(0.1f, 1.0f)
         var draftFont = editState.watermarkFont
+        val (fullW, fullH) = getOriginalDimensions()
+        val watermarkRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgWatermarkPreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateWatermarkPreview() {
-            val draft = editState.deepCopy().apply {
-                watermarkText = draftText
-                watermarkSize = draftSize
-                watermarkPosition = draftPosition
-                watermarkColor = draftColor
-                watermarkOpacity = draftOpacity
+            val draft = editState.copy(
+                watermarkText = draftText,
+                watermarkSize = draftSize,
+                watermarkPosition = draftPosition,
+                watermarkColor = draftColor,
+                watermarkOpacity = draftOpacity,
                 watermarkFont = draftFont
-            }
-            dialogBinding.imgWatermarkPreview.setImageBitmap(renderLivePreview(draft))
+            )
+            watermarkRenderer?.request(draft)
         }
 
         dialogBinding.etWatermarkText.setText(draftText)
@@ -457,23 +496,23 @@ class ImageStudioDialogController(
                 val c = when (colorStr.trim().lowercase()) {
                     "white" -> android.graphics.Color.WHITE
                     "black" -> android.graphics.Color.BLACK
-                    "red" -> android.graphics.Color.parseColor("#EF4444")
-                    "yellow" -> android.graphics.Color.parseColor("#EAB308")
-                    "blue" -> android.graphics.Color.parseColor("#3B82F6")
-                    "green" -> android.graphics.Color.parseColor("#10B981")
-                    "cyan" -> android.graphics.Color.parseColor("#06B6D4")
-                    "magenta" -> android.graphics.Color.parseColor("#D946EF")
-                    "orange" -> android.graphics.Color.parseColor("#F97316")
-                    "gold" -> android.graphics.Color.parseColor("#F59E0B")
-                    "emerald" -> android.graphics.Color.parseColor("#059669")
-                    "teal" -> android.graphics.Color.parseColor("#14B8A6")
-                    "violet" -> android.graphics.Color.parseColor("#8B5CF6")
-                    "pink" -> android.graphics.Color.parseColor("#EC4899")
-                    "coral" -> android.graphics.Color.parseColor("#F43F5E")
-                    "slate" -> android.graphics.Color.parseColor("#64748B")
+                    "red" -> "#EF4444".toColorInt()
+                    "yellow" -> "#EAB308".toColorInt()
+                    "blue" -> "#3B82F6".toColorInt()
+                    "green" -> "#10B981".toColorInt()
+                    "cyan" -> "#06B6D4".toColorInt()
+                    "magenta" -> "#D946EF".toColorInt()
+                    "orange" -> "#F97316".toColorInt()
+                    "gold" -> "#F59E0B".toColorInt()
+                    "emerald" -> "#059669".toColorInt()
+                    "teal" -> "#14B8A6".toColorInt()
+                    "violet" -> "#8B5CF6".toColorInt()
+                    "pink" -> "#EC4899".toColorInt()
+                    "coral" -> "#F43F5E".toColorInt()
+                    "slate" -> "#64748B".toColorInt()
                     else -> {
                         val hex = if (colorStr.startsWith("#")) colorStr else "#$colorStr"
-                        android.graphics.Color.parseColor(hex)
+                        hex.toColorInt()
                     }
                 }
                 dialogBinding.viewWatermarkColorSwatch.setBackgroundColor(c)
@@ -625,7 +664,7 @@ class ImageStudioDialogController(
                 if (hex.isNotEmpty() && (hex.length == 7 || hex.length == 9 || (hex.length == 6 && !hex.startsWith("#")))) {
                     val fullHex = if (hex.startsWith("#")) hex else "#$hex"
                     try {
-                        android.graphics.Color.parseColor(fullHex)
+                        fullHex.toColorInt()
                         draftColor = fullHex
                         dialogBinding.chipGroupWatermarkColor.clearCheck()
                         updateSwatch(fullHex)
@@ -675,6 +714,10 @@ class ImageStudioDialogController(
         dialogBinding.btnWatermarkClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
         }
+        dialog.setOnDismissListener {
+            watermarkRenderer?.close()
+            dialogBinding.imgWatermarkPreview.setImageDrawable(null)
+        }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
 
@@ -685,13 +728,23 @@ class ImageStudioDialogController(
 
         var draftFilter = editState.filter
         var draftBgType = editState.bgType
+        val (fullW, fullH) = getOriginalDimensions()
+        val filterRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = fullW.takeIf { it > 0 } ?: source.width,
+                originalHeight = fullH.takeIf { it > 0 } ?: source.height,
+                onRendered = { bitmap -> dialogBinding.imgFilterPreview.setImageBitmap(bitmap) }
+            )
+        }
 
         fun updateFilterPreview() {
-            val draft = editState.deepCopy().apply {
-                filter = draftFilter
+            val draft = editState.copy(
+                filter = draftFilter,
                 bgType = draftBgType
-            }
-            dialogBinding.imgFilterPreview.setImageBitmap(renderLivePreview(draft))
+            )
+            filterRenderer?.request(draft)
         }
 
         updateFilterPreview()
@@ -754,6 +807,10 @@ class ImageStudioDialogController(
         }
         dialogBinding.btnFilterClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
+        }
+        dialog.setOnDismissListener {
+            filterRenderer?.close()
+            dialogBinding.imgFilterPreview.setImageDrawable(null)
         }
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)
     }
@@ -851,6 +908,21 @@ class ImageStudioDialogController(
 
         val originalBaseBmp = renderLivePreview(editState.deepCopy().apply { blurScope = ImageBlurScope.NONE })
         var currentPreviewBitmap: Bitmap? = null
+        val (blurOrigW, blurOrigH) = getOriginalDimensions()
+        val blurRenderer = getPreviewSourceBitmap()?.let { source ->
+            CoalescingImagePreviewRenderer(
+                ownerScope = scope,
+                input = source,
+                originalWidth = blurOrigW,
+                originalHeight = blurOrigH,
+                onRendered = { bitmap ->
+                    currentPreviewBitmap = bitmap
+                    if (dialogBinding.tvBlurBeforeBadge.visibility != View.VISIBLE) {
+                        dialogBinding.imgBlurPreview.setImageBitmap(bitmap)
+                    }
+                }
+            )
+        }
 
         fun updateBlurPreview() {
             if (draftScope == ImageBlurScope.BACKGROUND && draftSubjectCutout == null) {
@@ -858,18 +930,17 @@ class ImageStudioDialogController(
                     updateBlurPreview()
                 }
             }
-            val draft = editState.deepCopy().apply {
-                blurScope = draftScope
-                blurType = draftType
-                blurRadius = draftRadius
-                blurBrushMask = draftMask
+            val draft = editState.copy(
+                blurScope = draftScope,
+                blurType = draftType,
+                blurRadius = draftRadius,
+                blurBrushMask = draftMask,
                 blurBgSubjectCutout = draftSubjectCutout
-            }
-            val rendered = renderLivePreview(draft)
-            currentPreviewBitmap = rendered
-            dialogBinding.imgBlurPreview.setImageBitmap(rendered)
+            )
+            blurRenderer?.request(draft)
         }
 
+        @Suppress("ClickableViewAccessibility")
         dialogBinding.imgBlurPreview.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -884,6 +955,9 @@ class ImageStudioDialogController(
                     dialogBinding.tvBlurBeforeBadge.visibility = View.GONE
                     if (currentPreviewBitmap != null) {
                         dialogBinding.imgBlurPreview.setImageBitmap(currentPreviewBitmap)
+                    }
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        v.performClick()
                     }
                     true
                 }
@@ -1008,6 +1082,10 @@ class ImageStudioDialogController(
         }
         dialogBinding.btnBlurClose.setOnClickListener {
             morph.requestDismiss(dialog, originView, dialogBinding.root)
+        }
+        dialog.setOnDismissListener {
+            blurRenderer?.close()
+            dialogBinding.imgBlurPreview.setImageDrawable(null)
         }
 
         morph.showMorphDialog(activity, originView, dialog, dialogBinding.root)

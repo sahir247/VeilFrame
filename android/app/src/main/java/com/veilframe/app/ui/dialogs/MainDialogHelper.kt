@@ -47,7 +47,7 @@ object MainDialogHelper {
                 Toast.makeText(activity, "Diagnostic logs cleared", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Close", null)
-            .show()
+            .showWithTypography()
     }
 
     fun showFullConsoleLogDialog(activity: Activity, consoleLogController: ConsoleLogController) {
@@ -57,6 +57,7 @@ object MainDialogHelper {
             text = currentLogs
             textSize = 11f
             typeface = Typeface.MONOSPACE
+            tag = "vf_preserve_typography"
             setPadding(32, 24, 32, 24)
             setTextIsSelectable(true)
         }
@@ -71,7 +72,7 @@ object MainDialogHelper {
                 Toast.makeText(activity, "Console logs copied to clipboard", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Dismiss", null)
-            .show()
+            .showWithTypography()
     }
 
     fun showMarkdownStudioEntryDialog(
@@ -90,7 +91,7 @@ object MainDialogHelper {
                 }
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .showWithTypography()
     }
 
     fun showAboutDialog(activity: Activity) {
@@ -113,6 +114,6 @@ object MainDialogHelper {
                 """.trimIndent()
             )
             .setPositiveButton("Close", null)
-            .show()
+            .showWithTypography()
     }
 }

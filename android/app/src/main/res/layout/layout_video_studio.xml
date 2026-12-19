@@ -4,6 +4,9 @@
     android:id="@+id/containerVideoStudio"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground"
+    android:clickable="true"
+    android:focusable="true"
     android:visibility="gone">
 
     <androidx.core.widget.NestedScrollView
@@ -38,9 +41,9 @@
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="Navigation Menu"
+                android:contentDescription="@string/ui_navigation_menu"
                 app:icon="@drawable/ic_menu"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -54,8 +57,8 @@
                     android:id="@+id/tvVidStudioTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Video Studio"
-                    android:textColor="@color/vf_text_primary"
+                    android:text="@string/ui_video_studio"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="17sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.04" />
@@ -64,7 +67,7 @@
                     android:id="@+id/tvVidStudioSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Visual Video Studio &amp; Compressor"
+                    android:text="@string/ui_visual_video_studio_compressor"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
@@ -94,15 +97,15 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Files" />
+                        android:text="@string/ui_files" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnVidClearAll"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Clear all"
-                        android:textColor="@color/vf_text_muted"
+                        android:text="@string/ui_clear_all"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
@@ -139,19 +142,19 @@
                         android:src="@drawable/ic_tab_video"
                         android:layout_marginBottom="16dp"
                         app:tint="@color/vf_secondary"
-                        android:contentDescription="Select Video Placeholder" />
+                        android:contentDescription="@string/ui_select_video_placeholder" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSelectVideo"
                         style="@style/Widget.VeilFrame.Button.Action"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Select video to edit"
+                        android:text="@string/ui_select_video_to_edit"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         app:icon="@drawable/ic_file_pick"
-                        app:iconTint="@color/vf_primary" />
+                        app:iconTint="?attr/colorPrimary" />
                 </LinearLayout>
 
                 <!-- Selected State -->
@@ -174,7 +177,7 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="1 video selected"
+                            android:text="@string/ui_lbl_1_video_selected"
                             android:textColor="@color/vf_accent_green"
                             android:textSize="12sp"
                             android:textStyle="bold" />
@@ -184,12 +187,12 @@
                             style="@style/Widget.VeilFrame.Button.Action"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Add more"
+                            android:text="@string/ui_add_more"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end"
                             app:icon="@drawable/ic_add"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             app:iconSize="14dp" />
                     </LinearLayout>
 
@@ -213,9 +216,9 @@
                             style="@style/Widget.VeilFrame.IconButton.Toolbar"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Previous Video"
+                            android:contentDescription="@string/ui_previous_video"
                             app:icon="@drawable/ic_arrow_back"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             android:enabled="false" />
 
                         <TextView
@@ -224,8 +227,8 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:gravity="center"
-                            android:text="1 / 1"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_lbl_1_1_2"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:textStyle="bold" />
 
@@ -234,9 +237,9 @@
                             style="@style/Widget.VeilFrame.IconButton.Toolbar"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:contentDescription="Next Video"
+                            android:contentDescription="@string/ui_next_video"
                             app:icon="@drawable/ic_arrow_forward"
-                            app:iconTint="@color/vf_primary"
+                            app:iconTint="?attr/colorPrimary"
                             android:enabled="false" />
                     </LinearLayout>
 
@@ -279,7 +282,7 @@
                                 android:layout_height="48dp"
                                 android:scaleType="centerCrop"
                                 android:background="@color/vf_bg_dark"
-                                android:contentDescription="Video Thumbnail" />
+                                android:contentDescription="@string/ui_video_thumbnail" />
 
                             <LinearLayout
                                 android:layout_width="0dp"
@@ -293,8 +296,8 @@
                                     android:id="@+id/tvVidFileName"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:text="video.mp4"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:text="@string/ui_video_mp4"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="13sp"
                                     android:textStyle="bold"
                                     android:maxLines="1"
@@ -305,7 +308,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:text="14.2 MB • 00:24.0 • 1080p"
+                                    android:text="@string/ui_lbl_14_2_mb_00_24_0_1080p"
                                     android:textAppearance="?attr/textAppearanceBodySmall"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
@@ -318,7 +321,7 @@
                                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:contentDescription="Remove File"
+                                android:contentDescription="@string/ui_remove_file"
                                 app:icon="@drawable/ic_close" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -351,20 +354,20 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Live Preview" />
+                        android:text="@string/ui_live_preview" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnVidResetPreview"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Reset"
-                        android:textColor="@color/vf_text_secondary"
+                        android:text="@string/ui_reset"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         app:icon="@drawable/ic_reset"
-                        app:iconTint="@color/vf_text_secondary"
+                        app:iconTint="?attr/colorOnSurfaceVariant"
                         app:iconSize="14dp" />
                 </LinearLayout>
 
@@ -383,10 +386,10 @@
                         android:paddingVertical="14dp">
 
                 <!-- Real Video Player Container Frame -->
-                <FrameLayout
+                <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                     android:id="@+id/cardVidPlayerContainer"
                     android:layout_width="match_parent"
-                    android:layout_height="220dp"
+                    android:layout_height="wrap_content"
                     android:background="@color/vf_bg_dark"
                     android:layout_marginBottom="8dp">
 
@@ -410,7 +413,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
                             android:scaleType="fitCenter"
-                            android:contentDescription="Video Frame Preview" />
+                            android:contentDescription="@string/ui_video_frame_preview" />
                     </FrameLayout>
 
                     <!-- Buffering Progress Indicator -->
@@ -433,7 +436,7 @@
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
-                        android:contentDescription="Play or Pause Video" />
+                        android:contentDescription="@string/ui_play_or_pause_video" />
 
                     <!-- Floating Top Action Bar Overlay (Replay, Speed Badge, Mute Toggle) -->
                     <LinearLayout
@@ -450,11 +453,11 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             app:icon="@drawable/ic_reset"
-                            app:iconTint="@color/vf_text_primary"
+                            app:iconTint="?attr/colorOnSurface"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:contentDescription="Replay from trim start" />
+                            android:contentDescription="@string/ui_replay_from_trim_start" />
 
                         <View
                             android:layout_width="0dp"
@@ -471,8 +474,8 @@
                             android:paddingTop="3dp"
                             android:paddingBottom="3dp"
                             android:layout_marginEnd="6dp"
-                            android:text="1.0×"
-                            android:textColor="@color/vf_primary"
+                            android:text="@string/ui_lbl_1_0_2"
+                            android:textColor="?attr/colorPrimary"
                             android:textSize="11sp"
                             android:textStyle="bold" />
 
@@ -482,13 +485,13 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             app:icon="@drawable/ic_audio_volume"
-                            app:iconTint="@color/vf_text_primary"
+                            app:iconTint="?attr/colorOnSurface"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end"
-                            android:contentDescription="Mute or Unmute Audio" />
+                            android:contentDescription="@string/ui_mute_or_unmute_audio" />
                     </LinearLayout>
-                </FrameLayout>
+                </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
 
                 <!-- Playback Position & Timeline Indicator -->
                 <LinearLayout
@@ -502,8 +505,8 @@
                         android:id="@+id/tvPlayerPosition"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="00:00.0"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_lbl_00_00_0"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
 
@@ -513,7 +516,7 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:gravity="center"
-                        android:text="Trimmed: 0.0s"
+                        android:text="@string/ui_trimmed_0_0s"
                         android:textColor="@color/vf_accent_green"
                         android:textSize="11sp"
                         android:textStyle="bold" />
@@ -522,8 +525,8 @@
                         android:id="@+id/tvPlayerTotalDuration"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="00:10.0"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_lbl_00_10_0"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -562,13 +565,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Trim"
+                        android:text="@string/ui_trim"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_trim"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -585,13 +588,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Scale"
+                        android:text="@string/ui_scale_2"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_resize"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -607,13 +610,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Colour"
+                        android:text="@string/ui_colour"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_color_filter"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
                 </LinearLayout>
 
@@ -637,13 +640,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Speed"
+                        android:text="@string/ui_speed"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_speed"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -660,13 +663,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Aspect"
+                        android:text="@string/ui_aspect"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_aspect_ratio"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
 
                     <com.google.android.material.button.MaterialButton
@@ -682,13 +685,13 @@
                         android:insetLeft="0dp"
                         android:insetRight="0dp"
                         app:iconPadding="4dp"
-                        android:text="Audio"
+                        android:text="@string/ui_audio"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         android:enabled="false"
                         app:icon="@drawable/ic_audio_volume"
-                        app:iconTint="@color/vf_primary"
+                        app:iconTint="?attr/colorPrimary"
                         app:iconSize="16dp" />
                 </LinearLayout>
 
@@ -699,13 +702,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
-                    android:text="Smart AI Auto-Reframe"
+                    android:text="@string/ui_smart_ai_auto_reframe_2"
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
                     android:enabled="false"
                     app:icon="@drawable/ic_aspect_ratio"
-                    app:iconTint="@color/vf_primary"
+                    app:iconTint="?attr/colorPrimary"
                     app:iconSize="18dp" />
 
                 <!-- Electronic Image Stabilization (2-Pass Pro EIS) Tool Button -->
@@ -715,13 +718,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="8dp"
-                    android:text="Stabilize Footage"
+                    android:text="@string/ui_stabilize_footage"
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
                     android:enabled="false"
                     app:icon="@drawable/ic_focus_ring"
-                    app:iconTint="@color/vf_primary"
+                    app:iconTint="?attr/colorPrimary"
                     app:iconSize="18dp" />
 
                 <!-- AI Multi-Modal Video PII Redaction Button -->
@@ -731,13 +734,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="16dp"
-                    android:text="Auto-Redact PII (AI)"
+                    android:text="@string/ui_auto_redact_pii_ai"
                     android:maxLines="1"
                     android:singleLine="true"
                     android:ellipsize="end"
                     android:enabled="false"
                     app:icon="@drawable/ic_shield_video"
-                    app:iconTint="@color/vf_primary"
+                    app:iconTint="?attr/colorPrimary"
                     app:iconSize="18dp" />
 
                 <!-- Comparison Summary: Before -> After -->
@@ -763,8 +766,8 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="BEFORE"
-                                android:textColor="@color/vf_text_muted"
+                                android:text="@string/ui_before"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
 
@@ -772,7 +775,7 @@
                                 android:id="@+id/tvVidBeforeStats"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="No video selected"
+                                android:text="@string/ui_no_video_selected"
                                 android:textAppearance="?attr/textAppearanceBodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
@@ -783,7 +786,7 @@
                             android:layout_gravity="center_vertical"
                             android:src="@drawable/ic_arrow_forward"
                             app:tint="@color/vf_secondary"
-                            android:contentDescription="Transformed into" />
+                            android:contentDescription="@string/ui_transformed_into" />
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -795,8 +798,8 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="ESTIMATED / ACTUAL"
-                                android:textColor="@color/vf_text_muted"
+                                android:text="@string/ui_estimated_actual"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
 
@@ -804,7 +807,7 @@
                                 android:id="@+id/tvVidAfterStats"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Select a video to calculate"
+                                android:text="@string/ui_select_a_video_to_calculate"
                                 android:textColor="@color/vf_accent_green"
                                 android:textSize="11sp"
                                 android:textStyle="bold" />
@@ -814,7 +817,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text=""
-                                android:textColor="@color/vf_primary"
+                                android:textColor="?attr/colorPrimary"
                                 android:textSize="11sp"
                                 android:textStyle="bold"
                                 android:visibility="gone" />
@@ -848,15 +851,15 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="Edit Summary" />
+                        android:text="@string/ui_edit_summary" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnVidResetAllEdits"
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Reset all edits"
-                        android:textColor="@color/vf_secondary"
+                        android:text="@string/ui_reset_all_edits"
+                        android:textColor="?attr/colorSecondary"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end" />
@@ -879,8 +882,8 @@
                     android:id="@+id/tvVidSummaryEmpty"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="No edits applied"
-                    android:textColor="@color/vf_text_secondary"
+                    android:text="@string/ui_no_edits_applied"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp"
                     android:visibility="visible" />
 
@@ -896,8 +899,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Trim       Original (10.0s)"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_trim_original_10_0s"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -905,8 +908,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Scale      1080p (Original)"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_scale_1080p_original"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -914,8 +917,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Aspect     Original (16:9)"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_aspect_original_16_9"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -923,8 +926,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Speed      1.0×"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_speed_1_0"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
@@ -932,16 +935,16 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="4dp"
-                        android:text="Audio      Preserved"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_audio_preserved"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp" />
 
                     <TextView
                         android:id="@+id/tvVidSummaryColor"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Colour     Original"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_colour_original"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:visibility="gone" />
 
@@ -949,8 +952,8 @@
                         android:id="@+id/tvVidSummaryStabilization"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Stabilization  Active (EIS 5% Zoom)"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_stabilization_active_eis_5_zoom"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:visibility="gone" />
 
@@ -958,8 +961,8 @@
                         android:id="@+id/tvVidSummaryPii"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Privacy    Auto-Redacted"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_privacy_auto_redacted"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
@@ -983,7 +986,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="20dp"
                     android:paddingBottom="8dp"
-                    android:text="Output Settings" />
+                    android:text="@string/ui_output_settings" />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.VeilFrame.Card.Section"
@@ -1002,8 +1005,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="TARGET SIZE &amp; LIMITS"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_target_size_limits"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1026,7 +1029,7 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Auto (CRF)"
+                            android:text="@string/ui_auto_crf"
                             android:checked="true" />
 
                         <com.google.android.material.chip.Chip
@@ -1034,77 +1037,77 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="WhatsApp Status" />
+                            android:text="@string/ui_whatsapp_status" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetInstagram"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Instagram Story" />
+                            android:text="@string/ui_instagram_story" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetTikTok"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="TikTok (72 MB)" />
+                            android:text="@string/ui_tiktok_72_mb" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetYouTubeShorts"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="YouTube Shorts" />
+                            android:text="@string/ui_youtube_shorts" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetTwitter"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Twitter / X" />
+                            android:text="@string/ui_twitter_x" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetTelegram"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Telegram HD" />
+                            android:text="@string/ui_telegram_hd" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetDiscord"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Discord (25 MB)" />
+                            android:text="@string/ui_discord_25_mb" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetNitro"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Discord Nitro (50 MB)" />
+                            android:text="@string/ui_discord_nitro_50_mb" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetEmail"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Email (8 MB)" />
+                            android:text="@string/ui_email_8_mb" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetWeb"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Web (10 MB)" />
+                            android:text="@string/ui_web_10_mb" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipVidPresetCustom"
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Custom MB" />
+                            android:text="@string/ui_custom_mb" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 
@@ -1120,8 +1123,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="STATUS RESOLUTION"
-                        android:textColor="@color/vf_text_muted"
+                        android:text="@string/ui_status_resolution"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:letterSpacing="0.06"
@@ -1138,7 +1141,7 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="HD 720p (1900k)"
+                            android:text="@string/ui_hd_720p_1900k"
                             android:checked="true" />
 
                         <com.google.android.material.chip.Chip
@@ -1146,7 +1149,7 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="FHD 1080p (3800k)" />
+                            android:text="@string/ui_fhd_1080p_3800k" />
                     </com.google.android.material.chip.ChipGroup>
 
                     <!-- WhatsApp Status Controlled Pipeline Notice -->
@@ -1172,7 +1175,7 @@
                                 android:layout_height="18dp"
                                 android:src="@drawable/ic_info_outline"
                                 app:tint="@color/vf_status_info"
-                                android:contentDescription="Info" />
+                                android:contentDescription="@string/ui_info" />
 
                             <TextView
                                 android:id="@+id/tvWhatsappStatusNotice"
@@ -1180,7 +1183,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:layout_marginStart="8dp"
-                                android:text="WhatsApp Status encoding parameters are managed automatically; media transformations (trim, speed, crop) remain user-controlled."
+                                android:text="@string/ui_whatsapp_status_encoding_parameters_are_ma"
                                 android:textColor="@color/vf_status_info"
                                 android:textSize="11sp"
                                 android:lineSpacingExtra="2dp" />
@@ -1196,14 +1199,14 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:visibility="gone"
-                    android:hint="Target Size (MB)">
+                    android:hint="@string/ui_target_size_mb">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etVidCustomTargetMb"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="numberDecimal"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -1211,8 +1214,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="CONTAINER FORMAT"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_container_format"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1230,7 +1233,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="MP4"
+                        android:text="@string/ui_mp4"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1238,29 +1241,29 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="MKV" />
+                        android:text="@string/ui_mkv" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidWebm"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="WebM" />
+                        android:text="@string/ui_webm" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidGif"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="GIF" />
+                        android:text="@string/ui_gif" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Codec Selection -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ENCODER CODEC"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_encoder_codec"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1278,7 +1281,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="H.264"
+                        android:text="@string/ui_h_264"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1286,29 +1289,29 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="H.265" />
+                        android:text="@string/ui_h_265" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidCodecVp9"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="VP9" />
+                        android:text="@string/ui_vp9" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidCodecCopy"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Stream Copy" />
+                        android:text="@string/ui_stream_copy" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Compression Speed / Efficiency (Slow Compress vs Fast Compress) -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="COMPRESSION SPEED &amp; EFFICIENCY"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_compression_speed_efficiency"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1326,7 +1329,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Slow (Max Quality, Smaller Size)"
+                        android:text="@string/ui_slow_max_quality_smaller_size"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1334,22 +1337,22 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Medium (Balanced)" />
+                        android:text="@string/ui_medium_balanced" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidSpeedFast"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fast (Quick Export)" />
+                        android:text="@string/ui_fast_quick_export" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Pixel Color Format (YUV420p vs Auto) -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PIXEL COLOR FORMAT"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_pixel_color_format"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1367,7 +1370,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="YUV420p (Max Compatibility)"
+                        android:text="@string/ui_yuv420p_max_compatibility"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1375,7 +1378,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Auto (Source Format)" />
+                        android:text="@string/ui_auto_source_format" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Quality / Compression Slider -->
@@ -1389,8 +1392,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Compression Quality:"
-                        android:textColor="@color/vf_text_primary"
+                        android:text="@string/ui_compression_quality"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 
@@ -1399,8 +1402,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="CRF 26 (Balanced)"
-                        android:textColor="@color/vf_primary"
+                        android:text="@string/ui_crf_26_balanced"
+                        android:textColor="?attr/colorPrimary"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -1420,8 +1423,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="RESOLUTION"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_resolution"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1439,7 +1442,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Original"
+                        android:text="@string/ui_original"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1447,36 +1450,36 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="1080p" />
+                        android:text="@string/ui_lbl_1080p" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidRes720p"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="720p" />
+                        android:text="@string/ui_lbl_720p" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidRes480p"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="480p" />
+                        android:text="@string/ui_lbl_480p" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipVidRes360p"
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="360p" />
+                        android:text="@string/ui_lbl_360p" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Audio Track -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="AUDIO TRACK"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_audio_track"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1494,7 +1497,7 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Keep"
+                        android:text="@string/ui_keep"
                         android:checked="true" />
 
                     <com.google.android.material.chip.Chip
@@ -1502,15 +1505,15 @@
                         style="@style/Widget.VeilFrame.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Remove" />
+                        android:text="@string/ui_remove" />
                 </com.google.android.material.chip.ChipGroup>
 
                 <!-- Destination Folder -->
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="DESTINATION FOLDER"
-                    android:textColor="@color/vf_text_muted"
+                    android:text="@string/ui_destination_folder"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:letterSpacing="0.06"
@@ -1538,7 +1541,7 @@
                             android:layout_height="20dp"
                             android:src="@drawable/ic_folder_pick"
                             app:tint="@color/vf_primary"
-                            android:contentDescription="Destination Folder" />
+                            android:contentDescription="@string/ui_destination_folder_2" />
 
                         <TextView
                             android:id="@+id/tvVidDestinationPath"
@@ -1547,8 +1550,8 @@
                             android:layout_weight="1"
                             android:layout_marginStart="10dp"
                             android:layout_marginEnd="8dp"
-                            android:text="Movies / VeilFrame"
-                            android:textColor="@color/vf_text_primary"
+                            android:text="@string/ui_movies_veilframe"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:maxLines="1"
                             android:ellipsize="middle" />
@@ -1558,8 +1561,8 @@
                             style="@style/Widget.VeilFrame.Button.Quiet"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Change"
-                            android:textColor="@color/vf_primary"
+                            android:text="@string/ui_change"
+                            android:textColor="?attr/colorPrimary"
                             android:maxLines="1"
                             android:singleLine="true"
                             android:ellipsize="end" />
@@ -1571,14 +1574,14 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="Output Filename">
+                    android:hint="@string/ui_output_filename">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etVidOutputFilename"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textSize="13sp"
-                        android:text="compressed_video.mp4" />
+                        android:text="@string/ui_compressed_video_mp4" />
                 </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1594,7 +1597,7 @@
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="12dp"
-            android:text="Select video"
+            android:text="@string/ui_select_video_2"
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
@@ -1623,8 +1626,8 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:layout_marginTop="6dp"
-                android:text="Encoding &amp; compressing video with FFmpeg..."
-                android:textColor="@color/vf_text_secondary"
+                android:text="@string/ui_encoding_compressing_video_with_ffmpeg"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -1645,12 +1648,12 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginEnd="4dp"
-                android:text="Save Video"
+                android:text="@string/ui_save_video"
                 android:maxLines="1"
                 android:singleLine="true"
                 android:ellipsize="end"
                 app:icon="@drawable/ic_action_save"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnVidShareResult"
@@ -1659,12 +1662,12 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="4dp"
-                android:text="Share"
+                android:text="@string/ui_share"
                 android:maxLines="1"
                 android:singleLine="true"
                 android:ellipsize="end"
                 app:icon="@drawable/ic_action_share"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
         </LinearLayout>
 
     </LinearLayout>
@@ -1698,7 +1701,7 @@
                 style="@style/Widget.VeilFrame.Button.Primary"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Execute"
+                android:text="@string/ui_execute"
                 app:icon="@drawable/ic_compress"
                 app:iconSize="18dp" />
 
@@ -1708,9 +1711,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="Share"
+                android:text="@string/ui_share"
                 app:icon="@drawable/ic_action_share"
-                app:iconTint="@color/vf_primary"
+                app:iconTint="?attr/colorPrimary"
                 app:iconSize="18dp"
                 android:visibility="gone" />
         </LinearLayout>

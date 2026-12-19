@@ -15,6 +15,7 @@ import com.veilframe.app.databinding.DialogPdfQuickToolPickerBinding
 import com.veilframe.app.databinding.ItemPdfQuickToolOptionBinding
 import com.veilframe.app.markdown.MarkdownDocxExporter
 import com.veilframe.app.markdown.MarkdownTheme
+import com.veilframe.app.pdf.PdfFileExport
 import com.veilframe.app.pdf.PdfInitialCheck
 import com.veilframe.app.pdf.PdfQuickToolController
 import com.veilframe.app.pdf.PdfUnlockEngine
@@ -179,15 +180,16 @@ class HomeFileIntakeCoordinator(
             applyPdfRecommendations(uri, displayName, sizeStr, hasSignatures = false, isEncrypted = false, password = null, bytes = null)
 
             activeIntakeJob = activity.lifecycleScope.launch(Dispatchers.IO) {
-                val bytes = try {
-                    activity.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                } catch (_: Exception) {
-                    null
-                }
+                val readResult = PdfFileExport.readUriBytesBounded(activity, uri)
+                val bytes = (readResult as? PdfFileExport.BoundedBytesResult.Success)?.bytes
 
                 if (bytes == null || bytes.isEmpty()) {
                     withContext(Dispatchers.Main) {
-                        binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • PDF Document" else "PDF Document"
+                        val suffix = when (readResult) {
+                            is PdfFileExport.BoundedBytesResult.TooLarge -> "Large PDF (>128 MB)"
+                            else -> "PDF Document"
+                        }
+                        binding.tvHomeIntakeMeta.text = if (sizeBytes > 0) "$sizeStr • $suffix" else suffix
                     }
                     return@launch
                 }
@@ -669,8 +671,9 @@ class HomeFileIntakeCoordinator(
                 val content = activity.contentResolver.openInputStream(uri)?.use {
                     it.bufferedReader(Charsets.UTF_8).readText()
                 } ?: ""
-                val baseName = displayName.substringBeforeLast(".")
-                val docxFile = File(activity.cacheDir, "$baseName.docx")
+                val rawBaseName = displayName.substringBeforeLast(".")
+                val baseName = com.veilframe.app.storage.SafStorageManager.sanitizeLeafFilename(rawBaseName, "document")
+                val docxFile = com.veilframe.app.storage.SafStorageManager.safeStagingChild(activity.cacheDir, "$baseName.docx")
                 MarkdownDocxExporter.exportToDocx(content, docxFile, baseName)
                 withContext(Dispatchers.Main) {
                     val shareUri = androidx.core.content.FileProvider.getUriForFile(

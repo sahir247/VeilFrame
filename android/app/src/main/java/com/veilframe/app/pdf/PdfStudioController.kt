@@ -5,8 +5,11 @@ import android.text.TextWatcher
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.veilframe.app.databinding.LayoutPdfStudioBinding
+import com.veilframe.app.R
+import androidx.annotation.StringRes
 import com.veilframe.app.navigation.ToolWorkStateContract
 import java.util.Locale
+import androidx.core.view.isVisible
 
 /**
  * Controller orchestrating the universal PDF Studio Hub, handling category filtering,
@@ -47,38 +50,39 @@ class PdfStudioController(
     private data class ToolCardEntry(
         val id: String,
         val card: View,
-        val title: String,
+        @StringRes val title: Int,
+        @StringRes val description: Int,
         val category: String,
-        val keywords: List<String>
+        val keywords: List<String>,
+        val open: () -> Unit
     )
 
     private val toolCards by lazy {
         listOf(
-            ToolCardEntry("merge", binding.cardStudioMerge, "Merge PDF", "organize", listOf("combine", "join", "multi")),
-            ToolCardEntry("split", binding.cardStudioSplit, "Split PDF", "organize", listOf("separate", "pages", "extract", "cut")),
-            ToolCardEntry("reorder", binding.cardStudioReorder, "Reorder Pages", "organize", listOf("arrange", "sequence", "sort")),
-            ToolCardEntry("rotate", binding.cardStudioRotate, "Rotate Pages", "organize", listOf("turn", "orientation", "landscape", "portrait")),
-            ToolCardEntry("delete", binding.cardStudioDelete, "Delete Pages", "organize", listOf("remove", "cut", "trash")),
-            ToolCardEntry("extract_pages", binding.cardStudioExtractPages, "Extract Pages", "organize", listOf("pages", "gallery", "images", "separate")),
-            ToolCardEntry("compress", binding.cardStudioCompress, "Compress PDF", "convert", listOf("shrink", "reduce", "size", "optimize")),
-            ToolCardEntry("pdf_to_image", binding.cardStudioPdfToImage, "PDF to Image", "convert", listOf("webp", "png", "jpeg", "export")),
-            ToolCardEntry("image_to_pdf", binding.cardStudioImageToPdf, "Image to PDF", "convert", listOf("photo", "camera", "picture", "maker")),
-            ToolCardEntry("extract_text", binding.cardStudioExtractText, "Extract Text & OCR", "convert", listOf("ocr", "mlkit", "text", "txt", "copy")),
-            ToolCardEntry("html_to_pdf", binding.cardStudioHtmlToPdf, "HTML to PDF", "convert", listOf("html", "code", "markup", "tags")),
-            ToolCardEntry("doc_to_pdf", binding.cardStudioDocToPdf, "DOC to PDF", "convert", listOf("word", "docx", "excel", "xlsx", "office")),
-            ToolCardEntry("lock", binding.cardStudioLock, "Lock PDF", "security", listOf("encrypt", "password", "protect", "aes")),
-            ToolCardEntry("unlock", binding.cardStudioUnlock, "Unlock PDF", "security", listOf("decrypt", "remove password", "security")),
-            ToolCardEntry("watermark", binding.cardStudioWatermark, "Watermark Studio", "security", listOf("stamp", "confidential", "mesh", "protect", "diagonal")),
-            ToolCardEntry("sign", binding.cardStudioSign, "Sign PDF", "security", listOf("signature", "touch", "draw", "bezier")),
-            ToolCardEntry("flatten", binding.cardStudioFlatten, "Flatten PDF", "security", listOf("acroform", "raster", "lock", "bake")),
-            ToolCardEntry("metadata", binding.cardStudioMetadata, "PDF Metadata", "security", listOf("exif", "xmp", "strip", "clean", "sanitize")),
-            ToolCardEntry("imposition", binding.cardStudioImposition, "Print Studio", "print", listOf("n-up", "booklet", "zine", "cut", "stack", "duplex")),
-            ToolCardEntry("fill_forms", binding.cardStudioFillForms, "Fill Forms", "print", listOf("acroform", "input", "edit", "fields")),
-            ToolCardEntry("signature_validator", binding.cardStudioSignatureValidator, "Verify PDF", "security", listOf("pkix", "cca", "verify", "adobe", "checkmark"))
+            ToolCardEntry("merge", binding.cardStudioMerge, R.string.ui_merge_pdf, R.string.ui_combine_multiple_pdfs, "organize", listOf("combine", "join", "multi"), onOpenMerge),
+            ToolCardEntry("split", binding.cardStudioSplit, R.string.ui_split_pdf, R.string.ui_separate_pages_or_ranges, "organize", listOf("separate", "pages", "extract", "cut"), onOpenSplit),
+            ToolCardEntry("reorder", binding.cardStudioReorder, R.string.ui_reorder_pages, R.string.ui_rearrange_page_sequence, "organize", listOf("arrange", "sequence", "sort"), onOpenReorder),
+            ToolCardEntry("rotate", binding.cardStudioRotate, R.string.ui_rotate_pages, R.string.ui_lbl_90_180_270_modulo, "organize", listOf("turn", "orientation", "landscape", "portrait"), onOpenRotate),
+            ToolCardEntry("delete", binding.cardStudioDelete, R.string.ui_delete_pages, R.string.ui_remove_unwanted_sheets, "organize", listOf("remove", "cut", "trash"), onOpenDelete),
+            ToolCardEntry("extract_pages", binding.cardStudioExtractPages, R.string.ui_extract_pages, R.string.ui_as_pdf_or_image_gallery, "organize", listOf("pages", "gallery", "images", "separate"), onOpenExtractPages),
+            ToolCardEntry("compress", binding.cardStudioCompress, R.string.ui_compress_pdf, R.string.ui_reduce_size_retain_page_structure, "convert", listOf("shrink", "reduce", "size", "optimize"), onOpenCompress),
+            ToolCardEntry("pdf_to_image", binding.cardStudioPdfToImage, R.string.ui_pdf_to_image, R.string.ui_webp_png_jpeg_with_dpi, "convert", listOf("webp", "png", "jpeg", "export"), onOpenPdfToImage),
+            ToolCardEntry("image_to_pdf", binding.cardStudioImageToPdf, R.string.ui_image_to_pdf, R.string.ui_multi_photo_document_maker, "convert", listOf("photo", "camera", "picture", "maker"), onOpenImageToPdf),
+            ToolCardEntry("extract_text", binding.cardStudioExtractText, R.string.ui_extract_text_ocr, R.string.ui_in_place_google_ml_kit_ocr, "convert", listOf("ocr", "mlkit", "text", "txt", "copy"), onOpenExtractText),
+            ToolCardEntry("html_to_pdf", binding.cardStudioHtmlToPdf, R.string.ui_html_to_pdf, R.string.ui_convert_html_code_to_pdf_document, "convert", listOf("html", "code", "markup", "tags"), onOpenHtmlToPdf),
+            ToolCardEntry("doc_to_pdf", binding.cardStudioDocToPdf, R.string.ui_doc_to_pdf, R.string.ui_docx_xlsx_converter, "convert", listOf("word", "docx", "excel", "xlsx", "office"), onOpenDocToPdf),
+            ToolCardEntry("lock", binding.cardStudioLock, R.string.ui_lock_pdf, R.string.ui_lbl_256_bit_aes_encryption, "security", listOf("encrypt", "password", "protect", "aes"), onOpenLock),
+            ToolCardEntry("unlock", binding.cardStudioUnlock, R.string.ui_unlock_pdf, R.string.ui_strip_password_security, "security", listOf("decrypt", "remove password", "security"), onOpenUnlock),
+            ToolCardEntry("watermark", binding.cardStudioWatermark, R.string.ui_watermark_studio, R.string.ui_tamper_proof_mesh_live_preview, "security", listOf("stamp", "confidential", "mesh", "protect", "diagonal"), onOpenWatermark),
+            ToolCardEntry("sign", binding.cardStudioSign, R.string.ui_visual_signature, R.string.ui_drawn_stamp_not_digital_signing, "security", listOf("signature", "touch", "draw", "bezier"), onOpenSign),
+            ToolCardEntry("flatten", binding.cardStudioFlatten, R.string.ui_flatten_pdf, R.string.ui_before_vs_after_live_preview, "security", listOf("acroform", "raster", "lock", "bake"), onOpenFlatten),
+            ToolCardEntry("metadata", binding.cardStudioMetadata, R.string.ui_pdf_metadata, R.string.ui_view_edit_remove_pdf_tags, "security", listOf("exif", "xmp", "strip", "clean", "sanitize"), onOpenMetadata),
+            ToolCardEntry("imposition", binding.cardStudioImposition, R.string.ui_print_studio, R.string.ui_n_up_booklets_mini_zines, "print", listOf("n-up", "booklet", "zine", "cut", "stack", "duplex"), onOpenImposition),
+            ToolCardEntry("fill_forms", binding.cardStudioFillForms, R.string.ui_fill_forms, R.string.ui_acroform_interactive_editing, "print", listOf("acroform", "input", "edit", "fields"), onOpenFillForms),
+            ToolCardEntry("signature_validator", binding.cardStudioSignatureValidator, R.string.ui_verify_pdf, R.string.ui_inspect_digital_signatures_and_certificate, "security", listOf("pkix", "cca", "verify", "adobe", "checkmark"), onOpenSignatureValidator)
         )
     }
 
-    private var activeCategoryFilter: String = "all"
     private var currentSearchQuery: String = ""
 
     fun init() {
@@ -86,6 +90,7 @@ class PdfStudioController(
         setupClickListeners()
         setupFilters()
         setupSearch()
+        applyFilters()
     }
 
     private fun setupToolbar() {
@@ -94,7 +99,7 @@ class PdfStudioController(
         }
         binding.btnPdfStudioSearch.setOnClickListener {
             val til = binding.tilPdfStudioSearch
-            if (til.visibility == View.VISIBLE) {
+            if (til.isVisible) {
                 til.visibility = View.GONE
                 binding.etPdfStudioSearch.setText("")
             } else {
@@ -105,40 +110,15 @@ class PdfStudioController(
     }
 
     private fun setupClickListeners() {
-        binding.cardStudioMerge.setOnClickListener { onOpenMerge() }
-        binding.cardStudioSplit.setOnClickListener { onOpenSplit() }
-        binding.cardStudioReorder.setOnClickListener { onOpenReorder() }
-        binding.cardStudioRotate.setOnClickListener { onOpenRotate() }
-        binding.cardStudioDelete.setOnClickListener { onOpenDelete() }
-        binding.cardStudioExtractPages.setOnClickListener { onOpenExtractPages() }
-        binding.cardStudioCompress.setOnClickListener { onOpenCompress() }
-        binding.cardStudioPdfToImage.setOnClickListener { onOpenPdfToImage() }
-        binding.cardStudioImageToPdf.setOnClickListener { onOpenImageToPdf() }
-        binding.cardStudioExtractText.setOnClickListener { onOpenExtractText() }
-        binding.cardStudioHtmlToPdf.setOnClickListener { onOpenHtmlToPdf() }
-        binding.cardStudioDocToPdf.setOnClickListener { onOpenDocToPdf() }
-        binding.cardStudioLock.setOnClickListener { onOpenLock() }
-        binding.cardStudioUnlock.setOnClickListener { onOpenUnlock() }
-        binding.cardStudioWatermark.setOnClickListener { onOpenWatermark() }
-        binding.cardStudioSign.setOnClickListener { onOpenSign() }
-        binding.cardStudioFlatten.setOnClickListener { onOpenFlatten() }
-        binding.cardStudioMetadata.setOnClickListener { onOpenMetadata() }
-        binding.cardStudioImposition.setOnClickListener { onOpenImposition() }
-        binding.cardStudioFillForms.setOnClickListener { onOpenFillForms() }
-        binding.cardStudioSignatureValidator.setOnClickListener { onOpenSignatureValidator() }
+        toolCards.forEach { entry ->
+            entry.card.contentDescription = activity.getString(R.string.pdf_catalogue_description,
+                activity.getString(entry.title), activity.getString(entry.description))
+            entry.card.setOnClickListener { entry.open() }
+        }
     }
 
     private fun setupFilters() {
-        binding.chipPdfCatAll.setOnClickListener { setCategoryFilter("all") }
-        binding.chipPdfCatOrganize.setOnClickListener { setCategoryFilter("organize") }
-        binding.chipPdfCatConvert.setOnClickListener { setCategoryFilter("convert") }
-        binding.chipPdfCatSecurity.setOnClickListener { setCategoryFilter("security") }
-        binding.chipPdfCatPrint.setOnClickListener { setCategoryFilter("print") }
-    }
-
-    private fun setCategoryFilter(category: String) {
-        activeCategoryFilter = category
-        applyFilters()
+        binding.chipGroupPdfCategories.setOnCheckedStateChangeListener { _, _ -> applyFilters() }
     }
 
     private fun setupSearch() {
@@ -154,28 +134,40 @@ class PdfStudioController(
 
     private fun applyFilters() {
         val q = currentSearchQuery
-        val cat = activeCategoryFilter
+        val cat = when (binding.chipGroupPdfCategories.checkedChipId) {
+            R.id.chipPdfCatOrganize -> "organize"
+            R.id.chipPdfCatConvert -> "convert"
+            R.id.chipPdfCatSecurity -> "security"
+            R.id.chipPdfCatPrint -> "print"
+            else -> "all"
+        }
 
         toolCards.forEach { entry ->
             val matchesCategory = (cat == "all") || (entry.category == cat)
             val matchesQuery = q.isEmpty() ||
-                    entry.title.lowercase(Locale.ROOT).contains(q) ||
+                    activity.getString(entry.title).lowercase(Locale.ROOT).contains(q) ||
+                    activity.getString(entry.description).lowercase(Locale.ROOT).contains(q) ||
                     entry.keywords.any { it.contains(q) }
 
             entry.card.visibility = if (matchesCategory && matchesQuery) View.VISIBLE else View.GONE
         }
 
+        // Collapse actual grid row parents, not duplicated card lists. Section containers stay intact.
+        toolCards.mapNotNull { it.card.parent as? android.widget.LinearLayout }.distinct()
+            .filter { row -> row.orientation == android.widget.LinearLayout.HORIZONTAL && toolCards.count { it.card.parent === row } > 1 }
+            .forEach { row -> row.isVisible = toolCards.any { it.card.parent === row && it.card.isVisible } }
+
         // Section header visibility
-        val hasOrganize = toolCards.any { it.category == "organize" && it.card.visibility == View.VISIBLE }
+        val hasOrganize = toolCards.any { it.category == "organize" && it.card.isVisible }
         binding.tvSectionOrganize.visibility = if (hasOrganize) View.VISIBLE else View.GONE
 
-        val hasConvert = toolCards.any { it.category == "convert" && it.card.visibility == View.VISIBLE }
+        val hasConvert = toolCards.any { it.category == "convert" && it.card.isVisible }
         binding.tvSectionConvert.visibility = if (hasConvert) View.VISIBLE else View.GONE
 
-        val hasSecurity = toolCards.any { it.category == "security" && it.card.visibility == View.VISIBLE }
+        val hasSecurity = toolCards.any { it.category == "security" && it.card.isVisible }
         binding.tvSectionSecurity.visibility = if (hasSecurity) View.VISIBLE else View.GONE
 
-        val hasPrint = toolCards.any { it.category == "print" && it.card.visibility == View.VISIBLE }
+        val hasPrint = toolCards.any { it.category == "print" && it.card.isVisible }
         binding.tvSectionPublishing.visibility = if (hasPrint) View.VISIBLE else View.GONE
     }
 }

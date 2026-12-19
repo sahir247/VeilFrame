@@ -3,6 +3,7 @@ package com.veilframe.app.qr.renderer
 import android.graphics.*
 import com.veilframe.app.qr.QrStyle
 import com.veilframe.app.qr.model.*
+import androidx.core.graphics.get
 
 /**
  * Visual Grammar Fill Engine.
@@ -32,7 +33,7 @@ object FillEngine {
             val normY = (module.row.toFloat() + 0.5f) / matrixSize.toFloat()
             val bx = (normX * (sampleBitmap.width - 1)).toInt().coerceIn(0, sampleBitmap.width - 1)
             val by = (normY * (sampleBitmap.height - 1)).toInt().coerceIn(0, sampleBitmap.height - 1)
-            val pixel = sampleBitmap.getPixel(bx, by)
+            val pixel = sampleBitmap[bx, by]
 
             // If Resample style, compress luminance to ensure barcode contrast
             if (design.style == QrStyle.IMAGE_RESAMPLE) {
