@@ -535,4 +535,48 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(10,10)))
         } finally { image.recycle() }
     }
+
+    @Test fun dependentRgbaBlurPreservesSourceColorAndHonorsGrow() {
+        fun read(grow: Boolean): PptxTablePaint.Shadow {
+            val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                <a:effectDag type="tree"><a:effect ref="fill"/>
+                <a:blur rad="101600" grow="$grow"/></a:effectDag></a:spPr>"""
+            val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+                .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+            return PptxTablePaint.shadows(root,{null},{null},1f,true).single()
+        }
+        val image=Bitmap.createBitmap(120,120,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(30f,30f,90f,90f)
+            val grow=read(true)
+            assertTrue(PptxTablePaint.replacesFace(grow))
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(Color.BLUE),grow)
+            assertEquals(Color.BLUE,image.getPixel(60,60))
+            val edge=image.getPixel(27,60)
+            assertTrue(Color.alpha(edge) in 1..254)
+            assertEquals(255,Color.blue(edge))
+            assertEquals(0,Color.red(edge))
+            image.eraseColor(Color.TRANSPARENT)
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(Color.BLUE),read(false))
+            assertEquals(0,Color.alpha(image.getPixel(27,60)))
+            assertTrue(Color.alpha(image.getPixel(31,60)) in 1..254)
+        } finally { image.recycle() }
+    }
+
+    @Test fun rgbaBlurMixesColorsWithoutDarkTransparentFringes() {
+        val image=Bitmap.createBitmap(41,21,Bitmap.Config.ARGB_8888)
+        try {
+            val canvas=Canvas(image)
+            canvas.drawRect(5f,0f,20f,21f,android.graphics.Paint().apply { color=Color.RED })
+            canvas.drawRect(20f,0f,36f,21f,android.graphics.Paint().apply { color=Color.BLUE })
+            PptxTablePaint.blurRgba(image,2)
+            val mixed=image.getPixel(20,10)
+            assertEquals(255,Color.alpha(mixed))
+            assertTrue(Color.red(mixed) in 1..254 && Color.blue(mixed) in 1..254)
+            val edge=image.getPixel(3,10)
+            assertTrue(Color.alpha(edge) in 1..254)
+            assertEquals(255,Color.red(edge))
+            assertEquals(0,Color.blue(edge))
+        } finally { image.recycle() }
+    }
 }
