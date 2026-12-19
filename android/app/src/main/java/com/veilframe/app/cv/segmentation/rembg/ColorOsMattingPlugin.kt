@@ -350,9 +350,7 @@ object ColorOsMattingPlugin {
             compositeSource = colors
             val cc = kotlin.coroutines.coroutineContext
             val originalMatte = if (imageSource is RembgImageSource.Staged && !trim &&
-                OriginalResolutionCutout.supports(sourceInfo) &&
-                (colors.width != sourceInfo.width || colors.height != sourceInfo.height ||
-                    colors.width.toLong()*colors.height > 2_000_000L || maxOf(colors.width,colors.height)>2048)) {
+                OriginalResolutionCutout.supports(sourceInfo)) {
                 RembgAlphaMatte.fromAlpha(TENSOR_WIDTH, TENSOR_HEIGHT, cleanMaskBytes)
             } else null
             cutoutBitmap = CelBackgroundRemover.applyFullResolutionColors(colors, mask) { cc.ensureActive() }

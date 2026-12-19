@@ -116,9 +116,7 @@ class CelBackgroundRemover(
             val colors = RembgImageUtils.decodeCompositeSource(imageSource, sourceBitmap, sourceInfo, warnings)
             compositeSource = colors
             val originalMatte = if (imageSource is RembgImageSource.Staged &&
-                !trim && !tightenEdges && !featherEdges && OriginalResolutionCutout.supports(sourceInfo) &&
-                (colors.width != sourceInfo.width || colors.height != sourceInfo.height ||
-                    colors.width.toLong()*colors.height > 2_000_000L || maxOf(colors.width,colors.height)>2048)) {
+                !trim && !tightenEdges && !featherEdges && OriginalResolutionCutout.supports(sourceInfo)) {
                 RembgAlphaMatte.fromBitmap(maskBitmap, checkpoint)
             } else null
             cutoutBitmap = applyFullResolutionColors(colors, maskBitmap, checkpoint)

@@ -180,4 +180,42 @@ class OriginalResolutionCutoutDeviceTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun webpAndFallbackBitmapCodecExportOriginalPixelsWithBrushes() {
+        val context=InstrumentationRegistry.getInstrumentation().targetContext
+        val dir=java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(),"rembg_codecs").toFile()
+        val input=Bitmap.createBitmap(80,60,Bitmap.Config.ARGB_8888)
+        try {
+            input.eraseColor(Color.GREEN)
+            val webp=File(dir,"source.webp")
+            webp.outputStream().use { assertTrue(input.compress(Bitmap.CompressFormat.WEBP_LOSSLESS,100,it)) }
+            // Use an uncompressed, bottom-up 24-bit BMP to exercise ImageDecoder crop.
+            val bmp=File(dir,"source.bmp")
+            val stride=((80*3+3)/4)*4
+            val header=java.nio.ByteBuffer.allocate(54).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            header.put('B'.code.toByte()).put('M'.code.toByte())
+                .putInt(54+stride*60).putInt(0).putInt(54).putInt(40)
+                .putInt(80).putInt(60).putShort(1.toShort()).putShort(24.toShort()).putInt(0)
+                .putInt(stride*60).putInt(0).putInt(0).putInt(0).putInt(0)
+            bmp.outputStream().use { out ->
+                out.write(header.array())
+                val row=ByteArray(stride)
+                repeat(80) { row[it*3+1]=255.toByte() }
+                repeat(60) { out.write(row) }
+            }
+            for((source,mime) in listOf(webp to "image/webp",bmp to "image/bmp")) {
+                val out=File(dir,source.name+".png")
+                OriginalResolutionCutout.export(RembgImageSource.Staged(source),
+                    RembgSourceInfo(80,60,mime,source.length()),
+                    RembgAlphaMatte.fromAlpha(1,1,byteArrayOf(255.toByte())),out,
+                    strokes=listOf(CutoutStroke(40,30,20f,15f,20f,15f,4f,false)))
+                val result=checkNotNull(BitmapFactory.decodeFile(out.absolutePath))
+                try {
+                    assertEquals(80,result.width);assertEquals(60,result.height)
+                    assertEquals(Color.GREEN,result.getPixel(5,5))
+                    assertEquals(0,Color.alpha(result.getPixel(40,30)))
+                } finally { result.recycle() }
+            }
+        } finally { input.recycle();dir.deleteRecursively() }
+    }
 }

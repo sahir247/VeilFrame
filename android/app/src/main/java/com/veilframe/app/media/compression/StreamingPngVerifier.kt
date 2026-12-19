@@ -17,7 +17,7 @@ internal object StreamingPngVerifier {
     private const val MAX_CHUNK = 64 * 1024
 
     fun verify(input: InputStream, width: Int, height: Int, checkpoint: () -> Unit = {}) {
-        require(width in 1..32768 && height in 1..32768)
+        require(width in 1..65500 && height in 1..65500)
         val data = DataInputStream(input)
         val actualSignature = ByteArray(8)
         data.readFully(actualSignature)

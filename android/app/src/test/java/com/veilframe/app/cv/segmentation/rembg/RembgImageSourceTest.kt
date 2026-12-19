@@ -54,4 +54,12 @@ class RembgImageSourceTest {
         assertEquals(1.5,w.toDouble()/h,0.01)
         assertEquals(500 to 400,com.veilframe.app.ui.views.BeforeAfterSplitView.previewDimensions(500,400))
     }
+
+    @Test fun originalExportAdmissionIsNotLimitedToJpegPngOr128Megapixels() {
+        for(format in listOf("image/webp","image/heic","image/avif","image/bmp","image/gif","image/jpeg","image/png")) {
+            assertTrue(OriginalResolutionCutout.supports(RembgSourceInfo(20000,10000,format,1L)))
+        }
+        assertTrue(OriginalResolutionCutout.supports(RembgSourceInfo(65500,1,"image/png",1L)))
+        assertFalse(OriginalResolutionCutout.supports(RembgSourceInfo(65501,1,"image/png",1L)))
+    }
 }

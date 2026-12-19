@@ -67,8 +67,7 @@ template<typename T> jlong token(T* value) {
     return static_cast<jlong>(reinterpret_cast<uintptr_t>(value));
 }
 bool geometry(jint w, jint h) {
-    return w > 0 && h > 0 && w <= 32768 && h <= 32768 &&
-           static_cast<int64_t>(w) * h <= 128000000;
+    return w > 0 && h > 0 && w <= 65500 && h <= 65500;
 }
 FILE* openPath(JNIEnv* env, jstring path, const char* mode) {
     const char* chars = env->GetStringUTFChars(path, nullptr);

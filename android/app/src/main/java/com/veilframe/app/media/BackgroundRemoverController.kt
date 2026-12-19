@@ -28,7 +28,6 @@ import com.veilframe.app.cv.segmentation.rembg.RembgImageUtils
 import com.veilframe.app.cv.segmentation.rembg.RembgImageSource
 import com.veilframe.app.cv.segmentation.rembg.RembgResult
 import com.veilframe.app.cv.segmentation.rembg.RembgAlphaMatte
-import com.veilframe.app.media.refine.BrushReplayJournal
 import com.veilframe.app.media.refine.CutoutStroke
 import com.veilframe.app.cv.segmentation.rembg.RembgSourceInfo
 import com.veilframe.app.cv.segmentation.rembg.OriginalResolutionCutout
@@ -1147,12 +1146,8 @@ class BackgroundRemoverController(
                 originalExportJob?.cancel()
                 originalExportJob = null
                 if (originalMatte != null) {
-                    if (edits != null && edits.size <= BrushReplayJournal.MAX_SEGMENTS - originalStrokes.size) {
-                        originalStrokes = originalStrokes + edits
-                    } else {
-                        invalidateOriginalExport()
-                        Toast.makeText(activity, "Brush replay limit reached; regular-resolution export remains available.", Toast.LENGTH_LONG).show()
-                    }
+                    // Preserve the entire ordered edit history across editor sessions.
+                    originalStrokes = originalStrokes + edits
                 }
                 rawCutoutBitmap = edited
                 resultBitmap = if (binding.switchTrimTransparent.isChecked) {
@@ -1540,6 +1535,14 @@ class BackgroundRemoverController(
     }
 
     private fun exportImage() {
+        val info=originalInfo
+        val raw=rawCutoutBitmap
+        if(originalMatte!=null && info!=null && raw!=null &&
+            (raw.width!=info.width || raw.height!=info.height || originalStrokes.isNotEmpty())) {
+            // The normal Save action must not silently encode the editing preview.
+            confirmOriginalResolutionExport()
+            return
+        }
         val bmp = resultBitmap ?: run {
             Toast.makeText(
                 activity,

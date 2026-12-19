@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
+      - 'android/scripts/install_pinned_ndk.sh'
       - '.github/workflows/build-opencv-sdk.yml'
       - '.github/workflows/ci.yml'
       - 'android/opencv-sdk/**'
@@ -19,6 +20,7 @@ on:
     branches: [main]
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
+      - 'android/scripts/install_pinned_ndk.sh'
       - '.github/workflows/build-opencv-sdk.yml'
       - 'android/opencv-sdk/**'
 
@@ -69,7 +71,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           root="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          packages=("platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1")
+          bash android/scripts/install_pinned_ndk.sh
+          packages=("platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1")
           installed=false
           for attempt in 1 2 3; do
             if sdkmanager --sdk_root="$root" --install "${packages[@]}" &&

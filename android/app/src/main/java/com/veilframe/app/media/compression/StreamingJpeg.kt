@@ -19,7 +19,7 @@ internal object StreamingJpeg {
 
     fun write(file: File, width: Int, height: Int, quality: Int = 90,
               checkpoint: () -> Unit = {}, readRow: (Int, IntArray) -> Unit) {
-        require(width in 1..32768 && height in 1..32768 && width.toLong() * height <= 128_000_000L)
+        require(width in 1..65500 && height in 1..65500)
         require(quality in 1..100)
         requireCodec()
         checkpoint()

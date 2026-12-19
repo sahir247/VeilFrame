@@ -1,7 +1,6 @@
 package com.veilframe.app.cv.segmentation.rembg
 
 import com.veilframe.app.media.refine.CutoutStroke
-import com.veilframe.app.media.refine.BrushReplayJournal
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -23,7 +22,6 @@ internal class OriginalBrushReplay(
 ) : AutoCloseable {
     init {
         require(width > 0 && height > 0 && bandHeight in 1..height)
-        require(strokes.size <= BrushReplayJournal.MAX_SEGMENTS)
         require(width.toLong() * bandHeight <= 512L * 1024)
     }
     private val bandIndex = com.veilframe.app.media.refine.BrushBandIndex(strokes, width, height)

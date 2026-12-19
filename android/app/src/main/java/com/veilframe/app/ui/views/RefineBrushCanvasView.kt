@@ -164,7 +164,8 @@ class RefineBrushCanvasView @JvmOverloads constructor(
     private var droppedEdits = 0
     private var strokeChanged = false
     private val replayJournal = BrushReplayJournal()
-    internal fun replaySnapshot(): List<CutoutStroke>? = replayJournal.snapshot()
+    private var replayAdmissionReported=false
+    internal fun replaySnapshot(): List<CutoutStroke> = replayJournal.snapshot()
     val hasEdits: Boolean get() = committedEdits > 0 || strokeChanged
 
     // At most 64 MiB of owned brush working/history/result allocations, with
@@ -502,10 +503,17 @@ class RefineBrushCanvasView @JvmOverloads constructor(
     private fun applyStrokeSegment(x1: Float, y1: Float, x2: Float, y2: Float) {
         val canvas = workingCanvas ?: return
         if (!listOf(x1, y1, x2, y2).all { it.isFinite() }) return
-        strokeChanged = true
         val bitmap = workingCutoutBitmap ?: return
-        replayJournal.append(CutoutStroke(bitmap.width, bitmap.height, x1, y1, x2, y2,
-            brushRadiusPx, brushMode == BrushMode.RESTORE))
+        if (!replayJournal.append(CutoutStroke(bitmap.width, bitmap.height, x1, y1, x2, y2,
+            brushRadiusPx, brushMode == BrushMode.RESTORE))) {
+            // Do not paint an operation that cannot be replayed at original resolution.
+            if(!replayAdmissionReported) {
+                replayAdmissionReported=true
+                android.widget.Toast.makeText(context,"Brush memory exhausted. Apply current edits before continuing.",android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        strokeChanged = true
 
         if (x1 == x2 && y1 == y2) {
             // Draw circle dot at single tap
@@ -715,6 +723,7 @@ class RefineBrushCanvasView @JvmOverloads constructor(
         committedEdits = 0
         droppedEdits = 0
         replayJournal.clear()
+        replayAdmissionReported=false
         strokeChanged = false
         isDrawing = false
         hasPendingDot = false

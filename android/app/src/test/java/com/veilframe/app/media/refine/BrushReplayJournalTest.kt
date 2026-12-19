@@ -23,13 +23,26 @@ class BrushReplayJournalTest {
         assertEquals(listOf(first, third), journal.snapshot())
     }
 
-    @Test fun overflowNeverReturnsAnIncompleteJournal() {
+    @Test fun rejectedAdmissionPreservesHistoryAndUndo() {
         val journal = BrushReplayJournal(2)
-        repeat(3) { journal.append(stroke(it.toFloat())); journal.commit() }
-        assertNull(journal.snapshot())
+        assertTrue(journal.append(stroke(1f))); journal.commit()
+        assertTrue(journal.append(stroke(2f))); journal.commit()
+        assertFalse(journal.append(stroke(3f)))
+        assertEquals(listOf(stroke(1f),stroke(2f)),journal.snapshot())
         journal.undo()
-        assertNull(journal.snapshot())
+        assertTrue(journal.append(stroke(3f)));journal.commit()
+        assertEquals(listOf(stroke(1f),stroke(3f)),journal.snapshot())
         journal.clear()
         assertEquals(emptyList<CutoutStroke>(), journal.snapshot())
+    }
+
+    @Test fun longRefinementDoesNotLoseOriginalResolutionReplay() {
+        val journal=BrushReplayJournal()
+        repeat(6000) { assertTrue(journal.append(stroke(it.toFloat())));journal.commit() }
+        assertEquals(6000,journal.snapshot().size)
+        journal.undo()
+        assertEquals(5999,journal.snapshot().size)
+        journal.redo()
+        assertEquals(stroke(5999f),journal.snapshot().last())
     }
 }

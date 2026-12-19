@@ -7,6 +7,7 @@ on:
       - 'android/gradle.properties'
       - 'android/gradle/wrapper/gradle-wrapper.properties'
       - '.github/workflows/android-dependency-compatibility.yml'
+      - 'android/scripts/install_pinned_ndk.sh'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,10 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platforms;android-37.0 build-tools;36.0.0'
+
+      - name: Install and verify pinned NDK with recovery
+        shell: bash
+        run: bash android/scripts/install_pinned_ndk.sh
 
       - name: Restore validated Gradle dependency cache
         uses: gradle/actions/setup-gradle@v6

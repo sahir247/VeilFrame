@@ -231,8 +231,8 @@ jobs:
             "platform-tools" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;27.2.12479018"
+            "cmake;3.22.1"
+          bash android/scripts/install_pinned_ndk.sh
 
       - name: Stage verified custom OpenCV 4.14.0 SDK
         shell: bash
@@ -1061,8 +1061,8 @@ jobs:
             "platform-tools" \
             "platforms;android-37.0" \
             "build-tools;36.0.0" \
-            "cmake;3.22.1" \
-            "ndk;27.2.12479018"
+            "cmake;3.22.1"
+          bash android/scripts/install_pinned_ndk.sh
 
       - name: Verify Android toolchain
         shell: bash

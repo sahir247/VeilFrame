@@ -11,7 +11,7 @@ internal object StreamingRgbaPng {
     private val SHIFTS = intArrayOf(24, 16, 8, 0)
     fun write(output: OutputStream, width: Int, height: Int,
               checkpoint: () -> Unit = {}, readRow: (Int, IntArray) -> Unit) {
-        require(width in 1..32768 && height in 1..32768)
+        require(width in 1..65500 && height in 1..65500)
         checkpoint()
         val data = DataOutputStream(output)
         data.write(byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10))
