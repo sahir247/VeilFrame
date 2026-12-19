@@ -57,6 +57,54 @@ object RembgImageUtils {
         }
     }
 
+    /** A preview/analysis decode may reduce quality, never the immutable staged original. */
+    internal fun previewEdges(maxDimension: Int, availableBytes: Long): List<Int> {
+        require(maxDimension > 0)
+        val usable=(availableBytes-24L*1024*1024).coerceAtLeast(0)
+        val budgetEdge=kotlin.math.sqrt(usable/12.0).toInt().coerceAtLeast(256)
+        val first=minOf(maxDimension,budgetEdge)
+        val floor=minOf(first,256)
+        return generateSequence(first) { edge ->
+            if(edge<=floor) null else maxOf(floor,edge/2)
+        }.toList()
+    }
+
+    internal fun <T : Any> retryPreview(edges: List<Int>, checkpoint: () -> Unit = {},
+        decode: (Int) -> T): T {
+        require(edges.isNotEmpty())
+        var failure: Throwable? = null
+        for(edge in edges) {
+            checkpoint()
+            try { return decode(edge) }
+            catch(e: OutOfMemoryError) { failure=e }
+            catch(e: IllegalArgumentException) { failure=e }
+            catch(e: java.io.IOException) { failure=e }
+        }
+        throw java.io.IOException("Could not decode even a reduced-resolution image preview",failure)
+    }
+
+    internal fun decodeAdaptivePreview(source: RembgImageSource,maxDimension: Int,inMutable: Boolean=false,
+        checkpoint: () -> Unit = {}): Bitmap {
+        val runtime=Runtime.getRuntime()
+        val available=runtime.maxMemory()-runtime.totalMemory()+runtime.freeMemory()
+        return retryPreview(previewEdges(maxDimension,available),checkpoint) { edge ->
+            try { decodeOrientedBitmap(source,edge,inMutable) }
+            catch(failure: IllegalArgumentException) {
+                // BitmapFactory cannot decode every format supported by the platform.
+                // ImageDecoder applies EXIF itself; cap its output before allocating.
+                if(source !is RembgImageSource.Staged) throw failure
+                android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(source.file)) { decoder,info,_ ->
+                    val w=info.size.width;val h=info.size.height
+                    require(w>0 && h>0)
+                    val scale=minOf(1.0,edge.toDouble()/maxOf(w,h))
+                    decoder.setTargetSize(maxOf(1,(w*scale).toInt()),maxOf(1,(h*scale).toInt()))
+                    decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.isMutableRequired=inMutable
+                }
+            }
+        }
+    }
+
     // Reserve memory for EXIF rotation, original RGB, composited output and edge passes.
     // The cap is deliberately conservative; a Bitmap-returning API cannot promise arbitrary sizes.
     internal fun canCompositeOriginal(width: Int, height: Int, availableBytes: Long): Boolean {
@@ -75,9 +123,13 @@ object RembgImageUtils {
         val runtime = Runtime.getRuntime()
         val available = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
         if (canCompositeOriginal(info.width, info.height, available)) {
-            val original = decodeOrientedBitmap(source)
-            if (original.width == info.width && original.height == info.height) return original
-            original.recycle()
+            val original = try { decodeOrientedBitmap(source) }
+                catch (_: OutOfMemoryError) { null }
+                catch (_: IllegalArgumentException) { null }
+            if (original != null) {
+                if (original.width == info.width && original.height == info.height) return original
+                original.recycle()
+            }
         }
         warnings.add(0, "Memory-limited output before trim: ${analysis.width}×${analysis.height}; original: ${info.width}×${info.height}.")
         return analysis

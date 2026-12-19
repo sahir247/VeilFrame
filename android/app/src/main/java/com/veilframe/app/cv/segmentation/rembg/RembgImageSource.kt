@@ -28,7 +28,7 @@ internal sealed class RembgImageSource {
     }
 
     companion object {
-        private const val MAX_COMPRESSED_BYTES = 256L * 1024 * 1024
+        private const val MAX_COMPRESSED_BYTES = 1024L * 1024 * 1024
         private const val STORAGE_RESERVE = 128L * 1024 * 1024
 
         fun stage(input: InputStream, cacheDir: File, checkpoint: () -> Unit = {}): Staged {
@@ -36,7 +36,17 @@ internal sealed class RembgImageSource {
             if (allowed < 1) throw IOException("Not enough private storage to import image")
             val file = File.createTempFile("rembg_source_", ".image", cacheDir)
             try {
-                file.outputStream().buffered().use { copyBounded(input, it, allowed, checkpoint) }
+                var nextCheck=0L
+                file.outputStream().buffered().use { output ->
+                    copyBounded(input, output, allowed) {
+                        checkpoint()
+                        val written=file.length()
+                        if(written>=nextCheck) {
+                            if(cacheDir.usableSpace<STORAGE_RESERVE) throw IOException("Not enough private storage to import image")
+                            nextCheck=written+4L*1024*1024
+                        }
+                    }
+                }
                 checkpoint()
                 return Staged(file)
             } catch (failure: Throwable) {

@@ -398,8 +398,9 @@ class BackgroundRemoverController(
                     activity.contentResolver.openInputStream(uri)?.use { input ->
                         pendingSource = RembgImageSource.stage(input, activity.cacheDir) { cc.ensureActive() }
                     } ?: throw java.io.IOException("Could not open selected image")
-                    pendingBitmap = RembgImageUtils.decodeOrientedBitmap(
-                        checkNotNull(pendingSource), maxDimension = RembgImageUtils.MAX_DISPLAY_PX
+                    pendingBitmap = RembgImageUtils.decodeAdaptivePreview(
+                        checkNotNull(pendingSource), maxDimension = RembgImageUtils.MAX_DISPLAY_PX,
+                        checkpoint = { cc.ensureActive() }
                     )
                 }
                 if (generation != sourceGeneration) return@launch
@@ -1088,11 +1089,40 @@ class BackgroundRemoverController(
         val src = sourceBitmap ?: return
         // Trim is an export/display option, never the coordinate system of a brush.
         val res = rawCutoutBitmap ?: return
-        if (!binding.refineBrushCanvas.canEdit(res)) {
-            Toast.makeText(activity, "Cutout exceeds the safe manual-refinement memory budget.", Toast.LENGTH_LONG).show()
+        // A reduced editing surface is sufficient for normalized brush replay.
+        // Keep the full cutout untouched until the user actually applies edits.
+        var opened = false
+        var reduced = false
+        for (edge in listOf(2048,1024,512,256)) {
+            var working: Bitmap? = null
+            try {
+                val (w,h) = com.veilframe.app.ui.views.BeforeAfterSplitView.previewDimensions(res.width,res.height,edge)
+                val candidate = if(w==res.width && h==res.height) res
+                    else Bitmap.createScaledBitmap(res,w,h,true)
+                working = candidate
+                if (!binding.refineBrushCanvas.canEdit(candidate)) continue
+                binding.refineBrushCanvas.setBitmaps(src,candidate)
+                reduced = candidate !== res
+                opened = true
+                break
+            } catch (_: OutOfMemoryError) {
+                binding.refineBrushCanvas.cleanup()
+            } catch (_: IllegalStateException) {
+                binding.refineBrushCanvas.cleanup()
+            } finally {
+                working?.takeUnless { it===res || it.isRecycled }?.recycle()
+            }
+        }
+        if (!opened) {
+            Toast.makeText(activity, "Not enough memory even for a small refinement preview.", Toast.LENGTH_LONG).show()
             return
         }
-        binding.refineBrushCanvas.setBitmaps(src, res)
+        if (reduced) {
+            Toast.makeText(activity, if(originalMatte!=null)
+                "Editing a lightweight preview. Original-resolution export remains available in More options."
+                else "Editing a lightweight preview. Applied edits will use the preview resolution.",
+                Toast.LENGTH_LONG).show()
+        }
 
         isRefineMode = true
         binding.splitViewBgCompare.visibility = View.GONE

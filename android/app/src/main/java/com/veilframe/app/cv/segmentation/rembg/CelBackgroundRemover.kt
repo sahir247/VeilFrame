@@ -57,10 +57,12 @@ class CelBackgroundRemover(
 
         onProgress(RembgProgress(30, "Decoding image…"))
         ensureActive()
-        val sourceBitmap = RembgImageUtils.decodeOrientedBitmap(
+        val decodeContext = kotlin.coroutines.coroutineContext
+        val sourceBitmap = RembgImageUtils.decodeAdaptivePreview(
             imageSource,
             maxDimension = RembgImageUtils.MAX_MATTING_DIMENSION,
-            inMutable = true
+            inMutable = true,
+            checkpoint = { decodeContext.ensureActive() }
         )
 
         var rgbaBitmap = sourceBitmap
@@ -115,11 +117,13 @@ class CelBackgroundRemover(
             compositeSource = colors
             val originalMatte = if (imageSource is RembgImageSource.Staged &&
                 !trim && !tightenEdges && !featherEdges && OriginalResolutionCutout.supports(sourceInfo) &&
-                (colors.width != sourceInfo.width || colors.height != sourceInfo.height)) {
+                (colors.width != sourceInfo.width || colors.height != sourceInfo.height ||
+                    colors.width.toLong()*colors.height > 2_000_000L || maxOf(colors.width,colors.height)>2048)) {
                 RembgAlphaMatte.fromBitmap(maskBitmap, checkpoint)
             } else null
             cutoutBitmap = applyFullResolutionColors(colors, maskBitmap, checkpoint)
-            if (originalMatte != null) warnings.add(0, "Memory-limited preview. Original-resolution PNG/JPEG is available in More options.")
+            if (originalMatte != null && (colors.width!=sourceInfo.width || colors.height!=sourceInfo.height))
+                warnings.add(0, "Memory-limited preview. Original-resolution PNG/JPEG is available in More options.")
             if (colors !== sourceBitmap) colors.recycle()
             compositeSource = null
             maskBitmap.recycle()

@@ -40,6 +40,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
 
     private var beforeBitmap: Bitmap? = null
     private var afterBitmap: Bitmap? = null
+    private var beforeSource: Bitmap? = null
+    private var afterSource: Bitmap? = null
 
     enum class BackgroundMode {
         TRANSPARENT_CHECKERBOARD,
@@ -165,11 +167,49 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     }
 
     fun setBitmaps(before: Bitmap?, after: Bitmap?) {
-        this.beforeBitmap = before
-        this.afterBitmap = after
+        if (beforeSource !== before || beforeBitmap?.isRecycled == true ||
+            (before != null && beforeBitmap == null)) {
+            beforeSource = before
+            beforeBitmap = displayPreview(before)
+        }
+        if (afterSource !== after || afterBitmap?.isRecycled == true ||
+            (after != null && afterBitmap == null)) {
+            afterSource = after
+            afterBitmap = displayPreview(after)
+        }
         resetTransform()
         splitFraction = 0.5f
         postInvalidateOnAnimation()
+    }
+
+    /** Only display copies are reduced. The caller retains source/export ownership.
+     * Do not explicitly recycle published previews: hardware display lists may still reference them. */
+    private fun displayPreview(bitmap: Bitmap?): Bitmap? {
+        if(bitmap == null || bitmap.isRecycled) return null
+        for(edge in listOf(2048,1024,512,256)) {
+            val (w,h)=previewDimensions(bitmap.width,bitmap.height,edge)
+            if(w==bitmap.width && h==bitmap.height && bitmap.allocationByteCount<=8*1024*1024 &&
+                bitmap.config!=Bitmap.Config.HARDWARE) return bitmap
+            try {
+                val scaled=Bitmap.createScaledBitmap(bitmap,w,h,true)
+                if(scaled.config!=Bitmap.Config.HARDWARE) return scaled
+                // Hardware-only bitmaps are not guaranteed to be drawable on software canvases.
+                val software=scaled.copy(Bitmap.Config.ARGB_8888,false)
+                if(scaled!==bitmap) scaled.recycle()
+                if(software!=null) return software
+            } catch (_: OutOfMemoryError) { /* retry with fewer pixels */ }
+            catch (_: IllegalArgumentException) { /* retry with fewer pixels */ }
+        }
+        return null
+    }
+
+    companion object {
+        internal fun previewDimensions(width: Int,height: Int,edge: Int=2048): Pair<Int,Int> {
+            require(width>0 && height>0 && edge>0)
+            val factor=minOf(1.0,edge.toDouble()/maxOf(width,height),
+                kotlin.math.sqrt(2_000_000.0/(width.toDouble()*height)))
+            return maxOf(1,(width*factor).toInt()) to maxOf(1,(height*factor).toInt())
+        }
     }
 
     fun resetViewAnimated() {
@@ -208,8 +248,8 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     }
 
     private fun clampTranslations() {
-        val maxTransX = width * (scaleFactor - 1f) / 2f + dpToPx(100f)
-        val maxTransY = height * (scaleFactor - 1f) / 2f + dpToPx(100f)
+        val maxTransX = (width * (scaleFactor - 1f) / 2f + dpToPx(100f)).coerceAtLeast(0f)
+        val maxTransY = (height * (scaleFactor - 1f) / 2f + dpToPx(100f)).coerceAtLeast(0f)
         translationX = translationX.coerceIn(-maxTransX, maxTransX)
         translationY = translationY.coerceIn(-maxTransY, maxTransY)
     }
@@ -289,7 +329,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
         val splitX = w * splitFraction
 
         // Compute destination bounds maintaining aspect ratio
-        val refBmp = beforeBitmap ?: afterBitmap
+        val refBmp = beforeBitmap?.takeUnless { it.isRecycled } ?: afterBitmap?.takeUnless { it.isRecycled }
         if (refBmp != null) {
             val bmpW = refBmp.width.toFloat()
             val bmpH = refBmp.height.toFloat()
@@ -301,7 +341,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             dstRect.set(left, top, left + drawW, top + drawH)
 
             if (afterBitmap == null) {
-                if (beforeBitmap != null) {
+                if (beforeBitmap != null && beforeBitmap?.isRecycled == false) {
                     canvas.drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
                 }
                 return
@@ -314,7 +354,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             canvas.restore()
 
             // 2. Draw "Before" image clipped to [0, 0, splitX, h]
-            if (beforeBitmap != null && splitX > 0f) {
+            if (beforeBitmap?.isRecycled == false && splitX > 0f) {
                 canvas.save()
                 canvas.clipRect(0f, 0f, splitX, h)
                 canvas.drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
@@ -322,7 +362,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             }
 
             // 3. Draw "After" image clipped to [splitX, 0, w, h]
-            if (afterBitmap != null && splitX < w) {
+            if (afterBitmap?.isRecycled == false && splitX < w) {
                 canvas.save()
                 canvas.clipRect(splitX, 0f, w, h)
                 canvas.drawBitmap(afterBitmap!!, null, dstRect, bitmapPaint)

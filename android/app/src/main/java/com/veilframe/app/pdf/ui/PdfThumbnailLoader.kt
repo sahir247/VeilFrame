@@ -113,9 +113,21 @@ class PdfThumbnailLoader(context: Context) {
             val dimensions = PdfThumbnailSizing.calculate(
                 page.width, page.height, targetWidth, maxHeight
             ) ?: return null
-            bitmap = createBitmap(dimensions.first, dimensions.second, Bitmap.Config.ARGB_8888)
-            Canvas(bitmap).drawColor(Color.WHITE)
-            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val openedPage=page
+            val attempts=listOf(1,2,4,8).map { factor ->
+                maxOf(1,dimensions.first/factor) to maxOf(1,dimensions.second/factor)
+            }.distinct()
+            bitmap = SignatureCanvasRenderBudget.renderWithFallback(attempts) { size ->
+                val candidate=createBitmap(size.first,size.second,Bitmap.Config.ARGB_8888)
+                try {
+                    Canvas(candidate).drawColor(Color.WHITE)
+                    openedPage.render(candidate,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    candidate
+                } catch(failure: Throwable) {
+                    candidate.recycle()
+                    throw failure
+                }
+            }
             if (key != null) {
                 val completed = requireNotNull(bitmap)
                 cacheEpoch.publish(epoch) { memoryCache.put(key,completed) }

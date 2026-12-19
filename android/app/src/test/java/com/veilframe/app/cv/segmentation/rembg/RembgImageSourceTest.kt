@@ -30,4 +30,28 @@ class RembgImageSourceTest {
         }
         assertEquals(65_536, out.size())
     }
+
+    @Test fun previewRetryPreservesCancellationAndReducesResolution() {
+        val edges=RembgImageUtils.previewEdges(2048,128L*1024*1024)
+        assertEquals(listOf(2048,1024,512,256),edges)
+        val tried=mutableListOf<Int>()
+        val result=RembgImageUtils.retryPreview(edges) { edge ->
+            tried.add(edge)
+            if(edge>512) throw OutOfMemoryError("fixture")
+            edge
+        }
+        assertEquals(512,result)
+        assertEquals(listOf(2048,1024,512),tried)
+        assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+            RembgImageUtils.retryPreview(edges,{ throw kotlinx.coroutines.CancellationException("cancel") }) { error("must not decode") }
+        }
+        assertEquals(listOf(256),RembgImageUtils.previewEdges(2048,0L))
+    }
+
+    @Test fun largeComparisonBitmapUsesBoundedAspectPreservingDisplayGeometry() {
+        val (w,h)=com.veilframe.app.ui.views.BeforeAfterSplitView.previewDimensions(12000,8000)
+        assertTrue(w<=2048 && h<=2048 && w.toLong()*h<=2_000_000L)
+        assertEquals(1.5,w.toDouble()/h,0.01)
+        assertEquals(500 to 400,com.veilframe.app.ui.views.BeforeAfterSplitView.previewDimensions(500,400))
+    }
 }

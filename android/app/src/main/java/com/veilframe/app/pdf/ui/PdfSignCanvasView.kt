@@ -81,6 +81,8 @@ class PdfSignCanvasView @JvmOverloads constructor(
         override fun sizeOf(key: Int, bitmap: Bitmap): Int = ((bitmap.allocationByteCount.toLong() + 1023) / 1024).toInt().coerceAtLeast(1)
     }
 
+    private val unavailablePages = mutableSetOf<Int>()
+
     // Signatures
     private val signatures = mutableListOf<SignatureBox>()
     var selectedBox: SignatureBox? = null
@@ -229,6 +231,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
         sourceUri = uri
         cleanupRenderer()
         pageBitmapCache.evictAll()
+        unavailablePages.clear()
         pages.clear()
         signatures.clear()
         selectedBox = null
@@ -455,6 +458,8 @@ class PdfSignCanvasView @JvmOverloads constructor(
             if (cached != null && !cached.isRecycled) {
                 pageDstRect.set(screenLeft, screenTop, screenRight, screenBottom)
                 canvas.drawBitmap(cached, null, pageDstRect, null)
+            } else if (page.index in unavailablePages) {
+                canvas.drawText("Preview unavailable",screenLeft+dpToPx(8f),screenTop+dpToPx(20f),textPaint)
             } else {
                 requestPageRender(page.index)
             }
@@ -541,11 +546,21 @@ class PdfSignCanvasView @JvmOverloads constructor(
                     val renderer = owner.renderer
                     if (pageIndex !in 0 until renderer.pageCount) return@launch
                     renderer.openPage(pageIndex).use { page ->
-                        val dimensions = SignatureCanvasRenderBudget.dimensions(page.width,page.height)
-                        val rendered = createBitmap(dimensions.first,dimensions.second,Bitmap.Config.ARGB_8888)
-                        bitmap = rendered
-                        rendered.eraseColor(Color.WHITE)
-                        page.render(rendered,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        bitmap = SignatureCanvasRenderBudget.renderWithFallback(
+                            SignatureCanvasRenderBudget.attempts(page.width,page.height,cacheSize)
+                        ) { dimensions ->
+                            ensureActive()
+                            val rendered = createBitmap(dimensions.first,dimensions.second,Bitmap.Config.ARGB_8888)
+                            try {
+                                rendered.eraseColor(Color.WHITE)
+                                page.render(rendered,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                check(rendered.allocationByteCount.toLong()<=cacheSize.toLong()*1024)
+                                rendered
+                            } catch(failure: Throwable) {
+                                rendered.recycle()
+                                throw failure
+                            }
+                        }
                     }
                 }
                 withContext(Dispatchers.Main) {
@@ -556,7 +571,12 @@ class PdfSignCanvasView @JvmOverloads constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                // Keep the page placeholder; never attach a partial bitmap.
+                withContext(Dispatchers.Main) {
+                    if(generation==documentGeneration && previewDocument===owner) {
+                        unavailablePages.add(pageIndex)
+                        invalidate()
+                    }
+                }
             } finally {
                 if (!adopted) bitmap?.recycle()
             }
@@ -835,6 +855,7 @@ class PdfSignCanvasView @JvmOverloads constructor(
         stopAutoScroll()
         cleanupRenderer()
         pageBitmapCache.evictAll()
+        unavailablePages.clear()
         pages.clear()
         signatures.clear()
         selectedBox = null

@@ -209,10 +209,12 @@ object ColorOsMattingPlugin {
         onProgress(RembgProgress(30, "Decoding image…"))
         ensureActive()
 
-        val sourceBitmap = RembgImageUtils.decodeOrientedBitmap(
+        val decodeContext = kotlin.coroutines.coroutineContext
+        val sourceBitmap = RembgImageUtils.decodeAdaptivePreview(
             imageSource,
             maxDimension = RembgImageUtils.MAX_MATTING_DIMENSION,
-            inMutable = true
+            inMutable = true,
+            checkpoint = { decodeContext.ensureActive() }
         )
         var cutoutBitmap: Bitmap? = null
         var compositeSource: Bitmap? = null
@@ -349,11 +351,13 @@ object ColorOsMattingPlugin {
             val cc = kotlin.coroutines.coroutineContext
             val originalMatte = if (imageSource is RembgImageSource.Staged && !trim &&
                 OriginalResolutionCutout.supports(sourceInfo) &&
-                (colors.width != sourceInfo.width || colors.height != sourceInfo.height)) {
+                (colors.width != sourceInfo.width || colors.height != sourceInfo.height ||
+                    colors.width.toLong()*colors.height > 2_000_000L || maxOf(colors.width,colors.height)>2048)) {
                 RembgAlphaMatte.fromAlpha(TENSOR_WIDTH, TENSOR_HEIGHT, cleanMaskBytes)
             } else null
             cutoutBitmap = CelBackgroundRemover.applyFullResolutionColors(colors, mask) { cc.ensureActive() }
-            if (originalMatte != null) warnings.add(0, "Memory-limited preview. Original-resolution PNG/JPEG is available in More options.")
+            if (originalMatte != null && (colors.width!=sourceInfo.width || colors.height!=sourceInfo.height))
+                warnings.add(0, "Memory-limited preview. Original-resolution PNG/JPEG is available in More options.")
             if (colors !== sourceBitmap) colors.recycle()
             compositeSource = null
 
