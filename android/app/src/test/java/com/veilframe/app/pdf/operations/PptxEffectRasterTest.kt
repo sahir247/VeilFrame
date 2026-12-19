@@ -671,4 +671,43 @@ class PptxEffectRasterTest {
             assertEquals(0,Color.alpha(image.getPixel(18,50)))
         } finally { image.recycle() }
     }
+
+    @Test fun duotoneInterpolatesEndpointsAndRetainsSourceAlpha() {
+        val stage=PptxTablePaint.PixelStage("duotone",Color.RED,Color.BLUE)
+        assertEquals(0x80ff0000.toInt(),PptxTablePaint.applyPixelStage(0x80000000.toInt(),stage))
+        assertEquals(0x800000ff.toInt(),PptxTablePaint.applyPixelStage(0x80ffffff.toInt(),stage))
+        assertEquals(0x807f0080.toInt(),PptxTablePaint.applyPixelStage(0x80808080.toInt(),stage))
+        assertEquals(0,PptxTablePaint.applyPixelStage(0,stage))
+    }
+
+    @Test fun luminanceAdjustmentsHaveIdentityAndSignedEndpoints() {
+        val color=0x80204080.toInt()
+        fun adjust(bright: Int,contrast: Int)=PptxTablePaint.applyPixelStage(color,
+            PptxTablePaint.PixelStage("lum",bright,contrast))
+        assertEquals(color,adjust(0,0))
+        assertEquals(0x80ffffff.toInt(),adjust(100000,0))
+        assertEquals(0x80000000.toInt(),adjust(-100000,0))
+        assertEquals(0x80808080.toInt(),adjust(0,-100000))
+        assertTrue(Color.red(adjust(0,50000))<Color.red(color))
+    }
+
+    @Test fun parsedDuotoneAndLuminanceComposeWithoutPaintingOriginalTwice() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectDag type="tree"><a:effect ref="fill"/>
+            <a:duotone><a:srgbClr val="FF0000"/><a:srgbClr val="0000FF"/></a:duotone>
+            <a:lum bright="50000" contrast="0"/></a:effectDag></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val effect=PptxTablePaint.shadows(root,{null},{null},1f,true).single()
+        assertTrue(PptxTablePaint.replacesFace(effect))
+        val image=Bitmap.createBitmap(80,80,Bitmap.Config.ARGB_8888)
+        try {
+            PptxTablePaint.draw(Canvas(image),RectF(10f,10f,70f,70f),PptxTablePaint.Fill.Solid(0x80000000.toInt()),effect)
+            val color=image.getPixel(40,40)
+            assertEquals(128,Color.alpha(color))
+            assertEquals(255,Color.red(color))
+            assertTrue(Color.green(color) in 127..129 && Color.blue(color) in 127..129)
+            assertEquals(0,Color.alpha(image.getPixel(2,2)))
+        } finally { image.recycle() }
+    }
 }

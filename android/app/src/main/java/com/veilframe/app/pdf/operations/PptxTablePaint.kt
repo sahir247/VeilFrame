@@ -52,7 +52,7 @@ internal object PptxTablePaint {
         val width get()=1f-left-right
         val height get()=1f-top-bottom
     }
-    data class PixelStage(val kind: String,val value: Int=0)
+    data class PixelStage(val kind: String,val value: Int=0,val second: Int=0)
     data class RgbaBlur(val radius: Float,val grow: Boolean,val softEdge: Boolean=false)
     data class Shadow(val radius: Float,val dx: Float,val dy: Float,val color: Int,
         val sx: Float=1f,val sy: Float=1f,val kx: Float=0f,val ky: Float=0f,
@@ -322,7 +322,7 @@ internal object PptxTablePaint {
                         EffectPlan.Blend(mode,visit(child,depth+1))
                     }
                     "outerShdw","innerShdw","glow","alphaModFix","alphaCeiling","alphaFloor",
-                    "alphaBiLevel","clrRepl","blur","softEdge","grayscl","biLevel" -> EffectPlan.Leaf(node)
+                    "alphaBiLevel","clrRepl","blur","softEdge","grayscl","biLevel","duotone","lum" -> EffectPlan.Leaf(node)
                     else -> throw IOException("Unsupported effect graph node: "+node.localName)
                 }
             } finally { active.remove(node) }
@@ -425,6 +425,27 @@ internal object PptxTablePaint {
                     require(!soft || attr(node,"grow")==null)
                     listOf(Shadow(0f,0f,0f,0xff000000.toInt(),inputs=source,
                         rgbaBlur=RgbaBlur(radius,if(soft) false else flag(attr(node,"grow"),true),soft)))
+                } else if(node.localName=="duotone" || node.localName=="lum") {
+                    if(input.isNullOrEmpty()) throw IOException("Color effect requires preceding output")
+                    val stage=if(node.localName=="duotone") {
+                        val colors=children(node)
+                        require(colors.size==2)
+                        val dark=PptxTableStyle.colorNode(colors[0],theme,ph)
+                        val light=PptxTableStyle.colorNode(colors[1],theme,ph)
+                        // Endpoint opacity semantics are not calibrated; refuse
+                        // rather than silently discard authored transparency.
+                        require((dark ushr 24)==255 && (light ushr 24)==255)
+                        PixelStage("duotone",dark,light)
+                    } else {
+                        require(children(node).isEmpty())
+                        fun fixed(key: String): Int {
+                            val fraction=attr(node,key)?.let(::percentage) ?: 0.0
+                            require(fraction in -1.0..1.0)
+                            return kotlin.math.round(fraction*100000).toInt()
+                        }
+                        PixelStage("lum",fixed("bright"),fixed("contrast"))
+                    }
+                    listOf(pixel(input,stage))
                 } else if(node.localName in setOf("alphaCeiling","alphaFloor","alphaBiLevel","clrRepl","grayscl","biLevel")) {
                     if(input.isNullOrEmpty()) throw IOException("Pixel effect requires preceding output")
                     val value=when(node.localName) {
@@ -976,12 +997,39 @@ internal object PptxTablePaint {
             "alphaFloor" -> if(a==255) 255 else 0
             "alphaBiLevel" -> if(a.toLong()*100000>=stage.value.toLong()*255) 255 else 0
             "alphaModFix" -> ((a.toLong()*stage.value+50000)/100000).toInt().coerceIn(0,255)
-            "clrRepl","grayscl","biLevel" -> a
+            "clrRepl","grayscl","biLevel","duotone","lum" -> a
             else -> throw IllegalArgumentException("Unsupported pixel stage")
         }
         if(alpha==0) return 0
         val rgb=when(stage.kind) {
             "clrRepl" -> stage.value
+            "duotone" -> {
+                require((stage.value ushr 24)==255 && (stage.second ushr 24)==255)
+                val luma=2126L*((color ushr 16) and 255)+7152L*((color ushr 8) and 255)+722L*(color and 255)
+                val denominator=2_550_000L
+                fun channel(shift: Int): Int {
+                    val lo=(stage.value ushr shift) and 255
+                    val hi=(stage.second ushr shift) and 255
+                    return ((lo*(denominator-luma)+hi*luma+denominator/2)/denominator).toInt()
+                }
+                (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+            }
+            "lum" -> {
+                require(stage.value in -100000..100000 && stage.second in -100000..100000)
+                val bright=stage.value/100000.0
+                val contrast=stage.second/100000.0
+                // Linear brightness towards black/white and centered contrast
+                // scaling. Positive contrast doubles at +100%; negative
+                // contrast collapses to neutral at -100%. Office calibration
+                // of the combined transfer is intentionally not claimed.
+                fun channel(shift: Int): Int {
+                    val input=((color ushr shift) and 255)/255.0
+                    val shifted=if(bright>=0) input+(1-input)*bright else input*(1+bright)
+                    val adjusted=(shifted-0.5)*(1+contrast)+0.5
+                    return kotlin.math.round(adjusted.coerceIn(0.0,1.0)*255).toInt()
+                }
+                (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+            }
             "grayscl","biLevel" -> {
                 // Rec.709 encoded luma approximation; keep source opacity unchanged.
                 val red=(color ushr 16) and 255
