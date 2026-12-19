@@ -491,4 +491,48 @@ class PptxEffectRasterTest {
             assertEquals(12f,pad.second,.001f)
         } finally { image.recycle() }
     }
+
+    @Test fun dependentGlowConsumesRenderedAlphaInsteadOfOriginalFace() {
+        val xml="""<a:spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+            <a:effectDag type="tree"><a:effect ref="fill"/>
+            <a:alphaModFix amt="50000"/><a:glow rad="0"><a:srgbClr val="FF0000"/></a:glow>
+            </a:effectDag></a:spPr>"""
+        val root=javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware=true }
+            .newDocumentBuilder().parse(org.xml.sax.InputSource(java.io.StringReader(xml))).documentElement
+        val glow=PptxTablePaint.shadows(root,{null},{null},1f).single()
+        assertFalse(PptxTablePaint.replacesFace(glow))
+        assertEquals("alphaModFix",glow.inputs.single().pixelStage?.kind)
+        val bitmap=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,80f,80f)
+            val path=Path().apply { addRect(bounds,Path.Direction.CW) }
+            PptxTablePaint.drawShadow(Canvas(bitmap),path,glow,PptxTablePaint.Fill.Solid(Color.BLUE),bounds)
+            assertEquals(128,Color.alpha(bitmap.getPixel(50,50)))
+            assertEquals(255,Color.red(bitmap.getPixel(50,50)))
+            assertEquals(0,Color.alpha(bitmap.getPixel(5,5)))
+        } finally { bitmap.recycle() }
+    }
+
+    @Test fun expandedCompositeMasksAreBoundedBeforeFiltering() {
+        assertEquals(10000L,PptxTablePaint.compositeMaskWork(100,100,emptyList(),1f))
+        assertEquals(114L*114L+134L*134L,PptxTablePaint.compositeMaskWork(100,100,listOf(1f,2f),1f))
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxTablePaint.compositeMaskWork(4000,4000,listOf(128f),1f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PptxTablePaint.compositeMaskWork(3000,3000,listOf(0f,0f,0f,0f),1f)
+        }
+    }
+
+    @Test fun transparentDependentInnerShadowRetainsPrecedingPaint() {
+        val image=Bitmap.createBitmap(100,100,Bitmap.Config.ARGB_8888)
+        try {
+            val bounds=RectF(20f,20f,80f,80f)
+            val source=PptxTablePaint.Shadow(0f,0f,0f,Color.BLACK,sourceFill=true)
+            val inner=PptxTablePaint.Shadow(128f,256f,0f,Color.TRANSPARENT,inputs=listOf(source),innerStage=true)
+            PptxTablePaint.draw(Canvas(image),bounds,PptxTablePaint.Fill.Solid(Color.BLUE),inner)
+            assertEquals(Color.BLUE,image.getPixel(50,50))
+            assertEquals(0,Color.alpha(image.getPixel(10,10)))
+        } finally { image.recycle() }
+    }
 }

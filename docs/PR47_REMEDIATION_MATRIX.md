@@ -699,3 +699,7 @@ Phase 30 follow-up: added two Robolectric catalogue inflation assertions for res
 ### Phase 78 — scanner CV governance boundary repair
 
 - A09/A10/A25/A29: the exact Phase 77 head failed `check_cv_governance.sh` because `ScannerPageJobs.kt` imported CV result/job types despite not admitting native work. Keep the registry and atomic output owner independent of CV; colocate the unchanged await/cancel/join/discard adapter with the existing governed scanner submission call sites. Package-level API and cancellation semantics are unchanged; no dummy gate reference, new exemption, or ratchet modification. Source guards checked; Android compilation, exact-head CI and native worker race acceptance remain pending. No finding-status promotion, merge or release.
+
+### Phase 79 — dependent glow and composite filter admission
+
+- A28: accept dependent glow as an explicit mask stage consuming the previous rendered alpha; do not implicitly include original source paint or collapse the preceding stage. Preserve the existing bounded glow kernel (desktop reference fidelity remains unverified). Preflight each local expanded alpha-filter allocation and aggregate local/page filter work, including repeated graph occurrences, before allocating intermediate bitmaps. Fully transparent inner effects preserve preceding paint without generating inverse masks or isolated face layers. Added XML/raster, expanded allocation/work, and transparent inner-stage regressions. No Android execution, whole-finding promotion, merge, release or governance weakening.

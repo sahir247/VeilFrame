@@ -437,9 +437,12 @@ internal object PptxTablePaint {
                             require(next.rotates && next.sx==1f && next.sy==1f && next.kx==0f && next.ky==0f)
                             listOf(next.copy(inner=false,innerStage=true,inputs=input))
                         } else {
-                            if(node.localName!="outerShdw" || !localOuter(next))
+                            if(node.localName !in setOf("outerShdw","glow") || !localOuter(next))
                                 throw IOException("Unsupported dependent effect stage")
-                            listOf(if(input.size==1) combine(input.single(),next) else next.copy(inputs=input))
+                            // Glow consumes the preceding rendered alpha and returns only its halo.
+                            // Keep it as an explicit stage rather than collapsing the previous mask.
+                            listOf(if(node.localName=="outerShdw" && input.size==1) combine(input.single(),next)
+                                else next.copy(inputs=input))
                         }
                     }
                 }
@@ -993,6 +996,22 @@ internal object PptxTablePaint {
         return x to y
     }
 
+    /** Bound expanded extractAlpha allocations before entering the native filter.
+     * The full shared raster is passed into each filter, not just the effect's ink bounds. */
+    internal fun compositeMaskWork(width: Int,height: Int,radii: List<Float>,sampling: Float): Long {
+        require(width in 1..8192 && height in 1..8192 && sampling.isFinite() && sampling in 1f..4f)
+        require(radii.size<=8 && radii.all { it.isFinite() && it in 0f..256f })
+        var w=width.toLong();var h=height.toLong();var work=0L
+        for(radius in radii.ifEmpty { listOf(0f) }) {
+            val pad=if(radius==0f) 0L else 2*kotlin.math.ceil(radius*sampling*3f+4f).toLong()
+            w+=pad;h+=pad
+            require(w<=8192 && h<=8192 && w*h<=16_777_216L) { "Expanded composite mask exceeds pixel budget" }
+            work+=w*h
+            require(work<=33_554_432L) { "Expanded composite mask exceeds work budget" }
+        }
+        return work
+    }
+
     private fun drawCompositeShadow(canvas: Canvas,silhouette: Path,shadow: Shadow,fill: Fill,bounds: RectF) {
         @Suppress("DEPRECATION")
         val page=canvas.matrix
@@ -1000,6 +1019,7 @@ internal object PptxTablePaint {
         var kernelWork=0
         val transforms=java.util.IdentityHashMap<Shadow,Matrix>()
         val kernels=java.util.IdentityHashMap<Shadow,List<Float>>()
+        val localFilterPasses=mutableListOf<List<Float>>()
         val pageKernels=java.util.IdentityHashMap<Shadow,List<Float>>()
         val pageExtents=java.util.IdentityHashMap<Shadow,RectF>()
         var pageWork=0L
@@ -1020,9 +1040,12 @@ internal object PptxTablePaint {
                 require(sh.inputs.isNotEmpty() && sh.rotates && sh.sx==1f && sh.sy==1f &&
                     sh.kx==0f && sh.ky==0f && sh.priorBlurRadii.isEmpty() &&
                     sh.blendMode==null && sh.pixelStage==null && !sh.sourceFill)
-                val pad=kotlin.math.ceil(sh.radius*3f+maxOf(abs(sh.dx),abs(sh.dy))+4f)
-                frame.union(RectF(box).apply { inset(-pad,-pad) })
-                kernelWork+=2
+                if((sh.color ushr 24)!=0) {
+                    val pad=kotlin.math.ceil(sh.radius*3f+maxOf(abs(sh.dx),abs(sh.dy))+4f)
+                    frame.union(RectF(box).apply { inset(-pad,-pad) })
+                    localFilterPasses.add(listOf(sh.radius))
+                    kernelWork+=2
+                }
             } else if(sh.sourceFill || sh.pixelStage!=null) {
                 require(sh.blendMode==null && radii.all { it==0f } && sh.dx==0f && sh.dy==0f &&
                     sh.sx==1f && sh.sy==1f && sh.kx==0f && sh.ky==0f)
@@ -1039,6 +1062,7 @@ internal object PptxTablePaint {
                 transform.mapRect(box)
                 if(localRadii!=null && localRadii.sum()<=256f) {
                     kernels[sh]=localRadii
+                    localFilterPasses.add(localRadii)
                     kernelWork+=maxOf(1,localRadii.size)
                     val padding=localRadii.sumOf { kotlin.math.ceil(it*3f+4f).toDouble() }.toFloat()
                     box.inset(-padding,-padding)
@@ -1082,6 +1106,11 @@ internal object PptxTablePaint {
         val work=kernelWork+nodes
         require(w in 1..4096 && h in 1..4096 &&
             w.toLong()*h*work<=16_777_216L) { "Composite shadow graph exceeds pixel budget" }
+        var totalFilterWork=pageWork
+        for(radii in localFilterPasses) {
+            totalFilterWork+=compositeMaskWork(w,h,radii,sampling)
+            require(totalFilterWork<=33_554_432L) { "Composite graph filter work exceeds pixel budget" }
+        }
         // Filter page-fixed masks in actual page coordinates under
         // nonuniform scale or skew. The inverse canvas affine maps the
         // result back into the common local composite without changing
@@ -1144,6 +1173,7 @@ internal object PptxTablePaint {
                         val part=layer(input)
                         try { merged.drawBitmap(part,0f,0f,null) } finally { part.recycle() }
                     }
+                    if((sh.color ushr 24)==0) return bitmap
                     // White outside the shifted source, inverse alpha
                     // inside it. SRC_ATOP retains the preceding layer's
                     // coverage, including its own holes and transparency.
@@ -1308,7 +1338,7 @@ internal object PptxTablePaint {
     }
 
     internal fun drawFaceWithInnerEffects(canvas: Canvas,silhouette: Path,effects: List<Shadow>,drawFace: ()->Unit) {
-        val inner=effects.filter { it.inner }
+        val inner=effects.filter { it.inner && (it.color ushr 24)!=0 }
         if(inner.isEmpty() || silhouette.isEmpty) { drawFace();return }
         val extent=RectF().also { silhouette.computeBounds(it,true) }.apply { inset(-2f,-2f) }
         @Suppress("DEPRECATION")
