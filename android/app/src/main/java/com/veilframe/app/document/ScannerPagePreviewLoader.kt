@@ -27,19 +27,48 @@ internal class ScannerPagePreviewLoader(
     private val requests = ScannerPreviewEpoch()
 
     fun show(session: String, page: ScannedPage, onStatus: (String) -> Unit) {
-        val processed = page.processedBitmapCache?.takeUnless { it.isRecycled || page.renderedVersion != page.editVersion }
-        val processedPath = page.processedImagePath?.takeIf { page.persistedRenderVersion == page.editVersion }
-        val currentRender = processed != null || processedPath != null
-        val source = Source(session, page.id, page.editVersion, currentRender,
-            if (currentRender) processed else page.originalBitmapCache?.takeUnless { it.isRecycled },
-            if (currentRender) processedPath else page.originalImagePath.takeIf { it.isNotBlank() })
+        val exactProcessed = page.processedBitmapCache?.takeUnless { it.isRecycled || page.renderedVersion != page.editVersion }
+        val exactProcessedPath = page.processedImagePath?.takeIf { page.persistedRenderVersion == page.editVersion }
+        val exactRender = exactProcessed != null || exactProcessedPath != null
+
+        // Stale-while-revalidate: while an edit re-render is pending for the same page,
+        // keep showing the previous cropped/processed bitmap instead of blanking or
+        // flashing back to the uncropped original photo.
+        val staleProcessed = if (!exactRender) page.processedBitmapCache?.takeUnless { it.isRecycled } else null
+        val staleProcessedPath = if (!exactRender) page.processedImagePath?.takeIf { it.isNotBlank() && File(it).isFile } else null
+        val hasAnyProcessed = exactRender || staleProcessed != null || staleProcessedPath != null
+
+        val source = Source(
+            session = session,
+            page = page.id,
+            revision = page.editVersion,
+            rendered = exactRender,
+            bitmap = when {
+                exactRender -> exactProcessed
+                staleProcessed != null -> staleProcessed
+                staleProcessedPath != null -> null
+                else -> page.originalBitmapCache?.takeUnless { it.isRecycled }
+            },
+            path = when {
+                exactRender -> exactProcessedPath
+                staleProcessed != null -> null
+                staleProcessedPath != null -> staleProcessedPath
+                else -> page.originalImagePath.takeIf { it.isNotBlank() }
+            }
+        )
+        val sameDisplayedPage = active != null && active?.session == session && active?.page == page.id
         statusChanged = onStatus
         if (active == source) { onStatus(status); return }
         job?.cancel()
         val ticket = requests.advance()
         active = source
-        image.setImageDrawable(null)
-        status = "Loading preview"
+        if (!sameDisplayedPage || (!hasAnyProcessed && image.drawable == null)) {
+            image.setImageDrawable(null)
+            status = "Loading preview"
+        } else {
+            // Keep existing drawable visible while the updated render computes in background.
+            status = if (exactRender) "" else "Updating preview…"
+        }
         onStatus(status)
         job = scope.launch(Dispatchers.IO) {
             var owned: Bitmap? = null
@@ -59,10 +88,13 @@ internal class ScannerPagePreviewLoader(
                 } else source.path?.let { MediaDecoder.decodeSampledFile(File(it)) }?.also { owned = it }
                 withContext(Dispatchers.Main) {
                     if (!requests.matches(ticket)) return@withContext
-                    image.setImageBitmap(result)
-                    adopted = true
+                    if (result != null) {
+                        image.setImageBitmap(result)
+                        adopted = true
+                    }
                     status = when {
                         result == null -> "Preview unavailable"
+                        !source.rendered && hasAnyProcessed -> "Updating preview…"
                         !source.rendered -> "Original preview — edits not rendered"
                         else -> ""
                     }

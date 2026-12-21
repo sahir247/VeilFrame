@@ -279,11 +279,9 @@ data class ScannedPage(
                 currentMat = sharpened
             }
             if (adjustDenoise > 0.0) {
-                val strength = maxOf(1, adjustDenoise.toInt())
-                val denoised = com.veilframe.app.cv.preprocess.Preprocessor.denoise(
+                val denoised = com.veilframe.app.cv.preprocess.Preprocessor.denoiseDocument(
                     currentMat,
-                    strength = strength,
-                    method = com.veilframe.app.cv.preprocess.DenoiseMethod.BILATERAL
+                    level = adjustDenoise
                 )
                 currentMat.release()
                 currentMat = denoised

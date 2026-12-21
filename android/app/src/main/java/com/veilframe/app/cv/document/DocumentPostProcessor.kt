@@ -50,14 +50,17 @@ object DocumentPostProcessor {
         }
 
         val is4Channel = src.channels() == 4
-        val bgr = Mat()
+        val bgrRaw = Mat()
         if (is4Channel) {
-            Imgproc.cvtColor(src, bgr, Imgproc.COLOR_BGRA2BGR)
+            Imgproc.cvtColor(src, bgrRaw, Imgproc.COLOR_BGRA2BGR)
         } else if (src.channels() == 1) {
-            Imgproc.cvtColor(src, bgr, Imgproc.COLOR_GRAY2BGR)
+            Imgproc.cvtColor(src, bgrRaw, Imgproc.COLOR_GRAY2BGR)
         } else {
-            src.copyTo(bgr)
+            src.copyTo(bgrRaw)
         }
+        // FairScan WhiteBalance: bright-paper median + CIELab top-chroma smoothstep ramp
+        val bgr = applyPaperWhiteBalance(bgrRaw)
+        bgrRaw.release()
 
         val lab = Mat()
         Imgproc.cvtColor(bgr, lab, Imgproc.COLOR_BGR2Lab)
@@ -545,6 +548,119 @@ object DocumentPostProcessor {
         val out = Mat()
         Imgproc.resize(img, out, Size(img.cols() * scale, img.rows() * scale), 0.0, 0.0, Imgproc.INTER_NEAREST)
         return out
+    }
+
+    /**
+     * Bright-paper white-balance estimation ported from FairScan WhiteBalance.kt.
+     * Computes median RGB of the brightest 15% pixels, evaluates corrected top-8%
+     * CIELab chroma, and applies a smoothstep-gated per-channel LUT so warm/cool
+     * lighting casts become neutral paper while colored book covers stay faithful.
+     */
+    private fun applyPaperWhiteBalance(bgr: Mat): Mat {
+        if (bgr.empty() || bgr.channels() != 3) return bgr.clone()
+        val small = resizeForMaxPixels(bgr, 250_000.0)
+        val gray = Mat()
+        val mask = Mat()
+        try {
+            Imgproc.cvtColor(small, gray, Imgproc.COLOR_BGR2GRAY)
+            val brightThresh = percentiles(gray, 0.85, 0.99).first
+            Core.compare(gray, Scalar(brightThresh), mask, Core.CMP_GE)
+            if (Core.countNonZero(mask) == 0) return bgr.clone()
+
+            val bgrPlanes = ArrayList<Mat>(3)
+            Core.split(small, bgrPlanes)
+            val medians = bgrPlanes.map { ch ->
+                val hist = Mat()
+                try {
+                    Imgproc.calcHist(listOf(ch), MatOfInt(0), mask, hist, MatOfInt(256), MatOfFloat(0f, 256f))
+                    var total = 0.0
+                    for (i in 0 until 256) total += hist.get(i, 0)[0]
+                    var sum = 0.0
+                    var med = 255
+                    for (i in 0 until 256) {
+                        sum += hist.get(i, 0)[0]
+                        if (sum >= total * 0.5) {
+                            med = i
+                            break
+                        }
+                    }
+                    med.toDouble()
+                } finally {
+                    hist.release()
+                }
+            }
+            bgrPlanes.forEach { it.release() }
+
+            val target = (medians[0] + medians[1] + medians[2]) / 3.0
+            if (target < 40.0) return bgr.clone()
+
+            fun rawGain(ch: Double): Double = (target / max(ch, 1.0)).coerceIn(0.75, 1.33)
+            val fullGains = doubleArrayOf(rawGain(medians[0]), rawGain(medians[1]), rawGain(medians[2]))
+
+            // Evaluate residual chroma on brightest 8% after full gain correction.
+            val correctedSmall = applyChannelLut(small, fullGains)
+            val lab = Mat()
+            val labPlanes = ArrayList<Mat>(3)
+            val topMask = Mat()
+            val aF = Mat()
+            val bF = Mat()
+            val chroma = Mat()
+            val topChroma = try {
+                Imgproc.cvtColor(correctedSmall, lab, Imgproc.COLOR_BGR2Lab)
+                Core.split(lab, labPlanes)
+                val topThresh = percentiles(labPlanes[0], 0.92, 0.99).first
+                Core.compare(labPlanes[0], Scalar(topThresh), topMask, Core.CMP_GE)
+                labPlanes[1].convertTo(aF, CvType.CV_32F)
+                labPlanes[2].convertTo(bF, CvType.CV_32F)
+                Core.subtract(aF, Scalar(128.0), aF)
+                Core.subtract(bF, Scalar(128.0), bF)
+                Core.magnitude(aF, bF, chroma)
+                Core.mean(chroma, topMask).`val`[0]
+            } finally {
+                correctedSmall.release()
+                lab.release()
+                labPlanes.forEach { it.release() }
+                topMask.release()
+                aF.release()
+                bF.release()
+                chroma.release()
+            }
+
+            // Smoothstep ramp matching FairScan TOP_CHROMA_FULL = 4.0, TOP_CHROMA_NONE = 6.0.
+            val t = ((6.0 - topChroma) / (6.0 - 4.0)).coerceIn(0.0, 1.0)
+            val strength = t * t * (3.0 - 2.0 * t)
+            if (strength <= 0.005) return bgr.clone()
+
+            val gains = doubleArrayOf(
+                1.0 + (fullGains[0] - 1.0) * strength,
+                1.0 + (fullGains[1] - 1.0) * strength,
+                1.0 + (fullGains[2] - 1.0) * strength,
+            )
+            if (gains.all { kotlin.math.abs(it - 1.0) < 0.005 }) return bgr.clone()
+            return applyChannelLut(bgr, gains)
+        } finally {
+            small.release()
+            gray.release()
+            mask.release()
+        }
+    }
+
+    private fun applyChannelLut(bgr: Mat, gains: DoubleArray): Mat {
+        val data = ByteArray(256 * 3)
+        for (i in 0 until 256) {
+            data[i * 3] = (i * gains[0]).roundToInt().coerceIn(0, 255).toByte()
+            data[i * 3 + 1] = (i * gains[1]).roundToInt().coerceIn(0, 255).toByte()
+            data[i * 3 + 2] = (i * gains[2]).roundToInt().coerceIn(0, 255).toByte()
+        }
+        val lut = Mat(1, 256, CvType.CV_8UC3)
+        val out = Mat()
+        try {
+            lut.put(0, 0, data)
+            Core.LUT(bgr, lut, out)
+            return out
+        } finally {
+            lut.release()
+        }
     }
 
     private fun upscaleToPixels(img: Mat, targetPixels: Long): Mat {

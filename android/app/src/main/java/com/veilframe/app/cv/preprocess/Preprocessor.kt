@@ -206,7 +206,7 @@ object Preprocessor {
         }
     }
 
-    /** Content-agnostic fast denoise (Gaussian / Median / Bilateral). */
+    /** Content-agnostic fast denoise (Gaussian / Median / Bilateral). Safe on 1, 3, and 4-channel Mats. */
     fun denoise(source: Mat, strength: Int = 5, method: DenoiseMethod = DenoiseMethod.BILATERAL): Mat {
         com.veilframe.app.cv.core.CvContracts.requireNonEmpty(source, "source")
         com.veilframe.app.cv.core.CvContracts.requirePositive(strength, "strength")
@@ -224,11 +224,163 @@ object Preprocessor {
                 Imgproc.medianBlur(source, out, strength)
                 out
             }
-            DenoiseMethod.BILATERAL -> {
-                val out = Mat()
-                Imgproc.bilateralFilter(source, out, strength, 75.0, 75.0)
-                out
+            DenoiseMethod.BILATERAL -> bilateralFilterPreservingAlpha(source, strength, 75.0, 75.0)
+        }
+    }
+
+    /**
+     * Progressive document-scan denoiser mapped to slider levels 1..10.
+     * Always handles CV_8UC4 (BGRA) safely by filtering BGR and restoring alpha.
+     * Low (1..3): light paper-grain smoothing preserving crisp text edges.
+     * Mid (4..6): balanced bilateral grain removal.
+     * High (7..10): chroma median + stronger two-pass edge-preserving bilateral filter
+     *               to clean color blotches and ISO speckle without smearing ink.
+     */
+    fun denoiseDocument(source: Mat, level: Double): Mat {
+        com.veilframe.app.cv.core.CvContracts.requireNonEmpty(source, "source")
+        val clamped = level.coerceIn(0.0, 10.0)
+        if (clamped <= 0.0) return source.clone()
+
+        val channels = source.channels()
+        if (channels == 1) {
+            val d = when {
+                clamped <= 3.0 -> 5
+                clamped <= 6.0 -> 7
+                else -> 9
             }
+            val sigmaColor = 12.0 + clamped * 6.5
+            val sigmaSpace = 4.0 + clamped * 1.1
+            val out = Mat()
+            Imgproc.bilateralFilter(source, out, d, sigmaColor, sigmaSpace)
+            if (clamped >= 8.0) {
+                val pass2 = Mat()
+                try {
+                    Imgproc.bilateralFilter(out, pass2, 5, sigmaColor * 0.65, sigmaSpace * 0.75)
+                    return pass2
+                } finally {
+                    out.release()
+                }
+            }
+            return out
+        }
+
+        val hasAlpha = channels == 4
+        val bgr = Mat()
+        try {
+            if (hasAlpha) Imgproc.cvtColor(source, bgr, Imgproc.COLOR_BGRA2BGR)
+            else source.copyTo(bgr)
+
+            val d = when {
+                clamped <= 3.0 -> 5
+                clamped <= 6.0 -> 7
+                else -> 9
+            }
+            val sigmaColor = 14.0 + clamped * 6.5
+            val sigmaSpace = 4.5 + clamped * 1.1
+
+            // Suppress chroma speckle on stronger settings before luminance bilateral smoothing.
+            val preFiltered = if (clamped >= 4.0) {
+                val ycrcb = Mat()
+                val planes = ArrayList<Mat>(3)
+                try {
+                    Imgproc.cvtColor(bgr, ycrcb, Imgproc.COLOR_BGR2YCrCb)
+                    Core.split(ycrcb, planes)
+                    val kSize = if (clamped >= 8.0) 5 else 3
+                    val crSmoothed = Mat()
+                    val cbSmoothed = Mat()
+                    try {
+                        Imgproc.medianBlur(planes[1], crSmoothed, kSize)
+                        Imgproc.medianBlur(planes[2], cbSmoothed, kSize)
+                        planes[1].release()
+                        planes[2].release()
+                        planes[1] = crSmoothed
+                        planes[2] = cbSmoothed
+                        Core.merge(planes, ycrcb)
+                        val outBgr = Mat()
+                        Imgproc.cvtColor(ycrcb, outBgr, Imgproc.COLOR_YCrCb2BGR)
+                        outBgr
+                    } catch (e: Throwable) {
+                        crSmoothed.release()
+                        cbSmoothed.release()
+                        throw e
+                    }
+                } finally {
+                    planes.forEach { it.release() }
+                    ycrcb.release()
+                }
+            } else {
+                bgr.clone()
+            }
+
+            val pass1 = Mat()
+            try {
+                Imgproc.bilateralFilter(preFiltered, pass1, d, sigmaColor, sigmaSpace)
+                val finalBgr = if (clamped >= 7.0) {
+                    val pass2 = Mat()
+                    try {
+                        Imgproc.bilateralFilter(pass1, pass2, 5, sigmaColor * 0.65, sigmaSpace * 0.8)
+                        pass1.release()
+                        pass2
+                    } catch (e: Throwable) {
+                        pass2.release()
+                        throw e
+                    }
+                } else {
+                    pass1
+                }
+                return if (hasAlpha) {
+                    try {
+                        reattachAlpha(source, finalBgr)
+                    } finally {
+                        finalBgr.release()
+                    }
+                } else {
+                    finalBgr
+                }
+            } finally {
+                preFiltered.release()
+            }
+        } finally {
+            bgr.release()
+        }
+    }
+
+    private fun bilateralFilterPreservingAlpha(
+        source: Mat,
+        d: Int,
+        sigmaColor: Double,
+        sigmaSpace: Double,
+    ): Mat {
+        if (source.channels() != 4) {
+            val out = Mat()
+            Imgproc.bilateralFilter(source, out, d, sigmaColor, sigmaSpace)
+            return out
+        }
+        val bgr = Mat()
+        val denoisedBgr = Mat()
+        try {
+            Imgproc.cvtColor(source, bgr, Imgproc.COLOR_BGRA2BGR)
+            Imgproc.bilateralFilter(bgr, denoisedBgr, d, sigmaColor, sigmaSpace)
+            return reattachAlpha(source, denoisedBgr)
+        } finally {
+            bgr.release()
+            denoisedBgr.release()
+        }
+    }
+
+    private fun reattachAlpha(rgbaSource: Mat, bgrResult: Mat): Mat {
+        val planes = ArrayList<Mat>(4)
+        val alpha = Mat()
+        val out = Mat()
+        try {
+            Core.split(bgrResult, planes)
+            Core.extractChannel(rgbaSource, alpha, 3)
+            planes.add(alpha)
+            Core.merge(planes, out)
+            return out
+        } finally {
+            planes.forEach { it.release() }
+            alpha.release()
         }
     }
 
@@ -633,14 +785,12 @@ object Preprocessor {
         }
     }
 
-    /** Edge-preserving smoothing (bilateral by default). */
+    /** Edge-preserving smoothing (bilateral by default). Safe on 1, 3, and 4-channel Mats. */
     fun edgePreserve(source: Mat, sigmaColor: Double = 50.0, sigmaSpace: Double = 50.0): Mat {
         com.veilframe.app.cv.core.CvContracts.requireNonEmpty(source, "source")
         com.veilframe.app.cv.core.CvContracts.requirePositive(sigmaColor, "sigmaColor")
         com.veilframe.app.cv.core.CvContracts.requirePositive(sigmaSpace, "sigmaSpace")
-        val out = Mat()
-        Imgproc.bilateralFilter(source, out, 0, sigmaColor, sigmaSpace)
-        return out
+        return bilateralFilterPreservingAlpha(source, 0, sigmaColor, sigmaSpace)
     }
 
     /** Non-destructive crop region extraction. */

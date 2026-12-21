@@ -289,22 +289,28 @@ object ColorDetector {
         val scaleG = meanGray / meanG
         val scaleR = meanGray / meanR
 
+        val srcBgr = Mat()
         val imgF = Mat()
         val scaledF = Mat()
         val scaled8 = Mat()
+        val scaledOut = Mat()
         var result: Mat? = null
         var transferred = false
         try {
-            img.convertTo(imgF, CvType.CV_32FC3)
+            if (img.channels() == 4) Imgproc.cvtColor(img, srcBgr, Imgproc.COLOR_BGRA2BGR)
+            else img.copyTo(srcBgr)
+            srcBgr.convertTo(imgF, CvType.CV_32FC3)
             val scales = Scalar(scaleB, scaleG, scaleR)
             Core.multiply(imgF, scales, scaledF)
             scaledF.convertTo(scaled8, CvType.CV_8UC3)
+            if (img.channels() == 4) Imgproc.cvtColor(scaled8, scaledOut, Imgproc.COLOR_BGR2BGRA)
+            else scaled8.copyTo(scaledOut)
             result = img.clone()
-            scaled8.copyTo(result, docMask)
+            scaledOut.copyTo(result, docMask)
             transferred = true
             return result
         } finally {
-            releaseMats(imgF, scaledF, scaled8)
+            releaseMats(srcBgr, imgF, scaledF, scaled8, scaledOut)
             if (!transferred) {
                 result?.release()
             }

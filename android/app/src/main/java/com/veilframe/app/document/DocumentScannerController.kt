@@ -575,6 +575,8 @@ class DocumentScannerController(
         val provider = cameraProvider ?: return
         retireCameraBinding()
         val generation = viewfinderSessionId.get()
+        // Reset zoom to true uncropped 1x whenever camera opens or lens flips.
+        currentZoomRatio = 1.0f
 
         val ratio43 = ResolutionSelector.Builder()
             .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
@@ -643,47 +645,26 @@ class DocumentScannerController(
             processFrameAsync(imageProxy, generation)
         }
 
-        val viewPort = binding.docCameraPreviewView.viewPort
-        val useCaseGroupBuilder = androidx.camera.core.UseCaseGroup.Builder()
-            .addUseCase(preview)
-            .addUseCase(capture)
-            .addUseCase(imageAnalysis)
-        if (viewPort != null) {
-            useCaseGroupBuilder.setViewPort(viewPort)
-        }
-        val useCaseGroup = useCaseGroupBuilder.build()
+        // Bind directly without a tall-screen ViewPort crop so Capture, Analysis, and Preview
+        // share the full uncropped 4:3 sensor FOV (matching upstream FairScan CameraPreview).
         ownedCameraCases = listOf(preview, capture, imageAnalysis)
 
         try {
             val cam = provider.bindToLifecycle(
                 activity,
                 cameraSelector,
-                useCaseGroup
+                preview,
+                capture,
+                imageAnalysis
             )
             camera = cam
             imageCapture = capture
             updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
             setCameraZoom(currentZoomRatio)
             binding.btnDocCamShutter.isEnabled = true
-        } catch (e: Exception) {
-            try {
-                provider.unbind(preview, capture, imageAnalysis)
-                val cam = provider.bindToLifecycle(
-                    activity,
-                    cameraSelector,
-                    preview,
-                    capture,
-                    imageAnalysis
-                )
-                camera = cam
-                imageCapture = capture
-                updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
-                setCameraZoom(currentZoomRatio)
-                binding.btnDocCamShutter.isEnabled = true
-            } catch (fallbackEx: Exception) {
-                retireCameraBinding()
-                Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
-            }
+        } catch (fallbackEx: Exception) {
+            retireCameraBinding()
+            Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1359,9 +1340,8 @@ class DocumentScannerController(
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
         val origBmp = page.getOriginalBitmap(activity) ?: return
-        val targetVersion = ++page.editVersion
+        val targetVersion = page.editVersion
         val pageId = page.id
-        persistSession()
         if (session.currentPage === page) updateSelectedPreview()
 
         val estimate = com.veilframe.app.cv.core.CvRuntime.estimateBytes(origBmp.width, origBmp.height, 3)

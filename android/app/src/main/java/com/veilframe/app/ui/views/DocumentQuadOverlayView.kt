@@ -96,11 +96,11 @@ class DocumentQuadOverlayView @JvmOverloads constructor(
         val viewH = height.toFloat()
         if (viewW <= 0f || viewH <= 0f) return
 
-        // CameraX PreviewView with FILL_CENTER uniformly scales the camera stream to fill view
-        // dimensions and symmetrically crops any overflow along the longer axis.
+        // CameraX PreviewView with FIT_CENTER uniformly scales the full 4:3 camera stream to fit
+        // within view dimensions with centered letterboxing so live quad matches uncropped FOV.
         val fw = frameWidth.toFloat().coerceAtLeast(1f)
         val fh = frameHeight.toFloat().coerceAtLeast(1f)
-        val scale = maxOf(viewW / fw, viewH / fh)
+        val scale = minOf(viewW / fw, viewH / fh)
         val scaledW = fw * scale
         val scaledH = fh * scale
         val offsetX = (viewW - scaledW) / 2f

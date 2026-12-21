@@ -723,12 +723,13 @@
         android:background="#000000"
         android:visibility="gone">
 
-        <!-- CameraX Viewfinder -->
+        <!-- CameraX Viewfinder (FIT_CENTER matches FairScan 4:3 full-FOV framing) -->
         <androidx.camera.view.PreviewView
             android:id="@+id/docCameraPreviewView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            app:implementationMode="compatible" />
+            app:implementationMode="compatible"
+            app:scaleType="fitCenter" />
 
         <!-- Live Detected Document Quad Canvas -->
         <com.veilframe.app.ui.views.DocumentQuadOverlayView

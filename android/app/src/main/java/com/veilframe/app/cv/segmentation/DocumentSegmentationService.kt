@@ -286,12 +286,14 @@ class DocumentSegmentationService(
                 if (scaled !== bitmap && !scaled.isRecycled) scaled.recycle()
             }
 
+            // Exact ImageNet normalization matching upstream FairScan ImageSegmentation.kt
+            // (mean=[123.675, 116.28, 103.53], std=[58.395, 57.12, 57.375]).
             for (i in inputPixels.indices) {
                 val pixel = inputPixels[i]
                 val offset = i * 3
-                inputFloats[offset] = ((pixel shr 16 and 0xFF) / 127.5f) - 1.0f
-                inputFloats[offset + 1] = ((pixel shr 8 and 0xFF) / 127.5f) - 1.0f
-                inputFloats[offset + 2] = ((pixel and 0xFF) / 127.5f) - 1.0f
+                inputFloats[offset] = ((pixel shr 16 and 0xFF) - 123.675f) / 58.395f
+                inputFloats[offset + 1] = ((pixel shr 8 and 0xFF) - 116.28f) / 57.12f
+                inputFloats[offset + 2] = ((pixel and 0xFF) - 103.53f) / 57.375f
             }
             return runInference(inputFloats, model, startedAt)
         } catch (error: Exception) {
@@ -330,7 +332,9 @@ class DocumentSegmentationService(
                 3 -> Imgproc.cvtColor(resized, rgb, Imgproc.COLOR_BGR2RGB)
                 else -> resized.copyTo(rgb)
             }
-            rgb.convertTo(rgbFloat, CvType.CV_32FC3, 1.0 / 127.5, -1.0)
+            rgb.convertTo(rgbFloat, CvType.CV_32FC3)
+            org.opencv.core.Core.subtract(rgbFloat, org.opencv.core.Scalar(123.675, 116.28, 103.53), rgbFloat)
+            org.opencv.core.Core.divide(rgbFloat, org.opencv.core.Scalar(58.395, 57.12, 57.375), rgbFloat)
             rgbFloat.get(0, 0, inputFloats)
             return runInference(inputFloats, model, startedAt)
         } catch (error: Exception) {
