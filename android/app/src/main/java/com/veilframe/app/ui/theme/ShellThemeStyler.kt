@@ -38,6 +38,7 @@ object ShellThemeStyler {
         nav.setItemActiveIndicatorColor(ColorStateList.valueOf(
             MaterialColors.getColor(context, com.google.android.material.R.attr.colorSecondaryContainer, Color.DKGRAY)
         ))
+        (nav as? com.veilframe.app.ui.navigation.FluidBottomNavigationView)?.refreshThemeColor()
     }
 
     fun apply(activity: Activity, binding: ActivityMainBinding) {

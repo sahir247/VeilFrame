@@ -1655,28 +1655,25 @@
     </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <!-- Floating Smart Action Dock (Scroll-merging quick action pill) -->
-    <com.google.android.material.card.MaterialCardView
+    <!-- Native M3 Expressive Floating Toolbar (Scroll-merging quick actions) -->
+    <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
         android:id="@+id/cardFloatingActionDock"
+        style="@style/Widget.Material3.FloatingToolbar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="24dp"
-        app:cardCornerRadius="28dp"
-        app:cardElevation="8dp"
-        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:strokeWidth="0dp"
+        app:backgroundTint="?attr/colorSurfaceContainerHigh"
+        app:marginBottomSystemWindowInsets="false"
+        app:marginLeftSystemWindowInsets="false"
+        app:marginRightSystemWindowInsets="false"
         android:visibility="gone">
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp">
+            android:gravity="center_vertical">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnFloatingExecute"
@@ -1699,6 +1696,6 @@
                 app:iconSize="18dp"
                 android:visibility="gone" />
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+    </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
 
 </FrameLayout>

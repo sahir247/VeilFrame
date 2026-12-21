@@ -72,13 +72,12 @@ object MainShellUiBinder {
 
             binding.appBarLayout.setPadding(navBarLeft, statusBarTop, navBarRight, 0)
             binding.containerSettings.setPadding(navBarLeft, statusBarTop, navBarRight, maxOf(navBarBottom, imeBottom))
-            (binding.cardCleanerActionDock.layoutParams as? ViewGroup.MarginLayoutParams)?.let { layoutParams ->
-                val desired = maxOf(navBarBottom, imeBottom) + (16 * resources.displayMetrics.density).toInt()
-                if (layoutParams.bottomMargin != desired) {
-                    layoutParams.bottomMargin = desired
-                    binding.cardCleanerActionDock.layoutParams = layoutParams
-                }
-            }
+            binding.cardCleanerActionDock.setPadding(
+                navBarLeft,
+                binding.cardCleanerActionDock.paddingTop,
+                navBarRight,
+                maxOf(navBarBottom, imeBottom),
+            )
             // Material navigation views consume their own padding insets. Do not
             // overwrite their original padding or apply the same insets again.
 
@@ -180,11 +179,14 @@ object MainShellUiBinder {
                     )
                 } else {
                     binding.cardPrivacySummary.alpha = 1f
-                    ExpressiveMotion.updateDockProgress(
-                        floatingDock = binding.cardCleanerActionDock,
-                        dockedActions = binding.cardCleanerActionDock,
-                        progress = progress
-                    )
+                    // Keep the native M3 DockedToolbarLayout anchored and opaque during config scroll.
+                    binding.cardCleanerActionDock.alpha = 1f
+                    binding.cardCleanerActionDock.scaleX = 1f
+                    binding.cardCleanerActionDock.scaleY = 1f
+                    binding.cardCleanerActionDock.translationY = 0f
+                    if (!binding.cardCleanerActionDock.isVisible) {
+                        binding.cardCleanerActionDock.visibility = View.VISIBLE
+                    }
                 }
             }
         )

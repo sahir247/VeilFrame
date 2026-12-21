@@ -698,28 +698,25 @@
             </androidx.core.widget.NestedScrollView>
         </FrameLayout>
 
-        <!-- Bottom Actions Dock (Floating Pill) -->
-        <com.google.android.material.card.MaterialCardView
+        <!-- Native M3 Expressive Floating Toolbar -->
+        <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
             android:id="@+id/cardDocActionDock"
+            style="@style/Widget.Material3.FloatingToolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
             android:layout_marginBottom="16dp"
             android:visibility="gone"
-            app:cardCornerRadius="28dp"
-            app:cardElevation="8dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:strokeWidth="0dp">
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
+            app:marginBottomSystemWindowInsets="false"
+            app:marginLeftSystemWindowInsets="false"
+            app:marginRightSystemWindowInsets="false">
 
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:gravity="center_vertical"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp">
+                android:gravity="center_vertical">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnDocAddCamera"
@@ -753,7 +750,7 @@
                     app:icon="@drawable/ic_crop"
                     app:iconSize="16dp" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
     </LinearLayout>
 
     <!-- Dedicated Fullscreen CameraX Document Camera Screen -->

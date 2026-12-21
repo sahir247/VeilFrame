@@ -497,10 +497,10 @@
             </LinearLayout>
         </com.veilframe.app.ui.MaxHeightNestedScrollView>
 
-        <!-- Action Dock -->
-        <com.google.android.material.card.MaterialCardView
+        <!-- Native M3 Expressive Floating Toolbar -->
+        <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
             android:id="@+id/cardBgActionDock"
-            style="@style/Widget.Material3.CardView.Filled"
+            style="@style/Widget.Material3.FloatingToolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
@@ -508,10 +508,10 @@
             android:layout_marginBottom="16dp"
             android:clipChildren="false"
             android:clipToPadding="false"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="6dp"
-            app:strokeWidth="0dp">
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
+            app:marginBottomSystemWindowInsets="false"
+            app:marginLeftSystemWindowInsets="false"
+            app:marginRightSystemWindowInsets="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -519,11 +519,7 @@
                 android:orientation="horizontal"
                 android:gravity="center_vertical"
                 android:clipChildren="false"
-                android:clipToPadding="false"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp">
+                android:clipToPadding="false">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnBgChangeImage"
@@ -629,22 +625,22 @@
                     app:iconSize="20dp"
                     app:iconTint="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
 
-        <!-- Dedicated Picsart-Style Refine Brush Dock (Visible when in Manual Brush Mode) -->
-        <com.google.android.material.card.MaterialCardView
+        <!-- Native M3 Expressive Floating Toolbar (Refine Brush Mode) -->
+        <com.google.android.material.floatingtoolbar.FloatingToolbarLayout
             android:id="@+id/cardBgRefineDock"
-            style="@style/Widget.Material3.CardView.Filled"
+            style="@style/Widget.Material3.FloatingToolbar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:layout_marginEnd="16dp"
             android:layout_marginBottom="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="24dp"
-            app:cardElevation="8dp"
-            app:strokeWidth="0dp">
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
+            app:marginBottomSystemWindowInsets="false"
+            app:marginLeftSystemWindowInsets="false"
+            app:marginRightSystemWindowInsets="false">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -819,6 +815,6 @@
                         app:iconSize="16dp" />
                 </LinearLayout>
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </com.google.android.material.floatingtoolbar.FloatingToolbarLayout>
     </LinearLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

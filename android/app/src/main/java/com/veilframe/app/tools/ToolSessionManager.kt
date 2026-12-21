@@ -284,7 +284,7 @@ class ToolSessionManager(
                 binding.btnPickFile.text = "Single File"
 
                 configureOptions(
-                    paramHeader = "AI BUNDLE CONFIGURATION",
+                    paramHeader = "AI bundle options",
                     primaryLabel = "Token Budget",
                     primaryDesc = "Choose o200k_base or cl100k_base artifact tokens (2 MiB cap); chat overhead differs. Byte-only: 32 MiB.",
                     primaryChips = BundleBudgetOptions.choices.map { it.label },
@@ -323,7 +323,7 @@ class ToolSessionManager(
                 binding.tvToolSliderValue.text = "CRF ${initialVal.toInt()}"
 
                 configureOptions(
-                    paramHeader = "VIDEO PRIVACY PARAMETERS",
+                    paramHeader = "Video privacy options",
                     primaryLabel = "Video Noise Treatment",
                     primaryDesc = "Select temporal noise processing (not validated camera anonymity)",
                     primaryChips = listOf("Standard", "High", "Stealth", "None"),
@@ -362,7 +362,7 @@ class ToolSessionManager(
                 binding.tvToolSliderValue.text = "${initialVal.toInt()}%"
 
                 configureOptions(
-                    paramHeader = "FORENSIC PRIVACY PARAMETERS",
+                    paramHeader = "Image privacy options",
                     primaryLabel = "Suppression Preset",
                     primaryDesc = "Image transformation and metadata privacy options",
                     primaryChips = listOf("Stealth (2-Stage)", "Standard (Remap)", "High Suppression", "Metadata Only"),
@@ -391,7 +391,7 @@ class ToolSessionManager(
                 binding.btnPickFile.text = "Select File"
 
                 configureOptions(
-                    paramHeader = "FOLDER AUDIT PARAMETERS",
+                    paramHeader = "Folder audit options",
                     primaryLabel = "Scan Mode",
                     primaryDesc = "Task-driven forensic inspection and analysis mode",
                     primaryChips = listOf("Quick Audit", "Deep Forensic", "Duplicate Hunt"),
@@ -699,7 +699,7 @@ class ToolSessionManager(
             ToolMode.AI_BUNDLE -> {
                 val maskingEnabled = binding.switchOption1.isChecked
                 binding.tvPrivacyProfileBadge.text =
-                    if (maskingEnabled) "MASKED CONTEXT BUNDLE" else "UNMASKED CONTEXT"
+                    if (maskingEnabled) "Masked" else "Unmasked"
                 binding.tvPrivacyProfileBadge.setTextColor(activity.getColor(
                     if (maskingEnabled) R.color.vf_accent_green else R.color.vf_accent_amber
                 ))
@@ -720,8 +720,8 @@ class ToolSessionManager(
                 // None is a user-selected disablement, not a passed privacy test.
                 val noiseEnabled = noiseLevel != "None"
                 binding.tvPrivacyProfileBadge.text = if (noiseEnabled) {
-                    "$noiseLevel NOISE TREATMENT".uppercase()
-                } else "NO NOISE TREATMENT"
+                    "$noiseLevel noise"
+                } else "No noise"
                 binding.tvPrivacyProfileBadge.setTextColor(
                     if (noiseEnabled) activity.getColor(R.color.vf_accent_green)
                     else role(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.vf_text_secondary)
@@ -742,8 +742,8 @@ class ToolSessionManager(
                 }
                 val metadataOnly = getSelectedOptionIndex() == 3
                 binding.tvPrivacyProfileBadge.text = if (metadataOnly) {
-                    "METADATA ONLY"
-                } else "$mode IMAGE TREATMENT".uppercase()
+                    "Metadata only"
+                } else mode
                 binding.tvPrivacyProfileBadge.setTextColor(
                     if (metadataOnly) role(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.vf_text_secondary)
                     else activity.getColor(R.color.vf_accent_green)
@@ -762,7 +762,7 @@ class ToolSessionManager(
                     else -> "Duplicate Hunt"
                 }
                 val quick = mode == "Quick Audit"
-                binding.tvPrivacyProfileBadge.text = mode.uppercase()
+                binding.tvPrivacyProfileBadge.text = mode
                 binding.tvPrivacyProfileBadge.setTextColor(
                     if (quick) role(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.vf_text_secondary)
                     else activity.getColor(R.color.vf_accent_green)

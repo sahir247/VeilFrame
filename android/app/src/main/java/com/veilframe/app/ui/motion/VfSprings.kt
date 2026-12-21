@@ -5,6 +5,8 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.get
+import androidx.core.view.size
 import androidx.dynamicanimation.animation.DynamicAnimation
 import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
@@ -294,13 +296,17 @@ object VfSprings {
         withHaptic: Boolean = true,
     ) {
         if (withHaptic) Haptics.selectionTick(navBar)
-        if (!navBar.isAttachedToWindow || isReducedMotion(navBar.context)) return
+        if (!navBar.isAttachedToWindow) return
+        if (navBar is com.veilframe.app.ui.navigation.FluidBottomNavigationView) {
+            navBar.animateIndicatorTo(selectedItemId)
+        }
+        if (isReducedMotion(navBar.context)) return
         val menuView = navBar.getChildAt(0) as? ViewGroup ?: return
         var targetItem: View? = null
         val menu = navBar.menu
         var targetIndex = -1
-        for (i in 0 until menu.size()) {
-            if (menu.getItem(i).itemId == selectedItemId) {
+        for (i in 0 until menu.size) {
+            if (menu[i].itemId == selectedItemId) {
                 targetIndex = i
                 break
             }
@@ -333,7 +339,7 @@ object VfSprings {
         track(iconView, DynamicAnimation.SCALE_Y, SpringAnimation(iconView, DynamicAnimation.SCALE_Y)
             .setSpring(iconSquish.create(1f))).start()
 
-        if (indicatorView != null) {
+        if (indicatorView != null && navBar !is com.veilframe.app.ui.navigation.FluidBottomNavigationView) {
             stopProperty(indicatorView, DynamicAnimation.SCALE_X)
             stopProperty(indicatorView, DynamicAnimation.SCALE_Y)
             indicatorView.scaleX = 0.62f

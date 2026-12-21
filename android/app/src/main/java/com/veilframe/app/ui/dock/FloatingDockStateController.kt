@@ -5,7 +5,6 @@ import android.os.Looper
 import android.view.View
 import androidx.annotation.DrawableRes
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
 import com.veilframe.app.R
 import com.veilframe.app.ui.motion.ExpressiveMotion
 import com.veilframe.app.ui.motion.MotionSpec
@@ -26,7 +25,7 @@ enum class FloatingActionState {
 }
 
 class FloatingDockStateController(
-    private val dockCard: MaterialCardView,
+    private val dockCard: View,
     private val primaryButton: MaterialButton,
     private val secondaryButton: MaterialButton?,
     private val onPrimaryClick: () -> Unit,
@@ -60,7 +59,7 @@ class FloatingDockStateController(
 
     fun transitionTo(
         newState: FloatingActionState,
-        actionTitle: String = "Start",
+        actionTitle: String = "",
         @DrawableRes actionIcon: Int? = null,
         secondaryTitle: String = "Share",
         @DrawableRes secondaryIcon: Int? = R.drawable.ic_action_share,
