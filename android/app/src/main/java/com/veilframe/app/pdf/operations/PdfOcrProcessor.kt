@@ -136,9 +136,19 @@ class PdfOcrProcessor(
     private val context: Context,
     private val language: OcrLanguage = OcrLanguage.LATIN,
     private val featureKind: com.veilframe.app.ocr.packs.OcrFeatureKind = com.veilframe.app.ocr.packs.OcrFeatureKind.SEARCHABLE_PDF,
+    private val requestedBackend: com.veilframe.app.ocr.OcrBackendKind = com.veilframe.app.ocr.OcrBackendCoordinator.defaultBackend(),
+    private val ocriaModelsDir: File? = null,
+    private val ocriaPackRepository: com.veilframe.app.ocr.packs.OcrPackRepository? = null,
 ) {
 
-    private val ocrEngine = OcrEngine(context, language, featureKind = featureKind)
+    private val ocrEngine = OcrEngine(
+        context = context,
+        language = language,
+        requestedBackend = requestedBackend,
+        ocriaModelsDir = ocriaModelsDir,
+        featureKind = featureKind,
+        ocriaPackRepository = ocriaPackRepository,
+    )
 
     /** Resolves modular OCRia pack requirements without prompting or downloading automatically. */
     fun resolvePackRequirements(
@@ -674,6 +684,9 @@ class PdfOcrProcessor(
         source: Bitmap,
         autoRotate: Boolean,
         applyDeskew: Boolean,
+        pageNumber: Int = 1,
+        dpi: Float = 200f,
+        runLayout: Boolean = true,
     ): OrientedOcrResult {
         if (!ocrEngine.initialize()) {
             throw IOException("OCR engine unavailable (${ocrEngine.backendResolution.availability})")
@@ -683,6 +696,117 @@ class PdfOcrProcessor(
         var rotationApplied = 0
         var deskewApplied = 0f
         try {
+            if (ocrEngine.usesOcriaBackend) {
+                fun ocriaScore(res: com.veilframe.app.ocr.OcriaPageResult): Float {
+                    val alnum = res.lines.sumOf { ln -> ln.text.count { it.isLetterOrDigit() } }
+                    val conf = res.meanConfidence ?: 0f
+                    return alnum * conf
+                }
+                fun maybeDeskew(bmp: Bitmap, ownsBmp: Boolean): Triple<Bitmap, Boolean, Float> {
+                    if (!applyDeskew) return Triple(bmp, ownsBmp, 0f)
+                    val skew = TableGridExtractor.estimateHorizontalSkewDegrees(bmp)
+                    if (kotlin.math.abs(skew) < 0.45f) return Triple(bmp, ownsBmp, 0f)
+                    val straight = TableGridExtractor.deskewBitmap(bmp, -skew)
+                    if (straight === bmp) return Triple(bmp, ownsBmp, 0f)
+                    if (ownsBmp && !bmp.isRecycled) bmp.recycle()
+                    return Triple(straight, true, -skew)
+                }
+
+                // Pre-deskew upright input once so normal pages execute the full OCRia pipeline a single time.
+                val (d0Bmp, d0Owns, d0Skew) = maybeDeskew(working, ownsWorking)
+                working = d0Bmp
+                ownsWorking = d0Owns
+                deskewApplied = d0Skew
+
+                var ocria = ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = runLayout)
+                var chosenCorrection = 0
+                if (autoRotate && ocria.lines.isNotEmpty()) {
+                    val samples = ocria.lines.map { ln ->
+                        StructuredLineSample(
+                            text = ln.text,
+                            p0x = ln.quad.tl.x.toFloat(),
+                            p0y = ln.quad.tl.y.toFloat(),
+                            p1x = ln.quad.tr.x.toFloat(),
+                            p1y = ln.quad.tr.y.toFloat(),
+                        )
+                    }
+                    chosenCorrection = StructuredDocumentLayout.detectDominantQuadrantCorrection(samples)
+                }
+
+                // OCRia's detector can return only 1-2 vertical junk boxes on sideways pages (e.g. 270° scans).
+                // Probe alternate quadrants when sparse or flagged 180°-flipped, short-circuiting on a strong hit.
+                val sparse = ocria.words.size < 8 || ocria.lines.size < 4
+                if (autoRotate && chosenCorrection == 0 && (ocria.flipped180 || sparse)) {
+                    val origScore = ocriaScore(ocria)
+                    val origWords = ocria.words.size
+                    val candidates = if (ocria.flipped180 && !sparse) listOf(180) else listOf(270, 90, 180)
+                    var bestDeg = 0
+                    var bestScore = origScore
+                    var bestOcria = ocria
+                    var bestBmp: Bitmap? = null
+                    var bestSkew = 0f
+                    try {
+                        for (deg in candidates) {
+                            val rotRaw = TableGridExtractor.rotateBitmap(source, deg)
+                            val (candBmp, candOwns, candSkew) = maybeDeskew(rotRaw, rotRaw !== source)
+                            val candRes = ocrEngine.recognizeOcriaPage(candBmp, pageNumber, dpi, runLayout = runLayout)
+                            val candScore = ocriaScore(candRes)
+                            val clearlyBetter = if (ocria.flipped180 && deg == 180) {
+                                candScore >= origScore * 0.9f && candRes.words.size >= origWords
+                            } else {
+                                candRes.words.size >= maxOf(4, origWords * 2) && candScore >= maxOf(origScore * 1.8f, 15f)
+                            }
+                            if (clearlyBetter && candScore > bestScore) {
+                                bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
+                                bestDeg = deg
+                                bestScore = candScore
+                                bestOcria = candRes
+                                bestBmp = candBmp
+                                bestSkew = candSkew
+                                if (candRes.lines.size >= 10 && (candRes.meanConfidence ?: 0f) >= 0.72f) {
+                                    break
+                                }
+                            } else if (candOwns && candBmp !== source && !candBmp.isRecycled) {
+                                candBmp.recycle()
+                            }
+                        }
+                        if (bestDeg != 0 && bestBmp != null) {
+                            if (ownsWorking && !working.isRecycled && working !== source) working.recycle()
+                            working = bestBmp
+                            ownsWorking = bestBmp !== source
+                            bestBmp = null
+                            rotationApplied = bestDeg
+                            deskewApplied = bestSkew
+                            ocria = bestOcria
+                        }
+                    } finally {
+                        bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
+                    }
+                } else if (chosenCorrection != 0) {
+                    val rotRaw = TableGridExtractor.rotateBitmap(source, chosenCorrection)
+                    val (rBmp, rOwns, rSkew) = maybeDeskew(rotRaw, rotRaw !== source)
+                    if (ownsWorking && !working.isRecycled && working !== source) working.recycle()
+                    working = rBmp
+                    ownsWorking = rOwns
+                    rotationApplied = chosenCorrection
+                    deskewApplied = rSkew
+                    ocria = ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = runLayout)
+                }
+
+                return OrientedOcrResult(
+                    bitmap = working,
+                    ownsBitmap = ownsWorking,
+                    rotationAppliedDegrees = rotationApplied,
+                    deskewAppliedDegrees = deskewApplied,
+                    recognition = OcrEngine.OcrRecognitionResult(
+                        fullText = ocria.fullText,
+                        words = ocria.words,
+                        lineDirections = emptyList(),
+                    ),
+                    ocriaPage = ocria,
+                )
+            }
+
             var recognition = ocrEngine.recognizeDetailed(working)
             if (autoRotate && recognition.lineDirections.isNotEmpty()) {
                 val correction = StructuredDocumentLayout.detectDominantQuadrantCorrection(recognition.lineDirections)
@@ -727,6 +851,7 @@ class PdfOcrProcessor(
         val rotationAppliedDegrees: Int,
         val deskewAppliedDegrees: Float,
         val recognition: OcrEngine.OcrRecognitionResult,
+        val ocriaPage: com.veilframe.app.ocr.OcriaPageResult? = null,
     ) : AutoCloseable {
         override fun close() {
             if (ownsBitmap && !bitmap.isRecycled) bitmap.recycle()
@@ -790,21 +915,36 @@ class PdfOcrProcessor(
                     val decoded = decodeOrientedImage(uri)
                         ?: throw IOException("Cannot decode image ${idx + 1}. Use JPG, PNG, or WebP.")
                     try {
-                        performDetailedOcrWithOrientation(decoded, autoRotate = autoRotate, applyDeskew = autoDeskew).use { oriented ->
+                        performDetailedOcrWithOrientation(
+                            source = decoded,
+                            autoRotate = autoRotate,
+                            applyDeskew = autoDeskew,
+                            pageNumber = idx + 1,
+                            dpi = 200f,
+                            runLayout = true,
+                        ).use { oriented ->
                             val words = oriented.recognition.words
-                            val (tables, blocks) = TableGridExtractor.extractTablesAndBlocks(
-                                bitmap = oriented.bitmap,
-                                words = words,
-                                pageNumber = idx + 1,
-                            )
+                            val ocria = oriented.ocriaPage
+                            val (tables, blocks) = if (ocria != null && ocria.tables.isNotEmpty()) {
+                                ocria.tables to ocria.blocks.ifEmpty {
+                                    StructuredDocumentLayout.buildStructuredBlocksFromWords(words, ocria.tables.mapNotNull { it.bbox })
+                                }
+                            } else {
+                                TableGridExtractor.extractTablesAndBlocks(
+                                    bitmap = oriented.bitmap,
+                                    words = words,
+                                    pageNumber = idx + 1,
+                                )
+                            }
                             val pageText = buildOrderedPageText(blocks, tables, oriented.recognition.fullText)
+                            val conf = ocria?.meanConfidence ?: pageOcrConfidence(words)
                             val pageWarnings = buildPageWarnings(
                                 rawText = pageText,
                                 tableCount = tables.size,
                                 rotationDeg = oriented.rotationAppliedDegrees,
                                 deskewDeg = oriented.deskewAppliedDegrees,
-                                confidence = pageOcrConfidence(words),
-                            )
+                                confidence = conf,
+                            ) + ocria?.warnings.orEmpty()
                             pages += StructuredPage(
                                 pageNumber = idx + 1,
                                 widthPx = oriented.bitmap.width,
@@ -816,7 +956,7 @@ class PdfOcrProcessor(
                                 tables = tables,
                                 rawText = pageText,
                                 ocrWords = words,
-                                confidence = pageOcrConfidence(words),
+                                confidence = conf,
                                 warnings = pageWarnings,
                             )
                         }
@@ -863,21 +1003,36 @@ class PdfOcrProcessor(
                         val dpi = getSafeOcrDpi(page.cropBox.width, page.cropBox.height)
                         val rendered = renderer.renderImageWithDPI(pageIndex, dpi)
                         try {
-                            performDetailedOcrWithOrientation(rendered, autoRotate = autoRotate, applyDeskew = autoDeskew).use { oriented ->
+                            performDetailedOcrWithOrientation(
+                                source = rendered,
+                                autoRotate = autoRotate,
+                                applyDeskew = autoDeskew,
+                                pageNumber = pageIndex + 1,
+                                dpi = dpi,
+                                runLayout = true,
+                            ).use { oriented ->
                                 val words = oriented.recognition.words
-                                val (tables, blocks) = TableGridExtractor.extractTablesAndBlocks(
-                                    bitmap = oriented.bitmap,
-                                    words = words,
-                                    pageNumber = pageIndex + 1,
-                                )
+                                val ocria = oriented.ocriaPage
+                                val (tables, blocks) = if (ocria != null && ocria.tables.isNotEmpty()) {
+                                    ocria.tables to ocria.blocks.ifEmpty {
+                                        StructuredDocumentLayout.buildStructuredBlocksFromWords(words, ocria.tables.mapNotNull { it.bbox })
+                                    }
+                                } else {
+                                    TableGridExtractor.extractTablesAndBlocks(
+                                        bitmap = oriented.bitmap,
+                                        words = words,
+                                        pageNumber = pageIndex + 1,
+                                    )
+                                }
                                 val pageText = buildOrderedPageText(blocks, tables, oriented.recognition.fullText)
+                                val conf = ocria?.meanConfidence ?: pageOcrConfidence(words)
                                 val pageWarnings = buildPageWarnings(
                                     rawText = pageText,
                                     tableCount = tables.size,
                                     rotationDeg = oriented.rotationAppliedDegrees,
                                     deskewDeg = oriented.deskewAppliedDegrees,
-                                    confidence = pageOcrConfidence(words),
-                                )
+                                    confidence = conf,
+                                ) + ocria?.warnings.orEmpty()
                                 pages += StructuredPage(
                                     pageNumber = pageIndex + 1,
                                     widthPx = oriented.bitmap.width,
@@ -889,7 +1044,7 @@ class PdfOcrProcessor(
                                     tables = tables,
                                     rawText = pageText,
                                     ocrWords = words,
-                                    confidence = pageOcrConfidence(words),
+                                    confidence = conf,
                                     warnings = pageWarnings,
                                 )
                             }
@@ -960,7 +1115,14 @@ class PdfOcrProcessor(
                 val decoded = decodeOrientedImage(uri)
                     ?: throw IOException("Cannot decode image ${idx + 1}. Try JPG, PNG, or WebP.")
                 try {
-                    performDetailedOcrWithOrientation(decoded, autoRotate = autoRotate, applyDeskew = autoDeskew).use { oriented ->
+                    performDetailedOcrWithOrientation(
+                        source = decoded,
+                        autoRotate = autoRotate,
+                        applyDeskew = autoDeskew,
+                        pageNumber = idx + 1,
+                        dpi = 200f,
+                        runLayout = includeTableOutlines,
+                    ).use { oriented ->
                         val (wPt, hPt) = OcrImageGeometry.pdfPoints(oriented.bitmap.width, oriented.bitmap.height)
                         val page = PDPage(PDRectangle(wPt, hPt))
                         document.addPage(page)
@@ -989,7 +1151,8 @@ class PdfOcrProcessor(
                             layerDigests[idx] = digestOcrWords(visibleWords.asSequence().map { it.text })
                         }
                         val tables = if (includeTableOutlines) {
-                            TableGridExtractor.extractTablesAndBlocks(oriented.bitmap, oriented.recognition.words, idx + 1).first
+                            oriented.ocriaPage?.tables?.takeIf { it.isNotEmpty() }
+                                ?: TableGridExtractor.extractTablesAndBlocks(oriented.bitmap, oriented.recognition.words, idx + 1).first
                         } else {
                             emptyList()
                         }
@@ -1074,7 +1237,14 @@ class PdfOcrProcessor(
                 val dpi = getSafeOcrDpi(page.cropBox.width, page.cropBox.height)
                 val rendered = renderer.renderImageWithDPI(pageIndex, dpi)
                 try {
-                    performDetailedOcrWithOrientation(rendered, autoRotate = autoRotate, applyDeskew = false).use { oriented ->
+                    performDetailedOcrWithOrientation(
+                        source = rendered,
+                        autoRotate = autoRotate,
+                        applyDeskew = false,
+                        pageNumber = pageIndex + 1,
+                        dpi = dpi,
+                        runLayout = includeTableOutlines,
+                    ).use { oriented ->
                         if (oriented.rotationAppliedDegrees != 0) {
                             page.rotation = (page.rotation + oriented.rotationAppliedDegrees) % 360
                         }
@@ -1091,7 +1261,8 @@ class PdfOcrProcessor(
                             layerDigests[pageIndex] = digestOcrWords(visibleWords.asSequence().map { it.text })
                         }
                         val tables = if (includeTableOutlines) {
-                            TableGridExtractor.extractTablesAndBlocks(oriented.bitmap, oriented.recognition.words, pageIndex + 1).first
+                            oriented.ocriaPage?.tables?.takeIf { it.isNotEmpty() }
+                                ?: TableGridExtractor.extractTablesAndBlocks(oriented.bitmap, oriented.recognition.words, pageIndex + 1).first
                         } else {
                             emptyList()
                         }

@@ -344,6 +344,24 @@ class OcrEnginePolicyTest {
         assertEquals(primary, blocked.chosen)
         assertEquals(2, blocked.allHypotheses.size)
 
+        // Multi-script chimera hallucination (Georgian + Telugu + Kannada on Latin handwriting) must NOT swap
+        val latinHandwriting = OcrTextHypothesis("St. roll = 101", 0.62f, "primary_latin", routeGroup = "latin")
+        val chimeraAlt = OcrTextHypothesis("“უనమగ Si. 9cl(= 101)", 0.89f, "alt_world", routeGroup = "world")
+        val chimeraBlocked = OcrConfidenceRoutingPolicy.selectPreferredLine(latinHandwriting, chimeraAlt, OcrProcessingProfile.ACCURATE)
+        assertFalse(chimeraBlocked.swappedToAlternate)
+        assertEquals(latinHandwriting, chimeraBlocked.chosen)
+        assertTrue(OcrConfidenceRoutingPolicy.distinctWorldScriptBlocks(chimeraAlt.text) >= 2)
+
+        // Single genuine Indic script swap remains allowed
+        val singleIndicAlt = OcrTextHypothesis("বাংলা বাংলা", 0.91f, "alt_world", routeGroup = "world")
+        val singleIndicAllowed = OcrConfidenceRoutingPolicy.selectPreferredLine(
+            OcrTextHypothesis("bd", 0.55f, "primary_latin", routeGroup = "latin"),
+            singleIndicAlt,
+            OcrProcessingProfile.ACCURATE,
+        )
+        assertTrue(singleIndicAllowed.swappedToAlternate)
+        assertEquals(1, OcrConfidenceRoutingPolicy.distinctWorldScriptBlocks(singleIndicAlt.text))
+
         // Coordinator sequential recommendation & scoped lease cleanup on exception
         assertTrue(OcrBackendCoordinator.shouldPreferSequential(availableRamMib = 1024L, strictMemoryTarget = false))
         val tmpDir = java.io.File(System.getProperty("java.io.tmpdir"), "vf_ocr_coord_test")

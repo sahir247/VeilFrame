@@ -13,6 +13,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.databinding.LayoutPdfExtractTextBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.ocr.OcrBackendCoordinator
+import com.veilframe.app.ocr.OcrBackendKind
+import com.veilframe.app.ocr.OcriaEndToEndPipeline
 import com.veilframe.app.pdf.operations.DocumentExportPreset
 import com.veilframe.app.pdf.operations.OcrLanguage
 import com.veilframe.app.pdf.operations.PdfOcrProcessor
@@ -55,6 +58,7 @@ class PdfExtractTextController(
     private var activeSourceName: String = "document.pdf"
     private var activeTotalPages: Int = 1
     private var selectedLanguage: OcrLanguage = OcrLanguage.LATIN
+    private var selectedBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend()
     private var extractedDocument: StructuredDocument? = null
     private var extractedTextContent: String = ""
     private var extractionJob: Job? = null
@@ -108,6 +112,7 @@ class PdfExtractTextController(
         setupToolbar()
         setupPicker()
         setupActions()
+        updateEngineButtonLabel()
         updateScriptButtonLabel()
         setPreset(activePreset)
     }
@@ -137,6 +142,7 @@ class PdfExtractTextController(
             sourceChooserDialog = dialog
             dialog.setOnDismissListener { if (sourceChooserDialog === dialog) sourceChooserDialog = null }
         }
+        binding.btnExtractEngineSelect.setOnClickListener { chooseOcrEngine() }
         binding.btnExtractScriptSelect.setOnClickListener { chooseOcrScript() }
     }
 
@@ -270,6 +276,49 @@ class PdfExtractTextController(
         binding.containerExtractTextResults.visibility = View.GONE
     }
 
+    private fun updateEngineButtonLabel() {
+        val label = when (selectedBackend) {
+            OcrBackendKind.ML_KIT_ACTIVE -> "Google ML Kit (Default)"
+            OcrBackendKind.OCRIA_OPENCV51 -> "OCRia-nano v1.5.2 (Local Pack)"
+        }
+        binding.btnExtractEngineSelect.text = activity.getString(R.string.ui_ocr_engine_prefix, label)
+    }
+
+    private fun chooseOcrEngine() {
+        if (isExtracting) return
+        val ocriaAvail = OcriaEndToEndPipeline.probeAvailableAssets(activity)
+        val items = if (ocriaAvail != null) {
+            val extras = buildList {
+                add("Core")
+                if (ocriaAvail.hasWorld) add("World")
+                if (ocriaAvail.hasDocIntelligence) add("Tables")
+            }.joinToString("+")
+            arrayOf(
+                "Google ML Kit (Default — printed text)",
+                "OCRia-nano v1.5.2 ($extras — local eval pack, higher scan/handwriting accuracy)",
+            )
+        } else {
+            arrayOf("Google ML Kit (Default — OCRia local pack not installed)")
+        }
+        val currentIdx = if (selectedBackend == OcrBackendKind.OCRIA_OPENCV51 && ocriaAvail != null) 1 else 0
+        scriptDialog?.dismiss()
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle("Choose OCR engine")
+            .setSingleChoiceItems(items, currentIdx) { dlg, index ->
+                selectedBackend = if (index == 1 && ocriaAvail != null) {
+                    OcrBackendKind.OCRIA_OPENCV51
+                } else {
+                    OcrBackendKind.ML_KIT_ACTIVE
+                }
+                updateEngineButtonLabel()
+                dlg.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .showWithTypography()
+        scriptDialog = dialog
+        dialog.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
+    }
+
     private fun updateScriptButtonLabel() {
         binding.btnExtractScriptSelect.text =
             activity.getString(R.string.ui_ocr_script_prefix, selectedLanguage.displayName)
@@ -315,6 +364,7 @@ class PdfExtractTextController(
         val isImages = activeSourceIsImages
         val title = activeSourceName
         val language = selectedLanguage
+        val backend = selectedBackend
         extractionJob?.cancel()
         extractedDocument = null
         extractedTextContent = ""
@@ -323,10 +373,14 @@ class PdfExtractTextController(
         binding.cardOcrPromptBanner.visibility = View.GONE
         binding.containerExtractTextResults.visibility = View.GONE
         binding.containerExtractTextLoading.visibility = View.VISIBLE
-        binding.tvExtractTextLoadingStatus.text = "Preparing ${language.displayName} OCR & table detector..."
+        binding.tvExtractTextLoadingStatus.text = if (backend == OcrBackendKind.OCRIA_OPENCV51) {
+            "Preparing OCRia-nano v1.5.2 native engine..."
+        } else {
+            "Preparing ${language.displayName} OCR & table detector..."
+        }
 
         extractionJob = scope.launch(Dispatchers.IO) {
-            val processor = PdfOcrProcessor(activity, language)
+            val processor = PdfOcrProcessor(activity, language, requestedBackend = backend)
             try {
                 val result = processor.extractStructuredDocument(
                     sourceUris = uris,
@@ -528,13 +582,14 @@ class PdfExtractTextController(
         val isImages = activeSourceIsImages
         val fileName = "${exportStem()}_searchable.pdf"
         val language = selectedLanguage
+        val backend = selectedBackend
         val owner = ++generation
         isExtracting = true
         binding.containerExtractTextLoading.visibility = View.VISIBLE
         binding.tvExtractTextLoadingStatus.text = "Building searchable PDF with table bookmarks..."
 
         extractionJob = scope.launch(Dispatchers.IO) {
-            val processor = PdfOcrProcessor(activity, language)
+            val processor = PdfOcrProcessor(activity, language, requestedBackend = backend)
             var temp: File? = null
             var handedOff = false
             try {

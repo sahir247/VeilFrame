@@ -245,8 +245,13 @@ object OcrConfidenceRoutingPolicy {
             if (!preservesPii) {
                 return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = true)
             }
-            val wSc = countWorldScriptChars(alternate.text)
             val lSc = primary.text.count { isLatinLetter(it) }
+            // Reject multi-script hallucinations (e.g. Georgian + Telugu + Kannada in one line)
+            // that `rec_world` can emit on messy handwritten Latin text.
+            if (lSc >= 2 && distinctWorldScriptBlocks(alternate.text) >= 2) {
+                return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+            }
+            val wSc = countWorldScriptChars(alternate.text)
             val shouldSwap = (wSc >= 3 && altCal >= 0.60f && (wSc > lSc || alternate.text.trim().length > primary.text.trim().length + 2)) ||
                 (altCal >= primaryCal + 0.05f && alternate.text.trim().length >= primary.text.trim().length)
             return if (shouldSwap) {
@@ -276,13 +281,37 @@ object OcrConfidenceRoutingPolicy {
     }
 
     fun countWorldScriptChars(text: String): Int = text.count { ch ->
-        val u = ch.code
-        u in 0x0900..0x0DFF ||
-            u in 0x0E00..0x0EFF ||
-            u in 0x0F00..0x109F ||
-            u in 0x10A0..0x10FF ||
-            u in 0x0530..0x058F ||
-            u in 0x1200..0x139F ||
-            u in 0x1780..0x17FF
+        worldScriptBlockId(ch) != 0
+    }
+
+    /** Counts distinct non-Latin script blocks present in [text] (e.g. Georgian=10, Telugu=5). */
+    fun distinctWorldScriptBlocks(text: String): Int {
+        val seen = HashSet<Int>(4)
+        for (ch in text) {
+            val id = worldScriptBlockId(ch)
+            if (id != 0) seen += id
+        }
+        return seen.size
+    }
+
+    private fun worldScriptBlockId(ch: Char): Int = when (ch.code) {
+        in 0x0900..0x097F -> 1  // Devanagari
+        in 0x0980..0x09FF -> 2  // Bengali / Assamese
+        in 0x0A00..0x0A7F -> 3  // Gurmukhi
+        in 0x0A80..0x0AFF -> 4  // Gujarati
+        in 0x0B00..0x0B7F -> 5  // Oriya
+        in 0x0B80..0x0BFF -> 6  // Tamil
+        in 0x0C00..0x0C7F -> 7  // Telugu
+        in 0x0C80..0x0CFF -> 8  // Kannada
+        in 0x0D00..0x0D7F -> 9  // Malayalam
+        in 0x0D80..0x0DFF -> 10 // Sinhala
+        in 0x0E00..0x0EFF -> 11 // Thai / Lao
+        in 0x0F00..0x0FFF -> 12 // Tibetan
+        in 0x1000..0x109F -> 13 // Myanmar
+        in 0x10A0..0x10FF -> 14 // Georgian
+        in 0x0530..0x058F -> 15 // Armenian
+        in 0x1200..0x139F -> 16 // Ethiopic
+        in 0x1780..0x17FF -> 17 // Khmer
+        else -> 0
     }
 }

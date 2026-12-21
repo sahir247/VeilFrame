@@ -15,7 +15,10 @@ import com.veilframe.app.ocr.OcrBackendAvailability
 import com.veilframe.app.ocr.OcrBackendCoordinator
 import com.veilframe.app.ocr.OcrBackendKind
 import com.veilframe.app.ocr.OcrBackendResolution
+import com.veilframe.app.ocr.OcriaEndToEndPipeline
+import com.veilframe.app.ocr.OcriaPageResult
 import com.veilframe.app.ocr.packs.OcrFeatureKind
+import com.veilframe.app.ocr.packs.OcrPackRepository
 import com.veilframe.app.ocr.packs.OcrPackRequirement
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,12 +43,63 @@ class OcrEngine(
     val requestedBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend(),
     private val ocriaModelsDir: File? = null,
     val featureKind: OcrFeatureKind = OcrFeatureKind.PLAIN_OCR,
+    private val ocriaPackRepository: OcrPackRepository? = null,
 ) : AutoCloseable {
-    val backendResolution: OcrBackendResolution = OcrBackendCoordinator.resolveBackend(
-        requested = requestedBackend,
-        modelsDir = ocriaModelsDir,
-        scriptName = language.name,
-    )
+    private val appContext = context.applicationContext
+    private val ocriaAvailability by lazy {
+        if (requestedBackend != OcrBackendKind.OCRIA_OPENCV51) {
+            null
+        } else if (ocriaModelsDir != null) {
+            val hasWorld = listOf("rec_world.onnx", "rec_world.charset.json", "rec_world.meta.json")
+                .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
+            val hasDoc = File(ocriaModelsDir, "tablenet_E_attn_ffn_int8_v152.onnx")
+                .let { it.isFile && it.length() > 0L }
+            val hasCore = listOf("det.onnx", "det.meta.json", "router.onnx", "rec_latin.onnx", "rec_latin.charset.json", "rec_latin.meta.json")
+                .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
+            if (hasCore) com.veilframe.app.ocr.OcriaAssetsAvailability(ocriaModelsDir, ocriaPackRepository, true, hasWorld, hasDoc) else null
+        } else {
+            OcriaEndToEndPipeline.probeAvailableAssets(appContext)
+        }
+    }
+    private val ocriaPipeline: OcriaEndToEndPipeline? by lazy {
+        val avail = ocriaAvailability ?: return@lazy null
+        OcriaEndToEndPipeline(
+            modelsDir = avail.modelsDir,
+            packRepository = avail.packRepository,
+        )
+    }
+    val backendResolution: OcrBackendResolution = if (requestedBackend == OcrBackendKind.OCRIA_OPENCV51 && ocriaAvailability != null) {
+        val avail = ocriaAvailability!!
+        if (!OcrBackendCoordinator.isScriptSupportedByActiveOcriaBundle(language.name)) {
+            OcrBackendResolution(
+                selected = OcrBackendKind.OCRIA_OPENCV51,
+                availability = OcrBackendAvailability.UnsupportedScript(
+                    language.name,
+                    "Script '${language.name}' requires optional CJK/RTL pack not yet installed",
+                ),
+            )
+        } else {
+            OcrBackendResolution(
+                selected = OcrBackendKind.OCRIA_OPENCV51,
+                availability = OcrBackendAvailability.Ready,
+                warnings = buildList {
+                    if (!OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED) {
+                        add("OCRIA_LEGAL_CLEARANCE_PENDING: local engineering evaluation only")
+                    }
+                    if (!OcrBackendCoordinator.MIGRATION_GATES_PASSED) {
+                        add("OCRIA_MIGRATION_GATES_PENDING: opt-in only, ML Kit remains default")
+                    }
+                    if (!avail.hasWorld) add("WORLD_PACK_ABSENT: Latin recognizer only")
+                },
+            )
+        }
+    } else {
+        OcrBackendCoordinator.resolveBackend(
+            requested = requestedBackend,
+            modelsDir = ocriaModelsDir,
+            scriptName = language.name,
+        )
+    }
     val packRequirement: OcrPackRequirement = OcrBackendCoordinator.resolveFeatureCapabilities(
         context = context,
         feature = featureKind,
@@ -133,6 +187,22 @@ class OcrEngine(
      * in a single ML Kit pass (used for auto-orientation + table extraction).
      */
     suspend fun recognizeDetailed(bitmap: Bitmap): OcrRecognitionResult {
+        if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51) {
+            val page = recognizeOcriaPage(bitmap, pageNumber = 1, dpi = 200f, runLayout = false)
+            return OcrRecognitionResult(
+                fullText = page.fullText,
+                words = page.words,
+                lineDirections = page.lines.map { ln ->
+                    StructuredLineSample(
+                        text = ln.text,
+                        p0x = ln.quad.tl.x.toFloat(),
+                        p0y = ln.quad.tl.y.toFloat(),
+                        p1x = ln.quad.tr.x.toFloat(),
+                        p1y = ln.quad.tr.y.toFloat(),
+                    )
+                },
+            )
+        }
         val text = recognize(bitmap)
         val words = ArrayList<OcrWord>()
         val lineDirections = ArrayList<StructuredLineSample>()
@@ -165,6 +235,32 @@ class OcrEngine(
             lineDirections = lineDirections,
         )
     }
+
+    /** Executes the full native OpenCV 5.1.0 + TNMX E OCRia-nano-v1.5.2 page pipeline. */
+    suspend fun recognizeOcriaPage(
+        bitmap: Bitmap,
+        pageNumber: Int,
+        dpi: Float,
+        runLayout: Boolean,
+    ): OcriaPageResult {
+        currentCoroutineContext().ensureActive()
+        val pipeline = ocriaPipeline
+            ?: throw IOException("OCRia backend unavailable (${backendResolution.availability})")
+        if (backendResolution.availability !is OcrBackendAvailability.Ready) {
+            throw IOException("OCRia backend unavailable (${backendResolution.availability})")
+        }
+        val result = pipeline.recognizePage(
+            bitmap = bitmap,
+            pageNumber = pageNumber,
+            dpi = dpi,
+            runLayout = runLayout,
+        )
+        currentCoroutineContext().ensureActive()
+        return result
+    }
+
+    val usesOcriaBackend: Boolean
+        get() = backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51 && ocriaPipeline != null
 
     data class OcrRecognitionResult(
         val fullText: String,

@@ -741,6 +741,7 @@
     <string name="ui_save_as_docx">Save Word (.docx)</string>
     <string name="ui_save_as_xlsx">Save Excel (.xlsx)</string>
     <string name="ui_save_searchable_pdf">Searchable PDF</string>
+    <string name="ui_ocr_engine_prefix">Engine: %1$s</string>
     <string name="ui_ocr_script_prefix">OCR Script: %1$s</string>
     <string name="ui_lbl_6_pages_1_1_mb">6 pages • 1.1 MB</string>
     <string name="ui_extracting_embedded_text_streams">Extracting embedded text streams&#8230;</string>
