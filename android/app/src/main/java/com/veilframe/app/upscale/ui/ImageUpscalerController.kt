@@ -19,7 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
-import com.veilframe.app.databinding.DialogModelRequiredBinding
+import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
 import com.veilframe.app.databinding.DialogUpscaleModelManagerBinding
 import com.veilframe.app.databinding.DialogUpscaleModelSelectorBinding
 import com.veilframe.app.databinding.ItemUpscaleModelCardBinding
@@ -810,41 +810,19 @@ class ImageUpscalerController(
     }
 
     private fun showModelRequiredDialog(model: UpscaleModel, originView: View? = null) {
-        val dialogBinding = DialogModelRequiredBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
         val sizeMb = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
-        dialogBinding.tvModelReqTitle.text = "${model.name} is required"
-        dialogBinding.tvModelReqMessage.text =
-            "The selected preset uses the neural network model ${model.name} ($sizeMb). Would you like to download it now over your current connection to proceed?"
-
-        dialogBinding.btnModelReqClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-        dialogBinding.btnModelReqCancel.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-
-        dialogBinding.btnModelReqUseLanczos.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            explicitModel = UpscaleModelRegistry.LANCZOS
-            updateModelDisplay()
-            sourceAccess?.let { src -> executeUpscaling(src, UpscaleModelRegistry.LANCZOS, targetScale) }
-        }
+        lateinit var reqHandle: ModelRequiredComposeDialog.Handle
 
         val reqListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
                 if (modelId != model.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
+                    if (reqHandle.dialog.isShowing) {
                         val speedMb = speedBytesPerSec / (1024.0 * 1024.0)
-                        dialogBinding.progressModelReq.isIndeterminate = false
-                        dialogBinding.progressModelReq.progress = percent
-                        dialogBinding.tvModelReqProgressStatus.text =
-                            String.format(Locale.US, "Downloading: %d%% (%.1f MB/s)", percent, speedMb)
+                        reqHandle.updateProgress(
+                            percent,
+                            String.format(Locale.US, "Downloading: %d%% (%.1f MB/s)", percent, speedMb),
+                        )
                     }
                 }
             }
@@ -852,9 +830,8 @@ class ImageUpscalerController(
             override fun onVerifying(modelId: String) {
                 if (modelId != model.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.isIndeterminate = true
-                        dialogBinding.tvModelReqProgressStatus.text = "Verifying SHA-256 integrity..."
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.showVerifying("Verifying SHA-256 integrity…")
                     }
                 }
             }
@@ -863,9 +840,7 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-                    }
+                    reqHandle.dismissWithMorph()
                     updateModelDisplay()
                     onLog("[UPSCALER] Model ${model.name} successfully downloaded and verified.")
                     sourceAccess?.let { src -> executeUpscaling(src, model, targetScale) }
@@ -876,12 +851,8 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.tvModelReqProgressStatus.text = "Download failed: $error"
-                        dialogBinding.tvModelReqProgressStatus.setTextColor(activity.getColor(R.color.vf_accent_red))
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.showError("Download failed: $error")
                     }
                     onLog("[UPSCALER] Download error: $error")
                 }
@@ -891,33 +862,38 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.resetIdle()
                     }
                 }
             }
         }
         ModelDownloadBackgroundService.addListener(reqListener)
 
-        dialog.setOnDismissListener {
-            ModelDownloadBackgroundService.removeListener(reqListener)
-            if (ModelDownloadBackgroundService.isDownloading(model.id)) {
-                ModelDownloadBackgroundService.promoteToBackground(activity)
-                Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        dialogBinding.btnModelReqDownload.setOnClickListener {
-            dialogBinding.progressModelReq.visibility = View.VISIBLE
-            dialogBinding.tvModelReqProgressStatus.visibility = View.VISIBLE
-            dialogBinding.btnModelReqDownload.isEnabled = false
-            dialogBinding.btnModelReqUseLanczos.isEnabled = false
-            ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
-        }
-
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        reqHandle = ModelRequiredComposeDialog.show(
+            activity = activity,
+            title = "${model.name} is required",
+            message = "The selected preset uses the neural network model ${model.name} ($sizeMb). Would you like to download it now over your current connection to proceed?",
+            downloadLabel = "Download & Upscale",
+            fallbackLabel = "Use Built-in Lanczos Instead",
+            originView = originView,
+            onDownloadClick = { h ->
+                h.showConnecting("Connecting to download server…")
+                ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
+            },
+            onFallbackClick = {
+                explicitModel = UpscaleModelRegistry.LANCZOS
+                updateModelDisplay()
+                sourceAccess?.let { src -> executeUpscaling(src, UpscaleModelRegistry.LANCZOS, targetScale) }
+            },
+            onDismiss = {
+                ModelDownloadBackgroundService.removeListener(reqListener)
+                if (ModelDownloadBackgroundService.isDownloading(model.id)) {
+                    ModelDownloadBackgroundService.promoteToBackground(activity)
+                    Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 
     private fun executeUpscaling(src: SourceAccess, model: UpscaleModel, scale: Int) {

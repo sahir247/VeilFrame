@@ -1,39 +1,77 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.ocr.ui
 
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
-import androidx.core.view.isVisible
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.google.android.material.checkbox.MaterialCheckBox
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
-import com.veilframe.app.databinding.DialogOcrPackRequiredBinding
 import com.veilframe.app.ocr.packs.OcrPackDownloadEligibility
 import com.veilframe.app.ocr.packs.OcrPackDownloadManager
 import com.veilframe.app.ocr.packs.OcrPackId
+import com.veilframe.app.ocr.packs.OcrPackManifest
 import com.veilframe.app.ocr.packs.OcrPackOperationResult
 import com.veilframe.app.ocr.packs.OcrPackRegistry
 import com.veilframe.app.ocr.packs.OcrPackRequirement
 import com.veilframe.app.ocr.packs.OcrPackState
 import com.veilframe.app.ocr.packs.OcrPendingOperation
 import com.veilframe.app.ocr.packs.OcrPendingOperationStore
+import com.veilframe.app.ui.compose.theme.createVeilFrameComposeView
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Combined, context-aware Material 3 download consent dialog for missing OCRia packs.
+ * Combined M3 Expressive (Compose `1.5.0-beta02`) download consent dialog for missing OCRia packs.
  *
- * - Supports Light, Dark, and AMOLED themes via Material theme attributes.
- * - Combines multiple missing packs into ONE dialog with individual checkboxes + live total.
- * - Persists [OcrPendingOperation] via [OcrPendingOperationStore] so activity recreation or
- *   process death can resume cleanly without restarting completed pages.
+ * - Supports Light, Dark, AMOLED true-black, Dynamic Color, and all 5 accent palettes.
+ * - Combines multiple missing packs into ONE dialog using `SegmentedListItem` rows.
+ * - Persists [OcrPendingOperation] via [OcrPendingOperationStore] for process-death resume.
  * - Never starts downloads without explicit user consent.
  */
 class OcrPackRequiredDialog(
@@ -50,22 +88,28 @@ class OcrPackRequiredDialog(
     private var dialog: AlertDialog? = null
     private var downloadJob: Job? = null
     private var activePackId: OcrPackId? = null
-    private var isPaused = false
+    private var isPaused by mutableStateOf(false)
+    private var isDownloading by mutableStateOf(false)
+    private var isVerifying by mutableStateOf(false)
+    private var progressFraction by mutableFloatStateOf(0f)
+    private var progressMessage by mutableStateOf<String?>(null)
+    private var downloadButtonLabel by mutableStateOf("Download & continue")
+    private val selectedMap = mutableStateMapOf<OcrPackId, Boolean>()
 
     fun show(): AlertDialog {
-        val binding = DialogOcrPackRequiredBinding.inflate(LayoutInflater.from(activity))
         val selectablePacks = requirement.missingPacks
             .map { OcrPackRegistry.manifestFor(it) }
             .filter { it.validatedForProduction && !it.isFuturePack }
         val eligiblePacks = selectablePacks.filter {
             OcrPackRegistry.checkDownloadEligibility(it.packId) is OcrPackDownloadEligibility.Eligible
         }
+        val eligibleIds = eligiblePacks.map { it.packId }.toSet()
+        selectablePacks.forEach { selectedMap[it.packId] = it.packId in eligibleIds }
+
         val unavailableReasons = selectablePacks.mapNotNull { m ->
             val e = OcrPackRegistry.checkDownloadEligibility(m.packId)
             if (e is OcrPackDownloadEligibility.Unavailable) "${m.displayName}: ${e.reason}" else null
         }
-
-        val selected = LinkedHashSet(eligiblePacks.map { it.packId })
 
         val contextLines = buildString {
             append("Feature: ${requirement.feature.userLabel}\n")
@@ -77,156 +121,103 @@ class OcrPackRequiredDialog(
                 append("Progress preserved: ${pendingOperation.completedPageCount} page(s) already completed.")
             }
         }.trim()
-        binding.tvOcrReqContext.text = contextLines
 
-        if (requirement.chartDisclaimer != null) {
-            binding.tvOcrReqDisclaimer.text = requirement.chartDisclaimer
-            binding.tvOcrReqDisclaimer.visibility = View.VISIBLE
-        }
+        val disclaimerText = buildList {
+            requirement.chartDisclaimer?.let { add(it) }
+            addAll(unavailableReasons)
+        }.joinToString("\n").takeIf { it.isNotBlank() }
 
-        val onSurface = MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface)
-        val onSurfaceVar =
-            MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant)
-
-        fun updateTotal() {
-            val total = selected.sumOf { OcrPackRegistry.manifestFor(it).exactBytesTotal }
-            binding.tvOcrReqTotalSize.text = if (eligiblePacks.isEmpty()) {
-                "Automatic download unavailable — continue with installed models."
-            } else {
-                "Selected download size: ${formatMb(total)} (${selected.size} pack${if (selected.size == 1) "" else "s"})"
-            }
-            binding.btnOcrReqDownloadContinue.isEnabled = selected.isNotEmpty()
-        }
-
-        val density = activity.resources.displayMetrics.density
-        fun dp(v: Int): Int = (v * density).toInt()
-        val checkBoxes = LinkedHashMap<OcrPackId, MaterialCheckBox>()
-        for (manifest in selectablePacks) {
-            val elig = OcrPackRegistry.checkDownloadEligibility(manifest.packId)
-            val isEligible = elig is OcrPackDownloadEligibility.Eligible
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(4), 0, dp(4))
-            }
-            val cb = MaterialCheckBox(activity).apply {
-                text = "${manifest.displayName} (${formatMb(manifest.exactBytesTotal)})"
-                isChecked = isEligible
-                isEnabled = isEligible
-                if (isEligible) setTextColor(onSurface)
-                setOnCheckedChangeListener { _, checked ->
-                    if (checked && isEligible) selected += manifest.packId else selected -= manifest.packId
-                    updateTotal()
-                }
-            }
-            val reason = TextView(activity).apply {
-                text = buildString {
-                    requirement.reasonsByPack[manifest.packId]?.let { append(it) }
-                    if (elig is OcrPackDownloadEligibility.Unavailable) {
-                        append("\nUnavailable: ${elig.reason}")
-                    } else if (manifest.supportedScripts.isNotEmpty() && manifest.packId == OcrPackId.LANG_WORLD) {
-                        append("\nScripts: ${manifest.supportedScripts.joinToString(", ")}")
-                    } else if (manifest.packId == OcrPackId.DOC_INTELLIGENCE) {
-                        append("\nCapabilities: ${manifest.capabilities.joinToString(" • ")}")
-                    }
-                }.trim()
-                setTextColor(onSurfaceVar)
-                textSize = 12f
-                setPadding(cb.paddingLeft + dp(28), 0, 0, 0)
-            }
-            row.addView(cb)
-            row.addView(reason)
-            binding.containerOcrReqPacks.addView(row)
-            checkBoxes[manifest.packId] = cb
-        }
-        if (unavailableReasons.isNotEmpty()) {
-            val joined = unavailableReasons.joinToString("\n")
-            binding.tvOcrReqDisclaimer.text = if (requirement.chartDisclaimer != null) {
-                "${requirement.chartDisclaimer}\n$joined"
-            } else joined
-            binding.tvOcrReqDisclaimer.visibility = View.VISIBLE
-        }
-        updateTotal()
-
-        val dlg = MaterialAlertDialogBuilder(activity)
-            .setView(binding.root)
-            .setCancelable(false)
-            .create()
-        dialog = dlg
         val completedThisDialog = LinkedHashSet<OcrPackId>()
+        lateinit var dlg: AlertDialog
 
-        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (binding.progressOcrReq.isIndeterminate && binding.progressOcrReq.isVisible) {
-                    return // Wait for SHA-256 verification to finish atomically
-                }
+        val cancelAndDismiss = {
+            if (!isVerifying) {
                 downloadJob?.cancel()
                 activePackId?.let { downloadManager.cancel(it) }
                 dlg.dismiss()
                 onCancel()
             }
-        })
+        }
 
-        binding.btnOcrReqClose.setOnClickListener {
-            downloadJob?.cancel()
-            activePackId?.let { downloadManager.cancel(it) }
-            dlg.dismiss()
-            onCancel()
+        val composeView = createVeilFrameComposeView(activity) {
+            OcrPackRequiredContent(
+                contextLines = contextLines,
+                disclaimerText = disclaimerText,
+                selectablePacks = selectablePacks,
+                eligibleIds = eligibleIds,
+                reasonsByPack = requirement.reasonsByPack,
+                selectedMap = selectedMap,
+                isDownloading = isDownloading,
+                isVerifying = isVerifying,
+                isPaused = isPaused,
+                progressFraction = progressFraction,
+                progressMessage = progressMessage,
+                downloadButtonLabel = downloadButtonLabel,
+                onTogglePack = { id, checked ->
+                    if (id in eligibleIds && !isDownloading) selectedMap[id] = checked
+                },
+                onCloseOrCancel = cancelAndDismiss,
+                onContinueWithAvailable = {
+                    if (!isVerifying) {
+                        downloadJob?.cancel()
+                        activePackId?.let { downloadManager.cancel(it) }
+                        pendingStore.clear(pendingOperation?.operationId)
+                        dlg.dismiss()
+                        onContinueWithAvailable(requirement.missingPacks)
+                    }
+                },
+                onPauseResume = {
+                    val pid = activePackId ?: return@OcrPackRequiredContent
+                    if (!isPaused) {
+                        isPaused = true
+                        downloadManager.pause(pid)
+                        progressMessage = "Paused — partial download saved."
+                    } else {
+                        isPaused = false
+                        val targets = selectedMap.filterValues { it }.keys.toList()
+                        startBatchDownload(targets, completedThisDialog, dlg)
+                    }
+                },
+                onDownloadContinue = {
+                    val targets = selectedMap.filterValues { it }.keys.toList()
+                    if (targets.isEmpty()) return@OcrPackRequiredContent
+                    isPaused = false
+                    pendingOperation?.let { op ->
+                        pendingStore.save(op.copy(requestedPackIds = targets.toSet(), resumeAfterInstall = true))
+                    }
+                    startBatchDownload(targets, completedThisDialog, dlg)
+                },
+            )
         }
-        binding.btnOcrReqCancel.setOnClickListener {
-            downloadJob?.cancel()
-            activePackId?.let { downloadManager.cancel(it) }
-            dlg.dismiss()
-            onCancel()
-        }
-        binding.btnOcrReqContinueAvailable.setOnClickListener {
-            downloadJob?.cancel()
-            activePackId?.let { downloadManager.cancel(it) }
-            val declined = requirement.missingPacks
-            pendingStore.clear(pendingOperation?.operationId)
-            dlg.dismiss()
-            onContinueWithAvailable(declined)
-        }
-        binding.btnOcrReqPauseResume.setOnClickListener {
-            val pid = activePackId ?: return@setOnClickListener
-            if (!isPaused) {
-                isPaused = true
-                downloadManager.pause(pid)
-                binding.btnOcrReqPauseResume.text = "Resume"
-                binding.tvOcrReqProgressText.text = "Paused — partial download saved."
-            } else {
-                isPaused = false
-                binding.btnOcrReqPauseResume.text = "Pause"
-                startBatchDownload(binding, selected.toList(), completedThisDialog, checkBoxes, dlg)
+
+        dlg = MaterialAlertDialogBuilder(activity)
+            .setView(composeView)
+            .setCancelable(false)
+            .create()
+        dialog = dlg
+
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isVerifying) return // Wait for SHA-256 verification to finish atomically
+                cancelAndDismiss()
             }
-        }
-        binding.btnOcrReqDownloadContinue.setOnClickListener {
-            if (selected.isEmpty()) return@setOnClickListener
-            isPaused = false
-            binding.btnOcrReqPauseResume.text = "Pause"
-            pendingOperation?.let { op ->
-                pendingStore.save(op.copy(requestedPackIds = selected.toSet(), resumeAfterInstall = true))
-            }
-            startBatchDownload(binding, selected.toList(), completedThisDialog, checkBoxes, dlg)
-        }
+        })
 
         dlg.show()
         return dlg
     }
 
     private fun startBatchDownload(
-        binding: DialogOcrPackRequiredBinding,
         packsToInstall: List<OcrPackId>,
         installed: MutableSet<OcrPackId>,
-        checkBoxes: Map<OcrPackId, MaterialCheckBox>,
         dlg: AlertDialog,
     ) {
         val remaining = packsToInstall.filterNot { it in installed }
-        checkBoxes.values.forEach { it.isEnabled = false }
-        binding.btnOcrReqDownloadContinue.isEnabled = false
-        binding.btnOcrReqPauseResume.visibility = View.VISIBLE
-        binding.progressOcrReq.visibility = View.VISIBLE
-        binding.progressOcrReq.isIndeterminate = false
-        binding.tvOcrReqProgressText.visibility = View.VISIBLE
+        if (remaining.isEmpty()) return
+        isDownloading = true
+        isVerifying = false
+        progressFraction = 0f
+        progressMessage = "Starting download…"
 
         downloadJob?.cancel()
         downloadJob = scope.launch {
@@ -236,18 +227,16 @@ class OcrPackRequiredDialog(
                 val res = downloadManager.downloadPack(packId) { st ->
                     activity.runOnUiThread {
                         if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                        val pct = if (st.totalBytes > 0L) {
-                            ((st.bytesDownloaded * 100L) / st.totalBytes).toInt().coerceIn(0, 100)
-                        } else 0
                         val verifying = st.state == OcrPackState.VERIFYING
-                        binding.progressOcrReq.isIndeterminate = verifying
-                        binding.btnOcrReqCancel.isEnabled = !verifying
-                        binding.btnOcrReqContinueAvailable.isEnabled = !verifying
-                        binding.btnOcrReqClose.isEnabled = !verifying
-                        if (!verifying) {
-                            binding.progressOcrReq.setProgressCompat(pct, true)
+                        isVerifying = verifying
+                        val frac = if (st.totalBytes > 0L) {
+                            (st.bytesDownloaded.toFloat() / st.totalBytes.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
                         }
-                        binding.tvOcrReqProgressText.text = when (st.state) {
+                        if (!verifying) progressFraction = frac
+                        val pct = (frac * 100f).toInt()
+                        progressMessage = when (st.state) {
                             OcrPackState.DOWNLOADING -> "(${idx + 1}/${remaining.size}) ${manifest.displayName}: $pct%"
                             OcrPackState.VERIFYING -> "Verifying SHA-256 for ${manifest.displayName}…"
                             OcrPackState.PAUSED -> "Paused — partial download saved."
@@ -259,10 +248,7 @@ class OcrPackRequiredDialog(
                 if (res is OcrPackOperationResult.Success) {
                     installed += packId
                 } else {
-                    binding.progressOcrReq.isIndeterminate = false
-                    binding.btnOcrReqCancel.isEnabled = true
-                    binding.btnOcrReqContinueAvailable.isEnabled = true
-                    binding.btnOcrReqClose.isEnabled = true
+                    isVerifying = false
                     val errText = when (res) {
                         is OcrPackOperationResult.InsufficientStorage ->
                             "Insufficient storage (${res.requiredBytes / (1024 * 1024)} MB needed, ${res.availableBytes / (1024 * 1024)} MB free)."
@@ -273,28 +259,265 @@ class OcrPackRequiredDialog(
                         is OcrPackOperationResult.Success -> "Installed."
                     }
                     if (!isPaused) {
-                        binding.tvOcrReqProgressText.text = errText
-                        binding.btnOcrReqDownloadContinue.isEnabled = true
-                        binding.btnOcrReqDownloadContinue.text = "Retry download"
-                        binding.btnOcrReqPauseResume.visibility = View.GONE
-                        checkBoxes.values.forEach { it.isEnabled = true }
+                        isDownloading = false
+                        progressMessage = errText
+                        downloadButtonLabel = "Retry download"
                     }
                     return@launch
                 }
             }
             activePackId = null
-            binding.progressOcrReq.isIndeterminate = false
-            binding.btnOcrReqCancel.isEnabled = true
-            binding.btnOcrReqContinueAvailable.isEnabled = true
-            binding.btnOcrReqClose.isEnabled = true
+            isVerifying = false
+            isDownloading = false
             val declined = requirement.missingPacks - installed
             if (activity.isFinishing || activity.isDestroyed) return@launch
-            // Keep pendingOperation persisted until the caller's resumed extraction completes cleanly.
             if (dlg.isShowing) dlg.dismiss()
             onDownloadAndResume(installed.toSet(), declined)
         }
     }
-
-    private fun formatMb(bytes: Long): String =
-        String.format(Locale.US, "%.2f MB", bytes.toDouble() / 1_000_000.0)
 }
+
+@Composable
+private fun OcrPackRequiredContent(
+    contextLines: String,
+    disclaimerText: String?,
+    selectablePacks: List<OcrPackManifest>,
+    eligibleIds: Set<OcrPackId>,
+    reasonsByPack: Map<OcrPackId, String>,
+    selectedMap: Map<OcrPackId, Boolean>,
+    isDownloading: Boolean,
+    isVerifying: Boolean,
+    isPaused: Boolean,
+    progressFraction: Float,
+    progressMessage: String?,
+    downloadButtonLabel: String,
+    onTogglePack: (OcrPackId, Boolean) -> Unit,
+    onCloseOrCancel: () -> Unit,
+    onContinueWithAvailable: () -> Unit,
+    onPauseResume: () -> Unit,
+    onDownloadContinue: () -> Unit,
+) {
+    val selectedBytes = selectablePacks
+        .filter { selectedMap[it.packId] == true }
+        .sumOf { it.exactBytesTotal }
+    val selectedCount = selectablePacks.count { selectedMap[it.packId] == true }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Additional OCR Pack Required",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onCloseOrCancel,
+                    enabled = !isVerifying,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = "Close",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (contextLines.isNotBlank()) {
+                Text(
+                    text = contextLines,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (disclaimerText != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = disclaimerText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                selectablePacks.forEachIndexed { index, manifest ->
+                    val eligible = manifest.packId in eligibleIds
+                    val checked = selectedMap[manifest.packId] == true
+                    val elig = OcrPackRegistry.checkDownloadEligibility(manifest.packId)
+                    val supporting = buildString {
+                        reasonsByPack[manifest.packId]?.let { append(it) }
+                        if (elig is OcrPackDownloadEligibility.Unavailable) {
+                            if (isNotEmpty()) append("\n")
+                            append("Unavailable: ${elig.reason}")
+                        } else if (manifest.supportedScripts.isNotEmpty() && manifest.packId == OcrPackId.LANG_WORLD) {
+                            if (isNotEmpty()) append("\n")
+                            append("Scripts: ${manifest.supportedScripts.joinToString(", ")}")
+                        } else if (manifest.packId == OcrPackId.DOC_INTELLIGENCE) {
+                            if (isNotEmpty()) append("\n")
+                            append("Capabilities: ${manifest.capabilities.joinToString(" • ")}")
+                        }
+                    }.trim()
+
+                    SegmentedListItem(
+                        checked = checked,
+                        onCheckedChange = { onTogglePack(manifest.packId, it) },
+                        enabled = eligible && !isDownloading,
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = selectablePacks.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                        supportingContent = if (supporting.isNotBlank()) {
+                            { Text(supporting, style = MaterialTheme.typography.bodySmall) }
+                        } else {
+                            null
+                        },
+                        trailingContent = {
+                            Checkbox(
+                                checked = checked,
+                                onCheckedChange = null,
+                                enabled = eligible && !isDownloading,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = "${manifest.displayName} (${formatMb(manifest.exactBytesTotal)})",
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = if (eligibleIds.isEmpty()) {
+                    "Automatic download unavailable — continue with installed models."
+                } else {
+                    "Selected download size: ${formatMb(selectedBytes)} ($selectedCount pack${if (selectedCount == 1) "" else "s"})"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            AnimatedVisibility(visible = isDownloading || isVerifying || progressMessage != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isVerifying) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            LoadingIndicator(modifier = Modifier.size(28.dp))
+                            Text(
+                                text = progressMessage ?: "Verifying SHA-256…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    } else if (isDownloading) {
+                        LinearWavyProgressIndicator(
+                            progress = { progressFraction },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        progressMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        }
+                    } else if (progressMessage != null) {
+                        Text(
+                            text = progressMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            Button(
+                onClick = onDownloadContinue,
+                enabled = selectedCount > 0 && !isDownloading,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text(downloadButtonLabel)
+            }
+
+            if (isDownloading) {
+                FilledTonalButton(
+                    onClick = onPauseResume,
+                    enabled = !isVerifying,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .semantics { contentDescription = if (isPaused) "Resume download" else "Pause download" },
+                ) {
+                    Text(if (isPaused) "Resume" else "Pause")
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    onClick = onCloseOrCancel,
+                    enabled = !isVerifying,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("Cancel")
+                }
+                Spacer(Modifier.width(4.dp))
+                FilledTonalButton(
+                    onClick = onContinueWithAvailable,
+                    enabled = !isVerifying,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = 48.dp),
+                ) {
+                    Text("Use available")
+                }
+            }
+        }
+    }
+}
+
+private fun formatMb(bytes: Long): String =
+    String.format(Locale.US, "%.2f MB", bytes.toDouble() / 1_000_000.0)

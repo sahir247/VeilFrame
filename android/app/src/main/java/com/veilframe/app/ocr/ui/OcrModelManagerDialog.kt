@@ -1,20 +1,50 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.ocr.ui
 
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.veilframe.app.R
-import com.veilframe.app.databinding.DialogOcrModelManagerBinding
 import com.veilframe.app.ocr.packs.OcrPackDownloadManager
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPackManifest
@@ -22,6 +52,7 @@ import com.veilframe.app.ocr.packs.OcrPackOperationResult
 import com.veilframe.app.ocr.packs.OcrPackRegistry
 import com.veilframe.app.ocr.packs.OcrPackRepository
 import com.veilframe.app.ocr.packs.OcrPackState
+import com.veilframe.app.ui.compose.theme.createVeilFrameComposeView
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -29,11 +60,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings -> Document Intelligence Models manager.
+ * Settings -> Document Intelligence Models manager built with Compose + M3 Expressive (`1.5.0-beta02`).
  *
  * Displays Built-in Latin OCR, World & Indian Language Pack, Advanced Document Intelligence Pack,
- * and future extensible slots (honestly marked "Planned — disabled until validated").
- * Zero inactive or misleading buttons: every visible action executes real repository/downloader work.
+ * and future extensible slots (honestly marked "PLANNED"). Every visible action executes real work.
  */
 class OcrModelManagerDialog(
     private val activity: AppCompatActivity,
@@ -42,31 +72,46 @@ class OcrModelManagerDialog(
     private val downloadManager: OcrPackDownloadManager,
 ) {
     private val jobs = HashMap<OcrPackId, Job>()
+    private var refreshTick by mutableIntStateOf(0)
+    private val verifyingMap = mutableStateMapOf<OcrPackId, Boolean>()
+    private val progressMap = mutableStateMapOf<OcrPackId, Float>()
 
     fun show(): AlertDialog {
-        val binding = DialogOcrModelManagerBinding.inflate(LayoutInflater.from(activity))
-        val dlg = MaterialAlertDialogBuilder(activity)
-            .setView(binding.root)
-            .create()
-
-        binding.btnOcrMgrClose.setOnClickListener { dlg.dismiss() }
-
-        fun rebuild() {
-            if (activity.isFinishing || activity.isDestroyed) return
+        lateinit var dlg: AlertDialog
+        val composeView = createVeilFrameComposeView(activity) {
+            // Reading refreshTick triggers clean state recomposition after repository mutations.
+            @Suppress("UNUSED_VARIABLE")
+            val tick = refreshTick
             val breakdown = repository.getStorageBreakdown()
-            binding.tvOcrMgrStorageTotal.text =
-                "Installed model storage: ${formatBytes(breakdown.totalInstalledBytes)} (Staging: ${
-                    formatBytes(
-                        breakdown.stagingBytes
-                    )
-                })"
-            binding.containerOcrMgrPacks.removeAllViews()
-            for (manifest in OcrPackRegistry.ALL_PACKS) {
-                binding.containerOcrMgrPacks.addView(buildPackCard(manifest) { rebuild() })
-            }
+            OcrModelManagerContent(
+                totalInstalledBytes = breakdown.totalInstalledBytes,
+                stagingBytes = breakdown.stagingBytes,
+                packs = OcrPackRegistry.ALL_PACKS,
+                installedBytesFor = { breakdown.bytesByPack[it] ?: 0L },
+                statusFor = { downloadManager.statusOf(it) },
+                isVerifying = { verifyingMap[it] == true },
+                liveProgress = { progressMap[it] },
+                onClose = { dlg.dismiss() },
+                onPause = { id ->
+                    downloadManager.pause(id)
+                    refreshTick++
+                },
+                onCancel = { id ->
+                    jobs.remove(id)?.cancel()
+                    downloadManager.cancel(id)
+                    progressMap.remove(id)
+                    verifyingMap.remove(id)
+                    refreshTick++
+                },
+                onDownloadOrResume = { id -> startDownload(id) },
+                onVerify = { manifest -> verifyPack(manifest) },
+                onRemove = { manifest -> removePack(manifest) },
+            )
         }
 
-        rebuild()
+        dlg = MaterialAlertDialogBuilder(activity)
+            .setView(composeView)
+            .create()
         dlg.setOnDismissListener {
             jobs.values.forEach { it.cancel() }
             jobs.clear()
@@ -75,214 +120,24 @@ class OcrModelManagerDialog(
         return dlg
     }
 
-    private fun buildPackCard(manifest: OcrPackManifest, onChanged: () -> Unit): View {
-        val status = downloadManager.statusOf(manifest.packId)
-        val state = status.state
-        val installedBytes = repository.getStorageBreakdown().bytesByPack[manifest.packId] ?: 0L
-
-        val surfaceLow = MaterialColors.getColor(
-            activity,
-            com.google.android.material.R.attr.colorSurfaceContainerLow,
-            activity.getColor(R.color.vf_container_low)
-        )
-        val onSurface = MaterialColors.getColor(
-            activity,
-            com.google.android.material.R.attr.colorOnSurface,
-            activity.getColor(R.color.vf_text_primary)
-        )
-        val onSurfaceVar = MaterialColors.getColor(
-            activity,
-            com.google.android.material.R.attr.colorOnSurfaceVariant,
-            activity.getColor(R.color.vf_text_secondary)
-        )
-        val primary = MaterialColors.getColor(
-            activity,
-            androidx.appcompat.R.attr.colorPrimary,
-            activity.getColor(R.color.vf_primary)
-        )
-
-        val card = MaterialCardView(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { bottomMargin = dp(12) }
-            radius = dp(16).toFloat()
-            cardElevation = 0f
-            setCardBackgroundColor(surfaceLow)
-            strokeWidth = 0
-        }
-
-        val inner = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(12))
-        }
-
-        val topRow = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            text = manifest.displayName
-            setTextColor(onSurface)
-            textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        }
-        val badge = TextView(activity).apply {
-            text = if (manifest.isFuturePack) "PLANNED" else state.name.replace('_', ' ')
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(
-                when {
-                    manifest.isFuturePack -> onSurfaceVar
-                    state == OcrPackState.INSTALLED -> activity.getColor(R.color.vf_accent_green)
-                    state == OcrPackState.CORRUPTED || state == OcrPackState.FAILED || state == OcrPackState.INCOMPATIBLE ->
-                        activity.getColor(R.color.vf_accent_red)
-
-                    state == OcrPackState.DOWNLOADING || state == OcrPackState.VERIFYING -> primary
-                    else -> onSurfaceVar
-                },
-            )
-        }
-        topRow.addView(title)
-        topRow.addView(badge)
-        inner.addView(topRow)
-
-        val meta = TextView(activity).apply {
-            setPadding(0, dp(4), 0, 0)
-            textSize = 12f
-            setTextColor(onSurfaceVar)
-            text = buildString {
-                append("Version ${manifest.version} • Download ${formatBytes(manifest.exactBytesTotal)}")
-                if (installedBytes > 0L) append(" • Installed ${formatBytes(installedBytes)}")
-                append("\n").append(manifest.description)
-                if (manifest.supportedScripts.isNotEmpty()) {
-                    append("\nScripts: ").append(manifest.supportedScripts.joinToString(", "))
-                }
-                if (!manifest.licenseDistributionCleared && !manifest.isFuturePack) {
-                    append("\nDistribution: pending license clearance (local staging verified).")
-                }
-                if (status.errorMessage != null) {
-                    append("\nLast error: ").append(status.errorMessage)
-                }
-            }
-        }
-        inner.addView(meta)
-
-        val progress = LinearProgressIndicator(activity).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply { topMargin = dp(8) }
-            max = 100
-            visibility =
-                if (state == OcrPackState.DOWNLOADING || state == OcrPackState.VERIFYING) View.VISIBLE else View.GONE
-            isIndeterminate = state == OcrPackState.VERIFYING
-            if (status.totalBytes > 0L && state == OcrPackState.DOWNLOADING) {
-                setProgressCompat(((status.bytesDownloaded * 100L) / status.totalBytes).toInt().coerceIn(0, 100), false)
-            }
-        }
-        inner.addView(progress)
-
-        if (!manifest.isFuturePack) {
-            val actions = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.END
-                setPadding(0, dp(8), 0, 0)
-            }
-
-            fun addAction(label: String, isDanger: Boolean = false, onClick: () -> Unit) {
-                val btn = MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
-                    text = label
-                    textSize = 12f
-                    setTextColor(if (isDanger) activity.getColor(R.color.vf_accent_red) else primary)
-                    setOnClickListener { onClick() }
-                }
-                actions.addView(btn)
-            }
-
-            when (state) {
-                OcrPackState.DOWNLOADING -> {
-                    addAction("Pause") {
-                        downloadManager.pause(manifest.packId)
-                        onChanged()
-                    }
-                    addAction("Cancel", isDanger = true) {
-                        jobs.remove(manifest.packId)?.cancel()
-                        downloadManager.cancel(manifest.packId)
-                        onChanged()
-                    }
-                }
-
-                OcrPackState.PAUSED -> {
-                    addAction("Resume") { startDownload(manifest.packId, progress, onChanged) }
-                    addAction("Cancel", isDanger = true) {
-                        downloadManager.cancel(manifest.packId)
-                        onChanged()
-                    }
-                }
-
-                OcrPackState.INSTALLED -> {
-                    addAction("Verify") { verifyPack(manifest, onChanged) }
-                    if (manifest.isOptional) {
-                        addAction("Remove", isDanger = true) { removePack(manifest, onChanged) }
-                    }
-                }
-
-                OcrPackState.CORRUPTED, OcrPackState.INCOMPATIBLE, OcrPackState.FAILED -> {
-                    addAction("Retry") { startDownload(manifest.packId, progress, onChanged) }
-                    if (manifest.isOptional) {
-                        addAction("Remove", isDanger = true) { removePack(manifest, onChanged) }
-                    }
-                }
-
-                OcrPackState.UPDATE_AVAILABLE -> {
-                    addAction("Update") { startDownload(manifest.packId, progress, onChanged) }
-                    addAction("Verify") { verifyPack(manifest, onChanged) }
-                    if (manifest.isOptional) {
-                        addAction("Remove", isDanger = true) { removePack(manifest, onChanged) }
-                    }
-                }
-
-                OcrPackState.NOT_INSTALLED -> {
-                    if (manifest.artifacts.all { it.downloadUrl.isNotBlank() } && manifest.licenseDistributionCleared) {
-                        addAction("Download (${formatBytes(manifest.exactBytesTotal)})") {
-                            startDownload(manifest.packId, progress, onChanged)
-                        }
-                    } else {
-                        // Do NOT render a dead download button when no cleared host exists.
-                        addAction("Check local") { verifyPack(manifest, onChanged) }
-                    }
-                }
-
-                OcrPackState.VERIFYING -> {
-                    // Active verification; no conflicting actions allowed.
-                }
-            }
-            if (actions.childCount > 0) inner.addView(actions)
-        }
-
-        card.addView(inner)
-        return card
-    }
-
-    private fun startDownload(packId: OcrPackId, progress: LinearProgressIndicator, onChanged: () -> Unit) {
-        progress.visibility = View.VISIBLE
+    private fun startDownload(packId: OcrPackId) {
+        progressMap[packId] = 0f
+        verifyingMap[packId] = false
         jobs[packId]?.cancel()
         jobs[packId] = scope.launch {
             val res = downloadManager.downloadPack(packId) { st ->
                 activity.runOnUiThread {
                     if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    if (st.state == OcrPackState.VERIFYING) {
-                        progress.isIndeterminate = true
-                    } else if (st.totalBytes > 0L) {
-                        progress.isIndeterminate = false
-                        progress.setProgressCompat(
-                            ((st.bytesDownloaded * 100L) / st.totalBytes).toInt().coerceIn(0, 100), true
-                        )
+                    verifyingMap[packId] = st.state == OcrPackState.VERIFYING
+                    if (st.totalBytes > 0L) {
+                        progressMap[packId] =
+                            (st.bytesDownloaded.toFloat() / st.totalBytes.toFloat()).coerceIn(0f, 1f)
                     }
+                    refreshTick++
                 }
             }
+            verifyingMap[packId] = false
+            progressMap.remove(packId)
             val msg = when (res) {
                 is OcrPackOperationResult.Success -> "Installed ${OcrPackRegistry.manifestFor(packId).displayName}"
                 is OcrPackOperationResult.BusyInUse -> "Pack is actively in use by OCR."
@@ -291,19 +146,21 @@ class OcrModelManagerDialog(
                 is OcrPackOperationResult.Failed -> res.reason
             }
             Toast.makeText(activity, msg, Toast.LENGTH_LONG).show()
-            onChanged()
+            refreshTick++
         }
     }
 
-    private fun verifyPack(manifest: OcrPackManifest, onChanged: () -> Unit) {
+    private fun verifyPack(manifest: OcrPackManifest) {
+        verifyingMap[manifest.packId] = true
         scope.launch {
             val st = withContext(Dispatchers.IO) { repository.inspectPackState(manifest.packId, verifyHashes = true) }
+            verifyingMap[manifest.packId] = false
             Toast.makeText(activity, "${manifest.displayName}: ${st.name.replace('_', ' ')}", Toast.LENGTH_SHORT).show()
-            onChanged()
+            refreshTick++
         }
     }
 
-    private fun removePack(manifest: OcrPackManifest, onChanged: () -> Unit) {
+    private fun removePack(manifest: OcrPackManifest) {
         scope.launch {
             val res = withContext(Dispatchers.IO) { repository.deletePack(manifest.packId) }
             val msg = when (res) {
@@ -313,18 +170,252 @@ class OcrModelManagerDialog(
                 else -> "Unable to remove pack"
             }
             Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-            onChanged()
+            refreshTick++
         }
     }
+}
 
-    private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
+@Composable
+private fun OcrModelManagerContent(
+    totalInstalledBytes: Long,
+    stagingBytes: Long,
+    packs: List<OcrPackManifest>,
+    installedBytesFor: (OcrPackId) -> Long,
+    statusFor: (OcrPackId) -> com.veilframe.app.ocr.packs.OcrPackTransferStatus,
+    isVerifying: (OcrPackId) -> Boolean,
+    liveProgress: (OcrPackId) -> Float?,
+    onClose: () -> Unit,
+    onPause: (OcrPackId) -> Unit,
+    onCancel: (OcrPackId) -> Unit,
+    onDownloadOrResume: (OcrPackId) -> Unit,
+    onVerify: (OcrPackManifest) -> Unit,
+    onRemove: (OcrPackManifest) -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 620.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Document Intelligence Models",
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = "Installed: ${formatBytes(totalInstalledBytes)} • Staging: ${formatBytes(stagingBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = "Close",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
 
-    private fun formatBytes(bytes: Long): String {
-        if (bytes <= 0L) return "0 B"
-        return if (bytes >= 1_000_000L) {
-            String.format(Locale.US, "%.2f MB", bytes.toDouble() / 1_000_000.0)
-        } else {
-            String.format(Locale.US, "%.1f KB", bytes.toDouble() / 1_000.0)
+            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                packs.forEachIndexed { index, manifest ->
+                    val status = statusFor(manifest.packId)
+                    val state = status.state
+                    val installedBytes = installedBytesFor(manifest.packId)
+                    val verifying = isVerifying(manifest.packId) || state == OcrPackState.VERIFYING
+                    val progress = liveProgress(manifest.packId) ?: if (status.totalBytes > 0L) {
+                        (status.bytesDownloaded.toFloat() / status.totalBytes.toFloat()).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val badgeText = if (manifest.isFuturePack) "PLANNED" else state.name.replace('_', ' ')
+                    val badgeColor = when {
+                        manifest.isFuturePack -> MaterialTheme.colorScheme.onSurfaceVariant
+                        state == OcrPackState.INSTALLED -> MaterialTheme.colorScheme.primary
+                        state == OcrPackState.CORRUPTED || state == OcrPackState.FAILED || state == OcrPackState.INCOMPATIBLE ->
+                            MaterialTheme.colorScheme.error
+                        state == OcrPackState.DOWNLOADING || verifying -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val meta = buildString {
+                        append("v${manifest.version} • ${formatBytes(manifest.exactBytesTotal)}")
+                        if (installedBytes > 0L) append(" • Installed ${formatBytes(installedBytes)}")
+                        append("\n").append(manifest.description)
+                        if (manifest.supportedScripts.isNotEmpty()) {
+                            append("\nScripts: ").append(manifest.supportedScripts.joinToString(", "))
+                        }
+                        if (!manifest.licenseDistributionCleared && !manifest.isFuturePack) {
+                            append("\nDistribution: pending license clearance (local staging verified).")
+                        }
+                        if (status.errorMessage != null) {
+                            append("\nLast error: ").append(status.errorMessage)
+                        }
+                    }
+
+                    SegmentedListItem(
+                        onClick = {
+                            if (!manifest.isFuturePack && !verifying && state != OcrPackState.DOWNLOADING) {
+                                onVerify(manifest)
+                            }
+                        },
+                        enabled = !manifest.isFuturePack,
+                        shapes = ListItemDefaults.segmentedShapes(index = index, count = packs.size),
+                        colors = ListItemDefaults.segmentedColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                        supportingContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(meta, style = MaterialTheme.typography.bodySmall)
+                                if (verifying) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        LoadingIndicator(modifier = Modifier.size(20.dp))
+                                        Text("Verifying SHA-256…", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                } else if (state == OcrPackState.DOWNLOADING) {
+                                    LinearWavyProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (!manifest.isFuturePack && !verifying) {
+                                    PackActionRow(
+                                        manifest = manifest,
+                                        state = state,
+                                        onPause = { onPause(manifest.packId) },
+                                        onCancel = { onCancel(manifest.packId) },
+                                        onDownloadOrResume = { onDownloadOrResume(manifest.packId) },
+                                        onVerify = { onVerify(manifest) },
+                                        onRemove = { onRemove(manifest) },
+                                    )
+                                }
+                            }
+                        },
+                        trailingContent = {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmallEmphasized,
+                                color = badgeColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                    ) {
+                        Text(
+                            text = manifest.displayName,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun PackActionRow(
+    manifest: OcrPackManifest,
+    state: OcrPackState,
+    onPause: () -> Unit,
+    onCancel: () -> Unit,
+    onDownloadOrResume: () -> Unit,
+    onVerify: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        when (state) {
+            OcrPackState.DOWNLOADING -> {
+                TextButton(onClick = onPause, shapes = ButtonDefaults.shapes()) { Text("Pause") }
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = onCancel,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Cancel") }
+            }
+            OcrPackState.PAUSED -> {
+                FilledTonalButton(onClick = onDownloadOrResume, shapes = ButtonDefaults.shapes()) { Text("Resume") }
+                Spacer(Modifier.width(4.dp))
+                TextButton(
+                    onClick = onCancel,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) { Text("Cancel") }
+            }
+            OcrPackState.INSTALLED -> {
+                TextButton(onClick = onVerify, shapes = ButtonDefaults.shapes()) { Text("Verify") }
+                if (manifest.isOptional) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = onRemove,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove") }
+                }
+            }
+            OcrPackState.CORRUPTED, OcrPackState.INCOMPATIBLE, OcrPackState.FAILED -> {
+                FilledTonalButton(onClick = onDownloadOrResume, shapes = ButtonDefaults.shapes()) { Text("Retry") }
+                if (manifest.isOptional) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = onRemove,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove") }
+                }
+            }
+            OcrPackState.UPDATE_AVAILABLE -> {
+                Button(onClick = onDownloadOrResume, shapes = ButtonDefaults.shapes()) { Text("Update") }
+                Spacer(Modifier.width(4.dp))
+                TextButton(onClick = onVerify, shapes = ButtonDefaults.shapes()) { Text("Verify") }
+                if (manifest.isOptional) {
+                    Spacer(Modifier.width(4.dp))
+                    TextButton(
+                        onClick = onRemove,
+                        shapes = ButtonDefaults.shapes(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Remove") }
+                }
+            }
+            OcrPackState.NOT_INSTALLED -> {
+                if (manifest.artifacts.all { it.downloadUrl.isNotBlank() } && manifest.licenseDistributionCleared) {
+                    Button(
+                        onClick = onDownloadOrResume,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 40.dp),
+                    ) {
+                        Text("Download (${formatBytes(manifest.exactBytesTotal)})")
+                    }
+                } else {
+                    TextButton(onClick = onVerify, shapes = ButtonDefaults.shapes()) { Text("Check local") }
+                }
+            }
+            OcrPackState.VERIFYING -> Unit
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    return if (bytes >= 1_000_000L) {
+        String.format(Locale.US, "%.2f MB", bytes.toDouble() / 1_000_000.0)
+    } else {
+        String.format(Locale.US, "%.1f KB", bytes.toDouble() / 1_000.0)
     }
 }

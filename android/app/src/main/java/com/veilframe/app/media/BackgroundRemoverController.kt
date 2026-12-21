@@ -38,7 +38,7 @@ import java.util.concurrent.atomic.AtomicReference
 import com.veilframe.app.cv.segmentation.rembg.RembgModel
 import com.veilframe.app.cv.segmentation.rembg.RembgModelDownloadManager
 import com.veilframe.app.cv.segmentation.rembg.RembgModelRepository
-import com.veilframe.app.databinding.DialogModelRequiredBinding
+import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
 import com.veilframe.app.databinding.DialogRembgModelManagerBinding
 import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import com.veilframe.app.ui.motion.MorphDialogController
@@ -493,41 +493,20 @@ class BackgroundRemoverController(
         originView: View? = null,
         onProceedWithBundled: () -> Unit
     ) {
-        val dialogBinding = DialogModelRequiredBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
-        dialogBinding.tvModelReqTitle.text = title
-        dialogBinding.tvModelReqMessage.text = message
-        dialogBinding.btnModelReqDownload.text = "Download & Process"
-        dialogBinding.btnModelReqUseLanczos.text = "Use Bundled U²-Net-P"
         val intendedSource = sourceImage
         val intendedGeneration = sourceGeneration
-
-        dialogBinding.btnModelReqClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-        dialogBinding.btnModelReqCancel.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-
-        dialogBinding.btnModelReqUseLanczos.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            onProceedWithBundled()
-        }
+        lateinit var reqHandle: ModelRequiredComposeDialog.Handle
 
         val reqListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
                 if (modelId != targetModel.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
+                    if (reqHandle.dialog.isShowing) {
                         val speedMb = speedBytesPerSec / (1024.0 * 1024.0)
-                        dialogBinding.progressModelReq.isIndeterminate = false
-                        dialogBinding.progressModelReq.progress = percent
-                        dialogBinding.tvModelReqProgressStatus.text =
-                            String.format(Locale.US, "Downloading %s: %d%% (%.1f MB/s)", targetModel.displayName, percent, speedMb)
+                        reqHandle.updateProgress(
+                            percent,
+                            String.format(Locale.US, "Downloading %s: %d%% (%.1f MB/s)", targetModel.displayName, percent, speedMb),
+                        )
                     }
                 }
             }
@@ -535,9 +514,8 @@ class BackgroundRemoverController(
             override fun onVerifying(modelId: String) {
                 if (modelId != targetModel.id) return
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.isIndeterminate = true
-                        dialogBinding.tvModelReqProgressStatus.text = "Verifying integrity…"
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.showVerifying("Verifying integrity…")
                     }
                 }
             }
@@ -546,11 +524,9 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    val stillIntended = dialog.isShowing && intendedSource != null &&
+                    val stillIntended = reqHandle.dialog.isShowing && intendedSource != null &&
                         intendedSource === sourceImage && intendedGeneration == sourceGeneration
-                    if (dialog.isShowing) {
-                        MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-                    }
+                    reqHandle.dismissWithMorph()
                     updateActiveModelBadge()
                     if (stillIntended) {
                         Toast.makeText(activity, "${targetModel.displayName} ready! Starting removal…", Toast.LENGTH_SHORT).show()
@@ -563,12 +539,8 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.tvModelReqProgressStatus.text = "Download failed: $error"
-                        dialogBinding.tvModelReqProgressStatus.setTextColor(activity.getColor(R.color.vf_accent_red))
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.showError("Download failed: $error")
                     }
                 }
             }
@@ -577,36 +549,34 @@ class BackgroundRemoverController(
                 if (modelId != targetModel.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        dialogBinding.progressModelReq.visibility = View.GONE
-                        dialogBinding.btnModelReqDownload.isEnabled = true
-                        dialogBinding.btnModelReqUseLanczos.isEnabled = true
+                    if (reqHandle.dialog.isShowing) {
+                        reqHandle.resetIdle()
                     }
                 }
             }
         }
         ModelDownloadBackgroundService.addListener(reqListener)
 
-        dialog.setOnDismissListener {
-            ModelDownloadBackgroundService.removeListener(reqListener)
-            if (ModelDownloadBackgroundService.isDownloading(targetModel.id)) {
-                ModelDownloadBackgroundService.promoteToBackground(activity)
-                Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        dialogBinding.btnModelReqDownload.setOnClickListener {
-            dialogBinding.progressModelReq.visibility = View.VISIBLE
-            dialogBinding.progressModelReq.isIndeterminate = true
-            dialogBinding.tvModelReqProgressStatus.visibility = View.VISIBLE
-            dialogBinding.tvModelReqProgressStatus.text = "Connecting to download server…"
-            dialogBinding.tvModelReqProgressStatus.setTextColor(activity.getColor(R.color.vf_accent_blue))
-            dialogBinding.btnModelReqDownload.isEnabled = false
-            dialogBinding.btnModelReqUseLanczos.isEnabled = false
-            ModelDownloadBackgroundService.startDownload(activity, "REMBG", targetModel.id, targetModel.displayName, runInBackground = false)
-        }
-
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        reqHandle = ModelRequiredComposeDialog.show(
+            activity = activity,
+            title = title,
+            message = message,
+            downloadLabel = "Download & Process",
+            fallbackLabel = "Use Bundled U²-Net-P",
+            originView = originView,
+            onDownloadClick = { h ->
+                h.showConnecting("Connecting to download server…")
+                ModelDownloadBackgroundService.startDownload(activity, "REMBG", targetModel.id, targetModel.displayName, runInBackground = false)
+            },
+            onFallbackClick = { onProceedWithBundled() },
+            onDismiss = {
+                ModelDownloadBackgroundService.removeListener(reqListener)
+                if (ModelDownloadBackgroundService.isDownloading(targetModel.id)) {
+                    ModelDownloadBackgroundService.promoteToBackground(activity)
+                    Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
     }
 
     private fun runRemovalPipeline(source: RembgImageSource.Staged) {
