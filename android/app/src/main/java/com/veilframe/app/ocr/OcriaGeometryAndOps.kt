@@ -37,6 +37,17 @@ data class OcriaDetectorOutput(
     val faintBoxes: List<OcriaQuad>,
 )
 
+/** Axis-aligned pixel tile window for selective overlapping detector recovery. */
+data class OcriaDetectorTile(
+    val x0: Int,
+    val y0: Int,
+    val x1: Int,
+    val y1: Int,
+) {
+    val width: Int get() = (x1 - x0).coerceAtLeast(0)
+    val height: Int get() = (y1 - y0).coerceAtLeast(0)
+}
+
 /** Rectified crop plus inverse `3x3` perspective homography mapping crop pixels back to source image. */
 data class OcriaCropWithTransform(
     val rgb: Mat,
@@ -676,6 +687,103 @@ object OcriaGeometryAndOps {
         val big = max(imgW, imgH)
         val newLong = min(min(big, ADAPTIVE_MAX_SIDE), roundTiesEven(baseLongSide * (ADAPTIVE_TARGET_H / max(qh, 1f)).toDouble()))
         return if (newLong >= roundTiesEven((baseLongSide * ADAPTIVE_MIN_GAIN).toDouble())) newLong else null
+    }
+
+    const val TILE_MIN_LONG_SIDE_PX = 1800
+    const val TILE_MIN_AVAILABLE_RAM_MIB = 512L
+    const val TILE_OVERLAP_FRACTION = 0.14f
+    const val TILE_MAX_COUNT = 4
+
+    /**
+     * Enables selective overlapping detector tiling only on high-resolution images where
+     * single-pass downscaling can erase small text AND RAM headroom safely covers tile inference.
+     */
+    fun shouldRunOverlappingTiles(
+        imgW: Int,
+        imgH: Int,
+        availableRamMib: Long,
+        minLongSidePx: Int = TILE_MIN_LONG_SIDE_PX,
+        minAvailableRamMib: Long = TILE_MIN_AVAILABLE_RAM_MIB,
+    ): Boolean = max(imgW, imgH) >= minLongSidePx &&
+        imgW >= 512 &&
+        imgH >= 512 &&
+        availableRamMib >= minAvailableRamMib
+
+    /**
+     * Computes deterministic overlapping detector tiles (capped at [TILE_MAX_COUNT]):
+     * - Extreme wide strips (`w / h >= 2.2`): 2x1 horizontal overlap
+     * - Extreme tall strips (`h / w >= 2.2`): 1x2 vertical overlap
+     * - Standard pages: 2x2 grid covering 100% of the image with [overlapFraction] seam margin
+     */
+    fun computeDetectorTiles(
+        imgW: Int,
+        imgH: Int,
+        overlapFraction: Float = TILE_OVERLAP_FRACTION,
+    ): List<OcriaDetectorTile> {
+        if (imgW <= 0 || imgH <= 0) return emptyList()
+        val frac = overlapFraction.coerceIn(0.05f, 0.30f)
+        val aspect = max(imgW, imgH).toFloat() / max(min(imgW, imgH), 1).toFloat()
+        val cols = if (aspect >= 2.2f && imgH > imgW) 1 else 2
+        val rows = if (aspect >= 2.2f && imgW > imgH) 1 else 2
+        val tileW = ceil(imgW * (1f + (cols - 1) * frac) / cols).toInt().coerceIn(1, imgW)
+        val tileH = ceil(imgH * (1f + (rows - 1) * frac) / rows).toInt().coerceIn(1, imgH)
+        val out = ArrayList<OcriaDetectorTile>(rows * cols)
+        for (r in 0 until rows) {
+            val y0 = if (rows == 1 || r == 0) 0 else (imgH - tileH).coerceAtLeast(0)
+            val y1 = min(imgH, y0 + tileH)
+            for (c in 0 until cols) {
+                val x0 = if (cols == 1 || c == 0) 0 else (imgW - tileW).coerceAtLeast(0)
+                val x1 = min(imgW, x0 + tileW)
+                out += OcriaDetectorTile(x0, y0, x1, y1)
+            }
+        }
+        return out.take(TILE_MAX_COUNT)
+    }
+
+    /** Translates a tile-local quad back to full-image pixel coordinates. */
+    fun offsetQuad(q: OcriaQuad, dx: Int, dy: Int): OcriaQuad = OcriaQuad(
+        tl = Point(q.tl.x + dx, q.tl.y + dy),
+        tr = Point(q.tr.x + dx, q.tr.y + dy),
+        br = Point(q.br.x + dx, q.br.y + dy),
+        bl = Point(q.bl.x + dx, q.bl.y + dy),
+    )
+
+    /**
+     * Merges full-image [existing] boxes with high-resolution [tiledBoxes] while suppressing
+     * seam duplicates (IoU >= 0.45 or >= 60% containment inside an existing box).
+     */
+    fun mergeTiledBoxes(existing: List<OcriaQuad>, tiledBoxes: List<OcriaQuad>): List<OcriaQuad> {
+        if (tiledBoxes.isEmpty()) return existing
+        if (existing.isEmpty()) return sortReading(tiledBoxes)
+        val merged = ArrayList<OcriaQuad>(existing.size + tiledBoxes.size / 2)
+        merged.addAll(existing)
+        val bounds = ArrayList<OcriaBounds>(merged.size)
+        for (q in existing) bounds += boundsOfQuad(q)
+
+        for (cand in tiledBoxes) {
+            val cb = boundsOfQuad(cand)
+            val cArea = max(cb.width * cb.height, 1f)
+            var isDup = false
+            for (eb in bounds) {
+                val iw = max(0f, min(cb.x1, eb.x1) - max(cb.x0, eb.x0))
+                val ih = max(0f, min(cb.y1, eb.y1) - max(cb.y0, eb.y0))
+                val inter = iw * ih
+                if (inter <= 0f) continue
+                val eArea = max(eb.width * eb.height, 1f)
+                val union = max(cArea + eArea - inter, 1f)
+                val iou = inter / union
+                val containedInExisting = inter / cArea
+                if (iou >= 0.45f || containedInExisting >= 0.60f) {
+                    isDup = true
+                    break
+                }
+            }
+            if (!isDup) {
+                merged += cand
+                bounds += cb
+            }
+        }
+        return sortReading(merged)
     }
 
     fun mergeScales(coarse: List<OcriaQuad>, fine: List<OcriaQuad>): List<OcriaQuad> {

@@ -39,7 +39,7 @@ enum class OcrProcessingProfile(
     /** Adaptive resolution, PII-safe confidence-aware routing, secondary retry, and layout reconstruction. */
     ACCURATE(
         adaptiveMultiRes = true,
-        overlappingTiling = false,
+        overlappingTiling = true,
         enhancedFaintSmall = true,
         improvedRectificationPad = false,
         confidenceAwareRouting = true,
@@ -55,7 +55,7 @@ enum class OcrProcessingProfile(
     /** PII-preserving routing/recovery, unsupported-script warnings, and fail-closed coverage. */
     PRIVACY(
         adaptiveMultiRes = true,
-        overlappingTiling = false,
+        overlappingTiling = true,
         enhancedFaintSmall = true,
         improvedRectificationPad = false,
         confidenceAwareRouting = true,

@@ -110,6 +110,50 @@ class OcrEnginePolicyTest {
     }
 
     @Test
+    fun overlappingDetectorTilingIsSelectiveBoundedAndDeduplicatesSeams() {
+        assertFalse(OcrProcessingProfile.FAST.overlappingTiling)
+        assertTrue(OcrProcessingProfile.ACCURATE.overlappingTiling)
+        assertTrue(OcrProcessingProfile.PRIVACY.overlappingTiling)
+
+        // Small or low-RAM pages skip extra tiling passes completely.
+        assertFalse(OcriaGeometryAndOps.shouldRunOverlappingTiles(1280, 1600, availableRamMib = 2048L))
+        assertFalse(OcriaGeometryAndOps.shouldRunOverlappingTiles(2400, 3200, availableRamMib = 384L))
+        assertTrue(OcriaGeometryAndOps.shouldRunOverlappingTiles(2400, 3200, availableRamMib = 1024L))
+
+        // Standard high-res A4/4:3 page splits into a 2x2 overlapping grid covering 100% of bounds.
+        val tiles = OcriaGeometryAndOps.computeDetectorTiles(2400, 3200, overlapFraction = 0.14f)
+        assertEquals(4, tiles.size)
+        assertEquals(0, tiles.minOf { it.x0 })
+        assertEquals(0, tiles.minOf { it.y0 })
+        assertEquals(2400, tiles.maxOf { it.x1 })
+        assertEquals(3200, tiles.maxOf { it.y1 })
+        // Horizontal and vertical seam overlap strictly positive.
+        assertTrue(tiles[0].x1 > tiles[1].x0)
+        assertTrue(tiles[0].y1 > tiles[2].y0)
+
+        // Extreme strip aspect ratios split into 2 overlapping tiles instead of 4 tiny ones.
+        assertEquals(2, OcriaGeometryAndOps.computeDetectorTiles(3600, 900).size)
+        assertEquals(2, OcriaGeometryAndOps.computeDetectorTiles(900, 3600).size)
+
+        // Cross-tile offset + dedup keeps genuinely new small lines while suppressing seam duplicates.
+        fun rectQuad(x0: Double, y0: Double, x1: Double, y1: Double) = OcriaQuad(
+            org.opencv.core.Point(x0, y0),
+            org.opencv.core.Point(x1, y0),
+            org.opencv.core.Point(x1, y1),
+            org.opencv.core.Point(x0, y1),
+        )
+        val existing = listOf(rectQuad(100.0, 100.0, 500.0, 140.0))
+        val tiled = listOf(
+            OcriaGeometryAndOps.offsetQuad(rectQuad(10.0, 10.0, 410.0, 50.0), 90, 90),   // exact dup at (100..500, 100..140)
+            OcriaGeometryAndOps.offsetQuad(rectQuad(100.0, 500.0, 220.0, 524.0), 1200, 1500), // newly recovered small box
+        )
+        val merged = OcriaGeometryAndOps.mergeTiledBoxes(existing, tiled)
+        assertEquals(2, merged.size)
+        assertEquals(1300.0, merged[1].tl.x, 0.01)
+        assertEquals(2000.0, merged[1].tl.y, 0.01)
+    }
+
+    @Test
     fun mlKitComparisonBucketsSeparateBengaliAndIndicScripts() {
         assertEquals("mlkit_supported_dedicated", MlKitComparisonPolicy.bucketForLanguage("en"))
         assertEquals("mlkit_supported_dedicated", MlKitComparisonPolicy.bucketForLanguage("hi"))

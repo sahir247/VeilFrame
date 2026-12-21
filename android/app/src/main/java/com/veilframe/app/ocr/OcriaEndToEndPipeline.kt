@@ -149,7 +149,11 @@ class OcriaEndToEndPipeline(
                 val candidateIds = buildSet {
                     add(OcrPackId.CORE_LATIN)
                     if (repo.isPackInstalled(OcrPackId.LANG_WORLD, verifyHashes = false)) add(OcrPackId.LANG_WORLD)
-                    if (repo.isPackInstalled(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false)) add(OcrPackId.DOC_INTELLIGENCE)
+                    if (repo.isPackInstalled(
+                            OcrPackId.DOC_INTELLIGENCE,
+                            verifyHashes = false
+                        )
+                    ) add(OcrPackId.DOC_INTELLIGENCE)
                 }
                 val (snaps, lease) = repo.acquireGenerationSnapshots(candidateIds)
                 snapshots = snaps
@@ -157,7 +161,7 @@ class OcriaEndToEndPipeline(
             }
             val metaSnap = loadMetadataSnapshot(snapshots)
             val hasWorld = metaSnap.worldMeta != null && metaSnap.worldCharset != null &&
-                resolveFile("rec_world.onnx", OcrPackId.LANG_WORLD, snapshots) != null
+                    resolveFile("rec_world.onnx", OcrPackId.LANG_WORLD, snapshots) != null
 
             return OcrBackendCoordinator.withSharedSession(
                 modelsDir = modelsDir,
@@ -175,7 +179,16 @@ class OcriaEndToEndPipeline(
                 val sequential = mgr.prefersSequentialStageRelease(availableRamMib)
 
                 // Stage 1-4: Detector (+ adaptive fine pass + faint recovery) + vertical-rule splitting
-                val (rawMain, faintRaw) = runDetector(mgr, rgb, imgW, imgH, metaSnap.detThresh, cancelled, availableRamMib, checkpoint)
+                val (rawMain, faintRaw) = runDetector(
+                    mgr,
+                    rgb,
+                    imgW,
+                    imgH,
+                    metaSnap.detThresh,
+                    cancelled,
+                    availableRamMib,
+                    checkpoint
+                )
                 if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.DETECTOR)
                 checkCancelled(cancelled, checkpoint)
 
@@ -192,7 +205,12 @@ class OcriaEndToEndPipeline(
                 val mainBounds = mainBoxes.map { OcriaGeometryAndOps.boundsOfQuad(it) }
                 val faintBoxes = faintRaw.filter { fq ->
                     val fb = OcriaGeometryAndOps.boundsOfQuad(fq)
-                    mainBounds.none { mb -> min(fb.x1, mb.x1) > max(fb.x0, mb.x0) && min(fb.y1, mb.y1) > max(fb.y0, mb.y0) }
+                    mainBounds.none { mb ->
+                        min(fb.x1, mb.x1) > max(fb.x0, mb.x0) && min(fb.y1, mb.y1) > max(
+                            fb.y0,
+                            mb.y0
+                        )
+                    }
                 }
 
                 if (mainBoxes.isEmpty()) {
@@ -291,6 +309,7 @@ class OcriaEndToEndPipeline(
                                     reason = "World & Indian Language Pack is not installed",
                                 )
                             }
+
                             OcrRouteTarget.UNSUPPORTED_CJK -> {
                                 unsupportedCjkBoxes += box
                                 regions += OcrRegionRecord(
@@ -302,6 +321,7 @@ class OcriaEndToEndPipeline(
                                     reason = "CJK recognizer pack is not yet validated or installed",
                                 )
                             }
+
                             OcrRouteTarget.UNSUPPORTED_RTL -> {
                                 unsupportedRtlBoxes += box
                                 regions += OcrRegionRecord(
@@ -313,6 +333,7 @@ class OcriaEndToEndPipeline(
                                     reason = "RTL recognizer pack is not yet validated or installed",
                                 )
                             }
+
                             OcrRouteTarget.UNREADABLE_INVALID_GROUP -> {
                                 regions += OcrRegionRecord(
                                     status = OcrRegionStatus.UNREADABLE,
@@ -474,7 +495,12 @@ class OcriaEndToEndPipeline(
                                 checkCancelled(cancelled, checkpoint)
                                 val ct = OcriaGeometryAndOps.cropQuadWithTransform(rgb, fq)
                                 try {
-                                    fTransforms += CropTransformMeta(ct.invHomography, ct.rotated90Cw, ct.preRotW, ct.preRotH)
+                                    fTransforms += CropTransformMeta(
+                                        ct.invHomography,
+                                        ct.rotated90Cw,
+                                        ct.preRotW,
+                                        ct.preRotH
+                                    )
                                     fGrays += OcriaGeometryAndOps.cropToGrayMat(ct.rgb)
                                 } finally {
                                     ct.rgb.release()
@@ -541,7 +567,8 @@ class OcriaEndToEndPipeline(
                         val parts = txt.split(Regex("[\\s\\u00A0]+")).filter { it.isNotEmpty() }
                         val ct = allTransforms[i]
                         val exactSpans = rd.wordSpans.size == parts.size
-                        val spans = if (exactSpans) rd.wordSpans else WordAdvanceEstimator.estimateNormalizedSpans(parts)
+                        val spans =
+                            if (exactSpans) rd.wordSpans else WordAdvanceEstimator.estimateNormalizedSpans(parts)
                         val isApprox = !exactSpans
                         if (isApprox) approxWordCount++
 
@@ -655,7 +682,14 @@ class OcriaEndToEndPipeline(
 
                 ocrLines.sortWith(
                     compareBy<OcriaRecognizedLine> {
-                        Math.rint(OcriaGeometryAndOps.readingFrameTopLeft(it.quad, flipped180, sideways, imgW).second / 8.0)
+                        Math.rint(
+                            OcriaGeometryAndOps.readingFrameTopLeft(
+                                it.quad,
+                                flipped180,
+                                sideways,
+                                imgW
+                            ).second / 8.0
+                        )
                     }.thenBy {
                         OcriaGeometryAndOps.readingFrameTopLeft(it.quad, flipped180, sideways, imgW).first
                     },
@@ -673,18 +707,20 @@ class OcriaEndToEndPipeline(
                 var usedAxial = false
 
                 val wantsLayout = runLayout && metaSnap.hasDocIntelligence && ocrLines.size >= 2 &&
-                    ocrLines.sumOf { it.text.length } >= 20 &&
-                    (runLayoutIf?.invoke(ocrLines, flipped180) != false)
+                        ocrLines.sumOf { it.text.length } >= 20 &&
+                        (runLayoutIf?.invoke(ocrLines, flipped180) != false)
                 if (wantsLayout) {
                     checkCancelled(cancelled, checkpoint)
                     val rt = Runtime.getRuntime()
                     val heapFree = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())).coerceAtLeast(0L)
-                    val singlePassAllowed = LayoutMemoryGuard.canExecuteLayoutSinglePass(ocrLines.size, availableRamMib, heapFree)
-                    val windows = if (!singlePassAllowed && ocrLines.size > OcrMemoryBudget.MAX_SINGLE_PASS_LAYOUT_UNITS) {
-                        OcrMemoryBudget.partitionDenseLayoutUnits(ocrLines.size)
-                    } else {
-                        emptyList()
-                    }
+                    val singlePassAllowed =
+                        LayoutMemoryGuard.canExecuteLayoutSinglePass(ocrLines.size, availableRamMib, heapFree)
+                    val windows =
+                        if (!singlePassAllowed && ocrLines.size > OcrMemoryBudget.MAX_SINGLE_PASS_LAYOUT_UNITS) {
+                            OcrMemoryBudget.partitionDenseLayoutUnits(ocrLines.size)
+                        } else {
+                            emptyList()
+                        }
                     val allWindowsFit = windows.isNotEmpty() && windows.all { w ->
                         LayoutMemoryGuard.canExecuteLayoutSinglePass(
                             w.endIndexExclusive - w.startIndex,
@@ -692,7 +728,11 @@ class OcriaEndToEndPipeline(
                             heapFree,
                         )
                     }
-                    if (!OcrMemoryBudget.canLoadLayoutModels(true, availableRamMib) || (!singlePassAllowed && !allWindowsFit)) {
+                    if (!OcrMemoryBudget.canLoadLayoutModels(
+                            true,
+                            availableRamMib
+                        ) || (!singlePassAllowed && !allWindowsFit)
+                    ) {
                         structuredWarnings += OcrWarning(
                             code = OcrWarningCode.LAYOUT_MEMORY_GUARD,
                             severity = OcrWarningSeverity.WARNING,
@@ -773,8 +813,14 @@ class OcriaEndToEndPipeline(
                                                 val ix1 = min(eb.right, tb.right)
                                                 val iy1 = min(eb.bottom, tb.bottom)
                                                 val inter = (ix1 - ix0).coerceAtLeast(0) * (iy1 - iy0).coerceAtLeast(0)
-                                                val areaE = (eb.right - eb.left).coerceAtLeast(1) * (eb.bottom - eb.top).coerceAtLeast(1)
-                                                val areaT = (tb.right - tb.left).coerceAtLeast(1) * (tb.bottom - tb.top).coerceAtLeast(1)
+                                                val areaE =
+                                                    (eb.right - eb.left).coerceAtLeast(1) * (eb.bottom - eb.top).coerceAtLeast(
+                                                        1
+                                                    )
+                                                val areaT =
+                                                    (tb.right - tb.left).coerceAtLeast(1) * (tb.bottom - tb.top).coerceAtLeast(
+                                                        1
+                                                    )
                                                 val union = (areaE + areaT - inter).coerceAtLeast(1)
                                                 inter.toFloat() / union.toFloat() >= 0.5f
                                             } else {
@@ -784,7 +830,8 @@ class OcriaEndToEndPipeline(
                                         if (!isDup) mergedTables += tbl
                                     }
                                     for (blk in winRes.second) {
-                                        val key = "${blk.kind}|${blk.text.trim().lowercase().replace(Regex("\\s+"), " ")}"
+                                        val key =
+                                            "${blk.kind}|${blk.text.trim().lowercase().replace(Regex("\\s+"), " ")}"
                                         if (seenBlockKeys.add(key)) mergedBlocks += blk
                                     }
                                 }
@@ -847,7 +894,8 @@ class OcriaEndToEndPipeline(
         val worldMeta = readMetaOrNull("rec_world.meta.json", OcrPackId.LANG_WORLD, snapshots)
         val worldCharset = readCharsetOrNull("rec_world.charset.json", OcrPackId.LANG_WORLD, snapshots)
         val hasTable = resolveFile("tablenet_E_attn_ffn_int8_v152.onnx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
-        val hasAxial = resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
+        val hasAxial =
+            resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
         // Require BOTH LayoutNet + matching Axial Head when declaring DOC_INTELLIGENCE ready.
         return ModelMetadataSnapshot(
             detThresh = detMeta.optDouble("thresh", 0.55).toFloat(),
@@ -870,10 +918,15 @@ class OcriaEndToEndPipeline(
         availableRamMib: Long,
         checkpoint: (() -> Unit)? = null,
     ): Pair<List<OcriaQuad>, List<OcriaQuad>> {
-        fun detectAt(side: Int): Pair<OcriaDetectorOutput, Float> {
+        fun detectAt(
+            side: Int,
+            sourceRgb: Mat = rgb,
+            srcW: Int = imgW,
+            srcH: Int = imgH
+        ): Pair<OcriaDetectorOutput, Float> {
             checkCancelled(cancelled, checkpoint)
-            val (tw, th) = OcriaGeometryAndOps.detectorTargetSize(imgW, imgH, side)
-            val detIn = OcriaGeometryAndOps.buildDetectorInputMat(rgb, tw, th)
+            val (tw, th) = OcriaGeometryAndOps.detectorTargetSize(srcW, srcH, side)
+            val detIn = OcriaGeometryAndOps.buildDetectorInputMat(sourceRgb, tw, th)
             val outs = ArrayList<Mat>()
             try {
                 mgr.forward(
@@ -896,12 +949,12 @@ class OcriaEndToEndPipeline(
                     pw = pw,
                     tw = tw,
                     th = th,
-                    imgW = imgW,
-                    imgH = imgH,
+                    imgW = srcW,
+                    imgH = srcH,
                     thresh = detThresh,
                     extractFaint = profile.enhancedFaintSmall,
                 )
-                val scale = min(1f, side.toFloat() / max(imgW, imgH).coerceAtLeast(1).toFloat())
+                val scale = min(1f, side.toFloat() / max(srcW, srcH).coerceAtLeast(1).toFloat())
                 return detOut to scale
             } finally {
                 outs.forEach { it.release() }
@@ -910,10 +963,42 @@ class OcriaEndToEndPipeline(
         }
 
         val (d1, s1) = detectAt(detLongSide)
-        if (!profile.adaptiveMultiRes) return d1.mainBoxes to d1.faintBoxes
-        val newSide = OcriaGeometryAndOps.adaptiveScale(d1.mainBoxes, s1, detLongSide, imgW, imgH) ?: return d1.mainBoxes to d1.faintBoxes
-        val (d2, _) = detectAt(newSide)
-        return OcriaGeometryAndOps.mergeScales(d1.mainBoxes, d2.mainBoxes) to (d2.faintBoxes.ifEmpty { d1.faintBoxes })
+        var mainBoxes = d1.mainBoxes
+        var faintBoxes = d1.faintBoxes
+
+        if (profile.adaptiveMultiRes) {
+            val newSide = OcriaGeometryAndOps.adaptiveScale(mainBoxes, s1, detLongSide, imgW, imgH)
+            if (newSide != null) {
+                val (d2, _) = detectAt(newSide)
+                mainBoxes = OcriaGeometryAndOps.mergeScales(mainBoxes, d2.mainBoxes)
+                if (d2.faintBoxes.isNotEmpty()) faintBoxes = d2.faintBoxes
+            }
+        }
+
+        // Selective overlapping tile pass (bounded to max 4 tiles, high-res + sufficient RAM only)
+        if (profile.overlappingTiling && OcriaGeometryAndOps.shouldRunOverlappingTiles(imgW, imgH, availableRamMib)) {
+            val tiles = OcriaGeometryAndOps.computeDetectorTiles(imgW, imgH)
+            val tiledMain = ArrayList<OcriaQuad>()
+            val tiledFaint = ArrayList<OcriaQuad>()
+            val tileLongSide = min(detLongSide, 1280)
+            for (tile in tiles) {
+                checkCancelled(cancelled, checkpoint)
+                val roi = Mat(rgb, org.opencv.core.Rect(tile.x0, tile.y0, tile.width, tile.height))
+                try {
+                    val (dt, _) = detectAt(tileLongSide, sourceRgb = roi, srcW = tile.width, srcH = tile.height)
+                    for (q in dt.mainBoxes) tiledMain += OcriaGeometryAndOps.offsetQuad(q, tile.x0, tile.y0)
+                    for (q in dt.faintBoxes) tiledFaint += OcriaGeometryAndOps.offsetQuad(q, tile.x0, tile.y0)
+                } finally {
+                    roi.release()
+                }
+            }
+            mainBoxes = OcriaGeometryAndOps.mergeTiledBoxes(mainBoxes, tiledMain)
+            if (tiledFaint.isNotEmpty()) {
+                faintBoxes = OcriaGeometryAndOps.mergeTiledBoxes(faintBoxes, tiledFaint)
+                    .take(OcriaGeometryAndOps.FAINT_MAX_COUNT)
+            }
+        }
+        return mainBoxes to faintBoxes
     }
 
     private data class RouterRunResult(
@@ -990,7 +1075,15 @@ class OcriaEndToEndPipeline(
             )
         }
         val flip = grayCrops.size >= 3 && orient[2] > 0.7f
-        return RouterRunResult(assigned.groups, flip, assigned.shares, orient, assigned.ambiguous, assigned.conflicts, observations)
+        return RouterRunResult(
+            assigned.groups,
+            flip,
+            assigned.shares,
+            orient,
+            assigned.ambiguous,
+            assigned.conflicts,
+            observations
+        )
     }
 
     private data class DecodedRec(
@@ -1025,7 +1118,8 @@ class OcriaEndToEndPipeline(
             var end = start + 1
             while (end < order.size && (end - start) < maxBatch) {
                 val candW = prepped[order[end]].second
-                val candPad = ((candW + OcriaGeometryAndOps.BUCKET_W - 1) / OcriaGeometryAndOps.BUCKET_W) * OcriaGeometryAndOps.BUCKET_W
+                val candPad =
+                    ((candW + OcriaGeometryAndOps.BUCKET_W - 1) / OcriaGeometryAndOps.BUCKET_W) * OcriaGeometryAndOps.BUCKET_W
                 val allowedAtCand = OcrMemoryBudget.maxRecognitionBatch(candPad, availableRamMib).coerceAtMost(8)
                 if ((end - start + 1) > allowedAtCand) break
                 end++
@@ -1033,7 +1127,8 @@ class OcriaEndToEndPipeline(
             val bIdx = order.subList(start, end)
             val b = bIdx.size
             val maxW = bIdx.maxOf { prepped[it].second }
-            val wPad = ((maxW + OcriaGeometryAndOps.BUCKET_W - 1) / OcriaGeometryAndOps.BUCKET_W) * OcriaGeometryAndOps.BUCKET_W
+            val wPad =
+                ((maxW + OcriaGeometryAndOps.BUCKET_W - 1) / OcriaGeometryAndOps.BUCKET_W) * OcriaGeometryAndOps.BUCKET_W
             val xArr = FloatArray(b * inputH * wPad) { 1.0f }
             for (j in 0 until b) {
                 val (lineBytes, lw) = prepped[bIdx[j]]
@@ -1110,7 +1205,8 @@ class OcriaEndToEndPipeline(
         val wPt = imgW * ptScale
         val hPt = imgH * ptScale
         val units = ocrLines.map { ln ->
-            val pb = floatArrayOf(ln.bbox.x0 * ptScale, ln.bbox.y0 * ptScale, ln.bbox.x1 * ptScale, ln.bbox.y1 * ptScale)
+            val pb =
+                floatArrayOf(ln.bbox.x0 * ptScale, ln.bbox.y0 * ptScale, ln.bbox.x1 * ptScale, ln.bbox.y1 * ptScale)
             OcriaLayoutUnit(bx = pb, pbox = pb, text = ln.text, h = max(pb[3] - pb[1], 1f))
         }
         val n = units.size
@@ -1184,7 +1280,15 @@ class OcriaEndToEndPipeline(
 
             val axialFn: ((FloatArray, Int, Int) -> OcrAxialOutputs)? = if (hasAxialHead) {
                 { gf, rows, cols ->
-                    mgr.forwardAxial(gf, rows, cols, cancelled = cancelled, availableRamMib = availableRamMib, layoutRequested = true, checkpoint = checkpoint)
+                    mgr.forwardAxial(
+                        gf,
+                        rows,
+                        cols,
+                        cancelled = cancelled,
+                        availableRamMib = availableRamMib,
+                        layoutRequested = true,
+                        checkpoint = checkpoint
+                    )
                 }
             } else {
                 null
@@ -1201,7 +1305,8 @@ class OcriaEndToEndPipeline(
                 cancelled = cancelled,
                 checkpoint = checkpoint,
             )
-            val blocksRaw = OcriaLayoutAndTableDecoder.buildLayoutBlocks(units, pairArr, clsArr, orderArr, cancelled, checkpoint)
+            val blocksRaw =
+                OcriaLayoutAndTableDecoder.buildLayoutBlocks(units, pairArr, clsArr, orderArr, cancelled, checkpoint)
             val structTables = decodedTables.map { it.toStructuredTable(pageNumber, ptToPx, usedAxial) }
             val structBlocks = blocksRaw
                 .filter { it.className != "Table" }
@@ -1215,8 +1320,12 @@ class OcriaEndToEndPipeline(
 
     private fun readMatAsIntArray(mat: Mat, count: Int): IntArray = when (mat.depth()) {
         CvType.CV_32S -> IntArray(count).also { mat.get(intArrayOf(0, 0), it) }
-        CvType.CV_32F -> FloatArray(count).also { mat.get(intArrayOf(0, 0), it) }.let { f -> IntArray(count) { f[it].toInt() } }
-        CvType.CV_64F -> DoubleArray(count).also { mat.get(intArrayOf(0, 0), it) }.let { d -> IntArray(count) { d[it].toInt() } }
+        CvType.CV_32F -> FloatArray(count).also { mat.get(intArrayOf(0, 0), it) }
+            .let { f -> IntArray(count) { f[it].toInt() } }
+
+        CvType.CV_64F -> DoubleArray(count).also { mat.get(intArrayOf(0, 0), it) }
+            .let { d -> IntArray(count) { d[it].toInt() } }
+
         else -> {
             val f = Mat()
             try {
@@ -1253,7 +1362,8 @@ class OcriaEndToEndPipeline(
         name: String,
         packId: OcrPackId,
         snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
-    ): JSONObject = JSONObject(requireNotNull(resolveFile(name, packId, snapshots)) { "Missing $name" }.readText(Charsets.UTF_8))
+    ): JSONObject =
+        JSONObject(requireNotNull(resolveFile(name, packId, snapshots)) { "Missing $name" }.readText(Charsets.UTF_8))
 
     private fun readMetaOrNull(
         name: String,
