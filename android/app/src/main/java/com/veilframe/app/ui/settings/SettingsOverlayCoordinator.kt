@@ -106,6 +106,7 @@ class SettingsOverlayCoordinator(
         fun updateSwatchSelection(selected: ThemeSettingsManager.AccentPalette) {
             val primaryColor = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, activity.getColor(R.color.vf_primary))
             fun updateCard(card: MaterialCardView, checkView: View, isSelected: Boolean) {
+                card.isSelected = isSelected
                 checkView.visibility = if (isSelected) View.VISIBLE else View.GONE
                 card.strokeWidth = if (isSelected) dpToPx(2.5f) else 0
                 card.strokeColor = primaryColor
@@ -146,6 +147,7 @@ class SettingsOverlayCoordinator(
             val outlineVariantColor = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOutlineVariant, activity.getColor(R.color.vf_outline_variant))
 
             fun highlight(card: MaterialCardView, isSelected: Boolean) {
+                card.isSelected = isSelected
                 card.strokeWidth = if (isSelected) dpToPx(2f) else 0
                 card.strokeColor = if (isSelected) primaryColor else outlineVariantColor
             }
@@ -196,6 +198,14 @@ class SettingsOverlayCoordinator(
                     else -> StorageGovernor.DEFAULT_LIMIT_GB
                 }
                 StorageGovernor.setMaxStorageGb(activity, limitGb)
+                val limitLabel = when (limitGb) {
+                    StorageGovernor.LIMIT_UNLIMITED -> "Unlimited"
+                    else -> "${limitGb} GB"
+                }
+                com.veilframe.app.ui.dialogs.VfFeedback.show(
+                    panelBinding.root,
+                    "Cache quota set to $limitLabel",
+                )
                 scope.launch(Dispatchers.IO) {
                     StorageGovernor.enforceStorageLimit(activity)
                 }
@@ -223,6 +233,7 @@ class SettingsOverlayCoordinator(
 
         panelBinding.btnClearCacheNow.setOnClickListener {
             panelBinding.btnClearCacheNow.isEnabled = false
+            panelBinding.btnClearCacheNow.text = "Clearing…"
             scope.launch(Dispatchers.IO) {
                 val freedBytes = StorageGovernor.clearCache(activity)
                 val remainingBytes = StorageGovernor.getAppCacheSizeBytes(activity)

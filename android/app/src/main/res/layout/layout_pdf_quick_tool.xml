@@ -983,7 +983,7 @@
                             android:id="@+id/btnRotateSelectAll"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -994,7 +994,7 @@
                             android:id="@+id/btnRotateOdd"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -1005,7 +1005,7 @@
                             android:id="@+id/btnRotateEven"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="3dp"
                             android:textSize="11sp"
@@ -1016,7 +1016,7 @@
                             android:id="@+id/btnRotateClear"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="36dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
                             android:textSize="11sp"
                             android:text="@string/ui_clear"
@@ -1419,12 +1419,16 @@
                                     android:contentDescription="@string/ui_page_preview_for_signature_placement" />
 
                                 <!-- Loading spinner -->
-                                <ProgressBar
+                                <com.google.android.material.progressindicator.CircularProgressIndicator
                                     android:id="@+id/pbSignPreviewLoading"
-                                    android:layout_width="32dp"
-                                    android:layout_height="32dp"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
                                     android:layout_gravity="center"
-                                    android:visibility="gone" />
+                                    android:indeterminate="true"
+                                    android:visibility="gone"
+                                    app:indicatorSize="32dp"
+                                    app:trackThickness="3dp"
+                                    app:indicatorColor="#18181B" />
 
                                 <!-- Floating / Draggable Signature Indicator Pill -->
                                 <com.google.android.material.card.MaterialCardView
@@ -1636,12 +1640,16 @@
                                 android:background="#FFFFFF"
                                 android:contentDescription="@string/ui_document_visual_page_preview" />
 
-                            <ProgressBar
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
                                 android:id="@+id/pbDocVisualLoading"
-                                android:layout_width="32dp"
-                                android:layout_height="32dp"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
                                 android:layout_gravity="center"
-                                android:visibility="gone" />
+                                android:indeterminate="true"
+                                android:visibility="gone"
+                                app:indicatorSize="32dp"
+                                app:trackThickness="3dp"
+                                app:indicatorColor="#18181B" />
                         </FrameLayout>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>

@@ -285,10 +285,10 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Main Execute Action Button -->
+            <!-- Main Execute Action Button (Action/tonal when result card's Save is sole Primary, #9) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnUpscalerExecute"
-                style="@style/Widget.VeilFrame.Button.Primary"
+                style="@style/Widget.VeilFrame.Button.Action"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
@@ -469,9 +469,10 @@
                         <HorizontalScrollView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:clipToPadding="false"
+                            android:paddingStart="0dp"
+                            android:paddingEnd="24dp"
                             android:scrollbars="none"
-                            android:requiresFadingEdge="horizontal"
-                            android:fadingEdgeLength="24dp"
                             android:layout_marginBottom="8dp">
 
                             <com.google.android.material.chip.ChipGroup
@@ -601,6 +602,7 @@
                                     android:id="@+id/layoutDiagnosticsHeader"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
                                     android:orientation="horizontal"
                                     android:gravity="center_vertical"
                                     android:clickable="true"

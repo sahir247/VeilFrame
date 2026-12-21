@@ -171,7 +171,7 @@ class MotionModelSelectorDialog(
         MaterialAlertDialogBuilder(activity)
             .setTitle("Delete Model?")
             .setMessage(confirmMsg)
-            .setPositiveButton("Delete") { _, _ ->
+            .setPositiveButton("Delete ${spec.sizeFormatted}") { _, _ ->
                 rifeManager.deleteModel(spec)
                 Toast.makeText(activity, "Deleted ${spec.displayName}", Toast.LENGTH_SHORT).show()
                 val current = rifeManager.getSelectedModel()

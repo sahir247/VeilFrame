@@ -68,17 +68,17 @@ class ToolsCatalogueCoordinator(
         binding.etToolSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyFilter()
+                applyFilter(animate = false)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
 
         binding.chipGroupToolCategories.setOnCheckedStateChangeListener { _, _ ->
-            applyFilter()
+            applyFilter(animate = true)
         }
     }
 
-    fun applyFilter() {
+    fun applyFilter(animate: Boolean = false) {
         val query = binding.etToolSearch.text?.toString().orEmpty().trim()
         val checkedChipId = binding.chipGroupToolCategories.checkedChipId
 
@@ -97,7 +97,7 @@ class ToolsCatalogueCoordinator(
             else -> null
         }
 
-        if (!com.veilframe.app.ui.motion.ExpressiveMotion.isReducedMotion(binding.root.context)) {
+        if (animate && !com.veilframe.app.ui.motion.ExpressiveMotion.isReducedMotion(binding.root.context)) {
             androidx.transition.TransitionManager.beginDelayedTransition(
                 binding.containerToolCards,
                 androidx.transition.AutoTransition().apply {

@@ -135,6 +135,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
+            android:accessibilityLiveRegion="polite"
             android:gravity="center"
             android:orientation="vertical"
             android:visibility="gone">
@@ -144,7 +145,7 @@
                 android:layout_height="48dp"
                 android:contentDescription="@string/ui_no_tools_found"
                 android:src="@drawable/ic_search"
-                app:tint="@color/vf_text_secondary" />
+                app:tint="?attr/colorOnSurfaceVariant" />
 
             <TextView
                 android:layout_width="wrap_content"

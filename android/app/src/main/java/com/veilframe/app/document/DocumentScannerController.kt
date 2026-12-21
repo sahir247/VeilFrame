@@ -721,9 +721,11 @@ class DocumentScannerController(
     }
 
     private fun updateZoomButtons(ratio: Float) {
-        binding.btnDocZoomHalf.setTextColor(if (ratio < 0.8f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
-        binding.btnDocZoom1x.setTextColor(if (ratio in 0.8f..1.5f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
-        binding.btnDocZoom2x.setTextColor(if (ratio > 1.5f) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurfaceVariant))
+        val activeColor = android.graphics.Color.WHITE
+        val inactiveColor = 0xB3FFFFFF.toInt()
+        binding.btnDocZoomHalf.setTextColor(if (ratio < 0.8f) activeColor else inactiveColor)
+        binding.btnDocZoom1x.setTextColor(if (ratio in 0.8f..1.5f) activeColor else inactiveColor)
+        binding.btnDocZoom2x.setTextColor(if (ratio > 1.5f) activeColor else inactiveColor)
     }
 
     private fun handleTapToFocus(x: Float, y: Float) {

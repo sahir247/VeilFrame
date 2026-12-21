@@ -6,8 +6,8 @@ import android.net.Uri
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
-import android.widget.ProgressBar
 import android.widget.TextView
+import com.google.android.material.progressindicator.CircularProgressIndicator
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.veilframe.app.R
@@ -43,7 +43,7 @@ internal class PdfQuickPagePreviews(
         dismissDialog()
     }
 
-    fun clearSignature(image: ImageView, loading: ProgressBar) {
+    fun clearSignature(image: ImageView, loading: CircularProgressIndicator) {
         signatureGate.next()
         signatureJob?.cancel()
         signatureJob = null
@@ -51,7 +51,7 @@ internal class PdfQuickPagePreviews(
         image.setImageResource(R.drawable.ic_pdf_file)
     }
 
-    fun showSignature(uri: Uri, pageIndex: Int, image: ImageView, loading: ProgressBar) {
+    fun showSignature(uri: Uri, pageIndex: Int, image: ImageView, loading: CircularProgressIndicator) {
         val request = signatureGate.next()
         signatureJob?.cancel()
         image.setImageDrawable(null)
@@ -79,7 +79,7 @@ internal class PdfQuickPagePreviews(
         val content = LayoutInflater.from(activity).inflate(R.layout.dialog_pdf_page_preview,null)
         val current = AlertDialog.Builder(activity).setView(content).create()
         val image = content.findViewById<ImageView>(R.id.ivPreviewFullPage)
-        val loading = content.findViewById<ProgressBar>(R.id.pbPreviewLoading)
+        val loading = content.findViewById<CircularProgressIndicator>(R.id.pbPreviewLoading)
         content.findViewById<TextView>(R.id.tvPreviewPageTitle).text = activity.getString(R.string.pdf_preview_page_title, pageIndex + 1)
         content.findViewById<View>(R.id.btnPreviewClose).setOnClickListener { current.dismiss() }
         current.setOnDismissListener {

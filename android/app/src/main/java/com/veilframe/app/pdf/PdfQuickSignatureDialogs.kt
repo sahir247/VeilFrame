@@ -291,7 +291,7 @@ internal class PdfQuickSignatureDialogs(
 
     private fun confirmDelete(signature: SavedSignature,back: ()->Unit) {
         val dialog=MaterialAlertDialogBuilder(activity).setTitle("Delete saved signature?")
-            .setMessage(signature.name).setPositiveButton("Delete",null).setNegativeButton("Cancel",null).create()
+            .setMessage(signature.name).setPositiveButton("Delete signature",null).setNegativeButton("Cancel",null).create()
         if (!present(dialog)) return
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
             if(!busy) { dialog.dismiss(); back() }

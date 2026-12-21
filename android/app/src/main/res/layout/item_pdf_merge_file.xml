@@ -40,13 +40,16 @@
                     android:scaleType="fitCenter"
                     android:importantForAccessibility="no" />
 
-                <ProgressBar
+                <com.google.android.material.progressindicator.CircularProgressIndicator
                     android:id="@+id/pbMergeThumb"
-                    style="?android:attr/progressBarStyleSmall"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_gravity="center"
-                    android:visibility="gone" />
+                    android:indeterminate="true"
+                    android:visibility="gone"
+                    app:indicatorSize="20dp"
+                    app:trackThickness="2.5dp"
+                    app:indicatorColor="#18181B" />
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
 

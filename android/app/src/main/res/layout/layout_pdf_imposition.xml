@@ -217,12 +217,15 @@
                                     android:scaleType="fitCenter"
                                     android:contentDescription="@string/ui_imposed_sheet_preview" />
 
-                                <ProgressBar
+                                <com.google.android.material.progressindicator.CircularProgressIndicator
                                     android:id="@+id/pbImpositionLoading"
-                                    android:layout_width="36dp"
-                                    android:layout_height="36dp"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
                                     android:layout_gravity="center"
-                                    android:visibility="gone" />
+                                    android:indeterminate="true"
+                                    android:visibility="gone"
+                                    app:indicatorSize="36dp"
+                                    app:trackThickness="3dp" />
                             </FrameLayout>
 
                             <!-- Sheet Navigation Buttons -->
@@ -279,6 +282,9 @@
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="24dp"
                         android:scrollbars="none"
                         android:layout_marginBottom="16dp">
 

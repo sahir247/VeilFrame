@@ -223,12 +223,15 @@
                                 android:scaleType="fitCenter"
                                 android:contentDescription="@string/ui_flattened_pdf_preview" />
 
-                            <ProgressBar
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
                                 android:id="@+id/pbFlattenLoading"
-                                android:layout_width="36dp"
-                                android:layout_height="36dp"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
                                 android:layout_gravity="center"
-                                android:visibility="gone" />
+                                android:indeterminate="true"
+                                android:visibility="gone"
+                                app:indicatorSize="36dp"
+                                app:trackThickness="3dp" />
                         </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
                     </com.google.android.material.card.MaterialCardView>
 

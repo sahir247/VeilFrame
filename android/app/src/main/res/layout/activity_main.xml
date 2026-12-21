@@ -141,6 +141,7 @@
                         android:id="@+id/tvToolStatusBadge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:accessibilityLiveRegion="polite"
                         android:background="@drawable/bg_badge_pill"
                         android:paddingStart="10dp"
                         android:paddingEnd="10dp"

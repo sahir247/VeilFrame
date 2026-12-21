@@ -661,8 +661,9 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnBundleDepthDecrement"
                                 style="@style/Widget.Material3.Button.TonalButton"
-                                android:layout_width="40dp"
-                                android:layout_height="40dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:contentDescription="@string/ui_decrease_custom_depth"
                                 android:enabled="false"
                                 android:insetLeft="0dp"
                                 android:insetTop="0dp"
@@ -676,7 +677,8 @@
                             <com.google.android.material.textfield.TextInputEditText
                                 android:id="@+id/etBundleCustomDepth"
                                 android:layout_width="48dp"
-                                android:layout_height="40dp"
+                                android:layout_height="48dp"
+                                android:fontFeatureSettings="tnum"
                                 android:gravity="center"
                                 android:enabled="false"
                                 android:inputType="number"
@@ -689,8 +691,9 @@
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnBundleDepthIncrement"
                                 style="@style/Widget.Material3.Button.TonalButton"
-                                android:layout_width="40dp"
-                                android:layout_height="40dp"
+                                android:layout_width="48dp"
+                                android:layout_height="48dp"
+                                android:contentDescription="@string/ui_increase_custom_depth"
                                 android:enabled="false"
                                 android:insetLeft="0dp"
                                 android:insetTop="0dp"

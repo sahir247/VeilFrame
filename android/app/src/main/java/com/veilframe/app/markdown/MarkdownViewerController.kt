@@ -142,7 +142,8 @@ class MarkdownViewerController(
         val instance = WebView(activity).apply {
             id = R.id.wvMarkdown
             isSaveEnabled = false
-            setBackgroundResource(R.color.vf_bg_dark)
+            setBackgroundColor(com.google.android.material.color.MaterialColors.getColor(
+                activity, android.R.attr.colorBackground, activity.getColor(R.color.vf_bg_dark)))
         }
         webView = instance
         binding.markdownWebSurface.addView(instance, FrameLayout.LayoutParams(

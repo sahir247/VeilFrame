@@ -648,7 +648,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:hint="@string/ui_upi_id_vpa_e_g_name_upi"
-                    app:boxBackgroundMode="filled">
+                    app:boxBackgroundMode="filled"
+                    app:errorEnabled="true">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/qr_upi_vpa"
@@ -686,7 +687,8 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:hint="@string/ui_amount_u20b9_optional"
-                        app:boxBackgroundMode="filled">
+                        app:boxBackgroundMode="filled"
+                        app:errorEnabled="true">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/qr_upi_amount"
@@ -709,6 +711,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
+                    android:clipToPadding="false"
+                    android:paddingStart="0dp"
+                    android:paddingEnd="24dp"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup

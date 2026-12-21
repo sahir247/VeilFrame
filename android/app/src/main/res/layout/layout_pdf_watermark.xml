@@ -216,12 +216,15 @@
                                     android:scaleType="fitCenter"
                                     android:contentDescription="@string/ui_watermarked_pdf_preview" />
 
-                                <ProgressBar
+                                <com.google.android.material.progressindicator.CircularProgressIndicator
                                     android:id="@+id/pbWatermarkPreviewLoading"
-                                    android:layout_width="36dp"
-                                    android:layout_height="36dp"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
                                     android:layout_gravity="center"
-                                    android:visibility="gone" />
+                                    android:indeterminate="true"
+                                    android:visibility="gone"
+                                    app:indicatorSize="36dp"
+                                    app:trackThickness="3dp" />
                             </com.veilframe.app.ui.preview.ResponsivePreviewFrame>
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
@@ -233,7 +236,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="16dp"
-                        android:hint="@string/ui_watermark_text">
+                        android:hint="@string/ui_watermark_text"
+                        app:errorEnabled="true">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/etWatermarkText"
@@ -258,6 +262,9 @@
                     <HorizontalScrollView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="24dp"
                         android:scrollbars="none"
                         android:layout_marginBottom="16dp">
 

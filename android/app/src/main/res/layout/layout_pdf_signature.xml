@@ -309,7 +309,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="16dp"
                         android:visibility="gone"
-                        app:cardBackgroundColor="#FFF8E1"
+                        app:cardBackgroundColor="@color/vf_status_warn_bg"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp">
@@ -324,7 +324,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_trust_signer_certificate"
-                                android:textColor="#B78103"
+                                android:textColor="@color/vf_accent_amber"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
@@ -336,7 +336,7 @@
                                 android:layout_marginBottom="12dp"
                                 android:lineSpacingExtra="2dp"
                                 android:text="@string/ui_the_digital_signature_is_cryptographically"
-                                android:textColor="#5D4037"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="12sp" />
 
                             <com.google.android.material.button.MaterialButton

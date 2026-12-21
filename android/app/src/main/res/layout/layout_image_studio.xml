@@ -249,6 +249,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
+                        android:clipToPadding="false"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="24dp"
                         android:scrollbars="none"
                         android:visibility="gone">
 
@@ -1195,7 +1198,8 @@
                     style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:hint="@string/ui_output_filename">
+                    android:hint="@string/ui_output_filename"
+                    app:errorEnabled="true">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etImgOutputFilename"

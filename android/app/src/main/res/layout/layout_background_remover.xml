@@ -295,7 +295,8 @@
                         <com.google.android.material.button.MaterialButtonToggleGroup
                             android:id="@+id/toggleGroupMattingMode"
                             android:layout_width="match_parent"
-                            android:layout_height="40dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginTop="6dp"
                             android:layout_marginBottom="4dp"
                             app:singleSelection="true"
@@ -305,7 +306,7 @@
                                 android:id="@+id/btnModeSelectHybrid"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="match_parent"
+                                android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_hybrid"
                                 android:textSize="11sp"
@@ -313,7 +314,7 @@
                                 android:includeFontPadding="false"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:minHeight="0dp"
+                                android:minHeight="48dp"
                                 android:paddingStart="1dp"
                                 android:paddingEnd="1dp" />
 
@@ -321,7 +322,7 @@
                                 android:id="@+id/btnModeSelectU2Net"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="match_parent"
+                                android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_u_net_p"
                                 android:textSize="11sp"
@@ -329,7 +330,7 @@
                                 android:includeFontPadding="false"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:minHeight="0dp"
+                                android:minHeight="48dp"
                                 android:paddingStart="1dp"
                                 android:paddingEnd="1dp" />
 
@@ -337,7 +338,7 @@
                                 android:id="@+id/btnModeSelectModNet"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="match_parent"
+                                android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_modnet"
                                 android:textSize="11sp"
@@ -345,7 +346,7 @@
                                 android:includeFontPadding="false"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:minHeight="0dp"
+                                android:minHeight="48dp"
                                 android:paddingStart="1dp"
                                 android:paddingEnd="1dp" />
 
@@ -353,7 +354,7 @@
                                 android:id="@+id/btnModeSelectLiftAndShift"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="0dp"
-                                android:layout_height="match_parent"
+                                android:layout_height="wrap_content"
                                 android:layout_weight="1"
                                 android:text="@string/ui_lift_shift"
                                 android:textSize="11sp"
@@ -361,7 +362,7 @@
                                 android:includeFontPadding="false"
                                 android:insetTop="0dp"
                                 android:insetBottom="0dp"
-                                android:minHeight="0dp"
+                                android:minHeight="48dp"
                                 android:paddingStart="1dp"
                                 android:paddingEnd="1dp" />
                         </com.google.android.material.button.MaterialButtonToggleGroup>
@@ -710,7 +711,8 @@
                     <com.google.android.material.button.MaterialButtonToggleGroup
                         android:id="@+id/toggleGroupBrushMode"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         app:singleSelection="true"
                         app:selectionRequired="true">
 
@@ -718,14 +720,14 @@
                             android:id="@+id/btnModeErase"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="match_parent"
+                            android:layout_height="wrap_content"
                             android:text="@string/ui_erase"
                             android:textSize="12sp"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:minHeight="0dp"
+                            android:minHeight="48dp"
                             app:icon="@drawable/ic_eraser"
                             app:iconSize="16dp" />
 
@@ -733,14 +735,14 @@
                             android:id="@+id/btnModeRestore"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="match_parent"
+                            android:layout_height="wrap_content"
                             android:text="@string/ui_restore"
                             android:textSize="12sp"
                             android:paddingStart="10dp"
                             android:paddingEnd="10dp"
                             android:insetTop="0dp"
                             android:insetBottom="0dp"
-                            android:minHeight="0dp"
+                            android:minHeight="48dp"
                             app:icon="@drawable/ic_brush"
                             app:iconSize="16dp" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>

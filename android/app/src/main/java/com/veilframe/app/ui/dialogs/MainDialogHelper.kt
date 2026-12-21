@@ -43,8 +43,15 @@ object MainDialogHelper {
                 showFullConsoleLogDialog(activity, consoleLogController)
             }
             .setNeutralButton("Clear Logs") { _, _ ->
-                consoleLogController.clear()
-                Toast.makeText(activity, "Diagnostic logs cleared", Toast.LENGTH_SHORT).show()
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle("Clear diagnostic logs?")
+                    .setMessage("This permanently removes the current in-app diagnostic log buffer.")
+                    .setNegativeButton(R.string.ui_cancel, null)
+                    .setPositiveButton("Clear logs") { _, _ ->
+                        consoleLogController.clear()
+                        Toast.makeText(activity, "Diagnostic logs cleared", Toast.LENGTH_SHORT).show()
+                    }
+                    .showWithTypography()
             }
             .setNegativeButton("Close", null)
             .showWithTypography()

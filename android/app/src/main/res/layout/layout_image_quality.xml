@@ -160,8 +160,10 @@
                                 android:id="@+id/tvQualityScoreValue"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:accessibilityLiveRegion="polite"
+                                android:fontFeatureSettings="tnum"
                                 android:text="@string/ui_lbl_88"
-                                android:textColor="@color/vf_primary"
+                                android:textColor="?attr/colorPrimary"
                                 android:textSize="36sp"
                                 android:textStyle="bold" />
 
@@ -176,8 +178,9 @@
                                     android:id="@+id/tvQualityScoreLabel"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
+                                    android:accessibilityLiveRegion="polite"
                                     android:text="@string/ui_good_quality"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="16sp"
                                     android:textStyle="bold" />
 

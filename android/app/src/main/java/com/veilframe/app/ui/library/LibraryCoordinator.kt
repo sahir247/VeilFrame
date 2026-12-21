@@ -98,20 +98,18 @@ class LibraryCoordinator(
     }
 
     private fun showDeleteFailure() {
-        Toast.makeText(activity, R.string.library_delete_export_failed, Toast.LENGTH_LONG).show()
+        com.veilframe.app.ui.dialogs.VfFeedback.show(
+            header.root,
+            activity.getString(R.string.library_delete_export_failed),
+        )
     }
 
     private fun requestDeleteConsent(uri: Uri, error: SecurityException): Boolean {
         if (pendingDelete != null || uri.scheme != "content" || uri.authority != MediaStore.AUTHORITY) return false
         return try {
-            val retry = Build.VERSION.SDK_INT == 29 && error is RecoverableSecurityException
-            val sender = when {
-                Build.VERSION.SDK_INT >= 30 -> MediaStore.createDeleteRequest(activity.contentResolver, listOf(uri)).intentSender
-                Build.VERSION.SDK_INT >= 29 && retry -> error.userAction.actionIntent.intentSender
-                else -> return false
-            }
+            val sender = MediaStore.createDeleteRequest(activity.contentResolver, listOf(uri)).intentSender
             pendingDelete = uri
-            pendingDeleteRetry = retry
+            pendingDeleteRetry = false
             deleteConsent.launch(IntentSenderRequest.Builder(sender).build())
             true
         } catch (_: Exception) {
@@ -141,20 +139,23 @@ class LibraryCoordinator(
             header.containerLibraryEmpty.visibility = if (result.first.isEmpty()) View.VISIBLE else View.GONE
             rows.submitList(result.first)
             if (result.second && !warnedIncompleteIndex) {
-                Toast.makeText(activity, R.string.library_index_incomplete, Toast.LENGTH_LONG).show()
+                com.veilframe.app.ui.dialogs.VfFeedback.show(
+                    header.root,
+                    activity.getString(R.string.library_index_incomplete),
+                )
             }
             warnedIncompleteIndex = result.second
         }
     }
 
-    private var pendingUndoSessionId: String? = null
+    private val pendingUndoSessionIds = mutableSetOf<String>()
 
     private fun confirmDelete(row: LibraryRow) {
         when (row) {
             is LibraryRow.Session -> {
                 // Reversible local session removal: remove immediately and defer disk delete until Snackbar timeout (#19).
                 val sid = row.session.sessionId
-                pendingUndoSessionId = sid
+                pendingUndoSessionIds.add(sid)
                 val currentList = rows.currentList.filterNot { it is LibraryRow.Session && it.session.sessionId == sid }
                 rows.submitList(currentList)
                 header.containerLibraryEmpty.visibility = if (currentList.isEmpty()) View.VISIBLE else View.GONE
@@ -164,18 +165,27 @@ class LibraryCoordinator(
                     durationMs = 6000,
                     actionLabel = "Undo",
                     onAction = {
-                        if (pendingUndoSessionId == sid) pendingUndoSessionId = null
-                        refresh()
+                        if (pendingUndoSessionIds.remove(sid)) {
+                            refresh()
+                        }
                     },
                     onDismissed = { event ->
                         if (event != com.google.android.material.snackbar.Snackbar.Callback.DISMISS_EVENT_ACTION &&
-                            pendingUndoSessionId == sid
+                            pendingUndoSessionIds.remove(sid)
                         ) {
-                            pendingUndoSessionId = null
                             scope.launch(Dispatchers.IO) {
-                                runCatching { DocumentSession.deleteSession(activity, sid) }
+                                val deleted = runCatching { DocumentSession.deleteSession(activity, sid) }
+                                    .getOrDefault(false)
                                 withContext(Dispatchers.Main) {
-                                    if (!activity.isFinishing && !activity.isDestroyed) refresh()
+                                    if (!activity.isFinishing && !activity.isDestroyed) {
+                                        if (!deleted) {
+                                            com.veilframe.app.ui.dialogs.VfFeedback.show(
+                                                header.root,
+                                                activity.getString(R.string.library_delete_session_failed),
+                                            )
+                                        }
+                                        refresh()
+                                    }
                                 }
                             }
                         }

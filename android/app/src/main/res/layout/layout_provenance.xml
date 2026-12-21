@@ -163,8 +163,9 @@
                             android:id="@+id/tvProvenanceEd25519Status"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:accessibilityLiveRegion="polite"
                             android:text="@string/ui_no_manifest_audited"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp"
                             android:textStyle="bold" />
 
@@ -217,8 +218,9 @@
                                 android:id="@+id/tvProvenanceStatusTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
+                                android:accessibilityLiveRegion="polite"
                                 android:text="@string/ui_awaiting_artifact_selection"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 

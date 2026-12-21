@@ -89,7 +89,8 @@
         <com.google.android.material.button.MaterialButtonToggleGroup
             android:id="@+id/toggleMarkdownMode"
             android:layout_width="wrap_content"
-            android:layout_height="36dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             app:singleSelection="true"
             app:selectionRequired="true">
 
@@ -97,12 +98,12 @@
                 android:id="@+id/btnMarkdownTabPreview"
                 style="@style/Widget.VeilFrame.Button.Utility"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
                 android:paddingTop="0dp"
                 android:paddingBottom="0dp"
-                android:minHeight="0dp"
+                android:minHeight="48dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 app:iconPadding="6dp"
@@ -118,12 +119,12 @@
                 android:id="@+id/btnMarkdownTabWrite"
                 style="@style/Widget.VeilFrame.Button.Utility"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
                 android:paddingTop="0dp"
                 android:paddingBottom="0dp"
-                android:minHeight="0dp"
+                android:minHeight="48dp"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 app:iconPadding="6dp"
@@ -178,12 +179,13 @@
         <EditText
             android:id="@+id/etMarkdownSearch"
             android:layout_width="0dp"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:layout_weight="1"
             android:background="@null"
             android:hint="@string/ui_find_in_page"
             android:textColor="?attr/colorOnSurface"
-            android:textColorHint="@color/vf_text_muted"
+            android:textColorHint="?attr/colorOnSurfaceVariant"
             android:textSize="13sp"
             android:imeOptions="actionSearch"
             android:inputType="text"
@@ -195,6 +197,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:fontFeatureSettings="tnum"
             android:text=""
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp"
@@ -251,7 +255,7 @@
             android:id="@+id/markdownWebSurface"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/vf_bg_dark" />
+            android:background="?android:attr/colorBackground" />
 
         <!-- 2. Live Markdown Editor ("Write" Mode) -->
         <ScrollView
@@ -259,7 +263,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:fillViewport="true"
-            android:background="@color/vf_bg_dark"
+            android:background="?android:attr/colorBackground"
             android:visibility="gone">
 
             <EditText
@@ -273,7 +277,7 @@
                                 android:tag="vf_preserve_typography"
                 android:hint="@string/ui_type_or_paste_markdown_here"
                 android:textColor="?attr/colorOnSurface"
-                android:textColorHint="@color/vf_text_muted"
+                android:textColorHint="?attr/colorOnSurfaceVariant"
                 android:textSize="14sp"
                 android:lineSpacingMultiplier="1.2"
                 android:inputType="textMultiLine|textNoSuggestions"

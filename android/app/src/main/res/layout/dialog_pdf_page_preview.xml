@@ -66,11 +66,15 @@
                         android:scaleType="fitCenter"
                         android:contentDescription="@string/ui_full_page_render" />
 
-                    <ProgressBar
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
                         android:id="@+id/pbPreviewLoading"
-                        android:layout_width="48dp"
-                        android:layout_height="48dp"
-                        android:layout_gravity="center" />
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:indeterminate="true"
+                        app:indicatorSize="48dp"
+                        app:trackThickness="4dp"
+                        app:indicatorColor="#18181B" />
                 </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
         </FrameLayout>

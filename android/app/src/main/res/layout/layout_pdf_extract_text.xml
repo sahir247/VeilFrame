@@ -198,6 +198,7 @@
                         android:layout_height="wrap_content"
                         android:hint="@string/ui_page_range_optional"
                         android:layout_marginBottom="8dp"
+                        app:errorEnabled="true"
                         android:visibility="gone">
 
                         <com.google.android.material.textfield.TextInputEditText
@@ -238,15 +239,19 @@
                     android:padding="24dp"
                     android:visibility="gone">
 
-                    <ProgressBar
-                        android:layout_width="40dp"
-                        android:layout_height="40dp" />
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:indeterminate="true"
+                        app:indicatorSize="40dp"
+                        app:trackThickness="3.5dp" />
 
                     <TextView
                         android:id="@+id/tvExtractTextLoadingStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
+                        android:accessibilityLiveRegion="polite"
                         android:text="@string/ui_extracting_embedded_text_streams"
                         android:textColor="@color/vf_text_secondary"
                         android:textSize="13sp" />
