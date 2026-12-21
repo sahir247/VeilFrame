@@ -94,7 +94,10 @@ data class OcrResult(
     val pages: List<OcrPageResult>,
     val fullText: String,
     val markdownText: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    /** Explicit disclosure: successful OCR never guarantees zero remaining sensitive text. */
+    val residualPiiGuaranteedAbsent: Boolean = false,
+    val coverageWarnings: List<String> = emptyList()
 )
 
 /**
@@ -249,7 +252,13 @@ class PdfOcrProcessor(private val context: Context, language: OcrLanguage = OcrL
                 success = true,
                 pages = pageResults,
                 fullText = fullTextBuilder.toString(),
-                markdownText = fullMarkdownBuilder.toString()
+                markdownText = fullMarkdownBuilder.toString(),
+                residualPiiGuaranteedAbsent = false,
+                coverageWarnings = if (pageResults.isEmpty()) {
+                    listOf("NO_OCR_TEXT_DETECTED: scanned pages may still contain unreadable or handwritten content.")
+                } else {
+                    listOf("Automated OCR completed; verify visually because missed text cannot be ruled out.")
+                }
             )
         } catch (e: CancellationException) {
             document?.close()

@@ -13,6 +13,8 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.qr.WeChatQrEngine
+import com.veilframe.app.ocr.OcrBackendCoordinator
+import com.veilframe.app.ocr.OcrBackendKind
 import org.opencv.android.Utils
 import org.opencv.core.Mat
 
@@ -30,7 +32,10 @@ data class PiiScanSummary(
     val partialCoverage: Boolean = false,
     val scannedRegions: Int = 1,
     val totalRegions: Int = 1,
-    val coverageNote: String? = null
+    val coverageNote: String? = null,
+    /** Always false: successful detector execution never guarantees zero remaining sensitive content. */
+    val residualPiiGuaranteedAbsent: Boolean = false,
+    val ocrBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend()
 )
 
 object PiiMultiModalDetector {
@@ -111,7 +116,13 @@ object PiiMultiModalDetector {
         return PiiScanSummary(
             detections = scaled,
             successfulEngines = successfulEngines,
-            failedEngines = failedEngines
+            failedEngines = failedEngines,
+            coverageNote = if (failedEngines.isEmpty()) {
+                "Automated multi-modal scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII."
+            } else {
+                "Scan incomplete: ${failedEngines.keys.sorted().joinToString(", ")} failed."
+            },
+            residualPiiGuaranteedAbsent = false
         )
     }
 

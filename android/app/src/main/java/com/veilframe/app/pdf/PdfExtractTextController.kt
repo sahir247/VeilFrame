@@ -143,8 +143,8 @@ class PdfExtractTextController(
 
                     binding.tvExtractTextDocMeta.text = "$pageCount pages • Ready"
 
-                    if (text.isEmpty() || charCount == 0) {
-                        // TWIST: Inline OCR Prompt Banner on the exact same page!
+                    if (!com.veilframe.app.ocr.OcrBackendCoordinator.preferNativePdfText(text)) {
+                        // Prefer native PDF text when present; prompt inline OCR only when blank.
                         extractedTextContent = ""
                         binding.cardOcrPromptBanner.visibility = View.VISIBLE
                         binding.containerExtractTextResults.visibility = View.GONE
@@ -193,7 +193,23 @@ class PdfExtractTextController(
         extractionJob = scope.launch(Dispatchers.IO) {
             val fullTextBuilder = StringBuilder()
             // Each job owns its selected recognizer until native recognition finishes.
+            // ML Kit remains active by default until OCRia migration & legal gates pass.
             val ocrEngine = OcrEngine(activity, language)
+            if (!ocrEngine.initialize()) {
+                withContext(Dispatchers.Main) {
+                    if (owner != generation || activePdfUri != uri) return@withContext
+                    isExtracting = false
+                    binding.containerExtractTextLoading.visibility = View.GONE
+                    binding.cardOcrPromptBanner.visibility = View.VISIBLE
+                    Toast.makeText(
+                        activity,
+                        "OCR engine unavailable (${ocrEngine.backendResolution.availability}).",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                ocrEngine.close()
+                return@launch
+            }
             try {
                 val input = activity.contentResolver.openInputStream(uri)
                     ?: throw java.io.IOException("Cannot open PDF input stream")

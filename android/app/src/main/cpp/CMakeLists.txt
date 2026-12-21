@@ -86,3 +86,13 @@ target_include_directories(veilframe_jpeg PRIVATE "${VF_JPEG_SOURCE}/src" "${VF_
 target_link_libraries(veilframe_jpeg PRIVATE vf_jpeg_static)
 target_link_options(veilframe_jpeg PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")
 set_target_properties(veilframe_jpeg PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+
+# Standalone pure C++17 JNI library for OCRia-nano v1.5.2 TNMX E axial head.
+# Kept separate from libveilframe_ncnn.so so existing NCNN pipelines remain untouched.
+add_library(veilframe_ocria_axial SHARED tnet_axial_jni.cpp)
+target_include_directories(veilframe_ocria_axial PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../tools/ocria_pipeline/native"
+)
+target_compile_options(veilframe_ocria_axial PRIVATE -ffunction-sections -fdata-sections -fexceptions)
+target_link_options(veilframe_ocria_axial PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--gc-sections" "-Wl,--exclude-libs,ALL")
+set_target_properties(veilframe_ocria_axial PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)

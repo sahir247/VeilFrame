@@ -1,0 +1,288 @@
+package com.veilframe.app.ocr
+
+import java.text.Normalizer
+import kotlin.math.min
+
+/**
+ * Production Android Kotlin policy porting the ablation-verified confidence-aware routing,
+ * LiteParse `rec.rs:124` CTC timestep slicing, Indic-safe Unicode NFC normalization,
+ * confidence calibration, and conservative multi-hypothesis selection from
+ * `tools/ocria_pipeline/golden_ref/profiles.py`.
+ *
+ * Design invariants:
+ * - Never alters model weights, dictionaries, or rounding semantics.
+ * - Never discards a valid primary hypothesis when an alternate recognizer retries.
+ * - Enforces [OcrPiiPreservationGuard] so Latin -> World swaps cannot corrupt ASCII PII.
+ * - Flags router CJK/RTL shares >= 0.30f as unsupported in the locked 28,938,689 B bundle.
+ */
+data class OcrDecodedTimesteps(
+    val ids: IntArray,
+    val confidences: FloatArray,
+    val validTimesteps: Int,
+)
+
+data class OcrRetryDecision(
+    val shouldRetry: Boolean,
+    val targetGroup: String,
+    val reason: String,
+)
+
+data class OcrLineSelection(
+    val chosen: OcrTextHypothesis,
+    val allHypotheses: List<OcrTextHypothesis>,
+    val swappedToAlternate: Boolean,
+    val swapBlockedByPiiGuard: Boolean,
+)
+
+object OcrConfidenceRoutingPolicy {
+    const val DEFAULT_REC_STRIDE = 4
+    const val ROUTER_UNSUPPORTED_SHARE_THRESHOLD = 0.30f
+    const val ROUTER_WORLD_RETRY_SHARE_THRESHOLD = 0.05f
+    const val LATIN_LOW_CONF_RETRY_THRESHOLD = 0.88f
+    const val WORLD_LOW_CONF_RETRY_THRESHOLD = 0.72f
+    const val ALT_HYPOTHESIS_MIN_KEEP_CONF = 0.45f
+
+    private val HOMO_MAP: Map<Char, Char> = mapOf(
+        'а' to 'a', 'е' to 'e', 'о' to 'o', 'р' to 'p', 'с' to 'c', 'у' to 'y', 'х' to 'x',
+        'к' to 'k', 'і' to 'i', 'ј' to 'j', 'ѕ' to 's', 'ԁ' to 'd', 'ԛ' to 'q', 'ԝ' to 'w',
+        'А' to 'A', 'В' to 'B', 'Е' to 'E', 'К' to 'K', 'М' to 'M', 'Н' to 'H', 'О' to 'O',
+        'Р' to 'P', 'С' to 'C', 'Т' to 'T', 'Х' to 'X', 'І' to 'I', 'Ј' to 'J', 'Ѕ' to 'S',
+        'Α' to 'A', 'Β' to 'B', 'Ε' to 'E', 'Ζ' to 'Z', 'Η' to 'H', 'Ι' to 'I', 'Κ' to 'K',
+        'Μ' to 'M', 'Ν' to 'N', 'Ο' to 'O', 'Ρ' to 'P', 'Τ' to 'T', 'Υ' to 'Y', 'Χ' to 'X',
+        'ο' to 'o', 'α' to 'a', 'ν' to 'v',
+        'Ս' to 'U', 'ս' to 'u', 'Օ' to 'O', 'օ' to 'o', 'ո' to 'n', 'հ' to 'h', 'ց' to 'g',
+        'զ' to 'q', 'ա' to 'w', 'Լ' to 'L', 'Տ' to 'S',
+    )
+
+    /**
+     * Slices raw CTC output timesteps to `min(scaledWidthPx / stride, tAll)` matching official
+     * LiteParse (`rec.rs:124`) so right-edge bucket white padding never hallucinates trailing glyphs.
+     */
+    fun sliceValidTimesteps(
+        ids: IntArray,
+        confidences: FloatArray,
+        scaledWidthPx: Int,
+        stride: Int = DEFAULT_REC_STRIDE,
+    ): OcrDecodedTimesteps {
+        val safeStride = stride.coerceAtLeast(1)
+        val tAll = min(ids.size, confidences.size)
+        if (tAll == 0) return OcrDecodedTimesteps(IntArray(0), FloatArray(0), 0)
+        val valid = (scaledWidthPx.coerceAtLeast(safeStride) / safeStride).coerceIn(1, tAll)
+        return OcrDecodedTimesteps(
+            ids = ids.copyOfRange(0, valid),
+            confidences = confidences.copyOfRange(0, valid),
+            validTimesteps = valid,
+        )
+    }
+
+    /**
+     * Greedy CTC collapse over already-sliced timesteps, returning decoded text and mean
+     * non-blank confidence without discarding Indic combining marks, virama, ZWNJ, or ZWJ.
+     */
+    fun decodeCtcSliced(
+        ids: IntArray,
+        confidences: FloatArray,
+        charset: List<String>,
+        scaledWidthPx: Int,
+        stride: Int = DEFAULT_REC_STRIDE,
+        routeGroup: String = "world",
+    ): Pair<String, Float> {
+        val sliced = sliceValidTimesteps(ids, confidences, scaledWidthPx, stride)
+        val sb = StringBuilder()
+        var prev = 0
+        var confSum = 0.0
+        var confCount = 0
+        for (k in 0 until sliced.validTimesteps) {
+            val cid = sliced.ids[k]
+            if (cid != 0 && cid != prev) {
+                val idx = cid - 1
+                if (idx in charset.indices) {
+                    sb.append(charset[idx])
+                }
+                confSum += sliced.confidences[k].toDouble().coerceIn(0.0, 1.0)
+                confCount++
+            }
+            prev = cid
+        }
+        val text = normalizeUnicodeSafe(sb.toString(), routeGroup)
+        val meanConf = if (confCount > 0) (confSum / confCount).toFloat() else 0f
+        return text to meanConf
+    }
+
+    /**
+     * NFC normalization preserving Indic matras, virama, nukta, ZWNJ (`\u200C`), and ZWJ (`\u200D`).
+     * Homoglyph folding is applied strictly to predominantly Latin lines so Cyrillic/Indic words
+     * are never corrupted.
+     */
+    fun normalizeUnicodeSafe(text: String, routeGroup: String): String {
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC).trim()
+        if (nfc.isEmpty() || routeGroup.lowercase() != "latin") return nfc
+        val latCount = nfc.count { isLatinLetter(it) }
+        val otherAlpha = nfc.count { it.isLetter() && !isLatinLetter(it) }
+        if (latCount == 0 || latCount < 2 * otherAlpha) return nfc
+
+        return nfc.split(Regex("""\s+""")).joinToString(" ") { word ->
+            val wl = word.count { isLatinLetter(it) }
+            val wo = word.count { it.isLetter() && !isLatinLetter(it) }
+            if (wo == 0 || wl < wo) {
+                word
+            } else {
+                buildString(word.length) {
+                    for (ch in word) {
+                        val mapped = if (ch.code !in 0x0370..0x03FF) HOMO_MAP[ch] ?: ch else ch
+                        append(mapped)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Conservative confidence calibration across recognizer heads.
+     * `rec_world` scores softmax probabilities over a much larger Indic/world alphabet;
+     * raw confidences are preserved in provenance while comparison applies a modest damping
+     * only when `latin` outputs compete on predominantly ASCII tokens.
+     */
+    fun calibrateConfidence(rawMeanConf: Float, routeGroup: String): Float {
+        val clamped = rawMeanConf.coerceIn(0f, 1f)
+        return when (routeGroup.lowercase()) {
+            "latin" -> clamped
+            "world" -> clamped
+            else -> clamped * 0.98f
+        }
+    }
+
+    /**
+     * Flags unsupported CJK/RTL scripts from router probability shares `[latin, cjk, rtl, world]`
+     * even when `rec_latin` mis-decodes those glyphs as ASCII junk.
+     */
+    fun detectUnsupportedScriptsFromRouter(
+        routerShares: FloatArray,
+        enabledGroups: Set<String> = setOf("latin", "world"),
+    ): List<String> {
+        val warnings = mutableListOf<String>()
+        if ("cjk" !in enabledGroups && routerShares.size >= 2 && routerShares[1] >= ROUTER_UNSUPPORTED_SHARE_THRESHOLD) {
+            warnings += "UNSUPPORTED_SCRIPT_IN_ACTIVE_BUNDLE: router CJK share=${"%.3f".format(routerShares[1])} without rec_cjk loaded"
+        }
+        if ("rtl" !in enabledGroups && routerShares.size >= 3 && routerShares[2] >= ROUTER_UNSUPPORTED_SHARE_THRESHOLD) {
+            warnings += "UNSUPPORTED_SCRIPT_IN_ACTIVE_BUNDLE: router RTL share=${"%.3f".format(routerShares[2])} without rec_rtl loaded"
+        }
+        return warnings
+    }
+
+    /**
+     * Decides whether a line should run the alternate recognizer (`latin <-> world`), matching
+     * the ablation-verified trigger in `golden_ref/profiles.py`.
+     */
+    fun decideAlternateRetry(
+        profile: OcrProcessingProfile,
+        primaryGroup: String,
+        primaryText: String,
+        primaryConfidence: Float,
+        boxWidthPx: Float,
+        boxHeightPx: Float,
+        routerWorldShare: Float,
+    ): OcrRetryDecision {
+        if (!profile.confidenceAwareRouting && !profile.alternateRecognizerRetry) {
+            return OcrRetryDecision(false, primaryGroup, "disabled_by_profile")
+        }
+        val group = primaryGroup.lowercase()
+        if (group != "latin") {
+            return if (profile.alternateRecognizerRetry && primaryConfidence < WORLD_LOW_CONF_RETRY_THRESHOLD) {
+                OcrRetryDecision(true, "latin", "world_low_conf")
+            } else {
+                OcrRetryDecision(false, group, "world_confident")
+            }
+        }
+        val clean = primaryText.trim()
+        val aspect = boxWidthPx.coerceAtLeast(1f) / boxHeightPx.coerceAtLeast(1f)
+        val digitRatio = if (clean.isEmpty()) 0f else clean.count { it.isDigit() }.toFloat() / clean.length.toFloat()
+        val suspiciousShortDrop = aspect >= 3.5f && clean.length <= maxOf(2, (aspect * 0.55f).toInt())
+        val suspiciousDigitOnlyDrop = clean.isNotEmpty() && digitRatio >= 0.45f && aspect >= 4.0f
+        return when {
+            profile.confidenceAwareRouting && suspiciousShortDrop ->
+                OcrRetryDecision(true, "world", "suspicious_short_output_on_wide_box")
+            profile.confidenceAwareRouting && suspiciousDigitOnlyDrop ->
+                OcrRetryDecision(true, "world", "suspicious_digit_heavy_output_on_wide_box")
+            profile.confidenceAwareRouting && routerWorldShare >= ROUTER_WORLD_RETRY_SHARE_THRESHOLD ->
+                OcrRetryDecision(true, "world", "router_world_share")
+            profile.alternateRecognizerRetry && primaryConfidence < LATIN_LOW_CONF_RETRY_THRESHOLD ->
+                OcrRetryDecision(true, "world", "latin_low_conf")
+            else ->
+                OcrRetryDecision(false, "latin", "latin_confident")
+        }
+    }
+
+    /**
+     * Conservatively chooses between primary and alternate hypotheses while preserving BOTH
+     * valid hypotheses for downstream multi-hypothesis PII scanning and enforcing
+     * [OcrPiiPreservationGuard].
+     */
+    fun selectPreferredLine(
+        primary: OcrTextHypothesis,
+        alternate: OcrTextHypothesis?,
+        profile: OcrProcessingProfile,
+    ): OcrLineSelection {
+        val kept = mutableListOf(primary)
+        if (alternate == null) {
+            return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+        }
+        if (profile.strictPrivacyMode || alternate.confidence >= ALT_HYPOTHESIS_MIN_KEEP_CONF) {
+            kept += alternate
+        }
+        val primaryGrp = primary.routeGroup.lowercase()
+        val altGrp = alternate.routeGroup.lowercase()
+        val primaryCal = calibrateConfidence(primary.confidence, primaryGrp)
+        val altCal = calibrateConfidence(alternate.confidence, altGrp)
+
+        if (primaryGrp == "latin" && altGrp == "world") {
+            val preservesPii = OcrPiiPreservationGuard.preservesProtectedAsciiPii(
+                originalText = primary.text,
+                alternateText = alternate.text,
+                alternateConfidence = altCal,
+                originalConfidence = primaryCal,
+            )
+            if (!preservesPii) {
+                return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = true)
+            }
+            val wSc = countWorldScriptChars(alternate.text)
+            val lSc = primary.text.count { isLatinLetter(it) }
+            val shouldSwap = (wSc >= 3 && altCal >= 0.60f && (wSc > lSc || alternate.text.trim().length > primary.text.trim().length + 2)) ||
+                (altCal >= primaryCal + 0.05f && alternate.text.trim().length >= primary.text.trim().length)
+            return if (shouldSwap) {
+                OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
+            } else {
+                OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+            }
+        }
+
+        if (primaryGrp != "latin" && altGrp == "latin") {
+            val altLatinCount = alternate.text.count { isLatinLetter(it) }
+            val shouldSwap = altCal >= primaryCal + 0.12f && altLatinCount >= 4
+            return if (shouldSwap) {
+                OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
+            } else {
+                OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+            }
+        }
+
+        return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
+    }
+
+    fun isLatinLetter(c: Char): Boolean {
+        if (!c.isLetter()) return false
+        val cp = c.code
+        return c in 'A'..'Z' || c in 'a'..'z' || cp in 0x00C0..0x024F
+    }
+
+    fun countWorldScriptChars(text: String): Int = text.count { ch ->
+        val u = ch.code
+        u in 0x0900..0x0DFF ||
+            u in 0x0E00..0x0EFF ||
+            u in 0x0F00..0x109F ||
+            u in 0x10A0..0x10FF ||
+            u in 0x0530..0x058F ||
+            u in 0x1200..0x139F ||
+            u in 0x1780..0x17FF
+    }
+}

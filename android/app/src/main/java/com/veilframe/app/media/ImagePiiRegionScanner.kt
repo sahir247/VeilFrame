@@ -240,7 +240,8 @@ object ImagePiiRegionScanner {
                 partialCoverage = false,
                 scannedRegions = 1,
                 totalRegions = 1,
-                coverageNote = null
+                coverageNote = "Automated scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII.",
+                residualPiiGuaranteedAbsent = false
             )
         }
 
@@ -339,7 +340,9 @@ object ImagePiiRegionScanner {
                 }
                 append(". Inspect image before exporting.")
             }
-        } else null
+        } else {
+            "Automated tiled scan completed ($scannedTiles/${allGridTiles.size} native-resolution tiles); manual review is still recommended because heuristic detection cannot prove zero remaining PII."
+        }
 
         return PiiScanSummary(
             detections = mergeRegionDetections(found),

@@ -11,8 +11,13 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.veilframe.app.ocr.OcrBackendAvailability
+import com.veilframe.app.ocr.OcrBackendCoordinator
+import com.veilframe.app.ocr.OcrBackendKind
+import com.veilframe.app.ocr.OcrBackendResolution
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -20,9 +25,24 @@ import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
 /**
- * Google ML Kit OCR Engine for on-device text recognition.
+ * Unified on-device OCR engine facade.
+ *
+ * Google ML Kit ([OcrBackendKind.ML_KIT_ACTIVE]) remains the active default backend until
+ * [OcrBackendCoordinator.MIGRATION_GATES_PASSED] and [OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED]
+ * are both verified. Requesting [OcrBackendKind.OCRIA_OPENCV51] resolves explicitly via
+ * [OcrBackendCoordinator] without silently hiding missing weights or unsupported scripts.
  */
-class OcrEngine(context: Context, private val language: OcrLanguage = OcrLanguage.LATIN) : AutoCloseable {
+class OcrEngine(
+    context: Context,
+    private val language: OcrLanguage = OcrLanguage.LATIN,
+    val requestedBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend(),
+    private val ocriaModelsDir: File? = null,
+) : AutoCloseable {
+    val backendResolution: OcrBackendResolution = OcrBackendCoordinator.resolveBackend(
+        requested = requestedBackend,
+        modelsDir = ocriaModelsDir,
+        scriptName = language.name,
+    )
     private val owner = Any()
     private var client: TextRecognizer? = null
     private var active = 0
@@ -52,6 +72,11 @@ class OcrEngine(context: Context, private val language: OcrLanguage = OcrLanguag
 
     suspend fun initialize(): Boolean {
         currentCoroutineContext().ensureActive()
+        if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51 &&
+            backendResolution.availability !is OcrBackendAvailability.Ready
+        ) {
+            return false
+        }
         return synchronized(owner) { !closed }
     }
 
@@ -61,6 +86,12 @@ class OcrEngine(context: Context, private val language: OcrLanguage = OcrLanguag
     // Only this task wait is non-cancellable; honor cancellation immediately afterward.
     private suspend fun recognize(bitmap: Bitmap): Text {
         currentCoroutineContext().ensureActive()
+        if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51) {
+            throw IOException(
+                "OCRia backend execution requires the locked bundle + post-processing pipeline; " +
+                    "resolution=${backendResolution.availability}. Keep ML_KIT_ACTIVE until migration gates pass."
+            )
+        }
         val recognizer = acquire()
         val result = try {
             suspendCoroutine<Text> { continuation ->
