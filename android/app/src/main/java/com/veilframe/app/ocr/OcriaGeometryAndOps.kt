@@ -37,6 +37,23 @@ data class OcriaDetectorOutput(
     val faintBoxes: List<OcriaQuad>,
 )
 
+/** Rectified crop plus inverse `3x3` perspective homography mapping crop pixels back to source image. */
+data class OcriaCropWithTransform(
+    val rgb: Mat,
+    val invHomography: DoubleArray,
+    val rotated90Cw: Boolean,
+    val preRotW: Int,
+    val preRotH: Int,
+)
+
+data class OcriaProjectedWordQuad(
+    val quadPx: List<Pair<Float, Float>>,
+    val x0: Int,
+    val y0: Int,
+    val x1: Int,
+    val y1: Int,
+)
+
 /**
  * Exact Kotlin + OpenCV 5.1.0 port of `tools/ocria_pipeline/golden_ref/{img_ops.py,detector.py,router_and_rec.py}`.
  * All OpenCV entry points are gated by [CvRuntime.requireAvailable] and deterministically release `Mat`s.
@@ -683,7 +700,13 @@ object OcriaGeometryAndOps {
     }
 
     /** Perspective-crops quad from RGB [src] using `INTER_CUBIC` + `BORDER_REPLICATE`. */
-    fun cropQuad(src: Mat, q: OcriaQuad): Mat {
+    fun cropQuad(src: Mat, q: OcriaQuad): Mat = cropQuadWithTransform(src, q).rgb
+
+    /**
+     * Perspective-crops quad AND retains the exact inverse `3x3` homography (`dst -> src`)
+     * so recognized word spans project accurately back onto skewed/perspective-distorted quads.
+     */
+    fun cropQuadWithTransform(src: Mat, q: OcriaQuad): OcriaCropWithTransform {
         CvRuntime.requireAvailable()
         val w = max(
             max(hypot(q.tl.x - q.tr.x, q.tl.y - q.tr.y), hypot(q.br.x - q.bl.x, q.br.y - q.bl.y)).toInt(),
@@ -701,8 +724,11 @@ object OcriaGeometryAndOps {
             Point(0.0, h.toDouble()),
         )
         val persp = Geometry.getPerspectiveTransform(srcPts, dstPts)
+        val invPersp = Geometry.getPerspectiveTransform(dstPts, srcPts)
         val cropped = Mat()
         try {
+            val invArr = DoubleArray(9)
+            invPersp.get(0, 0, invArr)
             Imgproc.warpPerspective(
                 src,
                 cropped,
@@ -715,14 +741,53 @@ object OcriaGeometryAndOps {
                 val rot = Mat()
                 Core.rotate(cropped, rot, Core.ROTATE_90_CLOCKWISE)
                 cropped.release()
-                return rot
+                return OcriaCropWithTransform(rot, invArr, rotated90Cw = true, preRotW = w, preRotH = h)
             }
-            return cropped
+            return OcriaCropWithTransform(cropped, invArr, rotated90Cw = false, preRotW = w, preRotH = h)
         } finally {
             srcPts.release()
             dstPts.release()
             persp.release()
+            invPersp.release()
         }
+    }
+
+    /**
+     * Pure-Kotlin projection of a normalized horizontal word span `[s0, s1]` in rectified crop
+     * coordinates back into original image pixel coordinates using the saved `3x3` inverse homography.
+     */
+    fun projectCropSpanToImageQuad(
+        invHomography: DoubleArray,
+        rotated90Cw: Boolean,
+        preRotW: Int,
+        preRotH: Int,
+        s0: Float,
+        s1: Float,
+        imgW: Int,
+        imgH: Int,
+    ): OcriaProjectedWordQuad {
+        val postW = if (rotated90Cw) preRotH.toDouble() else preRotW.toDouble()
+        val postH = if (rotated90Cw) preRotW.toDouble() else preRotH.toDouble()
+        val cx0 = (s0.coerceIn(0f, 1f) * postW)
+        val cx1 = (s1.coerceIn(s0.coerceIn(0f, 1f), 1f) * postW)
+        val corners = listOf(cx0 to 0.0, cx1 to 0.0, cx1 to postH, cx0 to postH)
+        val mapped = corners.map { (xp, yp) ->
+            // Invert ROTATE_90_CLOCKWISE: (x', y') = (preRotH - 1 - y, x) => (x, y) = (y', preRotH - 1 - x')
+            val rx = if (rotated90Cw) yp else xp
+            val ry = if (rotated90Cw) (preRotH - 1.0 - xp) else yp
+            val denom = invHomography[6] * rx + invHomography[7] * ry + invHomography[8]
+            val safeD = if (abs(denom) < 1e-9) 1.0 else denom
+            val sx = ((invHomography[0] * rx + invHomography[1] * ry + invHomography[2]) / safeD)
+                .toFloat().coerceIn(0f, imgW.toFloat())
+            val sy = ((invHomography[3] * rx + invHomography[4] * ry + invHomography[5]) / safeD)
+                .toFloat().coerceIn(0f, imgH.toFloat())
+            sx to sy
+        }
+        val minX = floor(mapped.minOf { it.first }.toDouble()).toInt().coerceIn(0, max(imgW - 1, 0))
+        val minY = floor(mapped.minOf { it.second }.toDouble()).toInt().coerceIn(0, max(imgH - 1, 0))
+        val maxX = ceil(mapped.maxOf { it.first }.toDouble()).toInt().coerceIn(minX + 1, max(imgW, minX + 1))
+        val maxY = ceil(mapped.maxOf { it.second }.toDouble()).toInt().coerceIn(minY + 1, max(imgH, minY + 1))
+        return OcriaProjectedWordQuad(mapped, minX, minY, maxX, maxY)
     }
 
     /** Converts an RGB crop Mat to single-channel BT.601 grayscale Mat. */

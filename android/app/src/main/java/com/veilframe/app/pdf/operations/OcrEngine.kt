@@ -1,33 +1,37 @@
 package com.veilframe.app.pdf.operations
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
 import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.veilframe.app.ocr.OcrBackendAvailability
 import com.veilframe.app.ocr.OcrBackendCoordinator
 import com.veilframe.app.ocr.OcrBackendKind
 import com.veilframe.app.ocr.OcrBackendResolution
+import com.veilframe.app.ocr.OcriaAssetsAvailability
 import com.veilframe.app.ocr.OcriaEndToEndPipeline
 import com.veilframe.app.ocr.OcriaPageResult
 import com.veilframe.app.ocr.packs.OcrFeatureKind
 import com.veilframe.app.ocr.packs.OcrPackRepository
 import com.veilframe.app.ocr.packs.OcrPackRequirement
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 /**
  * Unified on-device OCR engine facade.
@@ -46,65 +50,82 @@ class OcrEngine(
     private val ocriaPackRepository: OcrPackRepository? = null,
 ) : AutoCloseable {
     private val appContext = context.applicationContext
-    private val ocriaAvailability by lazy {
-        if (requestedBackend != OcrBackendKind.OCRIA_OPENCV51) {
-            null
-        } else if (ocriaModelsDir != null) {
+    @Volatile private var cachedAvailability: OcriaAssetsAvailability? = null
+    @Volatile private var cachedPipeline: OcriaEndToEndPipeline? = null
+
+    private fun probeAvailabilityNow(): OcriaAssetsAvailability? {
+        if (requestedBackend != OcrBackendKind.OCRIA_OPENCV51) return null
+        return if (ocriaModelsDir != null) {
             val hasWorld = listOf("rec_world.onnx", "rec_world.charset.json", "rec_world.meta.json")
                 .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
-            val hasDoc = File(ocriaModelsDir, "tablenet_E_attn_ffn_int8_v152.onnx")
-                .let { it.isFile && it.length() > 0L }
+            val hasDoc = listOf("tablenet_E_attn_ffn_int8_v152.onnx", "tablenet_axial_E_keep_heads_proj_v152.tnmx")
+                .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
             val hasCore = listOf("det.onnx", "det.meta.json", "router.onnx", "rec_latin.onnx", "rec_latin.charset.json", "rec_latin.meta.json")
                 .all { File(ocriaModelsDir, it).let { f -> f.isFile && f.length() > 0L } }
-            if (hasCore) com.veilframe.app.ocr.OcriaAssetsAvailability(ocriaModelsDir, ocriaPackRepository, true, hasWorld, hasDoc) else null
+            if (hasCore) OcriaAssetsAvailability(ocriaModelsDir, ocriaPackRepository, true, hasWorld, hasDoc) else null
         } else {
             OcriaEndToEndPipeline.probeAvailableAssets(appContext)
         }
     }
-    private val ocriaPipeline: OcriaEndToEndPipeline? by lazy {
-        val avail = ocriaAvailability ?: return@lazy null
-        OcriaEndToEndPipeline(
-            modelsDir = avail.modelsDir,
-            packRepository = avail.packRepository,
-        )
-    }
-    val backendResolution: OcrBackendResolution = if (requestedBackend == OcrBackendKind.OCRIA_OPENCV51 && ocriaAvailability != null) {
-        val avail = ocriaAvailability!!
-        if (!OcrBackendCoordinator.isScriptSupportedByActiveOcriaBundle(language.name)) {
-            OcrBackendResolution(
-                selected = OcrBackendKind.OCRIA_OPENCV51,
-                availability = OcrBackendAvailability.UnsupportedScript(
-                    language.name,
-                    "Script '${language.name}' requires optional CJK/RTL pack not yet installed",
-                ),
-            )
-        } else {
-            OcrBackendResolution(
-                selected = OcrBackendKind.OCRIA_OPENCV51,
-                availability = OcrBackendAvailability.Ready,
-                warnings = buildList {
-                    if (!OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED) {
-                        add("OCRIA_LEGAL_CLEARANCE_PENDING: local engineering evaluation only")
-                    }
-                    if (!OcrBackendCoordinator.MIGRATION_GATES_PASSED) {
-                        add("OCRIA_MIGRATION_GATES_PENDING: opt-in only, ML Kit remains default")
-                    }
-                    if (!avail.hasWorld) add("WORLD_PACK_ABSENT: Latin recognizer only")
-                },
+
+    /** Re-probes pack installation state (e.g. immediately after an optional pack download completes). */
+    fun refreshAvailability(): OcriaAssetsAvailability? {
+        val fresh = probeAvailabilityNow()
+        cachedAvailability = fresh
+        cachedPipeline = fresh?.let {
+            OcriaEndToEndPipeline(
+                modelsDir = it.modelsDir,
+                packRepository = it.packRepository,
             )
         }
-    } else {
-        OcrBackendCoordinator.resolveBackend(
-            requested = requestedBackend,
-            modelsDir = ocriaModelsDir,
-            scriptName = language.name,
-        )
+        return fresh
     }
-    val packRequirement: OcrPackRequirement = OcrBackendCoordinator.resolveFeatureCapabilities(
-        context = context,
-        feature = featureKind,
-        explicitRequestedScripts = setOf(language.name),
-    )
+
+    private fun currentAvailability(): OcriaAssetsAvailability? =
+        cachedAvailability ?: probeAvailabilityNow().also { cachedAvailability = it }
+
+    private fun currentPipeline(): OcriaEndToEndPipeline? =
+        cachedPipeline ?: currentAvailability()?.let { avail ->
+            OcriaEndToEndPipeline(
+                modelsDir = avail.modelsDir,
+                packRepository = avail.packRepository,
+            ).also { cachedPipeline = it }
+        }
+
+    val backendResolution: OcrBackendResolution
+        get() {
+            val avail = currentAvailability()
+            return if (requestedBackend == OcrBackendKind.OCRIA_OPENCV51 && avail != null) {
+                OcrBackendResolution(
+                    selected = OcrBackendKind.OCRIA_OPENCV51,
+                    availability = OcrBackendAvailability.Ready,
+                    warnings = buildList {
+                        if (!OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED) {
+                            add("OCRIA_LEGAL_CLEARANCE_PENDING: local engineering evaluation only")
+                        }
+                        if (!OcrBackendCoordinator.MIGRATION_GATES_PASSED) {
+                            add("OCRIA_MIGRATION_GATES_PENDING: opt-in only, ML Kit remains default")
+                        }
+                        if (!avail.hasWorld) add("WORLD_PACK_ABSENT: Latin recognizer only")
+                        if (!avail.hasDocIntelligence) add("DOC_INTELLIGENCE_ABSENT: geometric layout fallback only")
+                    },
+                )
+            } else {
+                OcrBackendCoordinator.resolveBackend(
+                    requested = requestedBackend,
+                    modelsDir = ocriaModelsDir,
+                    scriptName = language.name,
+                )
+            }
+        }
+
+    val packRequirement: OcrPackRequirement
+        get() = OcrBackendCoordinator.resolveFeatureCapabilities(
+            context = appContext,
+            feature = featureKind,
+            explicitRequestedScripts = setOf(language.name),
+        )
+
     private val owner = Any()
     private var client: TextRecognizer? = null
     private var active = 0
@@ -134,10 +155,11 @@ class OcrEngine(
 
     suspend fun initialize(): Boolean {
         currentCoroutineContext().ensureActive()
-        if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51 &&
-            backendResolution.availability !is OcrBackendAvailability.Ready
-        ) {
-            return false
+        if (requestedBackend == OcrBackendKind.OCRIA_OPENCV51) {
+            refreshAvailability()
+            if (backendResolution.availability !is OcrBackendAvailability.Ready) {
+                return false
+            }
         }
         return synchronized(owner) { !closed }
     }
@@ -151,7 +173,7 @@ class OcrEngine(
         if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51) {
             throw IOException(
                 "OCRia backend execution requires the locked bundle + post-processing pipeline; " +
-                    "resolution=${backendResolution.availability}. Keep ML_KIT_ACTIVE until migration gates pass."
+                    "resolution=${backendResolution.availability}. Keep ML_KIT_ACTIVE until migration gates pass.",
             )
         }
         val recognizer = acquire()
@@ -163,7 +185,7 @@ class OcrEngine(
                         continuation.resume(task.result)
                     } else {
                         continuation.resumeWithException(
-                            IOException("ML Kit OCR failed", task.exception)
+                            IOException("ML Kit OCR failed", task.exception),
                         )
                     }
                 }
@@ -184,10 +206,10 @@ class OcrEngine(
 
     /**
      * Recognizes text, word bounding boxes, confidences, and line reading-direction vectors
-     * in a single ML Kit pass (used for auto-orientation + table extraction).
+     * in a single pass (used for auto-orientation + table extraction).
      */
     suspend fun recognizeDetailed(bitmap: Bitmap): OcrRecognitionResult {
-        if (backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51) {
+        if (requestedBackend == OcrBackendKind.OCRIA_OPENCV51) {
             val page = recognizeOcriaPage(bitmap, pageNumber = 1, dpi = 200f, runLayout = false)
             return OcrRecognitionResult(
                 fullText = page.fullText,
@@ -224,7 +246,7 @@ class OcrEngine(
                         boundingBox = element.boundingBox?.let { rect ->
                             OcrBoundingBox(rect.left, rect.top, rect.right, rect.bottom)
                         },
-                        confidence = element.confidence.takeIf { it.isFinite() && it in 0f..1f }
+                        confidence = element.confidence.takeIf { it.isFinite() && it in 0f..1f },
                     )
                 }
             }
@@ -236,31 +258,49 @@ class OcrEngine(
         )
     }
 
-    /** Executes the full native OpenCV 5.1.0 + TNMX E OCRia-nano-v1.5.2 page pipeline. */
+    /**
+     * Executes the full native OpenCV 5.1.0 + TNMX E OCRia-nano-v1.5.2 page pipeline with:
+     * - real Android [ActivityManager.MemoryInfo] available RAM budget
+     * - coroutine [Job] cancellation bridged directly into native/batch checkpoints
+     * - lifecycle-bound thermal monitor registration via `appContext`
+     */
     suspend fun recognizeOcriaPage(
         bitmap: Bitmap,
         pageNumber: Int,
         dpi: Float,
         runLayout: Boolean,
     ): OcriaPageResult {
-        currentCoroutineContext().ensureActive()
-        val pipeline = ocriaPipeline
+        val ctx = currentCoroutineContext()
+        ctx.ensureActive()
+        val pipeline = currentPipeline()
             ?: throw IOException("OCRia backend unavailable (${backendResolution.availability})")
         if (backendResolution.availability !is OcrBackendAvailability.Ready) {
             throw IOException("OCRia backend unavailable (${backendResolution.availability})")
         }
-        val result = pipeline.recognizePage(
-            bitmap = bitmap,
-            pageNumber = pageNumber,
-            dpi = dpi,
-            runLayout = runLayout,
-        )
-        currentCoroutineContext().ensureActive()
-        return result
+        val cancelled = AtomicBoolean(false)
+        val jobHandle = ctx[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) cancelled.set(true)
+        }
+        val availRamMib = queryAvailableRamMib(appContext)
+        return try {
+            val result = pipeline.recognizePage(
+                bitmap = bitmap,
+                pageNumber = pageNumber,
+                dpi = dpi,
+                runLayout = runLayout,
+                cancelled = cancelled,
+                availableRamMib = availRamMib,
+                contextForThermal = appContext,
+            )
+            ctx.ensureActive()
+            result
+        } finally {
+            jobHandle?.dispose()
+        }
     }
 
     val usesOcriaBackend: Boolean
-        get() = backendResolution.selected == OcrBackendKind.OCRIA_OPENCV51 && ocriaPipeline != null
+        get() = requestedBackend == OcrBackendKind.OCRIA_OPENCV51 && currentPipeline() != null
 
     data class OcrRecognitionResult(
         val fullText: String,
@@ -275,5 +315,17 @@ class OcrEngine(
         }
         // Do not close a client while its non-cancellable native task owns a bitmap.
         release?.close()
+    }
+
+    companion object {
+        /** Queries real device RAM headroom via `ActivityManager` (never hardcodes `2048L`). */
+        fun queryAvailableRamMib(context: Context): Long {
+            val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                ?: return 512L
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val sysAvailMib = (mi.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+            return if (mi.lowMemory) sysAvailMib.coerceAtMost(320L) else sysAvailMib
+        }
     }
 }

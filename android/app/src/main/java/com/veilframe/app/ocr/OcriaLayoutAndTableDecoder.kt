@@ -4,6 +4,8 @@ import com.veilframe.app.pdf.operations.OcrBoundingBox
 import com.veilframe.app.pdf.operations.StructuredBlock
 import com.veilframe.app.pdf.operations.StructuredBlockKind
 import com.veilframe.app.pdf.operations.StructuredTable
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
@@ -396,7 +398,12 @@ object OcriaLayoutAndTableDecoder {
         return Triple(canvas, boxes, valid)
     }
 
-    fun avgLink(p: DoubleArray, n: Int, thresh: Double = 0.0): List<List<Int>> {
+    fun avgLink(
+        p: DoubleArray,
+        n: Int,
+        thresh: Double = 0.0,
+        cancelled: AtomicBoolean? = null,
+    ): List<List<Int>> {
         if (n == 0) return emptyList()
         val groups = ArrayList<MutableList<Int>>(n)
         for (i in 0 until n) groups += mutableListOf(i)
@@ -405,7 +412,11 @@ object OcriaLayoutAndTableDecoder {
         val alive = ArrayList<Int>(n)
         for (i in 0 until n) alive += i
 
+        var iter = 0
         while (alive.size > 1) {
+            if ((iter++ and 15) == 0 && cancelled?.get() == true) {
+                throw CancellationException("OCRia table clustering cancelled")
+            }
             var bestVal = Double.NEGATIVE_INFINITY
             var bestIa = -1
             var bestIb = -1
@@ -523,7 +534,10 @@ object OcriaLayoutAndTableDecoder {
         xEmb: FloatArray? = null,
         embDim: Int = 256,
         axialForward: ((gridFeatures: FloatArray, rows: Int, cols: Int) -> OcrAxialOutputs)? = null,
+        rules: OcriaRules? = null,
+        cancelled: AtomicBoolean? = null,
     ): Pair<List<OcriaDecodedTable>, Boolean> {
+        if (cancelled?.get() == true) throw CancellationException("OCRia table decode cancelled")
         val n = units.size
         val on = (0 until n).filter { nodeLogits[it * 2] > 0f }
         if (on.size < 2) return emptyList<OcriaDecodedTable>() to false
@@ -532,7 +546,7 @@ object OcriaLayoutAndTableDecoder {
         for (a in 0 until mOn) {
             for (b in 0 until mOn) subP0[a * mOn + b] = pairLogits[on[a] * n + on[b]].toDouble()
         }
-        val groups = avgLink(subP0, mOn, 0.0)
+        val groups = avgLink(subP0, mOn, 0.0, cancelled)
             .filter { it.size >= 2 }
             .map { g -> g.map { on[it] }.toMutableList() }
         if (groups.isEmpty()) return emptyList<OcriaDecodedTable>() to false
@@ -556,6 +570,7 @@ object OcriaLayoutAndTableDecoder {
         var usedAxial = false
         val tables = ArrayList<OcriaDecodedTable>(groups.size)
         for (g in groups) {
+            if (cancelled?.get() == true) throw CancellationException("OCRia table decode cancelled")
             var grid = decodeOneGrid(units, g, nodeLogits, pairLogits)
             if (axialForward != null && xEmb != null && grid.nRows >= 2 && grid.nCols >= 2) {
                 val refined = refineGridAxial(xEmb, embDim, units, g, grid, axialForward)
@@ -563,6 +578,9 @@ object OcriaLayoutAndTableDecoder {
                     grid = refined
                     usedAxial = true
                 }
+            }
+            if (rules != null) {
+                grid = refineGridWithPrintedRules(grid, rules)
             }
             tables += grid
         }
@@ -876,18 +894,123 @@ object OcriaLayoutAndTableDecoder {
         return grid.copy(cells = newCells)
     }
 
+    /**
+     * Hybrid neural + geometric refinement for strongly bordered tables (`>= 3` horizontal rules
+     * AND `>= 3` vertical rules spanning >= 55% of the table region). Reassigns single-span cell
+     * row/col indices to printed rule bands while retaining LayoutNet header flags and axial
+     * multi-cell merges verbatim. Never hardcodes document-specific row counts.
+     */
+    fun refineGridWithPrintedRules(table: OcriaDecodedTable, rules: OcriaRules): OcriaDecodedTable {
+        if (table.cells.isEmpty()) return table
+        val tb = table.bboxPt
+        val tw = max(tb[2] - tb[0], 1f)
+        val th = max(tb[3] - tb[1], 1f)
+        val padX = max(4f, tw * 0.03f)
+        val padY = max(4f, th * 0.03f)
+
+        val hLines = rules.h.filter { r ->
+            r[0] in (tb[1] - padY)..(tb[3] + padY) &&
+                (min(r[2], tb[2] + padX) - max(r[1], tb[0] - padX)) >= tw * 0.55f
+        }.map { it[0] }.sorted()
+        val vLines = rules.v.filter { r ->
+            r[0] in (tb[0] - padX)..(tb[2] + padX) &&
+                (min(r[2], tb[3] + padY) - max(r[1], tb[1] - padY)) >= th * 0.55f
+        }.map { it[0] }.sorted()
+
+        fun dedupe(vals: List<Float>, minGap: Float): List<Float> {
+            val out = ArrayList<Float>(vals.size)
+            for (v in vals) {
+                if (out.isEmpty() || v - out.last() >= minGap) out += v
+            }
+            return out
+        }
+        val rowEdges = dedupe(hLines, max(3f, th * 0.015f))
+        val colEdges = dedupe(vLines, max(3f, tw * 0.015f))
+        // Require a genuine complete bordered grid that does not collapse neural predictions.
+        if (rowEdges.size < 4 || colEdges.size < 4) return table
+        val nRows = rowEdges.size - 1
+        val nCols = colEdges.size - 1
+        if (nRows < (table.nRows * 0.8f).toInt() || nCols < (table.nCols * 0.8f).toInt()) {
+            return table
+        }
+
+        fun bandOf(center: Float, edges: List<Float>): Int {
+            for (i in 0 until edges.size - 1) {
+                if (center < edges[i + 1]) return i
+            }
+            return edges.size - 2
+        }
+
+        // Preserve empty topological cells only via explicit grid dims; merge colliding text in reading order.
+        val bucket = LinkedHashMap<Pair<Int, Int>, MutableList<OcriaGridCell>>()
+        for (c in table.cells) {
+            val cy = 0.5f * (c.bx[1] + c.bx[3])
+            val cx = 0.5f * (c.bx[0] + c.bx[2])
+            val r0 = bandOf(cy, rowEdges).coerceIn(0, nRows - 1)
+            val c0 = bandOf(cx, colEdges).coerceIn(0, nCols - 1)
+            bucket.getOrPut(r0 to c0) { ArrayList(2) }.add(c)
+        }
+        val snapped = bucket.entries.map { (pos, items) ->
+            val (r0, c0) = pos
+            val text = if (items.size == 1) {
+                items[0].text
+            } else {
+                readingOrderIndices(items.map { it.bx }).joinToString(" ") { items[it].text }
+            }
+            val union = floatArrayOf(
+                items.minOf { it.bx[0] },
+                items.minOf { it.bx[1] },
+                items.maxOf { it.bx[2] },
+                items.maxOf { it.bx[3] },
+            )
+            // Keep merged spans when cell width crosses multiple printed vertical rule bands
+            val spanC1 = if (items.size == 1 && (items[0].c1 > items[0].c0)) {
+                bandOf(items[0].bx[2] - 2f, colEdges).coerceIn(c0, nCols - 1)
+            } else {
+                c0
+            }
+            OcriaGridCell(r0, c0, r0, spanC1, text, union)
+        }.sortedWith(compareBy<OcriaGridCell> { it.r0 }.thenBy { it.c0 })
+
+        // Never replace a rich neural table with a coarser snapped grid that collapses distinct cells.
+        if (snapped.size < (table.cells.size * 0.85f).toInt()) {
+            return table
+        }
+
+        // Re-map header rows by majority vote of original cells landing in each snapped row
+        // so one collapsed neural header row can never mark an entire data table as headers.
+        val totalByRow = IntArray(nRows)
+        val hdrByRow = IntArray(nRows)
+        val origHeadSet = table.headRows.toSet()
+        for (mc in table.cells) {
+            val mappedR = bandOf(0.5f * (mc.bx[1] + mc.bx[3]), rowEdges).coerceIn(0, nRows - 1)
+            totalByRow[mappedR]++
+            if (mc.r0 in origHeadSet) hdrByRow[mappedR]++
+        }
+        val headSet = (0 until nRows).filter { r ->
+            totalByRow[r] > 0 && hdrByRow[r] * 2 > totalByRow[r]
+        }
+        return table.copy(
+            cells = snapped,
+            headRows = headSet,
+            nRows = nRows,
+            nCols = nCols,
+        )
+    }
+
     /** Exact port of `build_layout_blocks` (same_block + cls + antisymmetric reading-order precedence). */
     fun buildLayoutBlocks(
         units: List<OcriaLayoutUnit>,
         pairLogits: FloatArray,
         clsLogits: FloatArray,
         orderLogits: FloatArray?,
+        cancelled: AtomicBoolean? = null,
     ): List<OcriaLayoutBlock> {
         val n = units.size
         if (n == 0 || pairLogits.size < 5 * n * n) return emptyList()
         val nn = n * n
         val p4 = DoubleArray(nn) { pairLogits[4 * nn + it].toDouble() }
-        val groups = avgLink(p4, n, 0.0)
+        val groups = avgLink(p4, n, 0.0, cancelled)
         var blocks = groups.map { g ->
             val b = bboxOfUnits(units, g)
             var bestCls = 0

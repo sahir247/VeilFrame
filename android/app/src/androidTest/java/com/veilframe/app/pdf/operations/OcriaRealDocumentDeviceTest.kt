@@ -15,6 +15,8 @@ import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.ocr.OcrBackendKind
+import com.veilframe.app.ocr.OcrConfidenceRoutingPolicy
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -32,8 +34,11 @@ import org.junit.runner.RunWith
 
 /**
  * Physical ARM64 verification of the full end-to-end native `OCRia-nano-v1.5.2` pipeline
- * (`det -> crop -> router -> rec_latin/rec_world -> LayoutNet + TNMX E`) against the user's real
- * `IMG_20261105_181501.pdf` staged privately on device.
+ * (`det -> crop+H_inv -> strict 4-group router -> rec_latin/rec_world -> LayoutNet+TNMX E+rule snap`)
+ * against `IMG_20261105_181501.pdf` staged privately on device.
+ *
+ * Privacy invariant: logs sanitized structural/quantitative metrics ONLY — never raw document
+ * text, student names, roll numbers, or table cell strings.
  */
 @RunWith(AndroidJUnit4::class)
 class OcriaRealDocumentDeviceTest {
@@ -64,7 +69,7 @@ class OcriaRealDocumentDeviceTest {
             ocriaModelsDir = modelsDir,
         )
         try {
-            // 1. Page 1 INDEX (PDF -> XLSX, DOCX, searchable PDF)
+            // 1. Page 1 INDEX (PDF -> XLSX, DOCX)
             val t0 = System.nanoTime()
             val p1Res = processor.extractStructuredDocument(
                 sourceUris = listOf(Uri.fromFile(sourcePdf)),
@@ -76,28 +81,51 @@ class OcriaRealDocumentDeviceTest {
                 autoDeskew = true,
             )
             val p1Ms = (System.nanoTime() - t0) / 1e6
-            assertTrue("OCRia P1 failed: ${p1Res.exceptionOrNull()}", p1Res.isSuccess)
+            assertTrue("OCRia P1 failed: ${p1Res.exceptionOrNull()?.javaClass?.simpleName}", p1Res.isSuccess)
             val p1Doc = p1Res.getOrThrow()
             val p1 = p1Doc.pages.first()
-            Log.i(TAG, "OCRia P1 ms=${"%.1f".format(p1Ms)} conf=${p1.confidence} words=${p1Doc.wordCount} tables=${p1.tables.size} rot=${p1.rotationAppliedDegrees} skew=${p1.deskewAppliedDegrees}")
-            p1.tables.forEachIndexed { idx, t ->
-                Log.i(TAG, "P1 Table[$idx] method=${t.detectionMethod} ${t.rowCount}x${t.columnCount} nonEmpty=${t.nonEmptyCellCount}")
-                t.rows.take(6).forEachIndexed { r, row -> Log.i(TAG, "  R$r: ${row.joinToString(" | ")}") }
+            val p1Table = p1.tables.maxByOrNull { it.rowCount * it.columnCount }
+            Log.i(
+                TAG,
+                "P1 ms=${"%.1f".format(p1Ms)} conf=${"%.3f".format(p1.confidence ?: -1f)} textWords=${p1Doc.wordCount} " +
+                    "ocrWords=${p1.ocrWords.size} tables=${p1.tables.size} blocks=${p1.blocks.size} " +
+                    "tbl=${p1Table?.let { "${it.rowCount}x${it.columnCount}(${it.detectionMethod},nonEmpty=${it.nonEmptyCellCount})" } ?: "none"} " +
+                    "rot=${p1.rotationAppliedDegrees} skew=${"%.2f".format(p1.deskewAppliedDegrees)} " +
+                    "warns=${p1.structuredWarnings.map { it.code.name }}",
+            )
+            assertTrue("Expected OCRia P1 mean conf >= 0.70, got ${p1.confidence}", (p1.confidence ?: 0f) >= 0.70f)
+            assertTrue("Expected OCRia P1 ocrWords >= 80, got ${p1.ocrWords.size}", p1.ocrWords.size >= 80)
+            assertTrue("Expected at least 1 table detected on P1", p1Table != null)
+            requireNotNull(p1Table)
+            assertEquals("Expected 6 columns on P1 INDEX", 6, p1Table.columnCount)
+            assertTrue("Expected >= 18 rows on P1 INDEX, got ${p1Table.rowCount}", p1Table.rowCount >= 18)
+
+            // Verify expected printed header labels survive in the reconstructed grid.
+            val headerBlob = p1Table.rows.take(3).flatten().joinToString(" ").lowercase()
+            for (expected in listOf("sl no", "name of experiment", "date of experiment", "date of submission", "marks", "signature")) {
+                assertTrue("Missing expected P1 column header '$expected'", headerBlob.contains(expected))
             }
-            Log.i(TAG, "P1 fullText:\n${p1.rawText.take(1200)}")
 
             val xlsx1 = File(outDir, "ocria_page1_index.xlsx")
             FileOutputStream(xlsx1).use { StructuredXlsxExporter.write(p1Doc, it) }
-            FileInputStream(xlsx1).use { XSSFWorkbook(it).use { wb ->
-                Log.i(TAG, "OCRia P1 XLSX sheets=${(0 until wb.numberOfSheets).map { wb.getSheetName(it) }}")
-                assertTrue(wb.numberOfSheets >= 2)
-            } }
+            FileInputStream(xlsx1).use { fis ->
+                XSSFWorkbook(fis).use { wb ->
+                    assertTrue("Expected >= 3 sheets (table + text + info)", wb.numberOfSheets >= 3)
+                    val s0 = wb.getSheetAt(0)
+                    assertEquals("Expected 6 header cols in XLSX sheet 0", 6, s0.getRow(0)?.lastCellNum?.toInt() ?: 0)
+                    assertTrue("Expected >= 18 rows in XLSX sheet 0", s0.physicalNumberOfRows >= 18)
+                }
+            }
+
             val docx1 = File(outDir, "ocria_page1_index.docx")
             FileOutputStream(docx1).use { StructuredDocxExporter.write(p1Doc, it) }
-            FileInputStream(docx1).use { XWPFDocument(it).use { assertTrue(it.paragraphs.isNotEmpty()) } }
-
-            assertTrue("Expected OCRia P1 mean conf >= 0.70, got ${p1.confidence}", (p1.confidence ?: 0f) >= 0.70f)
-            assertTrue("Expected OCRia P1 words >= 60, got ${p1Doc.wordCount}", p1Doc.wordCount >= 60)
+            FileInputStream(docx1).use { fis ->
+                XWPFDocument(fis).use { xwpf ->
+                    assertTrue("Expected paragraphs in P1 DOCX", xwpf.paragraphs.isNotEmpty())
+                    assertTrue("Expected reconstructed table in P1 DOCX", xwpf.tables.isNotEmpty())
+                    assertEquals("Expected 6 columns in P1 DOCX table", 6, xwpf.tables[0].getRow(0)?.tableCells?.size ?: 0)
+                }
+            }
 
             // 2. Page 11 sideways landscape auto-rotation
             val p11Res = processor.extractStructuredDocument(
@@ -109,16 +137,23 @@ class OcriaRealDocumentDeviceTest {
                 autoRotate = true,
                 autoDeskew = true,
             )
-            assertTrue("OCRia P11 failed: ${p11Res.exceptionOrNull()}", p11Res.isSuccess)
+            assertTrue("OCRia P11 failed: ${p11Res.exceptionOrNull()?.javaClass?.simpleName}", p11Res.isSuccess)
             val p11Doc = p11Res.getOrThrow()
             val p11 = p11Doc.pages.first()
-            Log.i(TAG, "OCRia P11 conf=${p11.confidence} rot=${p11.rotationAppliedDegrees} words=${p11Doc.wordCount} tables=${p11.tables.size}")
-            Log.i(TAG, "OCRia P11 text=${p11.rawText.take(600).replace("\n", " | ")}")
+            Log.i(
+                TAG,
+                "P11 conf=${"%.3f".format(p11.confidence ?: -1f)} rot=${p11.rotationAppliedDegrees} " +
+                    "words=${p11Doc.wordCount} tables=${p11.tables.size} blocks=${p11.blocks.size}",
+            )
+            assertEquals("Expected Page 11 auto-rotated 270°", 270, p11.rotationAppliedDegrees)
+            assertTrue("Expected >= 40 words on upright P11, got ${p11Doc.wordCount}", p11Doc.wordCount >= 40)
+            assertEquals("Expected no false table on P11", 0, p11.tables.size)
+            assertTrue("Expected neural LayoutNet blocks preserved on table-free P11", p11.blocks.isNotEmpty())
             val docx11 = File(outDir, "ocria_page11_sideways.docx")
             FileOutputStream(docx11).use { StructuredDocxExporter.write(p11Doc, it) }
-            assertEquals("Expected Page 11 auto-rotated 270°", 270, p11.rotationAppliedDegrees)
+            assertTrue(docx11.length() > 1000L)
 
-            // 2b. Page 2 (handwriting + Roll/Name) via same multi-page OCRia + PDFBox path
+            // 2b. Page 2 handwriting + zero multi-script chimera hallucinations
             val p2Res = processor.extractStructuredDocument(
                 sourceUris = listOf(Uri.fromFile(sourcePdf)),
                 sourceIsImages = false,
@@ -128,29 +163,38 @@ class OcriaRealDocumentDeviceTest {
                 autoRotate = true,
                 autoDeskew = true,
             )
-            assertTrue("OCRia P2 failed: ${p2Res.exceptionOrNull()}", p2Res.isSuccess)
+            assertTrue("OCRia P2 failed: ${p2Res.exceptionOrNull()?.javaClass?.simpleName}", p2Res.isSuccess)
             val p2Doc = p2Res.getOrThrow()
             val p2 = p2Doc.pages.first()
-            Log.i(TAG, "OCRia P2 conf=${p2.confidence} rot=${p2.rotationAppliedDegrees} skew=${p2.deskewAppliedDegrees} words=${p2Doc.wordCount} tables=${p2.tables.size}")
-            Log.i(TAG, "OCRia P2 text=${p2.rawText.take(600).replace("\n", " | ")}")
+            val maxScriptsInWord = p2.ocrWords.maxOfOrNull { OcrConfidenceRoutingPolicy.distinctWorldScriptBlocks(it.text) } ?: 0
+            val p2Lower = p2.rawText.lowercase()
+            val hasExactRoll = p2.rawText.contains(Regex("""\b101\b"""))
+            val hasExactName = p2Lower.contains("neeraj")
+            Log.i(
+                TAG,
+                "P2 conf=${"%.3f".format(p2.confidence ?: -1f)} words=${p2Doc.wordCount} tables=${p2.tables.size} " +
+                    "blocks=${p2.blocks.size} maxScriptsInWord=$maxScriptsInWord exactRoll=$hasExactRoll exactName=$hasExactName",
+            )
+            assertTrue("Expected >= 30 words on P2", p2Doc.wordCount >= 30)
+            assertTrue("Expected P2 mean conf >= 0.75", (p2.confidence ?: 0f) >= 0.75f)
+            assertTrue("Multi-script chimera detected on Latin P2: maxScripts=$maxScriptsInWord", maxScriptsInWord <= 1)
+            assertTrue("Expected neural LayoutNet blocks preserved on table-free P2", p2.blocks.isNotEmpty())
+            assertTrue("Expected 'roll' label on P2", p2Lower.contains("roll"))
+            assertTrue("Expected 'name' label on P2", p2Lower.contains("name"))
 
-            // 3. Multi-image (Pages 1+2 JPG rendered via PDFBox at 150 DPI, matching baseline test) -> OCRia Searchable PDF (zero /SMask + PdfRenderer)
+            // 3. Multi-image (Pages 1+2 JPG at 150 DPI) -> OCRia Searchable PDF (zero /SMask + page correspondence + PdfRenderer)
             val imgDir = File(ctx.filesDir, "user_doc_test/img_inputs_ocria").apply { mkdirs() }
             val img1 = File(imgDir, "page_1.jpg")
             val img2 = File(imgDir, "page_2.jpg")
-            Log.i(TAG, "Step 3a: loading sourcePdf for JPG export")
             PDDocument.load(sourcePdf, MemoryUsageSetting.setupTempFileOnly()).use { src ->
                 val renderer = PDFRenderer(src)
                 for ((idx, out) in listOf(0 to img1, 1 to img2)) {
-                    Log.i(TAG, "Step 3b: rendering idx=$idx at 150f")
                     val bmp = renderer.renderImageWithDPI(idx, 150f)
-                    Log.i(TAG, "Step 3c: compressing idx=$idx ${bmp.width}x${bmp.height}")
                     try {
-                        val bytes = java.io.ByteArrayOutputStream().use { bos ->
+                        val bytes = ByteArrayOutputStream().use { bos ->
                             assertTrue("compress failed for idx=$idx", bmp.compress(Bitmap.CompressFormat.JPEG, 92, bos))
                             bos.toByteArray()
                         }
-                        Log.i(TAG, "Step 3d: writing idx=$idx bytes=${bytes.size}")
                         out.writeBytes(bytes)
                     } finally {
                         bmp.recycle()
@@ -158,7 +202,6 @@ class OcriaRealDocumentDeviceTest {
                 }
             }
             val searchable = File(outDir, "ocria_images_1_2_searchable.pdf")
-            Log.i(TAG, "Step 3e: calling imagesToSearchablePdfFile")
             val pdfRes = processor.imagesToSearchablePdfFile(
                 imageUris = listOf(Uri.fromFile(img1), Uri.fromFile(img2)),
                 outputFile = searchable,
@@ -166,19 +209,24 @@ class OcriaRealDocumentDeviceTest {
                 autoRotate = true,
                 autoDeskew = true,
             )
-            Log.i(TAG, "Step 3f: imagesToSearchablePdfFile ok=${pdfRes.success} err=${pdfRes.errorMessage}")
             assertTrue("OCRia searchable PDF failed: ${pdfRes.errorMessage}", pdfRes.success)
             PDDocument.load(searchable, MemoryUsageSetting.setupTempFileOnly()).use { saved ->
                 assertEquals(2, saved.numberOfPages)
-                val text = PDFTextStripper().getText(saved).trim()
-                Log.i(TAG, "OCRia searchable PDF bytes=${searchable.length()} textChars=${text.length} sample=${text.take(300).replace("\n", " | ")}")
-                assertTrue(text.length > 200)
-                val p0Res = saved.getPage(0).resources
-                for (name in p0Res.xObjectNames) {
-                    val im = p0Res.getXObject(name) as? PDImageXObject
-                    if (im != null) assertNull("Unexpected /SMask on $name", im.softMask)
+                val s1 = PDFTextStripper().apply { startPage = 1; endPage = 1 }.getText(saved).trim()
+                val s2 = PDFTextStripper().apply { startPage = 2; endPage = 2 }.getText(saved).trim()
+                Log.i(TAG, "SearchablePDF bytes=${searchable.length()} p1Chars=${s1.length} p2Chars=${s2.length}")
+                assertTrue("Expected >= 300 chars on searchable PDF page 1", s1.length >= 300)
+                assertTrue("Expected >= 150 chars on searchable PDF page 2", s2.length >= 150)
+                assertTrue("Page 1 missing expected heading token", s1.lowercase().contains("index"))
+                assertTrue("Page 2 missing expected code token", s2.lowercase().contains("student") || s2.lowercase().contains("display"))
+                for (pi in 0 until saved.numberOfPages) {
+                    val res = saved.getPage(pi).resources
+                    for (name in res.xObjectNames) {
+                        val im = res.getXObject(name) as? PDImageXObject
+                        if (im != null) assertNull("Unexpected /SMask on page ${pi + 1} $name", im.softMask)
+                    }
                 }
-                assertNotNull(saved.documentCatalog.documentOutline)
+                assertNotNull("Expected outline bookmarks", saved.documentCatalog.documentOutline)
             }
             ParcelFileDescriptor.open(searchable, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
@@ -193,7 +241,7 @@ class OcriaRealDocumentDeviceTest {
                             }
                         }
                     }
-                    Log.i(TAG, "PdfRenderer verified ocria_images_1_2_searchable.pdf (2/2 pages)")
+                    Log.i(TAG, "PdfRenderer verified 2/2 pages")
                 }
             }
         } finally {

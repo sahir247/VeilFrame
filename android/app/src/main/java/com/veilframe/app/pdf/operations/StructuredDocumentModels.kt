@@ -91,6 +91,9 @@ data class StructuredPage(
     val ocrWords: List<OcrWord> = emptyList(),
     val confidence: Float? = null,
     val warnings: List<String> = emptyList(),
+    val structuredWarnings: List<com.veilframe.app.ocr.OcrWarning> = emptyList(),
+    val regions: List<com.veilframe.app.ocr.OcrRegionRecord> = emptyList(),
+    val routerObservations: List<com.veilframe.app.ocr.packs.OcrRouterLineObservation> = emptyList(),
 )
 
 data class StructuredDocument(
@@ -99,7 +102,14 @@ data class StructuredDocument(
     val sourceIsImages: Boolean,
     val residualPiiGuaranteedAbsent: Boolean = false,
     val warnings: List<String> = emptyList(),
+    val structuredWarnings: List<com.veilframe.app.ocr.OcrWarning> = emptyList(),
 ) {
+    /** All structured warnings across document + pages without dropping non-"Low OCR" entries. */
+    val allStructuredWarnings: List<com.veilframe.app.ocr.OcrWarning>
+        get() = structuredWarnings + pages.flatMap { it.structuredWarnings }
+
+    val missingPackIds: Set<com.veilframe.app.ocr.packs.OcrPackId>
+        get() = allStructuredWarnings.mapNotNull { it.requiredPackId }.toSet()
     val allTables: List<StructuredTable>
         get() = pages.flatMap { it.tables }
 

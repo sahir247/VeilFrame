@@ -7,9 +7,12 @@ import com.veilframe.app.upscale.download.ModelDownloadVerifier
 import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.zip.ZipInputStream
+import org.json.JSONObject
 
 data class OcrPackStorageBreakdown(
     val bytesByPack: Map<OcrPackId, Long>,
@@ -45,33 +48,88 @@ class OcrPackLease internal constructor(
     }
 }
 
+/** Immutable pointer snapshot binding metadata, charset, and weights to one active generation. */
+data class OcrPackGenerationSnapshot(
+    val packId: OcrPackId,
+    val generationId: String,
+    val generationDir: File,
+    val version: String,
+)
+
 /**
- * Persistent storage, integrity verification, safe archive extraction, atomic swap/rollback,
- * and active-lease protection for modular OCRia-nano-v1.5.2 model packs.
+ * Persistent storage, integrity verification, safe archive extraction, atomic versioned
+ * generation switching, bundled APK asset materialization, and active-lease protection
+ * for modular OCRia-nano-v1.5.2 model packs.
  *
- * Reuses [ModelDownloadVerifier] for SHA-256 verification.
- * Bundled `core_latin` assets (when present inside `assets/ocria_models/core_latin/`) are
- * checked without duplicating them into `filesDir` unless explicitly staged for native file-path
- * loading.
+ * Layout per pack (new installs):
+ * ```
+ * ocria_packs/<packId>/
+ *   active_manifest.json          <- atomically replaced pointer
+ *   versions/<ver>_<genId>/       <- immutable verified files + pack_manifest.json
+ * ```
+ * Legacy flat `ocria_packs/<packId>/<file>` layouts remain readable for migration safety.
  */
 class OcrPackRepository(
     private val context: Context? = null,
     val rootDir: File = File(requireNotNull(context).applicationContext.filesDir, "ocria_packs"),
     private val availableBytesProvider: () -> Long = { defaultAvailableBytes(rootDir) },
     private val bundledAssetExists: (String) -> Boolean = { rel -> checkAssetExists(context, rel) },
+    private val bundledAssetOpener: (String) -> InputStream? = { rel -> openAssetStream(context, rel) },
 ) {
     private val lock = Any()
     private val activeLeasesByPack = HashMap<OcrPackId, MutableSet<String>>()
+
+    init {
+        runCatching { recoverInterruptedUpdates() }
+    }
 
     val packsDir: File get() = rootDir
     val stagingDir: File get() = File(rootDir, "_staging")
 
     fun packDir(packId: OcrPackId): File = File(rootDir, packId.id)
+    fun versionsDir(packId: OcrPackId): File = File(packDir(packId), "versions")
+    fun activePointerFile(packId: OcrPackId): File = File(packDir(packId), ACTIVE_POINTER_NAME)
+
+    /** Resolves the immutable active generation directory if present, else legacy flat [packDir]. */
+    fun activeDir(packId: OcrPackId): File = synchronized(lock) {
+        readActivePointerLocked(packId)?.generationDir ?: packDir(packId)
+    }
+
+    fun resolveGenerationSnapshot(packId: OcrPackId): OcrPackGenerationSnapshot? {
+        if (packId == OcrPackId.CORE_LATIN && isCoreBundledInAssets()) {
+            val active = synchronized(lock) { readActivePointerLocked(packId) }
+            if (active == null) {
+                materializeBundledCoreAssetsIfNeeded()
+            }
+        }
+        return synchronized(lock) {
+            readActivePointerLocked(packId) ?: run {
+                val legacy = packDir(packId)
+                val mf = File(legacy, "pack_manifest.json")
+                if (legacy.isDirectory && OcrPackRegistry.manifestFor(packId).artifacts.all { File(legacy, it.fileName).let { f -> f.isFile && f.length() > 0L } }) {
+                    val ver = if (mf.isFile) runCatching { JSONObject(mf.readText(Charsets.UTF_8)).optString("version", "legacy") }.getOrDefault("legacy") else "legacy"
+                    OcrPackGenerationSnapshot(packId, "legacy_${legacy.lastModified()}", legacy, ver)
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
     fun artifactFile(packId: OcrPackId, fileName: String): File {
         require(OcrPackManifestValidator.isSafeRelativeFileName(fileName)) { "Unsafe filename: $fileName" }
-        return File(packDir(packId), fileName)
+        val active = activeDir(packId)
+        val inActive = File(active, fileName)
+        if (inActive.isFile && inActive.length() > 0L) return inActive
+        if (packId == OcrPackId.CORE_LATIN && isCoreBundledInAssets()) {
+            if (materializeBundledCoreAssetsIfNeeded() is OcrPackOperationResult.Success) {
+                return File(activeDir(packId), fileName)
+            }
+        }
+        return inActive
     }
-    fun manifestFile(packId: OcrPackId): File = File(packDir(packId), "pack_manifest.json")
+
+    fun manifestFile(packId: OcrPackId): File = File(activeDir(packId), "pack_manifest.json")
     fun partFile(packId: OcrPackId, fileName: String): File {
         require(OcrPackManifestValidator.isSafeRelativeFileName(fileName)) { "Unsafe filename: $fileName" }
         return File(File(stagingDir, packId.id), "$fileName.part")
@@ -86,7 +144,10 @@ class OcrPackRepository(
         OcrModelSlot.TABLENET, OcrModelSlot.AXIAL_TNMX -> OcrPackId.DOC_INTELLIGENCE
     }
 
-    /** Resolves the exact verified file path for [slot] across modular packs, or null if absent. */
+    /**
+     * Resolves the exact verified file path for [slot] across immutable pack generations or
+     * atomically materialized APK assets (`CORE_LATIN`). Returns null when unavailable.
+     */
     fun resolveSlotFile(slot: OcrModelSlot): File? {
         val packId = packIdForSlot(slot)
         val targetName = when (slot) {
@@ -105,6 +166,100 @@ class OcrPackRepository(
     fun isCoreBundledInAssets(): Boolean {
         val core = OcrPackRegistry.CORE_LATIN
         return core.artifacts.all { bundledAssetExists("${OcrPackRegistry.ASSET_CORE_DIR}/${it.fileName}") }
+    }
+
+    /**
+     * Atomically materializes bundled `core_latin` APK assets into an immutable versioned
+     * private directory verified by exact byte size + SHA-256 so OpenCV `Dnn.readNetFromONNX`
+     * works reliably on fresh installs with zero ADB-pushed model directory.
+     */
+    fun materializeBundledCoreAssetsIfNeeded(): OcrPackOperationResult {
+        if (!isCoreBundledInAssets()) {
+            return OcrPackOperationResult.Failed("Bundled core_latin APK assets are absent")
+        }
+        synchronized(lock) {
+            val active = readActivePointerLocked(OcrPackId.CORE_LATIN)
+            if (active != null && active.version == OcrPackRegistry.CORE_LATIN.version) {
+                val allOk = OcrPackRegistry.CORE_LATIN.artifacts.all {
+                    val f = File(active.generationDir, it.fileName)
+                    f.isFile && f.length() == it.exactBytes
+                }
+                if (allOk) return OcrPackOperationResult.Success(active.generationDir, OcrPackState.INSTALLED)
+            }
+        }
+        val core = OcrPackRegistry.CORE_LATIN
+        val requiredHeadroom = (core.exactBytesTotal * 1.2).toLong() + 512L * 1024L
+        val avail = getAvailableStorageBytes()
+        if (avail < requiredHeadroom) {
+            return OcrPackOperationResult.InsufficientStorage(requiredHeadroom, avail)
+        }
+        val tempRoot = File(stagingDir, "core_latin_assets_${System.nanoTime()}")
+        return try {
+            if (!tempRoot.mkdirs()) return OcrPackOperationResult.Failed("Cannot create core asset staging dir")
+            for (artifact in core.artifacts) {
+                val rel = "${OcrPackRegistry.ASSET_CORE_DIR}/${artifact.fileName}"
+                val stream = bundledAssetOpener(rel)
+                    ?: return OcrPackOperationResult.InvalidIntegrity("Missing bundled asset: $rel")
+                val dest = File(tempRoot, artifact.fileName)
+                stream.use { input ->
+                    FileOutputStream(dest).use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                }
+                if (dest.length() != artifact.exactBytes) {
+                    return OcrPackOperationResult.InvalidIntegrity("Bundled asset size mismatch: ${artifact.fileName}")
+                }
+                if (!ModelDownloadVerifier.verify(dest, artifact.sha256)) {
+                    return OcrPackOperationResult.InvalidIntegrity("Bundled asset SHA-256 mismatch: ${artifact.fileName}")
+                }
+            }
+            File(tempRoot, "pack_manifest.json").writeText(core.toJson().toString(2), Charsets.UTF_8)
+            swapStagingDirAtomically(OcrPackId.CORE_LATIN, tempRoot)
+        } catch (e: Exception) {
+            OcrPackOperationResult.Failed("Failed materializing core_latin assets: ${e.message}")
+        } finally {
+            runCatching { tempRoot.deleteRecursively() }
+        }
+    }
+
+    /**
+     * Recovers interrupted installs/updates safely on startup:
+     * - removes orphaned `active_manifest.json.tmp`
+     * - removes leftover `_install_`, `_zip_`, `_assets_`, `.bak_` temp dirs
+     * - removes uncommitted `versions/<id>` dirs not referenced by `active_manifest.json`
+     * - preserves `staging/<packId>/<file>.part` resumable downloads untouched
+     */
+    fun recoverInterruptedUpdates() {
+        synchronized(lock) {
+            if (!rootDir.isDirectory) return
+            rootDir.listFiles()?.forEach { child ->
+                if (child.name.contains(".bak_")) runCatching { child.deleteRecursively() }
+            }
+            if (stagingDir.isDirectory) {
+                stagingDir.listFiles()?.forEach { child ->
+                    val n = child.name
+                    if (n.contains("_install_") || n.contains("_zip_") || n.contains("_assets_")) {
+                        runCatching { child.deleteRecursively() }
+                    }
+                }
+            }
+            for (packId in OcrPackId.entries) {
+                val pDir = packDir(packId)
+                if (!pDir.isDirectory) continue
+                File(pDir, "$ACTIVE_POINTER_NAME.tmp").takeIf { it.exists() }?.delete()
+                val activeGen = readActivePointerLocked(packId)?.generationId
+                val vDir = versionsDir(packId)
+                if (vDir.isDirectory && activeLeasesByPack[packId].isNullOrEmpty()) {
+                    vDir.listFiles()?.forEach { gen ->
+                        if (gen.isDirectory && gen.name != activeGen) {
+                            runCatching { gen.deleteRecursively() }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** Acquires an exclusive-against-deletion/replacement lease over [packIds]. */
@@ -134,9 +289,9 @@ class OcrPackRepository(
     /** Computes exact installed state (never optimistic: checks size, SHA-256, and manifest compatibility). */
     fun inspectPackState(packId: OcrPackId, verifyHashes: Boolean = true): OcrPackState {
         val expected = OcrPackRegistry.manifestFor(packId)
-        val dir = packDir(packId)
+        val dir = activeDir(packId)
         val hasFiles = dir.isDirectory && expected.artifacts.any { File(dir, it.fileName).exists() }
-        val mf = manifestFile(packId)
+        val mf = File(dir, "pack_manifest.json")
 
         if (!hasFiles && !mf.exists()) {
             return if (packId == OcrPackId.CORE_LATIN && isCoreBundledInAssets()) {
@@ -327,43 +482,96 @@ class OcrPackRepository(
         }
     }
 
-    /** Atomically replaces [packDir] with [stagedDir], holding lock & backing up any existing valid pack. */
+    /**
+     * Atomically promotes [stagedDir] into an immutable `versions/<ver>_<genId>/` generation
+     * and atomically swaps `active_manifest.json` via `fsync` + `ATOMIC_MOVE` (`renameTo` fallback).
+     * Never falls back to non-atomic `copyRecursively(overwrite = true)`.
+     */
     internal fun swapStagingDirAtomically(packId: OcrPackId, stagedDir: File): OcrPackOperationResult {
         synchronized(lock) {
             val leases = activeLeasesByPack[packId]?.size ?: 0
             if (leases > 0) {
                 return OcrPackOperationResult.BusyInUse(packId, leases)
             }
-            if (!rootDir.exists()) rootDir.mkdirs()
-            val target = packDir(packId)
-            val backup = File(rootDir, "${packId.id}.bak_${System.currentTimeMillis()}")
-            var backedUp = false
+            if (!rootDir.exists() && !rootDir.mkdirs()) {
+                return OcrPackOperationResult.Failed("Cannot create pack root directory")
+            }
+            val pDir = packDir(packId).apply { mkdirs() }
+            val vDir = versionsDir(packId).apply { mkdirs() }
+            val manifestObj = File(stagedDir, "pack_manifest.json")
+                .takeIf { it.isFile }
+                ?.let { runCatching { JSONObject(it.readText(Charsets.UTF_8)) }.getOrNull() }
+                ?: OcrPackRegistry.manifestFor(packId).toJson()
+            val ver = manifestObj.optString("version", OcrPackRegistry.manifestFor(packId).version)
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val genId = "${ver}_${UUID.randomUUID().toString().take(8)}"
+            val targetGenDir = File(vDir, genId)
+            val prevActive = readActivePointerLocked(packId)
+            val pointerFile = activePointerFile(packId)
+            val tmpPointer = File(pDir, "$ACTIVE_POINTER_NAME.tmp")
+
             return try {
-                if (target.exists()) {
-                    if (!target.renameTo(backup)) {
-                        return OcrPackOperationResult.Failed("Failed to back up existing pack before swap")
+                // Strict atomic directory rename into immutable generation slot (same filesystem).
+                if (!stagedDir.renameTo(targetGenDir)) {
+                    return OcrPackOperationResult.Failed("Atomic generation move failed (non-atomic copy disabled)")
+                }
+                val ptrJson = JSONObject().apply {
+                    put("packId", packId.id)
+                    put("version", ver)
+                    put("generationDir", genId)
+                    put("activatedAtMs", System.currentTimeMillis())
+                }.toString(2)
+                FileOutputStream(tmpPointer).use { out ->
+                    out.write(ptrJson.toByteArray(Charsets.UTF_8))
+                    out.flush()
+                    out.fd.sync()
+                }
+                try {
+                    Files.move(
+                        tmpPointer.toPath(),
+                        pointerFile.toPath(),
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE,
+                    )
+                } catch (_: Exception) {
+                    if (!tmpPointer.renameTo(pointerFile)) {
+                        runCatching { tmpPointer.delete() }
+                        runCatching { targetGenDir.deleteRecursively() }
+                        return OcrPackOperationResult.Failed("Atomic active_manifest.json switch failed")
                     }
-                    backedUp = true
                 }
-                if (!stagedDir.renameTo(target)) {
-                    // Cross-directory move fallback (copies then verifies before removing backup)
-                    stagedDir.copyRecursively(target, overwrite = true)
-                    stagedDir.deleteRecursively()
+                // Retire superseded immutable generation only after pointer switch succeeded.
+                if (prevActive != null && prevActive.generationId != genId && prevActive.generationDir.parentFile == vDir) {
+                    runCatching { prevActive.generationDir.deleteRecursively() }
                 }
-                if (backedUp) runCatching { backup.deleteRecursively() }
-                // Clean any leftover .part staging files for this pack
                 runCatching { File(stagingDir, packId.id).deleteRecursively() }
-                OcrPackOperationResult.Success(target, OcrPackState.INSTALLED)
+                OcrPackOperationResult.Success(targetGenDir, OcrPackState.INSTALLED)
             } catch (t: Throwable) {
-                runCatching { target.deleteRecursively() }
-                if (backedUp && backup.exists()) {
-                    runCatching {
-                        if (!backup.renameTo(target)) backup.copyRecursively(target, overwrite = true)
-                    }
+                runCatching { tmpPointer.delete() }
+                if (targetGenDir.exists() && readActivePointerLocked(packId)?.generationId != genId) {
+                    runCatching { targetGenDir.deleteRecursively() }
                 }
-                OcrPackOperationResult.Failed("Atomic pack swap failed and rolled back: ${t.message}")
+                OcrPackOperationResult.Failed("Atomic versioned pack activation failed: ${t.message}")
             }
         }
+    }
+
+    private fun readActivePointerLocked(packId: OcrPackId): OcrPackGenerationSnapshot? {
+        val ptr = activePointerFile(packId)
+        if (!ptr.isFile) return null
+        return runCatching {
+            val obj = JSONObject(ptr.readText(Charsets.UTF_8))
+            val genName = obj.getString("generationDir")
+            if (!OcrPackManifestValidator.isSafeRelativeFileName(genName)) return null
+            val genDir = File(versionsDir(packId), genName)
+            if (!genDir.isDirectory) return null
+            OcrPackGenerationSnapshot(
+                packId = packId,
+                generationId = genName,
+                generationDir = genDir,
+                version = obj.optString("version", ""),
+            )
+        }.getOrNull()
     }
 
     /** Deletes an optional installed pack, strictly refusing while any active inference lease exists. */
@@ -409,6 +617,8 @@ class OcrPackRepository(
     }
 
     companion object {
+        private const val ACTIVE_POINTER_NAME = "active_manifest.json"
+
         private fun defaultAvailableBytes(dir: File): Long = runCatching {
             val target = if (dir.exists()) dir else dir.parentFile ?: dir
             val stat = StatFs(target.absolutePath)
@@ -420,6 +630,11 @@ class OcrPackRepository(
             return runCatching {
                 ctx.assets.open(assetPath).use { true }
             }.getOrDefault(false)
+        }
+
+        private fun openAssetStream(context: Context?, assetPath: String): InputStream? {
+            val ctx = context?.applicationContext ?: return null
+            return runCatching { ctx.assets.open(assetPath) }.getOrNull()
         }
     }
 }
