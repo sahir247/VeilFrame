@@ -731,9 +731,17 @@
     <string name="ui_lbl_300_dpi_high_res">300 DPI (High Res)</string>
     <string name="ui_extract_export">Extract &amp; Export</string>
     <string name="ui_extract_text_ocr">Extract Text &amp; OCR</string>
-    <string name="ui_embedded_streams_google_ml_kit">Embedded Streams &amp; Google ML Kit</string>
-    <string name="ui_select_pdf_to_extract_text">Select PDF to Extract Text</string>
-    <string name="ui_fast_stream_extraction_with_automatic_ml_k">Fast stream extraction with automatic ML Kit OCR fallback</string>
+    <string name="ui_embedded_streams_google_ml_kit">PDF &amp; images to TXT, Word, Excel, PDF</string>
+    <string name="ui_select_pdf_to_extract_text">Select PDF or Image(s)</string>
+    <string name="ui_fast_stream_extraction_with_automatic_ml_k">Native PDF text, OCR, auto-orientation &amp; table extraction</string>
+    <string name="ui_pick_pdf">Pick PDF</string>
+    <string name="ui_pick_images">Pick Image(s)</string>
+    <string name="ui_page_range_optional">Page range (blank = all, e.g. 1 or 1-5)</string>
+    <string name="ui_detected_tables">DETECTED TABLES</string>
+    <string name="ui_save_as_docx">Save Word (.docx)</string>
+    <string name="ui_save_as_xlsx">Save Excel (.xlsx)</string>
+    <string name="ui_save_searchable_pdf">Searchable PDF</string>
+    <string name="ui_ocr_script_prefix">OCR Script: %1$s</string>
     <string name="ui_lbl_6_pages_1_1_mb">6 pages • 1.1 MB</string>
     <string name="ui_extracting_embedded_text_streams">Extracting embedded text streams&#8230;</string>
     <string name="ui_no_embedded_text_found">No Embedded Text Found</string>
@@ -935,7 +943,13 @@
     <string name="ui_webp_png_jpeg_with_dpi">WebP, PNG, JPEG with DPI</string>
     <string name="ui_image_to_pdf">Image to PDF</string>
     <string name="ui_multi_photo_document_maker">Multi-photo document maker</string>
-    <string name="ui_in_place_google_ml_kit_ocr">In-place Google ML Kit OCR</string>
+    <string name="ui_in_place_google_ml_kit_ocr">PDF &amp; images to TXT, Word, Excel, PDF</string>
+    <string name="ui_pdf_image_to_excel">PDF / Image to Excel</string>
+    <string name="ui_pdf_image_to_excel_desc">Tables &amp; text to XLSX sheets</string>
+    <string name="ui_pdf_image_to_word">PDF / Image to Word</string>
+    <string name="ui_pdf_image_to_word_desc">Editable DOCX with tables</string>
+    <string name="ui_image_searchable_pdf">Image to Searchable PDF</string>
+    <string name="ui_image_searchable_pdf_desc">Multi-image OCR layer &amp; table bookmarks</string>
     <string name="ui_html_to_pdf">HTML to PDF</string>
     <string name="ui_convert_html_code_to_pdf_document">Convert HTML code to PDF document</string>
     <string name="ui_doc_to_pdf">DOC to PDF</string>

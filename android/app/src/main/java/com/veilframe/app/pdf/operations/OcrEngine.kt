@@ -124,24 +124,53 @@ class OcrEngine(
         return result
     }
 
-    suspend fun recognizeFullText(bitmap: Bitmap): String = recognize(bitmap).text
+    suspend fun recognizeFullText(bitmap: Bitmap): String = recognizeDetailed(bitmap).fullText
 
-    suspend fun recognizeText(bitmap: Bitmap): List<OcrWord> {
+    suspend fun recognizeText(bitmap: Bitmap): List<OcrWord> = recognizeDetailed(bitmap).words
+
+    /**
+     * Recognizes text, word bounding boxes, confidences, and line reading-direction vectors
+     * in a single ML Kit pass (used for auto-orientation + table extraction).
+     */
+    suspend fun recognizeDetailed(bitmap: Bitmap): OcrRecognitionResult {
         val text = recognize(bitmap)
-        return text.textBlocks.flatMap { block ->
-            block.lines.flatMap { line ->
-                line.elements.map { element ->
-                    OcrWord(
+        val words = ArrayList<OcrWord>()
+        val lineDirections = ArrayList<StructuredLineSample>()
+        for (block in text.textBlocks) {
+            for (line in block.lines) {
+                val corners = line.cornerPoints
+                if (corners != null && corners.size >= 2) {
+                    lineDirections += StructuredLineSample(
+                        text = line.text,
+                        p0x = corners[0].x.toFloat(),
+                        p0y = corners[0].y.toFloat(),
+                        p1x = corners[1].x.toFloat(),
+                        p1y = corners[1].y.toFloat(),
+                    )
+                }
+                for (element in line.elements) {
+                    words += OcrWord(
                         text = element.text,
                         boundingBox = element.boundingBox?.let { rect ->
                             OcrBoundingBox(rect.left, rect.top, rect.right, rect.bottom)
                         },
-                        confidence = element.confidence?.takeIf { it.isFinite() && it in 0f..1f }
+                        confidence = element.confidence.takeIf { it.isFinite() && it in 0f..1f }
                     )
                 }
             }
         }
+        return OcrRecognitionResult(
+            fullText = text.text,
+            words = words,
+            lineDirections = lineDirections,
+        )
     }
+
+    data class OcrRecognitionResult(
+        val fullText: String,
+        val words: List<OcrWord>,
+        val lineDirections: List<StructuredLineSample>,
+    )
 
     override fun close() {
         val release = synchronized(owner) {

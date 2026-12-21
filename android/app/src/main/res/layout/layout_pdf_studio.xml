@@ -386,7 +386,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:baselineAligned="false"
-                    android:layout_marginBottom="16dp">
+                    android:layout_marginBottom="10dp">
 
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardStudioHtmlToPdf"
@@ -424,6 +424,69 @@
                             app:vfCatalogueCompact="false" />
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
+
+                <!-- Grid Row 6b: PDF/Image to Excel + PDF/Image to Word -->
+                <LinearLayout
+                    android:id="@+id/rowStudioWordExcel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:baselineAligned="false"
+                    android:layout_marginBottom="10dp">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardStudioToExcel"
+                        style="@style/Widget.VeilFrame.CatalogueCard"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:minHeight="112dp"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="5dp">
+
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_aspect_ratio"
+                            app:vfCatalogueTitle="@string/ui_pdf_image_to_excel"
+                            app:vfCatalogueDescription="@string/ui_pdf_image_to_excel_desc"
+                            app:vfCatalogueCompact="false" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardStudioToWord"
+                        style="@style/Widget.VeilFrame.CatalogueCard"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:minHeight="112dp"
+                        android:layout_weight="1"
+                        android:layout_marginStart="5dp">
+
+                        <com.veilframe.app.ui.tools.CatalogueCardContent
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            app:vfCatalogueIcon="@drawable/ic_edit"
+                            app:vfCatalogueTitle="@string/ui_pdf_image_to_word"
+                            app:vfCatalogueDescription="@string/ui_pdf_image_to_word_desc"
+                            app:vfCatalogueCompact="false" />
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <!-- Full-width card: Image to Searchable PDF -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardStudioImageSearchablePdf"
+                    style="@style/Widget.VeilFrame.CatalogueCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="16dp">
+
+                    <com.veilframe.app.ui.tools.CatalogueCardContent
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:vfCatalogueIcon="@drawable/ic_pdf_file"
+                        app:vfCatalogueTitle="@string/ui_image_searchable_pdf"
+                        app:vfCatalogueDescription="@string/ui_image_searchable_pdf_desc"
+                        app:vfCatalogueCompact="false" />
+                </com.google.android.material.card.MaterialCardView>
 
                 <!-- SECTION 3: SECURITY & PRIVACY -->
                 <TextView

@@ -73,6 +73,8 @@ class PdfSuiteCoordinator(
     // Pending export bytes
     private var pendingWatermarkSaveBytes: ByteArray? = null
     private var pendingExtractTextSaveBytes: ByteArray? = null
+    private var pendingExtractTextSaveFile: File? = null
+    private var pendingExtractTextSaveMessage: String = "Extracted document saved"
     private var pendingExtractPagesSaveBytes: ByteArray? = null
     private var pendingFlattenSaveFile: File? = null
     private var pendingImpositionSaveBytes: ByteArray? = null
@@ -184,12 +186,27 @@ class PdfSuiteCoordinator(
             }
         }
 
+    private val extractTextImagesPickerLauncher: ActivityResultLauncher<Array<String>> =
+        activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (!uris.isNullOrEmpty()) {
+                uris.forEach { safStorageManager.persistReadPermission(it) }
+                workspaceHost.getOrInflatePdfExtractText()
+                extractTextController.handleImagesSelected(uris)
+            }
+        }
+
     private val extractTextSaveLauncher: ActivityResultLauncher<Pair<String, String>> =
         activity.registerForActivityResult(CreateDocumentWithMime()) { destUri ->
             val bytes = pendingExtractTextSaveBytes
+            val file = pendingExtractTextSaveFile
+            val msg = pendingExtractTextSaveMessage
             pendingExtractTextSaveBytes = null
-            if (destUri != null && bytes != null) {
-                savePendingBytes(bytes, destUri, "Extracted text saved")
+            pendingExtractTextSaveFile = null
+            pendingExtractTextSaveMessage = "Extracted document saved"
+            if (file != null) {
+                savePendingFile(file, destUri, msg)
+            } else if (destUri != null && bytes != null) {
+                savePendingBytes(bytes, destUri, msg)
             }
         }
 
@@ -324,7 +341,10 @@ class PdfSuiteCoordinator(
             onOpenCompress = { openQuickTool(PdfQuickToolController.QuickMode.COMPRESS) },
             onOpenPdfToImage = { openQuickTool(PdfQuickToolController.QuickMode.PDF_TO_IMAGE) },
             onOpenImageToPdf = { openQuickTool(PdfQuickToolController.QuickMode.IMAGE_TO_PDF) },
-            onOpenExtractText = { openExtractText() },
+            onOpenExtractText = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.TEXT_AND_OCR) },
+            onOpenToExcel = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.EXCEL) },
+            onOpenToWord = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.WORD) },
+            onOpenImageSearchablePdf = { openExtractText(com.veilframe.app.pdf.operations.DocumentExportPreset.SEARCHABLE_PDF) },
             onOpenHtmlToPdf = { openQuickTool(PdfQuickToolController.QuickMode.HTML_TO_PDF) },
             onOpenDocToPdf = { openQuickTool(PdfQuickToolController.QuickMode.DOC_TO_PDF) },
             onOpenLock = { openQuickTool(PdfQuickToolController.QuickMode.LOCK) },
@@ -374,9 +394,26 @@ class PdfSuiteCoordinator(
             binding = binding,
             scope = scope,
             onPickPdfRequest = { extractTextPickerLauncher.launch(arrayOf("application/pdf")) },
+            onPickImagesRequest = { extractTextImagesPickerLauncher.launch(arrayOf("image/*")) },
             onSaveTextRequest = { bytes, fileName ->
+                pendingExtractTextSaveFile?.delete()
+                pendingExtractTextSaveFile = null
                 pendingExtractTextSaveBytes = bytes
+                pendingExtractTextSaveMessage = "Extracted text saved"
                 extractTextSaveLauncher.launch(fileName to "text/plain")
+            },
+            onSaveFileFromDiskRequest = { file, fileName, mimeType ->
+                pendingExtractTextSaveFile?.delete()
+                pendingExtractTextSaveFile = file
+                pendingExtractTextSaveBytes = null
+                pendingExtractTextSaveMessage = "Saved $fileName"
+                try {
+                    extractTextSaveLauncher.launch(fileName to mimeType)
+                } catch (error: Exception) {
+                    pendingExtractTextSaveFile = null
+                    file.delete()
+                    throw error
+                }
             },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         ).apply { init() }
@@ -545,7 +582,10 @@ class PdfSuiteCoordinator(
         log("[UI] Opened Watermark PDF workspace.")
     }
 
-    fun openExtractText() {
+    fun openExtractText(
+        preset: com.veilframe.app.pdf.operations.DocumentExportPreset =
+            com.veilframe.app.pdf.operations.DocumentExportPreset.TEXT_AND_OCR
+    ) {
         if (!canNavigate()) return
         discardInactiveResources()
         onClearBackTimer()
@@ -554,8 +594,11 @@ class PdfSuiteCoordinator(
             onSaveActiveToolState()
         }
         workspaceHost.getOrInflatePdfExtractText()
+        if (::extractTextController.isInitialized) {
+            extractTextController.setPreset(preset)
+        }
         navigationController.showPdfExtractTextScreen()
-        log("[UI] Opened Extract Text & OCR workspace.")
+        log("[UI] Opened ${preset.title} workspace.")
     }
 
     fun openExtractPages() {

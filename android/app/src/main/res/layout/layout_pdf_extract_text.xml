@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/layoutPdfExtractTextRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -55,19 +54,17 @@
                 android:orientation="vertical"
                 android:padding="16dp">
 
-                <!-- 1. Document Picker & Metadata Card -->
+                <!-- 1. Source Picker & Metadata Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardExtractTextPicker"
                     style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:clickable="true"
-                    android:focusable="true"
                     app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
                     app:cardCornerRadius="18dp"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp"
-                    android:layout_marginBottom="16dp">
+                    android:layout_marginBottom="14dp">
 
                     <LinearLayout
                         android:id="@+id/containerExtractTextEmptyState"
@@ -75,11 +72,11 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:padding="24dp">
+                        android:padding="22dp">
 
                         <ImageView
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
                             android:src="@drawable/ic_text"
                             app:tint="@color/vf_secondary"
                             android:importantForAccessibility="no" />
@@ -87,7 +84,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="12dp"
+                            android:layout_marginTop="10dp"
                             android:text="@string/ui_select_pdf_to_extract_text"
                             android:textColor="@color/vf_text_primary"
                             android:textSize="15sp"
@@ -101,6 +98,35 @@
                             android:text="@string/ui_fast_stream_extraction_with_automatic_ml_k"
                             android:textColor="@color/vf_text_secondary"
                             android:textSize="12sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:orientation="horizontal">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPickPdfSource"
+                                style="@style/Widget.Material3.Button"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="6dp"
+                                android:text="@string/ui_pick_pdf"
+                                app:cornerRadius="12dp"
+                                app:icon="@drawable/ic_pdf_file" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnPickImagesSource"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:layout_marginStart="6dp"
+                                android:text="@string/ui_pick_images"
+                                app:cornerRadius="12dp"
+                                app:icon="@drawable/ic_tab_image" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <LinearLayout
@@ -113,6 +139,7 @@
                         android:visibility="gone">
 
                         <ImageView
+                            android:id="@+id/ivExtractSourceIcon"
                             android:layout_width="36dp"
                             android:layout_height="36dp"
                             android:src="@drawable/ic_pdf_file"
@@ -155,6 +182,42 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
+                <!-- Options: OCR Script + optional PDF Page Range -->
+                <LinearLayout
+                    android:id="@+id/layoutExtractOptions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:layout_marginBottom="14dp"
+                    android:visibility="gone">
+
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilExtractPageRange"
+                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:hint="@string/ui_page_range_optional"
+                        android:layout_marginBottom="8dp"
+                        android:visibility="gone">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etExtractPageRange"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="text"
+                            android:maxLines="1" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnExtractScriptSelect"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/ui_ocr_script_prefix"
+                        app:cornerRadius="12dp"
+                        app:icon="@drawable/ic_text" />
+                </LinearLayout>
+
                 <!-- Processing Indicator -->
                 <LinearLayout
                     android:id="@+id/containerExtractTextLoading"
@@ -179,7 +242,7 @@
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <!-- 2. TWIST: INLINE OCR PROMPT BANNER (Shown when 0 chars found) -->
+                <!-- 2. OCR / Scan Action Banner -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardOcrPromptBanner"
                     style="@style/Widget.Material3.CardView.Filled"
@@ -212,6 +275,7 @@
                                 android:importantForAccessibility="no" />
 
                             <TextView
+                                android:id="@+id/tvOcrBannerTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_no_embedded_text_found"
@@ -222,6 +286,7 @@
                         </LinearLayout>
 
                         <TextView
+                            android:id="@+id/tvOcrBannerBody"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_this_document_appears_to_contain_scanned_p"
@@ -241,7 +306,7 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- 3. Extracted Text Results Section -->
+                <!-- 3. Extracted Results & Multi-Format Exports -->
                 <LinearLayout
                     android:id="@+id/containerExtractTextResults"
                     android:layout_width="match_parent"
@@ -249,13 +314,12 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                    <!-- Metadata Header & Badges -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
-                        android:layout_marginBottom="8dp">
+                        android:layout_marginBottom="4dp">
 
                         <TextView
                             android:layout_width="0dp"
@@ -276,16 +340,71 @@
                             android:textColor="@color/vf_text_secondary" />
                     </LinearLayout>
 
-                    <!-- Text Container (Borderless Reading Surface) -->
+                    <TextView
+                        android:id="@+id/tvExtractTextWarnings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:textColor="@color/vf_accent_amber"
+                        android:textSize="11sp"
+                        android:visibility="gone" />
+
+                    <!-- Detected Tables Preview -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardExtractTablesPreview"
+                        style="@style/Widget.Material3.CardView.Filled"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                        app:cardCornerRadius="14dp"
+                        app:cardElevation="0dp"
+                        app:strokeWidth="0dp"
+                        android:layout_marginBottom="12dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <TextView
+                                android:id="@+id/tvExtractTablesTitle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="@string/ui_detected_tables"
+                                android:textColor="@color/vf_secondary"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                android:letterSpacing="0.06" />
+
+                            <HorizontalScrollView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp">
+
+                                <TextView
+                                    android:id="@+id/tvExtractTablesPreview"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="monospace"
+                                    android:textColor="@color/vf_text_primary"
+                                    android:textSize="11sp"
+                                    android:textIsSelectable="true" />
+                            </HorizontalScrollView>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <!-- Text Preview -->
                     <com.google.android.material.card.MaterialCardView
                         style="@style/Widget.Material3.CardView.Filled"
                         android:layout_width="match_parent"
-                        android:layout_height="300dp"
+                        android:layout_height="240dp"
                         app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
                         app:cardCornerRadius="16dp"
                         app:cardElevation="0dp"
                         app:strokeWidth="0dp"
-                        android:layout_marginBottom="16dp">
+                        android:layout_marginBottom="14dp">
 
                         <ScrollView
                             android:layout_width="match_parent"
@@ -303,44 +422,90 @@
                         </ScrollView>
                     </com.google.android.material.card.MaterialCardView>
 
-                    <!-- Action Buttons: Copy to Clipboard & Save as TXT -->
+                    <!-- Export Row 1: Word (.docx) & Excel (.xlsx) -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginBottom="12dp">
+                        android:layout_marginBottom="8dp">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnExtractTextCopy"
+                            android:id="@+id/btnExtractTextSaveDocx"
+                            style="@style/Widget.Material3.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:layout_marginEnd="5dp"
+                            android:text="@string/ui_save_as_docx"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_edit" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnExtractTextSaveXlsx"
+                            style="@style/Widget.Material3.Button"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:layout_marginStart="5dp"
+                            android:text="@string/ui_save_as_xlsx"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_aspect_ratio" />
+                    </LinearLayout>
+
+                    <!-- Export Row 2: Searchable PDF & Save TXT -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal"
+                        android:layout_marginBottom="8dp">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnExtractTextSaveSearchablePdf"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="50dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:layout_marginEnd="6dp"
-                            android:text="@string/ui_copy_text"
-                            app:cornerRadius="14dp"
-                            app:icon="@drawable/ic_action_copy" />
+                            android:layout_marginEnd="5dp"
+                            android:text="@string/ui_save_searchable_pdf"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_pdf_file" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnExtractTextSaveTxt"
-                            style="@style/Widget.Material3.Button"
+                            style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="50dp"
+                            android:layout_height="48dp"
                             android:layout_weight="1"
-                            android:layout_marginStart="6dp"
+                            android:layout_marginStart="5dp"
                             android:text="@string/ui_save_as_txt"
-                            app:cornerRadius="14dp"
+                            app:cornerRadius="12dp"
                             app:icon="@drawable/ic_action_save" />
                     </LinearLayout>
 
-                    <!-- Secondary Option: Force ML Kit OCR Re-scan -->
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnForceMlKitOcr"
-                        style="@style/Widget.Material3.Button.TextButton"
+                    <!-- Utility Row: Copy Text & Re-scan -->
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/ui_run_deep_google_ml_kit_ocr_scan_instead"
-                        app:icon="@drawable/ic_visibility" />
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnExtractTextCopy"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/ui_copy_text"
+                            app:icon="@drawable/ic_action_copy" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnForceMlKitOcr"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/ui_run_deep_google_ml_kit_ocr_scan_instead"
+                            app:icon="@drawable/ic_visibility" />
+                    </LinearLayout>
                 </LinearLayout>
 
             </LinearLayout>
