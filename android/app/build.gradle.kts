@@ -256,17 +256,15 @@ val prepareRobolectricSdkJars = tasks.register("prepareRobolectricSdkJars") {
     }
 }
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    // Bound native-runtime/sandbox accumulation across the full suite for both CI and local runs;
+    // every class is still executed and a crashed worker fails the gate.
+    maxHeapSize = "1g"
+    forkEvery = 10
+    maxParallelForks = 1
     if (providers.environmentVariable("CI").orNull.equals("true", ignoreCase = true)) {
         dependsOn(prepareRobolectricSdkJars)
         systemProperty("robolectric.dependency.dir", robolectricOfflineDir.get().asFile.absolutePath)
         systemProperty("robolectric.offline", "true")
-        // Bound native-runtime/sandbox accumulation across the full suite;
-        // every class is still executed and a crashed worker fails the gate.
-        // The complete suite shares heavyweight PDFBox and Robolectric classes.
-        // Give each serial worker explicit headroom and retire its sandboxes earlier.
-        maxHeapSize = "1g"
-        forkEvery=10
-        maxParallelForks=1
         testLogging.events("started","failed","skipped")
     } else {
         // Local developer JVM tests continue to work without a prefetch task.
