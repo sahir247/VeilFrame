@@ -100,9 +100,9 @@ object MaskOps {
         val inverted = Mat()
         val outside = Mat()
         try {
-            Imgproc.distanceTransform(mask, inside, Imgproc.DIST_L2, 3)
+            Imgproc.distanceTransform(mask, inside, org.opencv.geometry.Geometry.DIST_L2, 3)
             Core.bitwise_not(mask, inverted)
-            Imgproc.distanceTransform(inverted, outside, Imgproc.DIST_L2, 3)
+            Imgproc.distanceTransform(inverted, outside, org.opencv.geometry.Geometry.DIST_L2, 3)
             // signed distance: positive inside foreground, negative outside.
             val signed = Mat()
             Core.subtract(inside, outside, signed)

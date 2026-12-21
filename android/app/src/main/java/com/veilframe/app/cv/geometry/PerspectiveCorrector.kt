@@ -4,6 +4,7 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Size
+import org.opencv.geometry.Geometry as CvGeometry
 import org.opencv.imgproc.Imgproc
 
 /**
@@ -126,7 +127,7 @@ object PerspectiveCorrector {
         }
 
         val center = Point(warped.cols() / 2.0, warped.rows() / 2.0)
-        val rotMatrix = Imgproc.getRotationMatrix2D(center, skewAngle, 1.0)
+        val rotMatrix = CvGeometry.getRotationMatrix2D(center, skewAngle, 1.0)
         val leveled = Mat()
         try {
             Imgproc.warpAffine(

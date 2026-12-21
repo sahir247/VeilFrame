@@ -234,7 +234,7 @@ jobs:
             "cmake;3.22.1"
           bash android/scripts/install_pinned_ndk.sh
 
-      - name: Stage verified custom OpenCV 4.14.0 SDK
+      - name: Stage verified custom OpenCV 5.1.0 SDK
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -285,7 +285,7 @@ jobs:
 
           git fetch --no-tags --depth=1 origin "$ARTIFACT_SHA"
           CHANGED_INPUTS=$(git diff --name-only "$ARTIFACT_SHA" HEAD | \
-            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|\.github/workflows/(build-opencv-sdk|ci)\.yml|android/(opencv-sdk/|app/|gradle/|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties))' || true)
+            grep -E '^(android/scripts/build_opencv_contrib_sdk\.sh|tools/ocria_pipeline/patches/|\.github/workflows/(build-opencv-sdk|ci)\.yml|android/(opencv-sdk/|app/|gradle/|build\.gradle\.kts|settings\.gradle\.kts|gradle\.properties))' || true)
           if [ -n "$CHANGED_INPUTS" ]; then
             # A recently changed SDK workflow invalidates the historical artifact.
             # Do not fail immediately while a source-identical, exact-head SDK
@@ -333,8 +333,8 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" \
             --name veilframe-custom-opencv-sdk --dir /tmp/opencv_artifact
 
-          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java4.so" -print -quit)
-          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java4.so" -print -quit)
+          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java5.so" -print -quit)
+          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java5.so" -print -quit)
           MAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/core/Mat.java" -print -quit)
           WECHAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/wechat_qrcode/WeChatQRCode.java" -print -quit)
           VIDEOIO_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/videoio/Videoio.java" -print -quit)
@@ -354,8 +354,8 @@ jobs:
           mkdir -p android/opencv-sdk/src/main/jniLibs/arm64-v8a
           mkdir -p android/opencv-sdk/src/main/jniLibs/x86_64
           mkdir -p android/opencv-sdk/src/main/java android/opencv-sdk/src/main/res
-          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
           cp -a "$SDK_ROOT/java/." android/opencv-sdk/src/main/java/
           cp -a "$SDK_ROOT/res/." android/opencv-sdk/src/main/res/
           cp "$MARKER" android/opencv-sdk/src/main/.opencv-sdk-complete
@@ -364,8 +364,8 @@ jobs:
           test -s android/opencv-sdk/src/main/java/org/opencv/wechat_qrcode/WeChatQRCode.java
           test -s android/opencv-sdk/src/main/java/org/opencv/videoio/Videoio.java
           test -s android/opencv-sdk/src/main/res/values/attrs.xml
-          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
 
       - name: Build ARM64 native NCNN bridge
         working-directory: android
@@ -515,7 +515,8 @@ jobs:
               names = set(so_paths)
               required = {
                   "lib/arm64-v8a/libveilframe_ncnn.so",
-                  "lib/arm64-v8a/libopencv_java4.so",
+                  "lib/arm64-v8a/libopencv_java5.so",
+                  "lib/arm64-v8a/libveilframe_ocria_axial.so",
               }
               missing = sorted(required - names)
               if missing:
@@ -543,7 +544,8 @@ jobs:
                       # bless them, but also don't block this NCNN change on unrelated SDKs.
                       require_strict_alignment = name in {
                           "lib/arm64-v8a/libveilframe_ncnn.so",
-                          "lib/arm64-v8a/libopencv_java4.so",
+                          "lib/arm64-v8a/libopencv_java5.so",
+                          "lib/arm64-v8a/libveilframe_ocria_axial.so",
                       }
                       for fields in loads:
                           align = int(fields[-1], 0)
@@ -1071,7 +1073,7 @@ jobs:
           sdkmanager --version
           echo "$ANDROID_HOME"
           ls -la "$ANDROID_HOME/platforms/android-37.0"
-      - name: Stage verified OpenCV 4.14.0 SDK for signed release
+      - name: Stage verified OpenCV 5.1.0 SDK for signed release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1169,8 +1171,8 @@ jobs:
           gh run download "$RUN_ID" --repo "${{ github.repository }}" \
             --name veilframe-custom-opencv-sdk --dir /tmp/opencv_artifact
 
-          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java4.so" -print -quit)
-          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java4.so" -print -quit)
+          ARM64_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/arm64-v8a/libopencv_java5.so" -print -quit)
+          X86_SO=$(find /tmp/opencv_artifact -path "*/jniLibs/x86_64/libopencv_java5.so" -print -quit)
           MAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/core/Mat.java" -print -quit)
           WECHAT_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/wechat_qrcode/WeChatQRCode.java" -print -quit)
           VIDEOIO_JAVA=$(find /tmp/opencv_artifact -path "*/java/org/opencv/videoio/Videoio.java" -print -quit)
@@ -1190,8 +1192,8 @@ jobs:
           mkdir -p android/opencv-sdk/src/main/jniLibs/arm64-v8a
           mkdir -p android/opencv-sdk/src/main/jniLibs/x86_64
           mkdir -p android/opencv-sdk/src/main/java android/opencv-sdk/src/main/res
-          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          cp "$ARM64_SO" android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          cp "$X86_SO" android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
           cp -a "$SDK_ROOT/java/." android/opencv-sdk/src/main/java/
           cp -a "$SDK_ROOT/res/." android/opencv-sdk/src/main/res/
           cp "$MARKER" android/opencv-sdk/src/main/.opencv-sdk-complete
@@ -1200,8 +1202,8 @@ jobs:
           test -s android/opencv-sdk/src/main/java/org/opencv/wechat_qrcode/WeChatQRCode.java
           test -s android/opencv-sdk/src/main/java/org/opencv/videoio/Videoio.java
           test -s android/opencv-sdk/src/main/res/values/attrs.xml
-          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          sha256sum android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
 
       - name: Build Android Release Packages
         shell: bash

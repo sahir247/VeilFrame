@@ -125,6 +125,8 @@ object FrameSynthesizer {
     ): SynthesisResult {
         require(t in 0.0..1.0) { "t must be in [0, 1]" }
         require(frameA.size() == frameB.size()) { "frames must have identical size" }
+        // Explicit type/channel check: OpenCV 5.1 core arithmetic auto-broadcasts 1ch vs 3ch.
+        require(frameA.type() == frameB.type()) { "frames must have identical type and channel count" }
 
         if (t == 0.0) return passthrough(frameA)
         if (t == 1.0) return passthrough(frameB)

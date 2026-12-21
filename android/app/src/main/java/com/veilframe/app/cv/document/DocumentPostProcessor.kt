@@ -294,12 +294,15 @@ object DocumentPostProcessor {
 
         // Stretch toward white
         val hist = Mat()
-        Imgproc.calcHist(listOf(result8u), MatOfInt(0), Mat(), hist, MatOfInt(256), MatOfFloat(0f, 256f))
+        Imgproc.calcHist(ArrayList(listOf(result8u)), MatOfInt(0), Mat(), hist, MatOfInt(256), MatOfFloat(0f, 256f))
+        // OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1).
+        val bins = FloatArray(256)
+        hist.get(IntArray(hist.dims()), bins)
 
         var modeVal = 220
         var modeCount = 0.0
         for (i in 180 until 256) {
-            val c = hist.get(i, 0)[0]
+            val c = bins[i].toDouble()
             if (c > modeCount) {
                 modeCount = c
                 modeVal = i

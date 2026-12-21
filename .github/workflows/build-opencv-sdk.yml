@@ -6,6 +6,7 @@ on:
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
       - 'android/scripts/install_pinned_ndk.sh'
+      - 'tools/ocria_pipeline/patches/**'
       - '.github/workflows/build-opencv-sdk.yml'
       - '.github/workflows/ci.yml'
       - 'android/opencv-sdk/**'
@@ -21,6 +22,7 @@ on:
     paths:
       - 'android/scripts/build_opencv_contrib_sdk.sh'
       - 'android/scripts/install_pinned_ndk.sh'
+      - 'tools/ocria_pipeline/patches/**'
       - '.github/workflows/build-opencv-sdk.yml'
       - 'android/opencv-sdk/**'
 
@@ -33,7 +35,7 @@ concurrency:
 
 jobs:
   build-opencv:
-    name: Build OpenCV 4.14.0 Android SDK (ARM64 + x86_64)
+    name: Build OpenCV 5.1.0 Android SDK (ARM64 + x86_64)
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository
@@ -50,7 +52,7 @@ jobs:
           sudo swapon /swapfile || true
           free -h
 
-      # OpenCV 4.14 generates a standalone Gradle 8.11.1 / Kotlin 1.8.20 project.
+      # OpenCV 5.1.0 generates a standalone Gradle 8.11.1 / Kotlin 1.8.20 project.
       # Its Kotlin plugin derives jvmTarget from the build JDK, and does not
       # recognize JVM 21. Use JDK 17 exclusively for upstream SDK generation.
       - name: Set up JDK 17 for upstream OpenCV
@@ -210,11 +212,11 @@ jobs:
       - name: Verify Staged Custom SDK Artifacts & Marker
         run: |
           echo "=== Verifying native libraries ==="
-          ls -lh android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so
-          ls -lh android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so
+          ls -lh android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so
+          ls -lh android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so
           echo "=== Verifying ELF machine architecture ==="
-          readelf -h android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java4.so | grep -E "Class:|Machine:" | grep -q "AArch64"
-          readelf -h android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java4.so | grep -E "Class:|Machine:" | grep -q "Advanced Micro Devices X86-64"
+          readelf -h android/opencv-sdk/src/main/jniLibs/arm64-v8a/libopencv_java5.so | grep -E "Class:|Machine:" | grep -q "AArch64"
+          readelf -h android/opencv-sdk/src/main/jniLibs/x86_64/libopencv_java5.so | grep -E "Class:|Machine:" | grep -q "Advanced Micro Devices X86-64"
           echo "=== Verifying Java bindings ==="
           test -f android/opencv-sdk/src/main/java/org/opencv/core/Mat.java
           test -f android/opencv-sdk/src/main/java/org/opencv/wechat_qrcode/WeChatQRCode.java
@@ -226,9 +228,9 @@ jobs:
           test -f android/opencv-sdk/src/main/.opencv-sdk-complete
           cat android/opencv-sdk/src/main/.opencv-sdk-complete
           grep -q "Status=VERIFIED_COMPLETE" android/opencv-sdk/src/main/.opencv-sdk-complete
-          grep -q "OpenCV=4.14.0" android/opencv-sdk/src/main/.opencv-sdk-complete
-          grep -q "OpenCV_SHA=0654a42e19215ef25b1d367d822f3c630447e7c7" android/opencv-sdk/src/main/.opencv-sdk-complete
-          grep -q "Contrib_SHA=a8e9acd62cabd30419dba83007f2ac0d07de5e2c" android/opencv-sdk/src/main/.opencv-sdk-complete
+          grep -q "OpenCV=5.1.0" android/opencv-sdk/src/main/.opencv-sdk-complete
+          grep -q "OpenCV_SHA=e4f78fbcf1a773fbed69e14500e8b734963eb585" android/opencv-sdk/src/main/.opencv-sdk-complete
+          grep -q "Contrib_SHA=b67a855188a3d683813731010f6d39ac614733a4" android/opencv-sdk/src/main/.opencv-sdk-complete
           grep -q "STL=c++_static" android/opencv-sdk/src/main/.opencv-sdk-complete
           grep -q "ARM64_SHA256=" android/opencv-sdk/src/main/.opencv-sdk-complete
           grep -q "X86_64_SHA256=" android/opencv-sdk/src/main/.opencv-sdk-complete
@@ -307,7 +309,7 @@ jobs:
               libs = {name for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
               wrong = sorted(name for name in libs if not name.startswith("lib/x86_64/"))
               required = {"lib/x86_64/" + name for name in (
-                  "libopencv_java4.so", "libveilframe_ncnn.so", "libveilframe_jpeg.so"
+                  "libopencv_java5.so", "libveilframe_ncnn.so", "libveilframe_jpeg.so", "libveilframe_ocria_axial.so"
               )}
               missing = sorted(required - libs)
               if wrong or missing:
@@ -352,7 +354,7 @@ jobs:
             timeout 90s sh -c 'until [ "$(timeout 5s adb -s emulator-5554 get-state 2>/dev/null)" = device ] && [ "$(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ] && timeout 5s adb -s emulator-5554 shell pm path android 2>/dev/null | grep -q "^package:"; do sleep 2; done' || ( echo "::error::Emulator ADB, boot, or package manager readiness timed out"; adb devices -l; exit 1 )
             adb -s emulator-5554 shell getprop ro.product.cpu.abilist
             adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' | grep -qx x86_64 || ( echo "::error::Expected a native x86_64 Android guest"; exit 1 )
-            ./gradlew :app:connectedDebugAndroidTest -PcvEmulatorX86=true -Pandroid.testInstrumentationRunnerArguments.package=com.veilframe.app.cv,com.veilframe.app.media.dialogs,com.veilframe.app.pdf.operations,com.veilframe.app.navigation,com.veilframe.app.markdown || ( status=$?; echo "=== Dumping native CV/preview instrumentation logcat ==="; timeout 20s adb -s emulator-5554 logcat -d -b crash || true; timeout 20s adb -s emulator-5554 logcat -d -s AndroidRuntime:E DEBUG:E libc:F | tail -n 100 || true; exit "$status" )
+            ./gradlew :app:connectedDebugAndroidTest -PcvEmulatorX86=true -Pandroid.testInstrumentationRunnerArguments.package=com.veilframe.app.cv,com.veilframe.app.document,com.veilframe.app.ocr,com.veilframe.app.media.dialogs,com.veilframe.app.pdf.operations,com.veilframe.app.navigation,com.veilframe.app.markdown || ( status=$?; echo "=== Dumping native CV/preview instrumentation logcat ==="; timeout 20s adb -s emulator-5554 logcat -d -b crash || true; timeout 20s adb -s emulator-5554 logcat -d -s AndroidRuntime:E DEBUG:E libc:F | tail -n 100 || true; exit "$status" )
 
       - name: Upload Connected Android Test Reports
         if: always()

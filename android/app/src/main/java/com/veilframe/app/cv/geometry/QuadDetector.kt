@@ -6,6 +6,7 @@ import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Size
+import org.opencv.geometry.Geometry as CvGeometry
 import org.opencv.imgproc.Imgproc
 
 /**
@@ -108,12 +109,12 @@ object QuadDetector {
             var best: Detection? = null
 
             // Sort contours descending by area to check the most prominent document candidates first
-            val sortedContours = contours.sortedByDescending { Imgproc.contourArea(it) }
+            val sortedContours = contours.sortedByDescending { CvGeometry.contourArea(it) }
 
             for (contour in sortedContours) {
                 // B6: noisy frames yield thousands of contours; stay cancellable.
                 context?.ensureActive()
-                val contourArea = Imgproc.contourArea(contour)
+                val contourArea = CvGeometry.contourArea(contour)
                 if (contourArea < workingArea * minCoverage) continue
 
                 val contourPts = contour.toList()
@@ -127,15 +128,15 @@ object QuadDetector {
                 // Cascade 2: Multi-epsilon approxPolyDP
                 if (candidatePoints == null) {
                     val contour2f = MatOfPoint2f(*contourPts.toTypedArray())
-                    val arcLen = Imgproc.arcLength(contour2f, true)
+                    val arcLen = CvGeometry.arcLength(contour2f, true)
                     for (epsRatio in doubleArrayOf(0.02, 0.015, 0.03, 0.04)) {
                         val approx = MatOfPoint2f()
-                        Imgproc.approxPolyDP(contour2f, approx, epsRatio * arcLen, true)
+                        CvGeometry.approxPolyDP(contour2f, approx, epsRatio * arcLen, true)
                         val pts = approx.toList()
                         approx.release()
                         if (pts.size == 4) {
                             val approxMat = MatOfPoint(*pts.toTypedArray())
-                            val isConvex = Imgproc.isContourConvex(approxMat)
+                            val isConvex = CvGeometry.isContourConvex(approxMat)
                             approxMat.release()
                             if (isConvex && Geometry.isValidQuad(pts) && isInsideWorking(pts, working.cols(), working.rows())) {
                                 candidatePoints = pts

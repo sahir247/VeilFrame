@@ -251,7 +251,7 @@ fun extractDocument(
     var resized: Mat? = null
     var enhanced: Mat? = null
     try {
-        val t = Imgproc.getPerspectiveTransform(srcPoints, dstPoints)
+        val t = org.opencv.geometry.Geometry.getPerspectiveTransform(srcPoints, dstPoints)
         transform = t
         val w = Mat()
         warped = w

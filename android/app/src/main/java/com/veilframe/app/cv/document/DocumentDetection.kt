@@ -11,6 +11,7 @@ import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfPoint
 import org.opencv.core.Size
+import org.opencv.geometry.Geometry
 import org.opencv.imgproc.Imgproc
 import kotlin.math.abs
 
@@ -132,7 +133,7 @@ fun biggestContour(mat: Mat): MatOfPoint? {
     var maxArea = 0.0
 
     for (contour in contours) {
-        val area = abs(Imgproc.contourArea(contour))
+        val area = abs(Geometry.contourArea(contour))
         if (area > maxArea) {
             maxArea = area
             biggest?.release()
@@ -174,7 +175,7 @@ fun refineMask(original: Mat): Mat {
 fun makePolygonMask(size: Size, polygon: List<Point>): Mat {
     val mask = Mat.zeros(size, CvType.CV_8U)
     val pts = MatOfPoint(*polygon.map { org.opencv.core.Point(it.x, it.y) }.toTypedArray())
-    Imgproc.fillPoly(mask, listOf(pts), org.opencv.core.Scalar(1.0))
+    Imgproc.fillPoly(mask, ArrayList(listOf(pts)), org.opencv.core.Scalar(1.0))
     pts.release()
     return mask
 }

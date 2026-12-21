@@ -77,18 +77,18 @@ class OpenCvSdkBuildConfigurationTest {
     }
 
     @Test
-    fun `build script specifies ndk_api_level 26 for Camera2 NDK support`() {
+    fun `build script specifies ndk_api_level 33 matching minSdk for Camera2 NDK support`() {
         val root = findProjectRoot()
         val buildScript = File(root, "android/scripts/build_opencv_contrib_sdk.sh")
         val content = buildScript.readText()
 
         assertTrue(
-            "opencv-veilframe.config.py must explicitly pass ndk_api_level '26' to ABI config for arm64-v8a",
-            content.contains("""ABI("3", "arm64-v8a", None, "26"""")
+            "opencv-veilframe.config.py must explicitly pass ndk_api_level '33' to ABI config for arm64-v8a",
+            content.contains("""ABI("3", "arm64-v8a", None, "33"""")
         )
         assertTrue(
-            "opencv-veilframe.config.py must explicitly pass ndk_api_level '26' to ABI config for x86_64",
-            content.contains("""ABI("4", "x86_64", None, "26"""")
+            "opencv-veilframe.config.py must explicitly pass ndk_api_level '33' to ABI config for x86_64",
+            content.contains("""ABI("4", "x86_64", None, "33"""")
         )
     }
 
@@ -421,7 +421,7 @@ class OpenCvSdkBuildConfigurationTest {
 
         val qdText = quadDetectorFile.readText()
         assertTrue("QuadDetector must support invoke operator", qdText.contains("operator fun invoke"))
-        assertTrue("QuadDetector must verify convexity on approximated 4-point quad", qdText.contains("Imgproc.isContourConvex(approxMat)"))
+        assertTrue("QuadDetector must verify convexity on approximated 4-point quad", qdText.contains("CvGeometry.isContourConvex(approxMat)"))
 
         val pcText = perspectiveCorrectorFile.readText()
         assertTrue("PerspectiveCorrector must support invoke operator", pcText.contains("operator fun invoke"))

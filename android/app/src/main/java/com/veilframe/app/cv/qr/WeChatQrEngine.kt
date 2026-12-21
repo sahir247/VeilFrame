@@ -126,17 +126,18 @@ class WeChatQrEngine private constructor(
 
     companion object {
         private const val ASSET_DIR = "cv/wechat_qr"
-        private const val DETECTOR_PROTOTXT = "detect.prototxt"
-        private const val DETECTOR_CAFFEMODEL = "detect.caffemodel"
-        private const val SR_PROTOTXT = "sr.prototxt"
-        private const val SR_CAFFEMODEL = "sr.caffemodel"
+        private const val DETECTOR_ONNX = "detect_2026april.onnx"
+        private const val SR_ONNX = "sr_2026april_dynamic.onnx"
 
-        /** Expected cryptographic SHA-256 hashes for all bundled WeChat QR Caffe models. */
+        /**
+         * Expected cryptographic SHA-256 hashes for bundled WeChat QR ONNX models
+         * (Apache-2.0, Copyright 2021 THL A29 Limited, a Tencent company).
+         * `sr_2026april_dynamic.onnx` fixes upstream static Crop1 ends=[447,447] via
+         * `tools/ocria_pipeline/fix_wechat_sr_dynamic.py` (weights unchanged).
+         */
         val EXPECTED_MODEL_HASHES = mapOf(
-            DETECTOR_CAFFEMODEL to "cc49b8c9babaf45f3037610fe499df38c8819ebda29e90ca9f2e33270f6ef809",
-            DETECTOR_PROTOTXT to "e8acfc395caf443a47f15686a9b9207b36cb8f7e6ceb8fbaf6466665e68a9466",
-            SR_CAFFEMODEL to "e5d36889d8e6ef2f1c1f515f807cec03979320ac81792cd8fb927c31fd658ae3",
-            SR_PROTOTXT to "8ae41acba97e8b4a8e741ee350481e49b8e01d787193f470a4c95ee1c02d5b61",
+            DETECTOR_ONNX to "a533c75ec6866759eb28ff8cfb11d30b4887f838124a9ff4ac477e25ad6c7f9f",
+            SR_ONNX to "9044536ef276e9a453586eb3033124b99f88ffcedcfd7a02f6db943b4b08a989",
         )
 
         internal fun sha256Of(file: File): String? = try {
@@ -170,22 +171,17 @@ class WeChatQrEngine private constructor(
             com.veilframe.app.cv.core.CvRuntime.initialize()
             val initError: Throwable? = com.veilframe.app.cv.core.CvRuntime.initError
             val engine = try {
-                val detectorModels = extractModel(appContext, DETECTOR_PROTOTXT) to
-                    extractModel(appContext, DETECTOR_CAFFEMODEL)
-                val srModels = extractModel(appContext, SR_PROTOTXT) to
-                    extractModel(appContext, SR_CAFFEMODEL)
+                val detectorModel = extractModel(appContext, DETECTOR_ONNX)
+                val srModel = extractModel(appContext, SR_ONNX)
 
-                if (detectorModels.first == null || detectorModels.second == null) {
+                if (detectorModel == null) {
                     WeChatQrEngine(null, false, Availability.UNAVAILABLE, initError)
                 } else {
-                    val srAvailable = srModels.first != null && srModels.second != null
-                    // SR is configured purely by constructor model paths in 4.14
-                    // (no setUseSRModule API).
+                    val srAvailable = srModel != null
+                    // OpenCV 5.1 WeChatQRCode accepts ONNX model paths (2-arg constructor).
                     val detector = WeChatQRCode(
-                        detectorModels.first!!.absolutePath,
-                        detectorModels.second!!.absolutePath,
-                        srModels.first?.absolutePath ?: "",
-                        srModels.second?.absolutePath ?: "",
+                        detectorModel.absolutePath,
+                        srModel?.absolutePath ?: "",
                     )
                     WeChatQrEngine(
                         detector = detector,
@@ -303,6 +299,9 @@ enum class QrDecodeSource {
 
     /** ZXing Java — generator-side/legacy coverage only. */
     ZXING,
+
+    /** cv::QRCodeDetector — bounded recovery fallback when WeChatQRCode misses small/tight codes. */
+    OPENCV_QR_DETECTOR,
 
     /** cv::QRCodeDetector — diagnostic use only, never authoritative. */
     OPENCV_DIAGNOSTIC,

@@ -1,0 +1,233 @@
+diff --git a/modules/dnn/CMakeLists.txt b/modules/dnn/CMakeLists.txt
+index 66d9d08..4c8550b 100644
+--- a/modules/dnn/CMakeLists.txt
++++ b/modules/dnn/CMakeLists.txt
+@@ -13,7 +13,7 @@ ocv_add_dispatched_file_force_all("layers/cpu_kernels/fast_gemm_kernels" AVX AVX
+ ocv_add_dispatched_file("layers/cpu_kernels/conv2_depthwise" AVX AVX2 NEON NEON_FP16)
+ ocv_add_dispatched_file("layers/cpu_kernels/conv2_kernels" AVX AVX2 NEON NEON_FP16)
+ ocv_add_dispatched_file("layers/cpu_kernels/conv2_deconv" AVX AVX2 NEON)
+-ocv_add_dispatched_file("int8layers/conv2_int8_kernels" AVX2 RVV AVX_VNNI AVX512_CLX)
++ocv_add_dispatched_file("int8layers/conv2_int8_kernels" AVX2 RVV AVX_VNNI AVX512_CLX NEON_DOTPROD)
+ ocv_add_dispatched_file("int8layers/matmul_int8_kernels" AVX2 AVX_VNNI AVX512_CLX NEON_DOTPROD)
+ ocv_add_dispatched_file("layers/cpu_kernels/activation_kernels" AVX AVX2 NEON NEON_FP16)
+ ocv_add_dispatched_file_force_all("layers/cpu_kernels/gridsample_kernels" AVX AVX2 NEON RVV LASX)
+diff --git a/modules/dnn/src/graph_fusion_qdq.cpp b/modules/dnn/src/graph_fusion_qdq.cpp
+index fc85728..99fc9d2 100644
+--- a/modules/dnn/src/graph_fusion_qdq.cpp
++++ b/modules/dnn/src/graph_fusion_qdq.cpp
+@@ -627,7 +627,9 @@ struct ModelFusionQDQ
+                                     Mat outputMultiplier(1, outCn, CV_32F);
+                                     for (int oc = 0; oc < outCn; oc++) {
+                                         biasFused.at<int>(oc) = bias.at<int>(oc) - inp_zp_kernel * (int)cv::sum(weights_2d.row(oc))[0];
+-                                        outputMultiplier.at<float>(oc) = (inp_sc * wt_sc.at<float>(oc)) / out_sc;
++                                        outputMultiplier.at<float>(oc) = static_cast<float>(
++                                            (static_cast<double>(inp_sc) * static_cast<double>(wt_sc.at<float>(oc))) /
++                                            static_cast<double>(out_sc));
+                                     }
+ 
+                                     Conv2Int8Params cp;
+diff --git a/modules/dnn/src/int8layers/conv2_int8_kernels.simd.hpp b/modules/dnn/src/int8layers/conv2_int8_kernels.simd.hpp
+index 8982a8b..56e075e 100644
+--- a/modules/dnn/src/int8layers/conv2_int8_kernels.simd.hpp
++++ b/modules/dnn/src/int8layers/conv2_int8_kernels.simd.hpp
+@@ -46,8 +46,8 @@ template<bool INT32_OUT> using ConvInt8Out = std::conditional_t<INT32_OUT, int32
+ }
+ 
+ #define CONV_NEON_STORE(j) if constexpr (INT32_OUT) CONV_NEON_STORE32(j) else { \
+-    float32x4_t facc_lo = vfmaq_f32(vzp, vcvtq_f32_s32(s##j##_lo), vmult_lo); \
+-    float32x4_t facc_hi = vfmaq_f32(vzp, vcvtq_f32_s32(s##j##_hi), vmult_hi); \
++    float32x4_t facc_lo = vmulq_f32(vcvtq_f32_s32(s##j##_lo), vmult_lo); \
++    float32x4_t facc_hi = vmulq_f32(vcvtq_f32_s32(s##j##_hi), vmult_hi); \
+     if (resptr) { \
+         const int8_t* rp = resptr + (p + (j)) * K0; \
+         if (inputIsU8) { \
+@@ -64,8 +64,9 @@ template<bool INT32_OUT> using ConvInt8Out = std::conditional_t<INT32_OUT, int32
+                 vcvtq_f32_s32(vmovl_s16(vget_high_s16(r16))), vzp)); \
+         } \
+     } \
+-    int32x4_t ival_lo = vcvtnq_s32_f32(facc_lo); \
+-    int32x4_t ival_hi = vcvtnq_s32_f32(facc_hi); \
++    /* Round before adding integer zero_point so odd zp / float32 mantissa loss never flips half-to-even ties. */ \
++    int32x4_t ival_lo = vaddq_s32(vcvtnq_s32_f32(facc_lo), vdupq_n_s32(out_zp)); \
++    int32x4_t ival_hi = vaddq_s32(vcvtnq_s32_f32(facc_hi), vdupq_n_s32(out_zp)); \
+     int16x4_t p16_lo = vqmovn_s32(ival_lo); \
+     int16x4_t p16_hi = vqmovn_s32(ival_hi); \
+     int16x8_t p16 = vcombine_s16(p16_lo, p16_hi); \
+@@ -534,12 +535,12 @@ static void convInt8BlockNEON(const void* inp_, const void* residual_,
+                     continue;
+                 }
+                 for (int k0 = 0; k0 < K0; k0++) {
+-                    float val = (float)acc[k0] * multiplier[k_base + k0] + (float)out_zp;
++                    float val = (float)acc[k0] * multiplier[k_base + k0];
+                     if (rptr) {
+                         int rval = inputIsU8 ? (int)(uint8_t)rptr[k0] : (int)rptr[k0];
+                         val += (float)(rval - out_zp);
+                     }
+-                    int ival = cvRound(val);
++                    int ival = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         ival = std::max(0, std::min(255, ival));
+                         if (activLUT) ival = (int)(uint8_t)activLUT[ival];
+@@ -940,12 +941,12 @@ static void convInt8BlockRVV(const void* inp_, const void* residual_,
+                     continue;
+                 }
+                 for (int k0 = 0; k0 < K0; k0++) {
+-                    float val = (float)acc[k0] * multbuf[k0] + (float)out_zp;
++                    float val = (float)acc[k0] * multbuf[k0];
+                     if (rptr) {
+                         int rval = inputIsU8 ? (int)(uint8_t)rptr[k0] : (int)rptr[k0];
+                         val += (float)(rval - out_zp);
+                     }
+-                    int ival = cvRound(val);
++                    int ival = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         ival = std::max(0, std::min(255, ival));
+                         if (activLUT) ival = (int)(uint8_t)activLUT[ival];
+@@ -1208,8 +1209,7 @@ static void convInt8BlockDepthwise(const void* inp_, const void* residual_,
+ 
+                     #define DW_STORE32(j) { storeInt32x8(outbase + (p + (j)) * K0, s##j, n_g); }
+                     #define DW_STORE(j) if constexpr (INT32_OUT) DW_STORE32(j) else { \
+-                        __m256 facc = _mm256_add_ps( \
+-                            _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult), vzp); \
++                        __m256 facc = _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult); \
+                         int8_t*       optr = outbase + (p + (j)) * K0; \
+                         const int8_t* rptr = resbase \
+                             ? resbase + (p + (j)) * K0 : nullptr; \
+@@ -1219,7 +1219,7 @@ static void convInt8BlockDepthwise(const void* inp_, const void* residual_,
+                             facc = _mm256_add_ps(facc, _mm256_sub_ps( \
+                                 _mm256_cvtepi32_ps(r32), vzp)); \
+                         } \
+-                        __m256i iv  = _mm256_cvtps_epi32(facc); \
++                        __m256i iv  = _mm256_add_epi32(_mm256_cvtps_epi32(facc), _mm256_set1_epi32(out_zp)); \
+                         __m128i lo  = _mm256_castsi256_si128(iv); \
+                         __m128i hi  = _mm256_extracti128_si256(iv, 1); \
+                         __m128i p16 = _mm_packs_epi32(lo, hi); \
+@@ -1279,15 +1279,14 @@ static void convInt8BlockDepthwise(const void* inp_, const void* residual_,
+                         storeInt32x8(outbase + p * K0, acc, n_g);
+                         continue;
+                     }
+-                    __m256 facc = _mm256_add_ps(
+-                        _mm256_mul_ps(_mm256_cvtepi32_ps(acc), vmult), vzp);
++                    __m256 facc = _mm256_mul_ps(_mm256_cvtepi32_ps(acc), vmult);
+                     out_t* optr = outbase + p * K0;
+                     const int8_t* rptr = resbase ? resbase + p * K0 : nullptr;
+                     if (rptr) {
+                         facc = _mm256_add_ps(facc, _mm256_sub_ps(_mm256_cvtepi32_ps(
+                             _mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i*)rptr))), vzp));
+                     }
+-                    __m256i iv = _mm256_cvtps_epi32(facc);
++                    __m256i iv = _mm256_add_epi32(_mm256_cvtps_epi32(facc), _mm256_set1_epi32(out_zp));
+                     __m128i p16 = _mm_packs_epi32(_mm256_castsi256_si128(iv),
+                                                   _mm256_extracti128_si256(iv, 1));
+                     __m128i p8  = inputIsU8 ? _mm_packus_epi16(p16, p16)
+@@ -1371,9 +1370,9 @@ static void convInt8BlockDepthwise(const void* inp_, const void* residual_,
+                         optr[j] = acc;
+                         continue;
+                     }
+-                    float val = (float)acc * multiplier[g] + (float)out_zp;
++                    float val = (float)acc * multiplier[g];
+                     if (rptr) val += (float)((int)rptr[j] - out_zp);
+-                    int ival = cvRound(val);
++                    int ival = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         ival = std::max(0, std::min(255, ival));
+                         if (activLUT) ival = (int)(uint8_t)activLUT[ival];
+@@ -1663,8 +1662,7 @@ static void convInt8BlockVNNI_kxk(const void* inp_, const void* residual_,
+                     } \
+                 }
+                 #define CONV_VNNI_STORE(j) if constexpr (INT32_OUT) CONV_VNNI_STORE32(j) else { \
+-                    __m256 facc = _mm256_add_ps( \
+-                        _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult), vzp); \
++                    __m256 facc = _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult); \
+                     if (resptr) { \
+                         __m256i res32 = inputIsU8 \
+                             ? _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)(resptr + (p + (j)) * K0))) \
+@@ -1672,7 +1670,7 @@ static void convInt8BlockVNNI_kxk(const void* inp_, const void* residual_,
+                         facc = _mm256_add_ps(facc, \
+                             _mm256_sub_ps(_mm256_cvtepi32_ps(res32), vzp)); \
+                     } \
+-                    __m256i ival = _mm256_cvtps_epi32(facc); \
++                    __m256i ival = _mm256_add_epi32(_mm256_cvtps_epi32(facc), _mm256_set1_epi32(out_zp)); \
+                     __m128i lo = _mm256_castsi256_si128(ival); \
+                     __m128i hi = _mm256_extracti128_si256(ival, 1); \
+                     __m128i packed16 = _mm_packs_epi32(lo, hi); \
+@@ -1752,9 +1750,9 @@ static void convInt8BlockVNNI_kxk(const void* inp_, const void* residual_,
+                     continue;
+                 }
+                 for (int k0 = k0_lo; k0 < k0_hi; k0++) {
+-                    float val = (float)acc[k0] * multbuf[k0] + (float)out_zp;
++                    float val = (float)acc[k0] * multbuf[k0];
+                     if (rptr) val += (float)((int)rptr[k0] - out_zp);
+-                    int ival = cvRound(val);
++                    int ival = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         ival = std::max(0, std::min(255, ival));
+                         if (activLUT) ival = (int)(uint8_t)activLUT[ival];
+@@ -1910,8 +1908,7 @@ static void convInt8BlockVNNI_1x1(const void* inp_, const void* residual_,
+                     _mm256_storeu_si256((__m256i*)(outptr + (p + (j)) * K0), s##j); \
+                 }
+                 #define CONV_1x1_STORE(j) if constexpr (INT32_OUT) CONV_1x1_STORE32(j) else { \
+-                    __m256 facc = _mm256_add_ps( \
+-                        _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult), vzp); \
++                    __m256 facc = _mm256_mul_ps(_mm256_cvtepi32_ps(s##j), vmult); \
+                     if (resptr) { \
+                         __m256i res32 = inputIsU8 \
+                             ? _mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)(resptr + (p + (j)) * K0))) \
+@@ -1919,7 +1916,7 @@ static void convInt8BlockVNNI_1x1(const void* inp_, const void* residual_,
+                         facc = _mm256_add_ps(facc, \
+                             _mm256_sub_ps(_mm256_cvtepi32_ps(res32), vzp)); \
+                     } \
+-                    __m256i ival = _mm256_cvtps_epi32(facc); \
++                    __m256i ival = _mm256_add_epi32(_mm256_cvtps_epi32(facc), _mm256_set1_epi32(out_zp)); \
+                     __m128i lo = _mm256_castsi256_si128(ival); \
+                     __m128i hi = _mm256_extracti128_si256(ival, 1); \
+                     __m128i packed16 = _mm_packs_epi32(lo, hi); \
+@@ -1967,12 +1964,12 @@ static void convInt8BlockVNNI_1x1(const void* inp_, const void* residual_,
+                     continue;
+                 }
+                 for (int k0 = 0; k0 < K0; k0++) {
+-                    float val = (float)acc[k0] * multbuf[k0] + (float)out_zp;
++                    float val = (float)acc[k0] * multbuf[k0];
+                     if (rptr) {
+                         val += inputIsU8 ? (float)(int)(uint8_t)rptr[k0] - (float)out_zp
+                                          : (float)(int)rptr[k0] - (float)out_zp;
+                     }
+-                    int iv = cvRound(val);
++                    int iv = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         iv = std::max(0, std::min(255, iv));
+                         if (activLUT) iv = (int)(uint8_t)activLUT[iv];
+@@ -2777,8 +2774,7 @@ static void convInt8BlockImpl(const void* inp_, const void* residual_,
+ 
+                 for (int j = 0; j < SPAT_BLOCK_SIZE; j++) {
+                     __m256i acc = _mm256_load_si256((const __m256i*)(sumbuf + j * K0));
+-                    __m256 facc = _mm256_cvtepi32_ps(acc);
+-                    facc = _mm256_add_ps(_mm256_mul_ps(facc, vmult), vzp);
++                    __m256 facc = _mm256_mul_ps(_mm256_cvtepi32_ps(acc), vmult);
+ 
+                     if (resptr) {
+                         const int8_t* rptr = resptr + (p + j) * K0;
+@@ -2789,7 +2785,7 @@ static void convInt8BlockImpl(const void* inp_, const void* residual_,
+                             _mm256_sub_ps(_mm256_cvtepi32_ps(res32), vzp));
+                     }
+ 
+-                    __m256i ival = _mm256_cvtps_epi32(facc);
++                    __m256i ival = _mm256_add_epi32(_mm256_cvtps_epi32(facc), _mm256_set1_epi32(out_zp));
+                     __m128i lo = _mm256_castsi256_si128(ival);
+                     __m128i hi = _mm256_extracti128_si256(ival, 1);
+                     __m128i packed16 = _mm_packs_epi32(lo, hi);
+@@ -2857,12 +2853,12 @@ static void convInt8BlockImpl(const void* inp_, const void* residual_,
+                     continue;
+                 }
+                 for (int k0 = 0; k0 < K0; k0++) {
+-                    float val = (float)acc[k0] * multbuf[k0] + (float)out_zp;
++                    float val = (float)acc[k0] * multbuf[k0];
+                     if (rptr) {
+                         int rval = inputIsU8 ? (int)(uint8_t)rptr[k0] : (int)rptr[k0];
+                         val += (float)(rval - out_zp);
+                     }
+-                    int ival = cvRound(val);
++                    int ival = cvRound(val) + out_zp;
+                     if (inputIsU8) {
+                         ival = std::max(0, std::min(255, ival));
+                         if (activLUT) ival = (int)(uint8_t)activLUT[ival];

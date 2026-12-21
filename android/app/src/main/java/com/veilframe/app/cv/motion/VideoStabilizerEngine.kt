@@ -9,7 +9,6 @@ import com.veilframe.app.media.EisInterpolationMode
 import com.veilframe.app.media.EisOptZoomMode
 import com.veilframe.app.media.EisPresetProfile
 import com.veilframe.app.media.VideoEisConfig
-import org.opencv.calib3d.Calib3d
 import org.opencv.core.Core
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -19,6 +18,8 @@ import org.opencv.core.MatOfPoint
 import org.opencv.core.MatOfPoint2f
 import org.opencv.core.Point
 import org.opencv.core.Scalar
+import org.opencv.features.Features
+import org.opencv.geometry.Geometry
 import org.opencv.imgproc.Imgproc
 import org.opencv.video.Video
 import java.util.Locale
@@ -129,7 +130,7 @@ interface FrameMotionEstimator {
 /**
  * Production OpenCV [FrameMotionEstimator] using Shi-Tomasi corner detection,
  * Lucas-Kanade sparse optical flow ([Video.calcOpticalFlowPyrLK]), and partial
- * affine estimation ([Calib3d.estimateAffinePartial2D]).
+ * affine estimation ([Geometry.estimateAffinePartial2D]).
  */
 internal fun motionSupportConfidence(detected: Int, tracked: Int, inliers: Int): Double {
     if (detected < 4 || tracked !in 4..detected || inliers !in 4..tracked) return 0.0
@@ -153,7 +154,7 @@ class OpenCvOpticalFlowEstimator(
 
         try {
             // 1. Detect high-contrast Shi-Tomasi corners
-            Imgproc.goodFeaturesToTrack(prevGray, corners, maxCorners, qualityLevel, minDistance)
+            Features.goodFeaturesToTrack(prevGray, corners, maxCorners, qualityLevel, minDistance)
             if (corners.empty() || corners.rows() < 4) {
                 return CameraMotion(0.0, 0.0, 0.0, confidence = 0.0, status = MotionTrackingStatus.INSUFFICIENT_FEATURES)
             }
@@ -193,7 +194,7 @@ class OpenCvOpticalFlowEstimator(
             val inliers = Mat()
             var transformMat: Mat? = null
             try {
-                transformMat = Calib3d.estimateAffinePartial2D(goodPrevMat, goodCurrMat, inliers)
+                transformMat = Geometry.estimateAffinePartial2D(goodPrevMat, goodCurrMat, inliers)
                 if (transformMat != null && !transformMat.empty() && transformMat.rows() == 2 && transformMat.cols() == 3) {
                     val a = transformMat.get(0, 0)[0]
                     val b = transformMat.get(1, 0)[0]

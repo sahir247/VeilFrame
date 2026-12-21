@@ -4,6 +4,7 @@ import org.opencv.core.Core
 import org.opencv.core.Mat
 import org.opencv.core.Point
 import org.opencv.core.Size
+import org.opencv.geometry.Geometry
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 import kotlin.random.Random
@@ -129,7 +130,7 @@ object QrStressMatrix {
 
     private fun rotated(image: Mat, angleDegrees: Double): Mat {
         val center = Point(image.cols() / 2.0, image.rows() / 2.0)
-        val matrix = Imgproc.getRotationMatrix2D(center, angleDegrees, 1.0)
+        val matrix = Geometry.getRotationMatrix2D(center, angleDegrees, 1.0)
         val out = Mat()
         try {
             Imgproc.warpAffine(
@@ -156,7 +157,7 @@ object QrStressMatrix {
         val dst = MatOfPoint2fLocal(
             Point(shift, shift * 0.6), Point(w - 1 - shift * 0.4, 0.0), Point(w - 1, h - 1 - shift), Point(shift * 0.5, h - 1),
         )
-        val transform = Imgproc.getPerspectiveTransform(src, dst)
+        val transform = Geometry.getPerspectiveTransform(src, dst)
         val out = Mat()
         try {
             Imgproc.warpPerspective(image, out, transform, Size(w, h), Imgproc.INTER_LINEAR, Core.BORDER_REPLICATE)
