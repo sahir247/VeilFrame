@@ -235,30 +235,101 @@ internal object DocxToPdfRenderer {
                         val rows = table.rows
                         if (rows.isEmpty()) continue
 
-                        val numCols = rows.maxOfOrNull { it.size } ?: 1
-                        val colWidth = printableWidth / numCols
+                        val richRows: List<List<OpenXmlDocumentParser.DocxTableCell>> =
+                            if (table.cellGrid.size == rows.size) {
+                                table.cellGrid
+                            } else {
+                                rows.map { r -> r.map { OpenXmlDocumentParser.DocxTableCell(it) } }
+                            }
+                        val numCols = maxOf(
+                            table.gridColWidthsDxa.size,
+                            richRows.maxOfOrNull { r -> r.sumOf { it.gridSpan.coerceAtLeast(1) } } ?: 1,
+                        ).coerceAtLeast(1)
+
+                        val rawColWidthsPt: List<Float> = when {
+                            table.gridColWidthsDxa.isNotEmpty() -> {
+                                val mapped = table.gridColWidthsDxa.map { it / 20f }.filter { it > 0f }
+                                if (mapped.size >= numCols) {
+                                    mapped.take(numCols)
+                                } else {
+                                    val fallback = if (mapped.isNotEmpty()) mapped.average().toFloat() else (printableWidth / numCols)
+                                    mapped + List(numCols - mapped.size) { fallback }
+                                }
+                            }
+                            richRows.firstOrNull()?.let { r ->
+                                r.all { it.gridSpan == 1 && (it.widthDxa ?: 0) > 0 } && r.size == numCols
+                            } == true -> richRows.first().map { (it.widthDxa ?: 1440) / 20f }
+                            else -> List(numCols) { printableWidth / numCols }
+                        }
+                        val totalRawPt = rawColWidthsPt.sum()
+                        val colScale = if (totalRawPt > printableWidth && totalRawPt > 0f) printableWidth / totalRawPt else 1f
+                        val colWidthsPt = rawColWidthsPt.map { it * colScale }
+
+                        fun spannedWidth(startCol: Int, span: Int): Float {
+                            var w = 0f
+                            for (i in startCol until (startCol + span).coerceAtMost(colWidthsPt.size)) {
+                                w += colWidthsPt[i]
+                            }
+                            return w.coerceAtLeast(12f)
+                        }
+                        fun colOffset(startCol: Int): Float {
+                            var x = margin
+                            for (i in 0 until startCol.coerceAtMost(colWidthsPt.size)) x += colWidthsPt[i]
+                            return x
+                        }
+                        fun isContinuedBelow(rowIdx: Int, targetCol: Int): Boolean {
+                            val nextRow = richRows.getOrNull(rowIdx + 1) ?: return false
+                            var cursor = 0
+                            for (nextCell in nextRow) {
+                                val span = nextCell.gridSpan.coerceAtLeast(1)
+                                if (cursor == targetCol) return nextCell.vMerge == "continue"
+                                cursor += span
+                            }
+                            return false
+                        }
+
                         yPosition -= 8f
 
-                        for (row in rows) {
-                            val rowShaped = Array(numCols) { c ->
-                                val value = row.getOrNull(c).orEmpty()
-                                if (needsOfficeShaping(value)) shaped.prepare(value,9f,colWidth-8f) else null
+                        for ((rowIdx, rCells) in richRows.withIndex()) {
+                            val cellStartCols = IntArray(rCells.size)
+                            val cellWidths = FloatArray(rCells.size)
+                            var colCursor = 0
+                            for (ci in rCells.indices) {
+                                val span = rCells[ci].gridSpan.coerceAtLeast(1)
+                                cellStartCols[ci] = colCursor
+                                cellWidths[ci] = spannedWidth(colCursor, span)
+                                colCursor += span
                             }
-                            val rowFonts = Array(numCols) { c ->
-                                if (rowShaped[c] == null) visibleFonts.select(fontNormal,row.getOrNull(c).orEmpty()) else fontNormal
+
+                            val rowShaped = Array(rCells.size) { c ->
+                                val cell = rCells[c]
+                                val value = if (cell.vMerge == "continue") "" else cell.text
+                                if (value.isNotBlank() && needsOfficeShaping(value)) {
+                                    shaped.prepare(value, 9f, (cellWidths[c] - 8f).coerceAtLeast(8f))
+                                } else {
+                                    null
+                                }
                             }
-                            val rowLines = Array(numCols) { c ->
-                                val cellText = row.getOrNull(c) ?: ""
+                            val rowFonts = Array(rCells.size) { c ->
+                                val value = if (rCells[c].vMerge == "continue") "" else rCells[c].text
+                                if (rowShaped[c] == null) visibleFonts.select(fontNormal, value) else fontNormal
+                            }
+                            val rowLines = Array(rCells.size) { c ->
+                                val cell = rCells[c]
+                                val cellText = if (cell.vMerge == "continue") "" else cell.text
                                 if (rowShaped[c] == null && cellText.isNotBlank()) {
-                                    OfficePdfSharedHelpers.wrapText(cellText, rowFonts[c], 9f, colWidth - 8f)
+                                    OfficePdfSharedHelpers.wrapText(cellText, rowFonts[c], 9f, (cellWidths[c] - 8f).coerceAtLeast(8f))
                                 } else {
                                     emptyList()
                                 }
                             }
                             val maxLines = rowLines.maxOfOrNull { it.size } ?: 1
-                            val dynamicRowHeight = maxOf(20f,maxLines*12f+8f,
-                                (rowShaped.maxOfOrNull { it?.height ?: 0f } ?: 0f)+8f)
-                            require(dynamicRowHeight <= pageBounds.height-2*margin) { "Table row exceeds printable page height" }
+                            val dynamicRowHeight = maxOf(
+                                20f,
+                                maxLines * 12f + 8f,
+                                (rowShaped.maxOfOrNull { it?.height ?: 0f } ?: 0f) + 8f,
+                            )
+                            require(dynamicRowHeight <= pageBounds.height - 2 * margin) { "Table row exceeds printable page height" }
 
                             if (yPosition - dynamicRowHeight < margin) {
                                 contentStream?.close()
@@ -268,25 +339,36 @@ internal object DocxToPdfRenderer {
                                 yPosition = pageBounds.height - margin
                             }
 
-                            for (c in 0 until numCols) {
-                                val cellX = margin + (c * colWidth)
+                            for (c in rCells.indices) {
+                                val cell = rCells[c]
+                                val cellX = colOffset(cellStartCols[c])
+                                val cw = cellWidths[c]
+                                val drawTop = cell.vMerge != "continue"
+                                val drawBottom = !isContinuedBelow(rowIdx, cellStartCols[c])
 
-                                // Cell grid border
+                                // Cell grid border honoring gridSpan and vMerge continuation edges.
                                 contentStream?.setStrokingColor(200, 200, 200)
                                 contentStream?.setLineWidth(0.5f)
-                                contentStream?.moveTo(cellX, yPosition)
-                                contentStream?.lineTo(cellX + colWidth, yPosition)
-                                contentStream?.lineTo(cellX + colWidth, yPosition - dynamicRowHeight)
-                                contentStream?.lineTo(cellX, yPosition - dynamicRowHeight)
+                                if (drawTop) {
+                                    contentStream?.moveTo(cellX, yPosition)
+                                    contentStream?.lineTo(cellX + cw, yPosition)
+                                }
+                                contentStream?.moveTo(cellX + cw, yPosition)
+                                contentStream?.lineTo(cellX + cw, yPosition - dynamicRowHeight)
+                                if (drawBottom) {
+                                    contentStream?.moveTo(cellX + cw, yPosition - dynamicRowHeight)
+                                    contentStream?.lineTo(cellX, yPosition - dynamicRowHeight)
+                                }
+                                contentStream?.moveTo(cellX, yPosition - dynamicRowHeight)
                                 contentStream?.lineTo(cellX, yPosition)
                                 contentStream?.stroke()
 
                                 val block = rowShaped[c]
                                 if (block != null) {
-                                    var lineTop = yPosition-4f
+                                    var lineTop = yPosition - 4f
                                     for (index in 0 until block.lines) {
                                         job.ensureActive()
-                                        shaped.drawLine(currentPage,requireNotNull(contentStream),block,index,cellX+4f,lineTop)
+                                        shaped.drawLine(currentPage, requireNotNull(contentStream), block, index, cellX + 4f, lineTop)
                                         lineTop -= block.lineHeight(index)
                                     }
                                     continue

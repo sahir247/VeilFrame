@@ -459,6 +459,58 @@ class OpenXmlDocumentParserTest {
     }
 
     @Test
+    fun testParseDocxTableGridAndCellMerges() {
+        val docXml = """
+            <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+            <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:body>
+                    <w:tbl>
+                        <w:tblGrid>
+                            <w:gridCol w:w="1200"/>
+                            <w:gridCol w:w="4800"/>
+                            <w:gridCol w:w="2400"/>
+                        </w:tblGrid>
+                        <w:tr>
+                            <w:tc>
+                                <w:tcPr><w:tcW w:w="1200" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr>
+                                <w:p><w:r><w:t>ID</w:t></w:r></w:p>
+                            </w:tc>
+                            <w:tc>
+                                <w:tcPr><w:gridSpan w:val="2"/><w:tcW w:w="7200" w:type="dxa"/></w:tcPr>
+                                <w:p><w:r><w:t>Merged Header</w:t></w:r></w:p>
+                            </w:tc>
+                        </w:tr>
+                        <w:tr>
+                            <w:tc>
+                                <w:tcPr><w:vMerge/></w:tcPr>
+                                <w:p><w:r><w:t></w:t></w:r></w:p>
+                            </w:tc>
+                            <w:tc><w:p><w:r><w:t>Description</w:t></w:r></w:p></w:tc>
+                            <w:tc><w:p><w:r><w:t>Amount</w:t></w:r></w:p></w:tc>
+                        </w:tr>
+                    </w:tbl>
+                </w:body>
+            </w:document>
+        """.trimIndent()
+        val tempFile = createZipFile(mapOf("word/document.xml" to docXml))
+        try {
+            val doc = OpenXmlDocumentParser.parseDocx(tempFile)
+            val tbl = (doc.nodes.single() as OpenXmlDocumentParser.DocxNode.TableNode).table
+            assertEquals(listOf(1200, 4800, 2400), tbl.gridColWidthsDxa)
+            assertEquals(2, tbl.cellGrid.size)
+            assertEquals("restart", tbl.cellGrid[0][0].vMerge)
+            assertEquals(1200, tbl.cellGrid[0][0].widthDxa)
+            assertEquals(2, tbl.cellGrid[0][1].gridSpan)
+            assertEquals(7200, tbl.cellGrid[0][1].widthDxa)
+            assertEquals("continue", tbl.cellGrid[1][0].vMerge)
+            assertEquals("Description", tbl.cellGrid[1][1].text)
+            assertEquals("Amount", tbl.cellGrid[1][2].text)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
+    @Test
     fun testParseXlsxExplicitRowNumbersAndSparseRows() {
         val sharedStringsXml = """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

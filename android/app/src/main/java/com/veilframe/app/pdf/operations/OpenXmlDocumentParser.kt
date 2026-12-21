@@ -46,8 +46,17 @@ object OpenXmlDocumentParser {
             get() = runs.joinToString("") { it.text }
     }
 
+    data class DocxTableCell(
+        val text: String,
+        val gridSpan: Int = 1,
+        val vMerge: String? = null,
+        val widthDxa: Int? = null,
+    )
+
     data class DocxTable(
-        val rows: List<List<String>>
+        val rows: List<List<String>>,
+        val gridColWidthsDxa: List<Int> = emptyList(),
+        val cellGrid: List<List<DocxTableCell>> = emptyList(),
     )
 
     sealed class DocxNode {
@@ -359,36 +368,91 @@ object OpenXmlDocumentParser {
 
     private fun parseTable(tblElem: Element): DocxTable? {
         val rows = mutableListOf<List<String>>()
+        val cellGrid = mutableListOf<List<DocxTableCell>>()
+        val gridColWidthsDxa = mutableListOf<Int>()
         var child = tblElem.firstChild
         while (child != null) {
-            if (child.nodeType == Node.ELEMENT_NODE && child.localName() == "tr") {
-                val rowCells = mutableListOf<String>()
-                var trChild = child.firstChild
-                while (trChild != null) {
-                    if (trChild.nodeType == Node.ELEMENT_NODE && trChild.localName() == "tc") {
-                        val tcText = StringBuilder()
-                        var tcChild = trChild.firstChild
-                        while (tcChild != null) {
-                            if (tcChild.nodeType == Node.ELEMENT_NODE && tcChild.localName() == "p") {
-                                val p = parseParagraph(tcChild as Element)
-                                if (p != null) {
-                                    if (tcText.isNotEmpty()) tcText.append("\n")
-                                    tcText.append(p.fullText)
-                                }
+            if (child.nodeType == Node.ELEMENT_NODE) {
+                when (child.localName()) {
+                    "tblGrid" -> {
+                        var gChild = child.firstChild
+                        while (gChild != null) {
+                            if (gChild.nodeType == Node.ELEMENT_NODE && gChild.localName() == "gridCol") {
+                                val w = (gChild as Element).localAttribute("w").toIntOrNull()
+                                if (w != null && w > 0) gridColWidthsDxa.add(w)
                             }
-                            tcChild = tcChild.nextSibling
+                            gChild = gChild.nextSibling
                         }
-                        rowCells.add(tcText.toString())
                     }
-                    trChild = trChild.nextSibling
-                }
-                if (rowCells.isNotEmpty()) {
-                    rows.add(rowCells)
+                    "tr" -> {
+                        val rowCells = mutableListOf<String>()
+                        val rowMeta = mutableListOf<DocxTableCell>()
+                        var trChild = child.firstChild
+                        while (trChild != null) {
+                            if (trChild.nodeType == Node.ELEMENT_NODE && trChild.localName() == "tc") {
+                                var gridSpan = 1
+                                var vMerge: String? = null
+                                var widthDxa: Int? = null
+                                val tcText = StringBuilder()
+                                var tcChild = trChild.firstChild
+                                while (tcChild != null) {
+                                    if (tcChild.nodeType == Node.ELEMENT_NODE) {
+                                        when (tcChild.localName()) {
+                                            "tcPr" -> {
+                                                var prChild = tcChild.firstChild
+                                                while (prChild != null) {
+                                                    if (prChild.nodeType == Node.ELEMENT_NODE) {
+                                                        val prElem = prChild as Element
+                                                        when (prElem.localName()) {
+                                                            "gridSpan" -> {
+                                                                prElem.localAttribute("val").toIntOrNull()
+                                                                    ?.takeIf { it >= 1 }
+                                                                    ?.let { gridSpan = it }
+                                                            }
+                                                            "vMerge" -> {
+                                                                val v = prElem.localAttribute("val").lowercase()
+                                                                vMerge = if (v == "restart") "restart" else "continue"
+                                                            }
+                                                            "tcW" -> {
+                                                                val type = prElem.localAttribute("type")
+                                                                if (type.isEmpty() || type.equals("dxa", ignoreCase = true)) {
+                                                                    prElem.localAttribute("w").toIntOrNull()
+                                                                        ?.takeIf { it > 0 }
+                                                                        ?.let { widthDxa = it }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    prChild = prChild.nextSibling
+                                                }
+                                            }
+                                            "p" -> {
+                                                val p = parseParagraph(tcChild as Element)
+                                                if (p != null) {
+                                                    if (tcText.isNotEmpty()) tcText.append("\n")
+                                                    tcText.append(p.fullText)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    tcChild = tcChild.nextSibling
+                                }
+                                val text = tcText.toString()
+                                rowCells.add(text)
+                                rowMeta.add(DocxTableCell(text = text, gridSpan = gridSpan, vMerge = vMerge, widthDxa = widthDxa))
+                            }
+                            trChild = trChild.nextSibling
+                        }
+                        if (rowCells.isNotEmpty()) {
+                            rows.add(rowCells)
+                            cellGrid.add(rowMeta)
+                        }
+                    }
                 }
             }
             child = child.nextSibling
         }
-        return if (rows.isEmpty()) null else DocxTable(rows)
+        return if (rows.isEmpty()) null else DocxTable(rows, gridColWidthsDxa, cellGrid)
     }
 
     // -------------------------------------------------------------------------
