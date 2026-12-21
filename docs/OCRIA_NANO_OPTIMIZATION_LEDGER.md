@@ -793,3 +793,71 @@ Report: `scratch/ocria_eval/opencv51_ocria_v152_full_report.json` (zero ORT sess
 - Targeted Gradle `:app:testDebugUnitTest --tests "com.veilframe.app.ocr.*" --tests "com.veilframe.app.cv.*" :app:compileDebugAndroidTestKotlin`: **`BUILD SUCCESSFUL`**, **`395` total, `0` failures, `0` errors, `1` skipped** across `52` test suites.
 - `git diff --check`: exit `0`; zero restricted OCRia weights, datasets, scratch artifacts, credentials, or `.so`/`.apk` binaries staged (only Apache-2.0 WeChat QR ONNX models under `assets/cv/wechat_qr/`).
 - Remote CI & final 3-commit hashes are observed after push on `fix/workspace-integrity-audit-2026-11`.
+
+---
+
+## Modular OCRia-nano-1.5.2 Deployment & Final Integration
+
+### 1. Exact Locked Modular Pack Manifest (`28,938,689 B`, Zero Restricted Weights Bundled in Repo/APK)
+
+| Pack ID | Display Name | Bundled Default | Exact Bytes | Artifacts (SHA-256 Verified in `OcrPackRegistry`) | Validation Status |
+|---|---|---:|---:|---|---|
+| `core_latin` | Built-in Latin OCR | Asset-ready (not committed in repo pending license) | `6,914,110 B` (`6.91 MB`) | `det.onnx`, `det.meta.json`, `router.onnx`, `rec_latin.onnx`, `rec_latin.charset.json`, `rec_latin.meta.json` | `PHYSICAL ARM64 HARDWARE VERIFIED` |
+| `lang_world` | World & Indian Language Pack | Optional (`false`) | `11,041,804 B` (`11.04 MB`) | `rec_world.onnx`, `rec_world.charset.json`, `rec_world.meta.json` | `PHYSICAL ARM64 HARDWARE VERIFIED` |
+| `doc_intelligence` | Advanced Document Intelligence Pack | Optional (`false`) | `10,982,775 B` (`10.98 MB`) | `tablenet_E_attn_ffn_int8_v152.onnx`, `tablenet_axial_E_keep_heads_proj_v152.tnmx` | `PHYSICAL ARM64 HARDWARE VERIFIED` |
+| **Combined Active** | **All 3 locked packs** | — | **`28,938,689 B`** | **11 verified files** | **Exact match to locked manifest** |
+| `lang_cjk` | CJK Language Pack (Planned) | Future (`false`) | `5,577,273 B` | `rec_cjk.onnx`, `rec_cjk.charset.json`, `rec_cjk.meta.json` | **UNVALIDATED** (`supportedScripts = []`) |
+| `lang_rtl` | RTL Language Pack (Planned) | Future (`false`) | `4,711,754 B` | `rec_rtl.onnx`, `rec_rtl.charset.json`, `rec_rtl.meta.json` | **UNVALIDATED** (`supportedScripts = []`) |
+
+### 2. Reused Infrastructure & New Modular Components (`CODE VERIFIED` / `UNIT TEST VERIFIED` / `PHYSICAL ARM64 HARDWARE VERIFIED (CPH2767)`)
+
+- **Reused existing VeilFrame subsystems (zero duplicate downloaders)**:
+  - `ModelDownloadManager.isAllowedModelUrl(...)` (HTTPS allowlist, port 443, DNS-only, redirect checks).
+  - `ModelDownloadVerifier.verify(...)` (constant-time SHA-256 verification).
+  - `ModelDownloadBackgroundService` extended with `modelType = "OCR_PACK"`.
+  - Material 3 Settings slide-over (`SettingsOverlayCoordinator` + `layout_settings_panel.xml` `cardSettingsOcrModels`).
+- **New modular pack & UI components**:
+  - `ocr/packs/OcrModelPack.kt` — `OcrPackId`, 9 explicit `OcrPackState` values, versioned JSON manifest + strict validator, `OcrPackRegistry`, and durable `OcrPendingOperationStore` (activity recreation & process-death recovery).
+  - `ocr/packs/OcrPackRepository.kt` — `filesDir/ocria_packs/<packId>/` persistent storage, asset-without-duplication check for `core_latin`, `OcrPackLease` active-inference protection blocking `deletePack()` / `swapStagingDirAtomically()` with `BusyInUse`, atomic backup+rollback swaps, safe ZIP extraction (path traversal, symlink, entry-count, decompressed-size limits, archive deleted post-install), storage breakdown.
+  - `ocr/packs/OcrPackDownloadManager.kt` — resumable `Range` HTTP downloads, Pause/Resume/Cancel/Retry, storage headroom gate, concurrency guard, license/host fail-closed guard. Fixed `statusOf()` to retain `FAILED`/`PAUSED` instead of masking them with disk `NOT_INSTALLED`.
+  - `ocr/packs/OcrPackRequirementDetector.kt` — multi-line area/confidence weighted router evidence aggregator (ignores single low-confidence outliers, detects mixed Latin+Indic, flags CJK/RTL honestly as unvalidated future scripts), `OcrSessionRequirementAggregator` (one combined prompt per multipage session, respects declined packs), direct `DOC_INTELLIGENCE` rule for `PDF_TO_EXCEL`/`TABLE_EXTRACTION`/`FORM_EXTRACTION`/`STRUCTURED_EXPORT`, chart disclaimer.
+  - `ocr/packs/OpenCvDocumentStructureDetector.kt` — advisory OpenCV 5.1.0 morphological ruling lines (`org.opencv.geometry.Geometry.boundingRect`), row/column clustering, borderless table, multi-column gutter, form-like fields, and figure/chart region detection (`isChartDataExtractionSupported = false`) + pure-Kotlin `StructureBox` / `analyzeStructureBoxes(...)`.
+  - `ocr/ui/OcrPackRequiredDialog.kt` + `dialog_ocr_pack_required.xml` — combined Material 3 consent dialog (Light/Dark/AMOLED via `?attr/*`), per-pack checkboxes, live total download size, offline/once-only disclosure, Pause/Resume/Cancel/Retry, auto-resume preserving completed pages.
+  - `ocr/ui/OcrModelManagerDialog.kt` + `dialog_ocr_model_manager.xml` — Settings → Document Intelligence Models sheet with storage summary, state badges, and live contextual actions (zero dead buttons; planned CJK/RTL slots clearly disabled).
+  - `OcrNativeOcriaEngine.kt` + `OcrBackendCoordinator.kt` — pack-aware slot resolution holding real `OcrPackLease` per loaded pack (released on `releaseStageAndPurge`, `evictUnderPressure`, `close`), unified `resolveFeatureCapabilities(...)`, and `evaluatePartialPrivacyAssessment(...)` (never returns `VERIFIED` when required packs are missing, always `residualPiiGuaranteedAbsent = false`).
+  - Consumer wiring: `OcrEngine.kt`, `PdfOcrProcessor.kt`, `PdfExtractTextController.kt`, `PiiMultiModalDetector.kt` (+ `ImagePiiRegionScanner.kt`). `DocumentScannerController.kt` and `OfficeConverter.kt` were audited and currently contain no scanned-OCR / PDF-to-Word / PDF-to-Excel inference paths.
+
+### 3. Actual Measured Debug APK & Component Sizes (`app-debug.apk`, zero OCRia weights bundled)
+
+| Artifact | Uncompressed Bytes | Notes |
+|---|---:|---|
+| `app-debug.apk` | `260,010,344 B` | `+170 B` vs previous build (`260,010,174 B`) |
+| `lib/arm64-v8a/` total | `111,400,704 B` | All native libs stored uncompressed (16 KB aligned) |
+| `libopencv_java5.so` | `28,980,104 B` | Patched OpenCV 5.1.0 + `WeChatQRCode` + `DNN ENGINE_OPENCV` |
+| `libmlkit_google_ocr_pipeline.so` | `11,064,544 B` | Still retained until migration & legal gates clear |
+| `libveilframe_ocria_axial.so` | `1,592,072 B` | Unstripped debug (`899,624 B` stripped) |
+| Bundled OCRia weights | **`0 B` (`[]`)** | None committed or bundled while legal clearance is pending |
+| Apache-2.0 WeChat QR ONNX assets | `1,030,932 B` | `LICENSE` (`20,273 B`) + `detect_2026april.onnx` (`985,788 B`) + `sr_2026april_dynamic.onnx` (`24,871 B`) |
+
+*(Release APK signing/measurement remains blocked cleanly on missing keystore credentials; not bypassed.)*
+
+### 4. Verification Results (Modular Integration Pass)
+
+- **CV Governance Ratchet** (`android/scripts/check_cv_governance.sh`): **`PASS`**.
+- **OCR JVM Tests** (`com.veilframe.app.ocr.*`): **`17` total, `0` failures, `0` errors, `0` skipped** (`2` suites: `OcrEnginePolicyTest` + `OcrModularPacksTest`).
+- **Physical `CPH2767` Instrumentation Tests (`30/30` PASS, `0` FAIL, clean logcat)**:
+  - `OcrModularPacksDeviceTest`: **`2/2`** (OpenCV 5.1.0 ruled-table heuristic + blank negative control, `OcrPendingOperationStore` persistence, exact `28,938,689 B` modular staging, `OcrPackLease` blocking `deletePack(LANG_WORLD)` with `BusyInUse`, single-byte tamper → `CORRUPTED`, clean delete post-release).
+  - `OcrNativeOcriaDeviceTest`: **`2/2`** (`defaultThreads=4`, `refCount=0`, `det 43.21 ms`, `router B=4`, `REC_LATIN 100.24 ms`, `REC_WORLD 122.00 ms`, `tablenet_E N=16`, `axial TNMX E 6x4 finite=true`).
+  - `WeChatQrStressParityTest`: **`2/2`** (bare `5/8`, `small_80.png` recovered via `WECHAT` `GRAY_UPSCALE`, `tiny_48_in_640.png` + `damaged_15pct.png` honestly reported `recovered=false` through `Stage.OPENCV_QR_FALLBACK`).
+  - `DocumentSessionDevicePersistenceTest`: **`3/3`**.
+  - `CvNativeSubsystemTest`: **`7/7`**.
+  - `NcnnMattingContractTest`: **`2/2`**.
+  - `CvAuditRegressionTest`: **`7/7`**.
+  - `WeChatQrRoundTripTest`: **`5/5`**.
+
+### 5. Remaining Gaps (Reported Honestly)
+
+- `MIGRATION_GATES_PASSED = false`, `LEGAL_DISTRIBUTION_CLEARED = false` (Google ML Kit remains default).
+- Real photographed multilingual document corpus (`OCRia` vs `ML Kit` side-by-side on identical real photos) remains **`NOT VERIFIED`** — no real photographed multilingual corpus exists in the workspace.
+- Release APK size/signing remains unverified (keystore credentials absent).
+- Remote CI for `72379e50` is actively running; modular pack integration commit is pending push after checking the active CI run.

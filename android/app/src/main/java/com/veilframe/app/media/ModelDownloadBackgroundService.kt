@@ -252,10 +252,10 @@ class ModelDownloadBackgroundService : Service() {
 
         val job = serviceScope.launch {
             try {
-                if (modelType.equals("REMBG", ignoreCase = true)) {
-                    downloadRembgModel(modelId, modelName)
-                } else {
-                    downloadUpscaleModel(modelId, modelName)
+                when {
+                    modelType.equals("REMBG", ignoreCase = true) -> downloadRembgModel(modelId, modelName)
+                    modelType.equals("OCR_PACK", ignoreCase = true) -> downloadOcrPack(modelId, modelName)
+                    else -> downloadUpscaleModel(modelId, modelName)
                 }
             } catch (c: kotlinx.coroutines.CancellationException) {
                 throw c
@@ -391,6 +391,68 @@ class ModelDownloadBackgroundService : Service() {
 
         if (result.isFailure) {
             throw result.exceptionOrNull() ?: Exception("Rembg model download failed")
+        }
+    }
+
+    private suspend fun downloadOcrPack(packIdRaw: String, modelName: String) {
+        val packId = com.veilframe.app.ocr.packs.OcrPackId.fromId(packIdRaw)
+            ?: throw IllegalArgumentException("Unknown OCR pack: $packIdRaw")
+        val repo = com.veilframe.app.ocr.packs.OcrPackRepository(applicationContext)
+        val mgr = com.veilframe.app.ocr.packs.OcrPackDownloadManager(
+            context = applicationContext,
+            repository = repo,
+            userAgent = com.veilframe.app.util.AppVersionProvider.getUserAgent(applicationContext),
+        )
+        val res = mgr.downloadPack(packId) { st ->
+            when (st.state) {
+                com.veilframe.app.ocr.packs.OcrPackState.DOWNLOADING -> {
+                    lastDownloaded = st.bytesDownloaded
+                    lastTotalBytes = st.totalBytes
+                    val pct = if (st.totalBytes > 0L) ((st.bytesDownloaded * 100L) / st.totalBytes).toInt().coerceIn(0, 100) else 0
+                    lastPercent = pct
+                    listeners.forEach { it.onProgress(packIdRaw, st.bytesDownloaded, st.totalBytes, pct, st.speedBytesPerSec) }
+                    if (isBackgroundMode) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - lastNotificationUpdateMs >= 350L || pct == 100) {
+                            lastNotificationUpdateMs = now
+                            updateProgressNotification(modelName, st.bytesDownloaded, st.totalBytes, pct)
+                        }
+                    }
+                }
+                com.veilframe.app.ocr.packs.OcrPackState.VERIFYING -> {
+                    listeners.forEach { it.onVerifying(packIdRaw) }
+                }
+                else -> {}
+            }
+        }
+        activeDownloads.remove(packIdRaw)
+        downloadJobs.remove(packIdRaw)
+        when (res) {
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.Success -> {
+                listeners.forEach { it.onSuccess(packIdRaw, "OCR_PACK") }
+                if (isBackgroundMode) showDownloadCompleteNotification(modelName)
+            }
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.BusyInUse -> {
+                val msg = "Pack is actively in use by OCR."
+                listeners.forEach { it.onError(packIdRaw, msg) }
+                if (isBackgroundMode) showDownloadFailedNotification(modelName, msg)
+            }
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.InsufficientStorage -> {
+                val msg = "Insufficient storage (${res.availableBytes / (1024 * 1024)} MB free)."
+                listeners.forEach { it.onError(packIdRaw, msg) }
+                if (isBackgroundMode) showDownloadFailedNotification(modelName, msg)
+            }
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.InvalidIntegrity -> {
+                listeners.forEach { it.onError(packIdRaw, res.reason) }
+                if (isBackgroundMode) showDownloadFailedNotification(modelName, res.reason)
+            }
+            is com.veilframe.app.ocr.packs.OcrPackOperationResult.Failed -> {
+                listeners.forEach { it.onError(packIdRaw, res.reason) }
+                if (isBackgroundMode) showDownloadFailedNotification(modelName, res.reason)
+            }
+        }
+        if (!isAnyDownloading()) {
+            stopSelfSafely(removeNotification = false)
         }
     }
 

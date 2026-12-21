@@ -127,9 +127,28 @@ data class ImageOcrOutcome(
  * requires that the embedded fonts encode every recognized character.
  * Can extract text and make scanned PDFs searchable.
  */
-class PdfOcrProcessor(private val context: Context, language: OcrLanguage = OcrLanguage.LATIN) {
+class PdfOcrProcessor(
+    private val context: Context,
+    private val language: OcrLanguage = OcrLanguage.LATIN,
+    private val featureKind: com.veilframe.app.ocr.packs.OcrFeatureKind = com.veilframe.app.ocr.packs.OcrFeatureKind.SEARCHABLE_PDF,
+) {
 
-    private val ocrEngine = OcrEngine(context, language)
+    private val ocrEngine = OcrEngine(context, language, featureKind = featureKind)
+
+    /** Resolves modular OCRia pack requirements without prompting or downloading automatically. */
+    fun resolvePackRequirements(
+        routerObservations: List<com.veilframe.app.ocr.packs.OcrRouterLineObservation> = emptyList(),
+        structureAssessment: com.veilframe.app.ocr.packs.DocumentStructureAssessment? = null,
+        hasReliableNativePdfText: Boolean = false,
+    ): com.veilframe.app.ocr.packs.OcrPackRequirement =
+        com.veilframe.app.ocr.OcrBackendCoordinator.resolveFeatureCapabilities(
+            context = context,
+            feature = featureKind,
+            routerObservations = routerObservations,
+            structureAssessment = structureAssessment,
+            hasReliableNativePdfText = hasReliableNativePdfText,
+            explicitRequestedScripts = setOf(language.name),
+        )
     private companion object {
         private const val MAX_OCR_PIXELS = 4_000_000 // ~4MP per page
         private const val OCR_CHUNK_SIZE = 3

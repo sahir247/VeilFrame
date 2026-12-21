@@ -358,6 +358,11 @@ class MainActivity : AppCompatActivity() {
                 MainActivityStateCoordinator.seamlessRecreateSettings(this, binding, restoreScrollY)
             },
             onOpenDiagnostics = { showDiagnosticsDialog() },
+            onOpenOcrModels = {
+                val repo = com.veilframe.app.ocr.OcrBackendCoordinator.packRepository(this)
+                val dl = com.veilframe.app.ocr.OcrBackendCoordinator.packDownloadManager(this)
+                com.veilframe.app.ocr.ui.OcrModelManagerDialog(this, lifecycleScope, repo, dl).show()
+            },
             onCheckUpdates = { appUpdateManager.checkForUpdates(isUserInitiated = true) },
             onRepairApp = { appUpdateManager.repairApp() },
             onOpenUrl = { url -> MainShellUiBinder.openWebUrl(this, url) },

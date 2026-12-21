@@ -35,7 +35,8 @@ data class PiiScanSummary(
     val coverageNote: String? = null,
     /** Always false: successful detector execution never guarantees zero remaining sensitive content. */
     val residualPiiGuaranteedAbsent: Boolean = false,
-    val ocrBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend()
+    val ocrBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend(),
+    val missingOcrPacks: Set<com.veilframe.app.ocr.packs.OcrPackId> = emptySet(),
 )
 
 object PiiMultiModalDetector {
@@ -113,16 +114,32 @@ object PiiMultiModalDetector {
             deduplicated
         }
 
+        val activeOcrBackend = OcrBackendCoordinator.defaultBackend()
+        val missingPacks = if (includeOcrText && activeOcrBackend == OcrBackendKind.OCRIA_OPENCV51) {
+            OcrBackendCoordinator.resolveFeatureCapabilities(
+                context = context,
+                feature = com.veilframe.app.ocr.packs.OcrFeatureKind.PRIVACY_SCAN,
+            ).missingPacks
+        } else {
+            emptySet()
+        }
+
         return PiiScanSummary(
             detections = scaled,
             successfulEngines = successfulEngines,
             failedEngines = failedEngines,
-            coverageNote = if (failedEngines.isEmpty()) {
-                "Automated multi-modal scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII."
-            } else {
-                "Scan incomplete: ${failedEngines.keys.sorted().joinToString(", ")} failed."
+            partialCoverage = missingPacks.isNotEmpty(),
+            coverageNote = when {
+                failedEngines.isNotEmpty() ->
+                    "Scan incomplete: ${failedEngines.keys.sorted().joinToString(", ")} failed."
+                missingPacks.isNotEmpty() ->
+                    "Scan incomplete: optional OCR pack(s) not installed (${missingPacks.sortedBy { it.id }.joinToString(", ") { it.id }}); manual review is required."
+                else ->
+                    "Automated multi-modal scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII."
             },
-            residualPiiGuaranteedAbsent = false
+            residualPiiGuaranteedAbsent = false,
+            ocrBackend = activeOcrBackend,
+            missingOcrPacks = missingPacks,
         )
     }
 

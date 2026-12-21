@@ -1,6 +1,16 @@
 package com.veilframe.app.ocr
 
+import android.content.Context
 import com.veilframe.app.cv.core.CvRuntime
+import com.veilframe.app.ocr.packs.DocumentStructureAssessment
+import com.veilframe.app.ocr.packs.OcrFeatureKind
+import com.veilframe.app.ocr.packs.OcrPackDownloadManager
+import com.veilframe.app.ocr.packs.OcrPackId
+import com.veilframe.app.ocr.packs.OcrPackRequirement
+import com.veilframe.app.ocr.packs.OcrPackRequirementDetector
+import com.veilframe.app.ocr.packs.OcrPackRepository
+import com.veilframe.app.ocr.packs.OcrPendingOperationStore
+import com.veilframe.app.ocr.packs.OcrRouterLineObservation
 import java.io.File
 
 /**
@@ -72,6 +82,79 @@ object OcrBackendCoordinator {
     private var sharedSession: OcrNativeOcriaSessionManager? = null
     private var sharedModelsDir: File? = null
     private var sessionRefCount: Int = 0
+    @Volatile private var sharedPackRepo: OcrPackRepository? = null
+    @Volatile private var sharedPackDownloader: OcrPackDownloadManager? = null
+
+    fun packRepository(context: Context): OcrPackRepository =
+        sharedPackRepo ?: synchronized(this) {
+            sharedPackRepo ?: OcrPackRepository(context.applicationContext).also { sharedPackRepo = it }
+        }
+
+    fun packDownloadManager(context: Context): OcrPackDownloadManager =
+        sharedPackDownloader ?: synchronized(this) {
+            sharedPackDownloader ?: OcrPackDownloadManager(
+                context = context.applicationContext,
+                repository = packRepository(context.applicationContext),
+                userAgent = com.veilframe.app.util.AppVersionProvider.getUserAgent(context.applicationContext),
+            ).also { sharedPackDownloader = it }
+        }
+
+    fun pendingOperationStore(context: Context): OcrPendingOperationStore =
+        OcrPendingOperationStore(context.applicationContext)
+
+    /**
+     * Unified modular pack requirement resolver across all VeilFrame OCR/Word/Excel/PII tools.
+     */
+    fun resolveFeatureCapabilities(
+        context: Context,
+        feature: OcrFeatureKind,
+        routerObservations: List<OcrRouterLineObservation> = emptyList(),
+        structureAssessment: DocumentStructureAssessment? = null,
+        hasReliableNativePdfText: Boolean = false,
+        explicitRequestedScripts: Set<String> = emptySet(),
+    ): OcrPackRequirement = OcrPackRequirementDetector.resolveRequirements(
+        feature = feature,
+        repository = packRepository(context),
+        routerObservations = routerObservations,
+        structureAssessment = structureAssessment,
+        hasReliableNativePdfText = hasReliableNativePdfText,
+        explicitRequestedScripts = explicitRequestedScripts,
+    )
+
+    /**
+     * Privacy-safe partial assessment: NEVER returns [OcrCoverageStatus.VERIFIED] when required
+     * modular packs are missing or unvalidated scripts were detected, and ALWAYS keeps
+     * `residualPiiGuaranteedAbsent = false`.
+     */
+    fun evaluatePartialPrivacyAssessment(
+        profile: OcrProcessingProfile,
+        detectedLineCount: Int,
+        meanConfidence: Float?,
+        failedRegions: Int,
+        missingPacks: Set<OcrPackId>,
+        futureUnsupportedScripts: List<String>,
+    ): OcrCoverageAssessment {
+        val base = OcrCoverageEvaluator.evaluate(
+            profile = profile,
+            detectedLineCount = detectedLineCount,
+            meanConfidence = meanConfidence,
+            failedRegions = failedRegions,
+            unsupportedScriptsDetected = futureUnsupportedScripts,
+        )
+        if (missingPacks.isEmpty()) return base
+        val extraWarn = "MISSING_OCR_PACKS: ${missingPacks.sortedBy { it.id }.joinToString(",") { it.id }}"
+        val mergedStatus = if (base.status == OcrCoverageStatus.VERIFIED) {
+            OcrCoverageStatus.PARTIAL
+        } else {
+            base.status
+        }
+        return base.copy(
+            status = mergedStatus,
+            warnings = base.warnings + extraWarn,
+            residualPiiGuaranteedAbsent = false,
+            coverageNote = "Scan incomplete because optional pack(s) are not installed ($extraWarn); manual review is required and remaining sensitive content cannot be ruled out.",
+        )
+    }
 
     fun defaultBackend(): OcrBackendKind =
         if (MIGRATION_GATES_PASSED && LEGAL_DISTRIBUTION_CLEARED) {
@@ -160,6 +243,7 @@ object OcrBackendCoordinator {
     fun acquireSharedSession(
         modelsDir: File,
         sequentialStageRelease: Boolean = true,
+        packRepository: OcrPackRepository? = null,
     ): OcrNativeOcriaSessionManager {
         synchronized(sessionLock) {
             val canonical = modelsDir.canonicalFile
@@ -175,6 +259,7 @@ object OcrBackendCoordinator {
             val created = OcrNativeOcriaSessionManager(
                 modelsDir = canonical,
                 sequentialStageRelease = sequentialStageRelease,
+                packRepository = packRepository,
             )
             sharedSession = created
             sharedModelsDir = canonical
@@ -194,9 +279,10 @@ object OcrBackendCoordinator {
     inline fun <T> withSharedSession(
         modelsDir: File,
         sequentialStageRelease: Boolean = true,
+        packRepository: OcrPackRepository? = null,
         block: (OcrNativeOcriaSessionManager) -> T,
     ): T {
-        val session = acquireSharedSession(modelsDir, sequentialStageRelease = sequentialStageRelease)
+        val session = acquireSharedSession(modelsDir, sequentialStageRelease = sequentialStageRelease, packRepository = packRepository)
         return try {
             block(session)
         } finally {

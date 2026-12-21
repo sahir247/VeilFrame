@@ -37,6 +37,7 @@ class SettingsOverlayCoordinator(
     private val scope: CoroutineScope,
     private val onRecreateNeeded: (restoreScrollY: Int) -> Unit,
     private val onOpenDiagnostics: () -> Unit = {},
+    private val onOpenOcrModels: () -> Unit = {},
     private val onCheckUpdates: () -> Unit = {},
     private val onRepairApp: () -> Unit = {},
     private val onOpenUrl: (url: String) -> Unit = {},
@@ -233,8 +234,9 @@ class SettingsOverlayCoordinator(
             }
         }
 
-        // 6. Evicted Sections: Diagnostics, Updates, What's New, Resources
+        // 6. Evicted Sections: Diagnostics, Document Intelligence Models, Updates, What's New, Resources
         panelBinding.cardSettingsDiagnostics.setOnClickListener { onOpenDiagnostics() }
+        panelBinding.cardSettingsOcrModels.setOnClickListener { onOpenOcrModels() }
         panelBinding.btnSettingsCheckUpdates.setOnClickListener { onCheckUpdates() }
         panelBinding.btnSettingsRepairApp.setOnClickListener { onRepairApp() }
 

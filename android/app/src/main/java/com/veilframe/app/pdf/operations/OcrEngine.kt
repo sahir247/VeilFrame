@@ -15,6 +15,8 @@ import com.veilframe.app.ocr.OcrBackendAvailability
 import com.veilframe.app.ocr.OcrBackendCoordinator
 import com.veilframe.app.ocr.OcrBackendKind
 import com.veilframe.app.ocr.OcrBackendResolution
+import com.veilframe.app.ocr.packs.OcrFeatureKind
+import com.veilframe.app.ocr.packs.OcrPackRequirement
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.File
@@ -37,11 +39,17 @@ class OcrEngine(
     private val language: OcrLanguage = OcrLanguage.LATIN,
     val requestedBackend: OcrBackendKind = OcrBackendCoordinator.defaultBackend(),
     private val ocriaModelsDir: File? = null,
+    val featureKind: OcrFeatureKind = OcrFeatureKind.PLAIN_OCR,
 ) : AutoCloseable {
     val backendResolution: OcrBackendResolution = OcrBackendCoordinator.resolveBackend(
         requested = requestedBackend,
         modelsDir = ocriaModelsDir,
         scriptName = language.name,
+    )
+    val packRequirement: OcrPackRequirement = OcrBackendCoordinator.resolveFeatureCapabilities(
+        context = context,
+        feature = featureKind,
+        explicitRequestedScripts = setOf(language.name),
     )
     private val owner = Any()
     private var client: TextRecognizer? = null

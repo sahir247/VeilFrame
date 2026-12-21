@@ -5,6 +5,9 @@ import android.content.Context
 import android.os.PowerManager
 import android.os.SystemClock
 import com.veilframe.app.cv.core.CvRuntime
+import com.veilframe.app.ocr.packs.OcrPackId
+import com.veilframe.app.ocr.packs.OcrPackLease
+import com.veilframe.app.ocr.packs.OcrPackRepository
 import java.io.Closeable
 import java.io.File
 import java.security.MessageDigest
@@ -116,9 +119,11 @@ class OcrNativeOcriaSessionManager(
     private val modelsDir: File,
     private val availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
     private val sequentialStageRelease: Boolean = true,
+    private val packRepository: OcrPackRepository? = null,
 ) : Closeable {
     private val lock = Any()
     private val nets = LinkedHashMap<OcrModelSlot, Net>()
+    private val packLeases = HashMap<OcrPackId, OcrPackLease>()
     private var axialHandle: Long = 0L
     private var activeThreadCount: Int = -1
     private val closed = AtomicBoolean(false)
@@ -205,7 +210,7 @@ class OcrNativeOcriaSessionManager(
     /** Explicitly releases one stage slot and purges its OpenCV activation arena (`M_PURGE`). */
     fun releaseStageAndPurge(slot: OcrModelSlot): Boolean {
         val removed = synchronized(lock) {
-            if (slot == OcrModelSlot.AXIAL_TNMX) {
+            val didRemove = if (slot == OcrModelSlot.AXIAL_TNMX) {
                 if (axialHandle != 0L) {
                     OcrAxialHeadNative.nativeDestroy(axialHandle)
                     axialHandle = 0L
@@ -214,6 +219,8 @@ class OcrNativeOcriaSessionManager(
             } else {
                 nets.remove(slot) != null
             }
+            if (didRemove) releaseUnusedPackLeasesLocked()
+            didRemove
         }
         if (removed) {
             OcrAxialHeadNative.purgeAllocatorSafely()
@@ -272,9 +279,15 @@ class OcrNativeOcriaSessionManager(
         val packed = synchronized(lock) {
             ensureNotClosedOrCancelled(cancelled)
             if (axialHandle == 0L) {
-                val file = OcrV152BundleFiles.fileFor(modelsDir, OcrModelSlot.AXIAL_TNMX)
-                require(file.isFile && file.length() > 0L) { "Missing ${file.absolutePath}" }
-                axialHandle = OcrAxialHeadNative.nativeLoad(file.absolutePath)
+                val file = resolveFileForSlot(OcrModelSlot.AXIAL_TNMX)
+                require(file != null && file.isFile && file.length() > 0L) { "Missing AXIAL_TNMX model file" }
+                acquirePackLeaseLocked(OcrModelSlot.AXIAL_TNMX)
+                axialHandle = try {
+                    OcrAxialHeadNative.nativeLoad(file.absolutePath)
+                } catch (t: Throwable) {
+                    releaseUnusedPackLeasesLocked()
+                    throw t
+                }
             }
             OcrAxialHeadNative.nativeForward(axialHandle, gridFeatures, rows, cols)
         }
@@ -302,6 +315,7 @@ class OcrNativeOcriaSessionManager(
                     evicted += slot
                 }
             }
+            if (evicted.isNotEmpty()) releaseUnusedPackLeasesLocked()
             return evicted
         }
     }
@@ -311,16 +325,54 @@ class OcrNativeOcriaSessionManager(
         if (axialHandle != 0L) add(OcrModelSlot.AXIAL_TNMX)
     }
 
+    private fun resolveFileForSlot(slot: OcrModelSlot): File? {
+        val repo = packRepository
+        return if (repo != null) {
+            repo.resolveSlotFile(slot)
+        } else {
+            OcrV152BundleFiles.fileFor(modelsDir, slot)
+        }
+    }
+
+    private fun acquirePackLeaseLocked(slot: OcrModelSlot) {
+        val repo = packRepository ?: return
+        val pid = repo.packIdForSlot(slot)
+        if (!packLeases.containsKey(pid)) {
+            packLeases[pid] = repo.acquirePackLease(setOf(pid))
+        }
+    }
+
+    private fun releaseUnusedPackLeasesLocked() {
+        val repo = packRepository ?: return
+        val activePackIds = loadedSlotsLocked().map { repo.packIdForSlot(it) }.toSet()
+        val iter = packLeases.entries.iterator()
+        while (iter.hasNext()) {
+            val (pid, lease) = iter.next()
+            if (pid !in activePackIds) {
+                lease.close()
+                iter.remove()
+            }
+        }
+    }
+
     private fun getOrLoadNetLocked(slot: OcrModelSlot): Net {
         nets[slot]?.let { return it }
         CvRuntime.requireAvailable()
-        val file = OcrV152BundleFiles.fileFor(modelsDir, slot)
-        require(file.isFile && file.length() > 0L) { "Missing OCRia model file: ${file.absolutePath}" }
-        val net = Dnn.readNetFromONNX(file.absolutePath, Dnn.ENGINE_OPENCV)
-        net.setPreferableBackend(Dnn.DNN_BACKEND_OPENCV)
-        net.setPreferableTarget(Dnn.DNN_TARGET_CPU)
-        nets[slot] = net
-        return net
+        val file = resolveFileForSlot(slot)
+        require(file != null && file.isFile && file.length() > 0L) {
+            "Missing OCRia model file for $slot (pack=${packRepository?.packIdForSlot(slot)?.id ?: "flat"})"
+        }
+        acquirePackLeaseLocked(slot)
+        return try {
+            val net = Dnn.readNetFromONNX(file.absolutePath, Dnn.ENGINE_OPENCV)
+            net.setPreferableBackend(Dnn.DNN_BACKEND_OPENCV)
+            net.setPreferableTarget(Dnn.DNN_TARGET_CPU)
+            nets[slot] = net
+            net
+        } catch (t: Throwable) {
+            releaseUnusedPackLeasesLocked()
+            throw t
+        }
     }
 
     private fun ensureNotClosedOrCancelled(cancelled: AtomicBoolean?) {
@@ -341,6 +393,8 @@ class OcrNativeOcriaSessionManager(
                 OcrAxialHeadNative.nativeDestroy(axialHandle)
                 axialHandle = 0L
             }
+            packLeases.values.forEach { it.close() }
+            packLeases.clear()
         }
         OcrAxialHeadNative.purgeAllocatorSafely()
     }
