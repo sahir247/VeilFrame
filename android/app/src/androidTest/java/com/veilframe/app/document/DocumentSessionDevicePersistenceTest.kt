@@ -49,7 +49,7 @@ class DocumentSessionDevicePersistenceTest {
             val copy = requireNotNull(session.duplicatePage(0, context))
             assertNotEquals(src.id, copy.id)
             assertSame(bmp, copy.originalBitmapCache)
-            assertEquals(src.originalImagePath, copy.originalImagePath)
+            assertEquals(File(src.originalImagePath).canonicalPath, File(copy.originalImagePath).canonicalPath)
             assertNull(copy.processedImagePath)
             copy.corners!![0].x = 2.0
             assertEquals(0.0, src.corners!![0].x, 0.0)
@@ -59,7 +59,7 @@ class DocumentSessionDevicePersistenceTest {
 
             val restored = requireNotNull(DocumentSession.loadFromDisk(context, session.id))
             assertEquals(copy.id, restored.pages.single().id)
-            assertEquals(copy.originalImagePath, restored.pages.single().originalImagePath)
+            assertEquals(File(copy.originalImagePath).canonicalPath, File(restored.pages.single().originalImagePath).canonicalPath)
         } finally {
             DocumentSession.deleteSession(context, session.id)
             bmp.recycle()
