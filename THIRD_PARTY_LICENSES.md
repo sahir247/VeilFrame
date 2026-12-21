@@ -1,6 +1,6 @@
 # Third-Party Licenses and Attributions
 
-VeilFrame Mobile integrates third-party open-source libraries and documents separately licensed optional model packs below. See also [docs/OCRIA_LICENSING_ARCHITECTURE.md](docs/OCRIA_LICENSING_ARCHITECTURE.md) for the OCRia-nano §1(o) market-differentiation note and GPL-3.0 §5 aggregation boundary.
+VeilFrame Mobile integrates third-party open-source libraries and documents separately licensed optional model packs below. See also [docs/guides/OCRIA_LICENSING_ARCHITECTURE.md](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) for the OCRia-nano §1(o) market-differentiation note and GPL-3.0 §5 aggregation boundary.
 
 ---
 
@@ -227,5 +227,13 @@ SOFTWARE.
 ## 10. OCRia-nano-1.5.2 Optional Model Pack (NOT Bundled)
 - **License**: OCRia-nano Model License (modified AI Pubs Open RAIL-M v0.1) — full verbatim text in [`licenses/OCRia-LICENSE.txt`](licenses/OCRia-LICENSE.txt)
 - **Licensor**: LlamaIndex, Inc. (https://huggingface.co/llamaindex/OCRia-nano)
-- **Status**: **Not committed to Git and not bundled in APKs.** Governed separately from VeilFrame's GPL-3.0 application code under the proposed GPL-3.0 §5 aggregation boundary documented in [`docs/OCRIA_LICENSING_ARCHITECTURE.md`](docs/OCRIA_LICENSING_ARCHITECTURE.md) and [`optional-model-packs/ocria/`](optional-model-packs/ocria/README.md).
+- **Status**: **Not committed to Git and not bundled in APKs.** Governed separately from VeilFrame's GPL-3.0 application code under the proposed GPL-3.0 §5 aggregation boundary documented in [`docs/guides/OCRIA_LICENSING_ARCHITECTURE.md`](docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) and [`optional-model-packs/ocria/`](optional-model-packs/ocria/README.md).
 - **Important**: The OCRia-nano model weights, quantized derivatives, dictionaries, and metadata (`*.charset.json`, `*.meta.json`, `config.json`) remain subject to OCRia-nano Attachment A use restrictions (including §2(c) Competing Service terms). `LEGAL_DISTRIBUTION_CLEARED` remains `false` pending written confirmation from LlamaIndex or legal counsel.
+
+---
+
+## 11. FairScan Document Segmentation Model & Image-Processing Algorithms
+- **Model Version**: `v1.2.0` (`fairscan-segmentation-model.tflite`, 4,921,040 bytes, SHA-256 `96E14D7E610DD0C27B768B228FBC553B4EC119EBE68F3A3594029A25400691D2`)
+- **License**: GNU General Public License v3.0 (compatible with VeilFrame GPL-3.0)
+- **Repository**: https://github.com/pynicolas/FairScan and https://github.com/pynicolas/fairscan-segmentation-model
+- **Usage**: Bundled offline LiteRT document segmentation model, contour/quad detection heuristics, perspective metrology, and Retinex/Sauvola document post-processing.

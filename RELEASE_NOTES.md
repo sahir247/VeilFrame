@@ -65,7 +65,7 @@ This main-branch maintenance update improves existing Android workflows without 
 - **Image and AI processing:** Refined multi-person alpha masks preserve OpenCV morphological cleanup; image export and native resource handling are more defensive.
 - **Diagnostics and validation:** Added targeted regression coverage, profiling instrumentation, and Android-native alignment checks. PR #45 passed Android unit tests, ARM64 debug assembly, NCNN/OpenCV checks, and the applicable CI matrix. Real-device performance gains have not been quantified.
 
-These notes describe the refreshed app code, not a claim of measured speedup. See [the Android runtime optimization ledger](docs/ANDROID_RUNTIME_OPTIMIZATION_PLAN_2026_11.md) for validation limits and remaining device-level work.
+These notes describe the refreshed app code, not a claim of measured speedup. See [the Android runtime optimization ledger](docs/audits/ANDROID_RUNTIME_OPTIMIZATION_PLAN_2026_11.md) for validation limits and remaining device-level work.
 
 ---
 

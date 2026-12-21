@@ -9,4 +9,4 @@ This folder documents the separated third-party packaging structure intended to 
 - `MODIFICATIONS` — summary of quantized/converted derivative artifacts (§4(c), §7).
 - `manifest.json` — generated at release-packaging time with pinned SHA-256 checksums and exact byte sizes.
 
-See [docs/OCRIA_LICENSING_ARCHITECTURE.md](../../docs/OCRIA_LICENSING_ARCHITECTURE.md) for the reasoned §1(o) market-differentiation analysis, provenance audit, and open blockers before distribution.
+See [docs/guides/OCRIA_LICENSING_ARCHITECTURE.md](../../docs/guides/OCRIA_LICENSING_ARCHITECTURE.md) for the reasoned §1(o) market-differentiation analysis, provenance audit, and open blockers before distribution.
