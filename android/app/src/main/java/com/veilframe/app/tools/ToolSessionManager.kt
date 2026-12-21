@@ -231,10 +231,12 @@ class ToolSessionManager(
             val file = state.lastGeneratedFile!!
             binding.cardResultSummary.visibility = View.VISIBLE
             binding.tvResultTitle.text = file.name
-            binding.tvResultDetails.text = "${safStorageManager.formatBytes(file.length())} • ${file.extension.uppercase()} • Output ready in local cache"
+            binding.tvResultDetails.text =
+                "${safStorageManager.formatBytes(file.length())} • ${file.extension.uppercase()} • Output ready in local cache"
             binding.btnExportResult.isEnabled = true
             binding.btnShareResult.isEnabled = true
-            val isMarkdown = file.extension.equals("md", ignoreCase = true) || file.extension.equals("markdown", ignoreCase = true)
+            val isMarkdown =
+                file.extension.equals("md", ignoreCase = true) || file.extension.equals("markdown", ignoreCase = true)
             binding.btnResultPreview.visibility = if (isMarkdown) View.VISIBLE else View.GONE
         } else {
             binding.cardResultSummary.visibility = View.GONE
@@ -252,13 +254,13 @@ class ToolSessionManager(
     }
 
     fun getToolTitle(mode: ToolMode): String = when (mode) {
-        ToolMode.AI_BUNDLE -> "AI BUNDLER"
-        ToolMode.VIDEO_CLEANER -> "VIDEO CLEANER"
-        ToolMode.IMAGE_CLEANER -> "IMAGE CLEANER"
-        ToolMode.FOLDER_SCANNER -> "FOLDER ANALYZER"
-        ToolMode.IMAGE_COMPRESSOR -> "IMAGE STUDIO"
-        ToolMode.VIDEO_COMPRESSOR -> "VIDEO STUDIO"
-        ToolMode.IMAGE_UPSCALER -> "IMAGE UPSCALER"
+        ToolMode.AI_BUNDLE -> "Code Bundler"
+        ToolMode.VIDEO_CLEANER -> "Video Cleaner"
+        ToolMode.IMAGE_CLEANER -> "Image Cleaner"
+        ToolMode.FOLDER_SCANNER -> "Folder Scanner"
+        ToolMode.IMAGE_COMPRESSOR -> "Image Studio"
+        ToolMode.VIDEO_COMPRESSOR -> "Video Studio"
+        ToolMode.IMAGE_UPSCALER -> "Image Upscaler"
     }
 
     fun getToolExecuteText(mode: ToolMode): String = when (mode) {
@@ -278,8 +280,8 @@ class ToolSessionManager(
         when (mode) {
             ToolMode.AI_BUNDLE -> {
                 binding.layoutToolSlider.visibility = View.GONE
-                binding.tvToolTitle.text = "AI Bundler"
-                binding.tvToolSubtitle.text = "Package source code into LLM-ready context bundles"
+                binding.tvToolTitle.text = "Code Bundler"
+                binding.tvToolSubtitle.text = "Local LLM context bundles"
                 binding.btnPickFolder.text = "Project Folder"
                 binding.btnPickFile.text = "Single File"
 
@@ -305,9 +307,10 @@ class ToolSessionManager(
                     executeText = "Generate AI bundle"
                 )
             }
+
             ToolMode.VIDEO_CLEANER -> {
                 binding.tvToolTitle.text = "Video Cleaner"
-                binding.tvToolSubtitle.text = "Clean metadata and re-encode video with selectable privacy options"
+                binding.tvToolSubtitle.text = "Metadata & noise control"
                 binding.btnPickFolder.text = "Batch Folder"
                 binding.btnPickFile.text = "Single Video"
 
@@ -344,9 +347,10 @@ class ToolSessionManager(
                     executeText = "Sanitize video"
                 )
             }
+
             ToolMode.IMAGE_CLEANER -> {
                 binding.tvToolTitle.text = "Image Cleaner"
-                binding.tvToolSubtitle.text = "Remove sensitive metadata and optionally alter image content"
+                binding.tvToolSubtitle.text = "EXIF & pixel sanitization"
                 binding.btnPickFolder.text = "Batch Folder"
                 binding.btnPickFile.text = "Single Image"
 
@@ -369,7 +373,16 @@ class ToolSessionManager(
                     primaryDefaultIndex = 0,
                     formatLabel = "Image Format",
                     formatDesc = "Output image encoding container",
-                    formatChips = listOf("Original / Auto", "JPEG (.jpg)", "PNG (.png)", "WebP (.webp)", "BMP (.bmp)", "TIFF (.tiff)", "GIF (.gif)", "HEIF (.heif)"),
+                    formatChips = listOf(
+                        "Original / Auto",
+                        "JPEG (.jpg)",
+                        "PNG (.png)",
+                        "WebP (.webp)",
+                        "BMP (.bmp)",
+                        "TIFF (.tiff)",
+                        "GIF (.gif)",
+                        "HEIF (.heif)"
+                    ),
                     formatDefaultIndex = 0,
                     switch1Title = "Strip EXIF, GPS & Camera Maker Notes",
                     switch1Desc = "Eliminates location, aperture, camera serials, and timestamps",
@@ -383,10 +396,11 @@ class ToolSessionManager(
                     executeText = "Purify & scrub image"
                 )
             }
+
             ToolMode.FOLDER_SCANNER -> {
                 binding.layoutToolSlider.visibility = View.GONE
-                binding.tvToolTitle.text = "Folder Analyzer"
-                binding.tvToolSubtitle.text = "Perform structural directory audits, secret scans & duplicate hunts"
+                binding.tvToolTitle.text = "Folder Scanner"
+                binding.tvToolSubtitle.text = "Structure & duplicate audit"
                 binding.btnPickFolder.text = "Select Folder"
                 binding.btnPickFile.text = "Select File"
 
@@ -398,7 +412,14 @@ class ToolSessionManager(
                     primaryDefaultIndex = 0,
                     formatLabel = "Report Format",
                     formatDesc = "Multi-format report export for forensic audit findings",
-                    formatChips = listOf("HTML (.html)", "JSON (.json)", "Markdown (.md)", "CSV (.csv)", "TXT (.txt)", "ZIP (.zip)"),
+                    formatChips = listOf(
+                        "HTML (.html)",
+                        "JSON (.json)",
+                        "Markdown (.md)",
+                        "CSV (.csv)",
+                        "TXT (.txt)",
+                        "ZIP (.zip)"
+                    ),
                     formatDefaultIndex = 0,
                     switch1Title = "Scan Recursive Subdirectories",
                     switch1Desc = "Traverse all nested folders and subprojects",
@@ -417,11 +438,13 @@ class ToolSessionManager(
                                 binding.switchOption2.isChecked = false
                                 binding.switchOption3.isChecked = false
                             }
+
                             1 -> { // Deep Forensic
                                 binding.switchOption1.isChecked = true
                                 binding.switchOption2.isChecked = true
                                 binding.switchOption3.isChecked = true
                             }
+
                             2 -> { // Duplicate Hunt
                                 binding.switchOption1.isChecked = true
                                 binding.switchOption2.isChecked = true
@@ -431,6 +454,7 @@ class ToolSessionManager(
                     }
                 )
             }
+
             ToolMode.IMAGE_COMPRESSOR,
             ToolMode.VIDEO_COMPRESSOR,
             ToolMode.IMAGE_UPSCALER -> {
@@ -447,25 +471,29 @@ class ToolSessionManager(
         val hero = binding.layoutToolWorkflow
         val (eyebrow, title, description, icon) = when (mode) {
             ToolMode.AI_BUNDLE -> UtilityHero(
-                "DEVELOPER WORKSPACE", "AI Bundler",
+                "Developer workspace", "Code Bundler",
                 "Turn project files into locally prepared context bundles.",
                 R.drawable.ic_tab_bundle
             )
+
             ToolMode.FOLDER_SCANNER -> UtilityHero(
-                "FILE INTELLIGENCE", "Folder Analyzer",
+                "File intelligence", "Folder Scanner",
                 "Inspect structure, duplicates and optional secret indicators.",
                 R.drawable.ic_tab_folder
             )
+
             ToolMode.IMAGE_CLEANER -> UtilityHero(
-                "IMAGE PRIVACY", "Image Cleaner",
+                "Image privacy", "Image Cleaner",
                 "Control metadata removal and optional image transformations.",
                 R.drawable.ic_tab_image
             )
+
             ToolMode.VIDEO_CLEANER -> UtilityHero(
                 "VIDEO PRIVACY", "Video Cleaner",
                 "Control video metadata, noise treatment and re-encoding.",
                 R.drawable.ic_tab_video
             )
+
             else -> return
         }
         hero.tvToolHeroEyebrow.text = eyebrow
@@ -488,7 +516,7 @@ class ToolSessionManager(
     private fun createChipBackgroundStateList(): ColorStateList = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
         intArrayOf(
-            role(com.google.android.material.R.attr.colorSecondaryContainer, R.color.vf_primary_container),
+            role(androidx.appcompat.R.attr.colorPrimary, R.color.vf_primary),
             role(com.google.android.material.R.attr.colorSurfaceContainerHigh, R.color.vf_surface_variant)
         )
     )
@@ -496,18 +524,51 @@ class ToolSessionManager(
     private fun createChipTextStateList(): ColorStateList = ColorStateList(
         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
         intArrayOf(
-            role(com.google.android.material.R.attr.colorOnSecondaryContainer, R.color.vf_on_primary_container),
+            role(com.google.android.material.R.attr.colorOnPrimary, R.color.vf_on_primary),
             role(com.google.android.material.R.attr.colorOnSurface, R.color.vf_text_primary)
         )
     )
 
-    private fun createChipStrokeStateList(): ColorStateList = ColorStateList(
-        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-        intArrayOf(
-            role(com.google.android.material.R.attr.colorSecondary, R.color.vf_secondary),
-            role(com.google.android.material.R.attr.colorOutlineVariant, R.color.vf_outline_variant)
-        )
-    )
+    private fun createExpressiveOptionChip(title: String, checked: Boolean): Chip {
+        val density = activity.resources.displayMetrics.density
+        val unselectedRadius = 12f * density
+        val selectedRadius = 24f * density
+        return Chip(activity).apply {
+            text = title
+            isCheckable = true
+            isChecked = checked
+            chipBackgroundColor = createChipBackgroundStateList()
+            setTextColor(createChipTextStateList())
+            chipStrokeWidth = 0f
+            isCheckedIconVisible = false
+            textSize = 13.5f
+            minHeight = (44 * density).toInt()
+            setEnsureMinTouchTargetSize(true)
+            shapeAppearanceModel = shapeAppearanceModel.toBuilder()
+                .setAllCornerSizes(if (checked) selectedRadius else unselectedRadius)
+                .build()
+            ExpressiveMotion.applyTouchBounce(this)
+        }
+    }
+
+    private fun morphChipShape(chip: Chip, isChecked: Boolean) {
+        val density = activity.resources.displayMetrics.density
+        val target = (if (isChecked) 24f else 12f) * density
+        if (ExpressiveMotion.isReducedMotion(activity)) {
+            chip.shapeAppearanceModel = chip.shapeAppearanceModel.toBuilder().setAllCornerSizes(target).build()
+            return
+        }
+        val start = (if (isChecked) 12f else 24f) * density
+        android.animation.ValueAnimator.ofFloat(start, target).apply {
+            duration = 180L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { anim ->
+                val r = anim.animatedValue as Float
+                chip.shapeAppearanceModel = chip.shapeAppearanceModel.toBuilder().setAllCornerSizes(r).build()
+            }
+            start()
+        }
+    }
 
     fun configureOptions(
         paramHeader: String,
@@ -537,23 +598,9 @@ class ToolSessionManager(
 
         binding.chipGroupPrimaryOptions.removeAllViews()
         primaryChips.forEachIndexed { index, title ->
-            val chip = Chip(activity).apply {
-                text = title
-                isCheckable = true
-                isChecked = (index == primaryDefaultIndex)
-                chipBackgroundColor = createChipBackgroundStateList()
-                setTextColor(createChipTextStateList())
-                chipStrokeColor = createChipStrokeStateList()
-                chipStrokeWidth = resources.displayMetrics.density * 1.5f
-                isCheckedIconVisible = true
-                checkedIconTint = createChipTextStateList()
-                textSize = 13f
-                minHeight = (48 * resources.displayMetrics.density).toInt()
-                shapeAppearanceModel = shapeAppearanceModel.toBuilder()
-                    .setAllCornerSizes(resources.displayMetrics.density * 24f)
-                    .build()
-                ExpressiveMotion.applyTouchBounce(this)
-                setOnCheckedChangeListener { _, isChecked ->
+            val chip = createExpressiveOptionChip(title, checked = (index == primaryDefaultIndex)).apply {
+                setOnCheckedChangeListener { buttonView, isChecked ->
+                    morphChipShape(buttonView as Chip, isChecked)
                     if (isChecked) {
                         onPrimaryChipSelected?.invoke(index)
                     }
@@ -567,22 +614,10 @@ class ToolSessionManager(
 
         binding.chipGroupFormat.removeAllViews()
         formatChips.forEachIndexed { index, format ->
-            val chip = Chip(activity).apply {
-                text = format
-                isCheckable = true
-                isChecked = (index == formatDefaultIndex)
-                chipBackgroundColor = createChipBackgroundStateList()
-                setTextColor(createChipTextStateList())
-                chipStrokeColor = createChipStrokeStateList()
-                chipStrokeWidth = resources.displayMetrics.density * 1.5f
-                isCheckedIconVisible = true
-                checkedIconTint = createChipTextStateList()
-                textSize = 13f
-                minHeight = (48 * resources.displayMetrics.density).toInt()
-                shapeAppearanceModel = shapeAppearanceModel.toBuilder()
-                    .setAllCornerSizes(resources.displayMetrics.density * 24f)
-                    .build()
-                ExpressiveMotion.applyTouchBounce(this)
+            val chip = createExpressiveOptionChip(format, checked = (index == formatDefaultIndex)).apply {
+                setOnCheckedChangeListener { buttonView, isChecked ->
+                    morphChipShape(buttonView as Chip, isChecked)
+                }
             }
             binding.chipGroupFormat.addView(chip)
         }
@@ -638,7 +673,12 @@ class ToolSessionManager(
             binding.layoutTargetEmpty.visibility = View.GONE
             binding.layoutTargetMounted.visibility = View.VISIBLE
             binding.tvSelectedPath.text = state.selectedPathDisplay
-            binding.tvSelectedPath.setTextColor(role(com.google.android.material.R.attr.colorOnSurface, R.color.vf_text_primary))
+            binding.tvSelectedPath.setTextColor(
+                role(
+                    com.google.android.material.R.attr.colorOnSurface,
+                    R.color.vf_text_primary
+                )
+            )
             binding.tvTargetDetails.text = if (state.isFolderSelected) {
                 "${state.targetFileCount} files • ${safStorageManager.formatBytes(state.targetTotalBytes)} • Ready"
             } else {
@@ -663,6 +703,7 @@ class ToolSessionManager(
                 binding.btnExportResult.visibility = android.view.View.GONE
                 binding.btnShareResult.visibility = android.view.View.GONE
             }
+
             JobState.COMPLETE -> {
                 binding.btnExecute.text = "Run another task"
                 binding.btnExecute.setIconResource(R.drawable.ic_action_play)
@@ -671,9 +712,12 @@ class ToolSessionManager(
                 val hasValidOutput = (state.lastGeneratedFile != null && state.lastGeneratedFile!!.exists())
                 binding.btnExportResult.isEnabled = hasValidOutput
                 binding.btnShareResult.isEnabled = hasValidOutput
-                binding.btnExportResult.visibility = if (hasValidOutput) android.view.View.VISIBLE else android.view.View.GONE
-                binding.btnShareResult.visibility = if (hasValidOutput) android.view.View.VISIBLE else android.view.View.GONE
+                binding.btnExportResult.visibility =
+                    if (hasValidOutput) android.view.View.VISIBLE else android.view.View.GONE
+                binding.btnShareResult.visibility =
+                    if (hasValidOutput) android.view.View.VISIBLE else android.view.View.GONE
             }
+
             else -> {
                 binding.btnExportResult.isEnabled = false
                 binding.btnShareResult.isEnabled = false
@@ -700,16 +744,22 @@ class ToolSessionManager(
                 val maskingEnabled = binding.switchOption1.isChecked
                 binding.tvPrivacyProfileBadge.text =
                     if (maskingEnabled) "Masked" else "Unmasked"
-                binding.tvPrivacyProfileBadge.setTextColor(activity.getColor(
-                    if (maskingEnabled) R.color.vf_accent_green else R.color.vf_accent_amber
-                ))
+                binding.tvPrivacyProfileBadge.setTextColor(
+                    activity.getColor(
+                        if (maskingEnabled) R.color.vf_accent_green else R.color.vf_accent_amber
+                    )
+                )
                 binding.tvPrivacyProfileBadge.setBackgroundResource(
                     if (maskingEnabled) R.drawable.bg_badge_pass else R.drawable.bg_badge_warn
                 )
-                binding.tvPrivacyImpact1.text = if (binding.switchOption1.isChecked) "• Sensitive passwords, OpenAI/AWS tokens & credentials masked" else "• Raw credentials unmasked (masking disabled)"
-                binding.tvPrivacyImpact2.text = if (binding.switchOption2.isChecked) "• Test suites, mocks & fixtures excluded from context" else "• Full source directory included"
-                binding.tvPrivacyImpact3.text = if (binding.switchOption3.isChecked) "• Dependency manifests compressed to reduce prompt tokens" else "• Manifest compression disabled"
+                binding.tvPrivacyImpact1.text =
+                    if (binding.switchOption1.isChecked) "• Sensitive passwords, OpenAI/AWS tokens & credentials masked" else "• Raw credentials unmasked (masking disabled)"
+                binding.tvPrivacyImpact2.text =
+                    if (binding.switchOption2.isChecked) "• Test suites, mocks & fixtures excluded from context" else "• Full source directory included"
+                binding.tvPrivacyImpact3.text =
+                    if (binding.switchOption3.isChecked) "• Dependency manifests compressed to reduce prompt tokens" else "• Manifest compression disabled"
             }
+
             ToolMode.VIDEO_CLEANER -> {
                 val noiseLevel = when (getSelectedOptionIndex()) {
                     0 -> "Standard"
@@ -729,10 +779,14 @@ class ToolSessionManager(
                 binding.tvPrivacyProfileBadge.setBackgroundResource(
                     if (noiseEnabled) R.drawable.bg_badge_pass else R.drawable.bg_badge_neutral
                 )
-                binding.tvPrivacyImpact1.text = if (binding.switchOption1.isChecked) "• Camera EXIF, GPS coordinates & device serials purged" else "• EXIF & GPS retained"
-                binding.tvPrivacyImpact2.text = if (binding.switchOption2.isChecked) "• Audio stream stripped completely" else "• Audio stream preserved (metadata tags scrubbed)"
-                binding.tvPrivacyImpact3.text = if (binding.switchOption3.isChecked) "• Bitstream repacked with temporal dithering & asymmetric scaling" else "• Stream remuxed without pixel alteration"
+                binding.tvPrivacyImpact1.text =
+                    if (binding.switchOption1.isChecked) "• Camera EXIF, GPS coordinates & device serials purged" else "• EXIF & GPS retained"
+                binding.tvPrivacyImpact2.text =
+                    if (binding.switchOption2.isChecked) "• Audio stream stripped completely" else "• Audio stream preserved (metadata tags scrubbed)"
+                binding.tvPrivacyImpact3.text =
+                    if (binding.switchOption3.isChecked) "• Bitstream repacked with temporal dithering & asymmetric scaling" else "• Stream remuxed without pixel alteration"
             }
+
             ToolMode.IMAGE_CLEANER -> {
                 val mode = when (getSelectedOptionIndex()) {
                     0 -> "Stealth 2-Stage"
@@ -745,16 +799,23 @@ class ToolSessionManager(
                     "Metadata only"
                 } else mode
                 binding.tvPrivacyProfileBadge.setTextColor(
-                    if (metadataOnly) role(com.google.android.material.R.attr.colorOnSurfaceVariant, R.color.vf_text_secondary)
+                    if (metadataOnly) role(
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        R.color.vf_text_secondary
+                    )
                     else activity.getColor(R.color.vf_accent_green)
                 )
                 binding.tvPrivacyProfileBadge.setBackgroundResource(
                     if (metadataOnly) R.drawable.bg_badge_neutral else R.drawable.bg_badge_pass
                 )
-                binding.tvPrivacyImpact1.text = if (binding.switchOption1.isChecked) "• EXIF, GPS location & camera maker notes scrubbed" else "• EXIF retained"
-                binding.tvPrivacyImpact2.text = if (binding.switchOption2.isChecked) "• Neural/geometric image perturbation applied; camera PRNU not independently verified" else "• Neural/geometric perturbation skipped"
-                binding.tvPrivacyImpact3.text = if (binding.switchOption3.isChecked) "• Clean IJG quantization re-encoding applied" else "• Container re-encode skipped"
+                binding.tvPrivacyImpact1.text =
+                    if (binding.switchOption1.isChecked) "• EXIF, GPS location & camera maker notes scrubbed" else "• EXIF retained"
+                binding.tvPrivacyImpact2.text =
+                    if (binding.switchOption2.isChecked) "• Neural/geometric image perturbation applied; camera PRNU not independently verified" else "• Neural/geometric perturbation skipped"
+                binding.tvPrivacyImpact3.text =
+                    if (binding.switchOption3.isChecked) "• Clean IJG quantization re-encoding applied" else "• Container re-encode skipped"
             }
+
             ToolMode.FOLDER_SCANNER -> {
                 val mode = when (getSelectedOptionIndex()) {
                     0 -> "Quick Audit"
@@ -770,8 +831,10 @@ class ToolSessionManager(
                 binding.tvPrivacyProfileBadge.setBackgroundResource(
                     if (quick) R.drawable.bg_badge_neutral else R.drawable.bg_badge_pass
                 )
-                binding.tvPrivacyImpact1.text = if (binding.switchOption1.isChecked) "• Recursive directory traversal across all subprojects" else "• Top-level directory only"
-                binding.tvPrivacyImpact2.text = if (binding.switchOption2.isChecked) "• SHA-256 cryptographic hashing active" else "• SHA-256 calculation skipped (low CPU/battery)"
+                binding.tvPrivacyImpact1.text =
+                    if (binding.switchOption1.isChecked) "• Recursive directory traversal across all subprojects" else "• Top-level directory only"
+                binding.tvPrivacyImpact2.text =
+                    if (binding.switchOption2.isChecked) "• SHA-256 cryptographic hashing active" else "• SHA-256 calculation skipped (low CPU/battery)"
                 // All three rows share one view across four modes. Failing to
                 // update this row leaves unrelated cleaner/AI-bundle copy on
                 // Folder Analyzer when the user switches tools.
@@ -781,6 +844,7 @@ class ToolSessionManager(
                     "• Heuristic credential and token scan disabled"
                 }
             }
+
             ToolMode.IMAGE_COMPRESSOR,
             ToolMode.VIDEO_COMPRESSOR,
             ToolMode.IMAGE_UPSCALER -> {
@@ -802,8 +866,9 @@ class ToolSessionManager(
             binding.tvStatusText.text = statusMessage
         }
 
-        binding.tvPhaseBadge.text = state.name
-        binding.tvToolStatusBadge.text = state.name
+        val displayState = state.name.lowercase().replaceFirstChar { it.uppercase() }
+        binding.tvPhaseBadge.text = displayState
+        binding.tvToolStatusBadge.text = displayState
 
         when (state) {
             JobState.IDLE -> {
@@ -811,17 +876,20 @@ class ToolSessionManager(
                 binding.tvPhaseBadge.setBackgroundResource(R.drawable.bg_badge_neutral)
                 binding.tvToolStatusBadge.setTextColor(activity.getColor(R.color.vf_secondary))
             }
+
             JobState.PREPARING, JobState.SCANNING, JobState.PROCESSING, JobState.FINALIZING -> {
                 binding.tvPhaseBadge.setTextColor(activity.getColor(R.color.vf_accent_amber))
                 binding.tvPhaseBadge.setBackgroundResource(R.drawable.bg_badge_warn)
                 binding.tvToolStatusBadge.setTextColor(activity.getColor(R.color.vf_accent_amber))
             }
+
             JobState.COMPLETE -> {
                 binding.tvPhaseBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
                 binding.tvPhaseBadge.setBackgroundResource(R.drawable.bg_badge_pass)
                 binding.tvToolStatusBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
                 ExpressiveMotion.playJellyBounce(binding.btnExecute)
             }
+
             JobState.FAILED, JobState.CANCELLED -> {
                 binding.tvPhaseBadge.setTextColor(activity.getColor(R.color.vf_accent_red))
                 binding.tvPhaseBadge.setBackgroundResource(R.drawable.bg_badge_fail)

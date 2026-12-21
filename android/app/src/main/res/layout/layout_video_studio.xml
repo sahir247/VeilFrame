@@ -25,31 +25,31 @@
         android:paddingTop="12dp">
 
         <!-- ============================================================= -->
-        <!-- 1. APP BAR (Open Header)                                      -->
+        <!-- 1. UNIFIED WORKSPACE HEADER                                   -->
         <!-- ============================================================= -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="16dp"
+            android:layout_height="?attr/actionBarSize"
+            android:layout_marginBottom="8dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="16dp"
             android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingVertical="6dp">
+            android:gravity="center_vertical">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnVidStudioMenu"
                 style="@style/Widget.VeilFrame.IconButton.Toolbar"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="@string/ui_navigation_menu"
-                app:icon="@drawable/ic_menu"
-                app:iconTint="?attr/colorPrimary" />
+                android:contentDescription="@string/ui_back"
+                app:icon="@drawable/ic_arrow_back"
+                app:iconTint="?attr/colorOnSurface" />
 
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="4dp"
                 android:layout_marginEnd="8dp"
                 android:orientation="vertical">
 
@@ -58,10 +58,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_video_studio"
+                    android:textAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="17sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.04" />
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
                 <TextView
                     android:id="@+id/tvVidStudioSubtitle"
@@ -69,7 +69,9 @@
                     android:layout_height="wrap_content"
                     android:text="@string/ui_visual_video_studio_compressor"
                     android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </LinearLayout>
         </LinearLayout>
 

@@ -192,7 +192,7 @@
                             <FrameLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="260dp"
-                                android:background="#F0F2F5">
+                                android:background="?attr/colorSurfaceContainerLowest">
 
                                 <ImageView
                                     android:id="@+id/ivPdfPreview"

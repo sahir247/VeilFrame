@@ -170,6 +170,7 @@ class ImageQualityController(
         lastReportSummary = ""
         binding.btnQualityAnalyze.isEnabled = false
         binding.btnQualityExportReport.isEnabled = false
+        binding.btnQualityExportReport.visibility = View.GONE
         binding.containerQualityMetrics.visibility = View.GONE
         Toast.makeText(activity, "Analyzing image forensics...", Toast.LENGTH_SHORT).show()
 
@@ -237,6 +238,7 @@ class ImageQualityController(
                     binding.tvQualityNoise.text = noiseText
                     binding.tvQualityExposure.text = exposureText
                     binding.btnQualityExportReport.isEnabled = true
+                    binding.btnQualityExportReport.visibility = View.VISIBLE
                 },
                 onErr = { err ->
                     // CV-3 honest failure: dash score, reason shown, export stays disabled.
@@ -250,6 +252,7 @@ class ImageQualityController(
                     binding.tvQualityNoise.text = "Sensor Noise: — (analysis failed)"
                     binding.tvQualityExposure.text = "Exposure: — (analysis failed)"
                     binding.btnQualityExportReport.isEnabled = false
+                    binding.btnQualityExportReport.visibility = View.GONE
                     Toast.makeText(activity, "Analysis failed: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             )
@@ -279,6 +282,7 @@ class ImageQualityController(
             binding.containerQualityMetrics.visibility = View.GONE
             binding.btnQualityAnalyze.isEnabled = false
             binding.btnQualityExportReport.isEnabled = false
+            binding.btnQualityExportReport.visibility = View.GONE
         } else {
             binding.containerQualityEmpty.visibility = View.GONE
             binding.ivQualityPreview.visibility = View.VISIBLE

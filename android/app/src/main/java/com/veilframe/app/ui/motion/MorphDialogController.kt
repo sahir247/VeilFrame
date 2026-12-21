@@ -6,6 +6,8 @@ import android.app.Dialog
 import android.content.Context
 import android.view.KeyEvent
 import android.view.View
+import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.doOnLayout
 import com.veilframe.app.settings.ThemeSettingsManager
 
@@ -227,12 +229,20 @@ class MorphDialogController {
         dialogView: View,
         onDismissComplete: (() -> Unit)?
     ) {
-        dialog.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
-                requestDismiss(dialog, originView, dialogView, null, onDismissComplete)
-                true
-            } else {
-                false
+        if (dialog is ComponentDialog) {
+            dialog.onBackPressedDispatcher.addCallback(dialog, object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    requestDismiss(dialog, originView, dialogView, null, onDismissComplete)
+                }
+            })
+        } else {
+            dialog.setOnKeyListener { _, keyCode, event ->
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP) {
+                    requestDismiss(dialog, originView, dialogView, null, onDismissComplete)
+                    true
+                } else {
+                    false
+                }
             }
         }
 

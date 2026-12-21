@@ -17,7 +17,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Top App Bar -->
+        <!-- Unified Top App Bar -->
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbarDocScanner"
             android:layout_width="match_parent"
@@ -25,60 +25,22 @@
             android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
-            app:contentInsetStartWithNavigation="0dp">
+            app:title="@string/ui_document_scanner"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
+            app:titleTextColor="?attr/colorOnSurface"
+            app:subtitle="@string/ui_multi_page_intake_pdf_export"
+            app:subtitleTextColor="?attr/colorOnSurfaceVariant">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="0dp"
-                android:paddingEnd="12dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="8dp"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvDocScannerTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/ui_document_scanner"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="17sp"
-                        android:textStyle="bold"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-
-                    <TextView
-                        android:id="@+id/tvDocScannerSubtitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/ui_multi_page_intake_pdf_export"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-                </LinearLayout>
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDocExportPdf"
-                    style="@style/Widget.VeilFrame.Button.Utility"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="48dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="@string/ui_export"
-                    android:textSize="12sp"
-                    android:insetTop="0dp"
-                    android:insetBottom="0dp"
-                    app:icon="@drawable/ic_action_save"
-                    app:iconSize="16dp" />
-            </LinearLayout>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDocExportPdf"
+                style="@style/Widget.VeilFrame.IconButton.Toolbar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginEnd="8dp"
+                android:contentDescription="@string/ui_export"
+                app:icon="@drawable/ic_action_save"
+                app:iconTint="?attr/colorOnSurface" />
         </com.google.android.material.appbar.MaterialToolbar>
 
         <!-- Main Content Area -->

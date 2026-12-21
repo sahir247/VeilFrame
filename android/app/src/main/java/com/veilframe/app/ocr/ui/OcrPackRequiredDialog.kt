@@ -4,6 +4,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
+import androidx.core.view.isVisible
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -152,20 +154,17 @@ class OcrPackRequiredDialog(
         dialog = dlg
         val completedThisDialog = LinkedHashSet<OcrPackId>()
 
-        dlg.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
-                if (binding.progressOcrReq.isIndeterminate && binding.progressOcrReq.visibility == View.VISIBLE) {
-                    return@setOnKeyListener true // Wait for SHA-256 verification to finish atomically
+        dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.progressOcrReq.isIndeterminate && binding.progressOcrReq.isVisible) {
+                    return // Wait for SHA-256 verification to finish atomically
                 }
                 downloadJob?.cancel()
                 activePackId?.let { downloadManager.cancel(it) }
                 dlg.dismiss()
                 onCancel()
-                true
-            } else {
-                false
             }
-        }
+        })
 
         binding.btnOcrReqClose.setOnClickListener {
             downloadJob?.cancel()

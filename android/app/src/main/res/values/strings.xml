@@ -443,7 +443,7 @@
     <string name="ui_brush_size_2">Brush Size</string>
     <string name="ui_lbl_30_px">30 px</string>
     <string name="ui_document_scanner">Document Scanner</string>
-    <string name="ui_multi_page_intake_pdf_export">Multi-Page Intake &amp; PDF Export</string>
+    <string name="ui_multi_page_intake_pdf_export">Multi-page PDF scan</string>
     <string name="ui_export">Export</string>
     <string name="ui_no_scans">No Scans</string>
     <string name="ui_no_document_pages">No Document Pages</string>
@@ -522,7 +522,7 @@
     <string name="ui_lbl_100_local_zero_cloud_telemetry" formatted="false">100% Local &amp; Offline</string>
     <string name="ui_forensic_grade_sha_256_integrity_air_gappe">No uploads • SHA-256 verified</string>
     <string name="ui_image_quality">Image Quality</string>
-    <string name="ui_clarity_noise_exposure_analysis">Clarity, Noise &amp; Exposure Analysis</string>
+    <string name="ui_clarity_noise_exposure_analysis">Clarity, noise &amp; exposure</string>
     <string name="ui_share_report">Share Report</string>
     <string name="ui_inspected_image_preview">Inspected Image Preview</string>
     <string name="ui_select_an_image_to_evaluate">Select an image to evaluate</string>
@@ -533,7 +533,7 @@
     <string name="ui_sharpness_laplacian_var">Sharpness (Laplacian Var): &#8212;</string>
     <string name="ui_sensor_noise_sigma">Sensor Noise (Sigma): &#8212;</string>
     <string name="ui_exposure_dynamic_range">Exposure &amp; Dynamic Range: &#8212;</string>
-    <string name="ui_evaluate_quality">Evaluate Quality</string>
+    <string name="ui_evaluate_quality">Evaluate</string>
     <string name="ui_navigation_menu">Navigation Menu</string>
     <string name="ui_image_studio">Image Studio</string>
     <string name="ui_image_studio_compression">Image Studio &amp; Compression</string>
@@ -1336,7 +1336,7 @@
     <string name="ui_private_workspace">Private workspace</string>
     <string name="ui_ai_bundler">AI Bundler</string>
     <string name="ui_prepare_a_local_workspace_for_review">Prepare a local workspace for review</string>
-    <string name="ui_target_selection">Target Selection</string>
+    <string name="ui_target_selection">Target selection</string>
     <string name="ui_select_target_icon">Select Target Icon</string>
     <string name="ui_select_target">Select target</string>
     <string name="ui_select_a_single_file_or_project_directory">Select a single file or project directory to begin</string>
@@ -1345,7 +1345,7 @@
     <string name="ui_target_ready">Target ready</string>
     <string name="ui_no_file_or_folder_selected">No file or folder selected</string>
     <string name="ui_select_a_target_below_to_begin_processing">Select a target below to begin processing</string>
-    <string name="ui_tool_configuration">Tool Configuration</string>
+    <string name="ui_tool_configuration">Tool configuration</string>
     <string name="ui_compression_intensity">Compression Intensity</string>
     <string name="ui_lbl_95" formatted="false">95%</string>
     <string name="ui_primary_option">Primary Option</string>
@@ -1364,16 +1364,16 @@
     <string name="ui_symbol_2">−</string>
     <string name="ui_lbl_3">3</string>
     <string name="ui_symbol_3">+</string>
-    <string name="ui_privacy_impact_summary">Privacy Impact Summary</string>
+    <string name="ui_privacy_impact_summary">Privacy impact summary</string>
     <string name="ui_high_protection">High protection</string>
     <string name="ui_camera_exif_gps_coordinates_serials_stripp">• Camera EXIF, GPS coordinates &amp; serials stripped</string>
     <string name="ui_bitstream_repacked_sensor_prnu_noise_mitig">• Bitstream repacked &amp; sensor PRNU noise mitigated</string>
     <string name="ui_lbl_100_on_device_execution_zero_cloud_tel" formatted="false">• 100% on-device execution (zero cloud telemetry)</string>
     <string name="ui_execution_monitor">Execution Monitor</string>
-    <string name="ui_idle">IDLE</string>
+    <string name="ui_idle">Idle</string>
     <string name="ui_ready_for_execution">Ready for execution.</string>
     <string name="ui_view_technical_logs">View Technical Logs</string>
-    <string name="ui_raw_console_telemetry">RAW console telemetry</string>
+    <string name="ui_raw_console_telemetry">Raw console telemetry</string>
     <string name="ui_copy_logs">Copy Logs</string>
     <string name="ui_clear_logs">Clear Logs</string>
     <string name="ui_toggle_log_height">Toggle Log Height</string>
