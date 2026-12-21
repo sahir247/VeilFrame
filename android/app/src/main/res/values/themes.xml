@@ -104,17 +104,17 @@
     <style name="TextAppearance.VeilFrame.Body.Sub" parent="TextAppearance.Material3.BodySmall" />
     <style name="TextAppearance.VeilFrame.Label" parent="TextAppearance.Material3.LabelLarge" />
 
-    <!-- ============ AMOLED OVERLAY (day-variant definitions; night overrides) ============ -->
+    <!-- ============ AMOLED OVERLAY (true neutral carbon OLED, zero navy tint) ============ -->
     <style name="Base.ThemeOverlay.VeilFrame.Amoled" parent="">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:colorBackground">@android:color/black</item>
-        <item name="colorSurface">#151720</item>
-        <item name="colorSurfaceVariant">#1E212E</item>
+        <item name="colorSurface">#141417</item>
+        <item name="colorSurfaceVariant">#1E1E22</item>
         <item name="colorSurfaceContainerLowest">#000000</item>
-        <item name="colorSurfaceContainerLow">#0D0F14</item>
-        <item name="colorSurfaceContainer">#151720</item>
-        <item name="colorSurfaceContainerHigh">#1E212E</item>
-        <item name="colorSurfaceContainerHighest">#282C3C</item>
+        <item name="colorSurfaceContainerLow">#0C0C0E</item>
+        <item name="colorSurfaceContainer">#141417</item>
+        <item name="colorSurfaceContainerHigh">#1E1E22</item>
+        <item name="colorSurfaceContainerHighest">#28282D</item>
         <item name="colorOnSurface">@color/vf_text_primary</item>
         <item name="colorOnSurfaceVariant">@color/vf_text_secondary</item>
         <item name="colorOutlineVariant">#2C2C32</item>

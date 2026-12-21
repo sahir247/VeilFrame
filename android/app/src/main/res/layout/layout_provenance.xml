@@ -20,13 +20,14 @@
             android:id="@+id/toolbarProvenance"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
-            app:navigationIconTint="@color/vf_text_primary"
+            app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_provenance_verify"
-            app:titleTextColor="@color/vf_text_primary"
+            app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_ed25519_sha_256_cryptographic_audit"
-            app:subtitleTextColor="@color/vf_text_secondary" />
+            app:subtitleTextColor="?attr/colorOnSurfaceVariant" />
 
         <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"
@@ -69,7 +70,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_no_file_selected"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -79,7 +80,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/ui_select_any_file_or_archive_to_compute_hash"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -131,7 +132,7 @@
                             android:layout_height="wrap_content"
                             android:fontFamily="monospace"
                             android:text="@string/ui_symbol"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>

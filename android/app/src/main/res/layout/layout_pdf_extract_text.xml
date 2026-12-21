@@ -19,9 +19,10 @@
             android:id="@+id/toolbarPdfExtractText"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_extract_text_ocr"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_embedded_streams_google_ml_kit"
@@ -78,7 +79,7 @@
                             android:layout_width="44dp"
                             android:layout_height="44dp"
                             android:src="@drawable/ic_text"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:importantForAccessibility="no" />
 
                         <TextView
@@ -86,7 +87,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
                             android:text="@string/ui_select_pdf_to_extract_text"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -96,7 +97,7 @@
                             android:layout_marginTop="4dp"
                             android:gravity="center"
                             android:text="@string/ui_fast_stream_extraction_with_automatic_ml_k"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
                         <LinearLayout
@@ -159,7 +160,7 @@
                                 android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:ellipsize="middle"
                                 android:singleLine="true" />
 
@@ -169,7 +170,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_lbl_6_pages_1_1_mb"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 
@@ -253,7 +254,7 @@
                         android:layout_marginTop="12dp"
                         android:accessibilityLiveRegion="polite"
                         android:text="@string/ui_extracting_embedded_text_streams"
-                        android:textColor="@color/vf_text_secondary"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="13sp" />
                 </LinearLayout>
 
@@ -305,7 +306,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_this_document_appears_to_contain_scanned_p"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="12sp"
                             android:layout_marginTop="8dp" />
 
@@ -337,14 +338,11 @@
                         android:layout_marginBottom="4dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_extracted_content"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_extracted_content" />
 
                         <TextView
                             android:id="@+id/tvExtractTextStats"
@@ -385,14 +383,11 @@
                             android:padding="12dp">
 
                             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                                 android:id="@+id/tvExtractTablesTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="@string/ui_detected_tables"
-                                android:textColor="@color/vf_secondary"
-                                android:textSize="11sp"
-                                android:textStyle="bold"
-                                android:letterSpacing="0.06" />
+                                android:text="@string/ui_detected_tables" />
 
                             <HorizontalScrollView
                                 android:layout_width="match_parent"
@@ -404,7 +399,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:fontFamily="monospace"
-                                    android:textColor="@color/vf_text_primary"
+                                    android:textColor="?attr/colorOnSurface"
                                     android:textSize="11sp"
                                     android:textIsSelectable="true" />
                             </HorizontalScrollView>

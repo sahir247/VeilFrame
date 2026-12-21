@@ -29,7 +29,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_root_ca_name"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -42,7 +42,7 @@
             android:fontFamily="monospace"
             android:singleLine="true"
             android:text="@string/ui_sha_256_00_11_22"
-            android:textColor="@color/vf_text_muted"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="11sp" />
     </LinearLayout>
 

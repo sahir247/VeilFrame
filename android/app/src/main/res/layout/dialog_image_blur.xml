@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Dialog Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:id="@+id/tvBlurDialogTitle"
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_photo_blur_privacy"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -33,7 +33,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close_blur_dialog"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <androidx.core.widget.NestedScrollView
@@ -54,7 +54,7 @@
                 android:id="@+id/blurPreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="180dp"
-                android:background="@color/vf_bg_dark"
+                android:background="?android:attr/colorBackground"
                 android:layout_marginBottom="16dp">
 
                 <ImageView
@@ -71,7 +71,7 @@
                     android:layout_gravity="top|start"
                     android:layout_margin="10dp"
                     android:text="@string/ui_before"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="11sp"
                     android:textStyle="bold"
                     android:paddingHorizontal="10dp"
@@ -250,7 +250,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_lbl_25_px"
-                    android:textColor="@color/vf_primary"
+                    android:textColor="?attr/colorPrimary"
                     android:textStyle="bold"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -275,7 +275,7 @@
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBlurReset"

@@ -20,9 +20,10 @@
             android:id="@+id/toolbarBgRemover"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_bg_remover"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_on_device_neural_matting"
@@ -77,61 +78,11 @@
                     android:paddingTop="12dp"
                     android:paddingBottom="12dp">
 
-                    <!-- Value Proposition Badges -->
-                    <LinearLayout
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:orientation="horizontal"
-                        android:gravity="center"
-                        android:layout_marginBottom="20dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_pass"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
-                            android:layout_marginEnd="8dp"
-                            android:text="@string/ui_on_device_ai"
-                            android:textColor="@color/vf_accent_green"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_neutral"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
-                            android:layout_marginEnd="8dp"
-                            android:text="@string/ui_zero_cloud"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_neutral"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
-                            android:text="@string/ui_lbl_100_private"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
                     <ImageView
                         android:layout_width="64dp"
                         android:layout_height="64dp"
-                        android:src="@drawable/ic_crop"
-                        app:tint="@color/vf_primary"
+                        android:src="@drawable/ic_portrait"
+                        app:tint="?attr/colorPrimary"
                         android:contentDescription="@string/ui_select_image" />
 
                     <TextView
@@ -815,7 +766,7 @@
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:src="@drawable/ic_brush"
-                        app:tint="@color/vf_text_muted"
+                        app:tint="?attr/colorOnSurfaceVariant"
                         android:contentDescription="@string/ui_brush_size_2" />
 
                     <com.google.android.material.slider.Slider

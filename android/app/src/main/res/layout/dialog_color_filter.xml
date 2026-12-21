@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Dialog Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:id="@+id/tvFilterDialogTitle"
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_color_filter"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close_filter_dialog"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <!-- Scrollable Content -->
@@ -58,7 +58,7 @@
                 android:id="@+id/filterPreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="180dp"
-                android:background="@color/vf_bg_dark"
+                android:background="?android:attr/colorBackground"
                 android:layout_marginBottom="16dp">
 
                 <ImageView
@@ -188,7 +188,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:padding="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnFilterReset"
@@ -202,7 +202,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_reset"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <View
             android:layout_width="0dp"
@@ -222,7 +222,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_cancel"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnFilterApply"

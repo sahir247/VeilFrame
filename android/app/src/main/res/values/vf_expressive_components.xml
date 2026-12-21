@@ -244,8 +244,20 @@
     </style>
 
     <!-- ================= SLIDERS ================= -->
-    <style name="Widget.VeilFrame.Slider" parent="Widget.Material3Expressive.Slider.Medium" />
-    <style name="Widget.VeilFrame.Slider.Dense" parent="Widget.Material3Expressive.Slider.Small" />
+    <style name="Widget.VeilFrame.Slider" parent="Widget.Material3.Slider">
+        <item name="trackHeight">5dp</item>
+        <item name="thumbRadius">10dp</item>
+        <item name="haloRadius">18dp</item>
+        <item name="tickRadiusActive">2dp</item>
+        <item name="tickRadiusInactive">2dp</item>
+    </style>
+    <style name="Widget.VeilFrame.Slider.Dense" parent="Widget.Material3.Slider">
+        <item name="trackHeight">4dp</item>
+        <item name="thumbRadius">9dp</item>
+        <item name="haloRadius">16dp</item>
+        <item name="tickRadiusActive">1.5dp</item>
+        <item name="tickRadiusInactive">1.5dp</item>
+    </style>
 
     <!-- ================= CARDS / CONTAINMENT ================= -->
 

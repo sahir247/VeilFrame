@@ -20,9 +20,10 @@
             android:id="@+id/toolbarPdfWatermark"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_watermark_studio"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_tamper_proof_live_security_patterns"
@@ -81,7 +82,7 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_color_filter"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:importantForAccessibility="no" />
 
                         <TextView
@@ -89,7 +90,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="@string/ui_select_pdf_to_watermark"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -99,7 +100,7 @@
                             android:layout_marginTop="4dp"
                             android:gravity="center"
                             android:text="@string/ui_supports_real_time_preview_and_multi_angle"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -132,7 +133,7 @@
                                 android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:ellipsize="middle"
                                 android:singleLine="true" />
 
@@ -142,7 +143,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_lbl_12_pages_2_4_mb"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 
@@ -186,14 +187,11 @@
                                 android:layout_marginBottom="8dp">
 
                                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="@string/ui_live_preview_2"
-                                    android:textColor="@color/vf_secondary"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold"
-                                    android:letterSpacing="0.08" />
+                                    android:text="@string/ui_live_preview_2" />
 
                                 <TextView
                                     android:id="@+id/tvWatermarkPageIndicator"
@@ -201,7 +199,7 @@
                                     android:layout_height="wrap_content"
                                     android:text="@string/ui_page_1_of_1"
                                     android:textSize="12sp"
-                                    android:textColor="@color/vf_text_secondary" />
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
 
                             <com.veilframe.app.ui.preview.ResponsivePreviewFrame
@@ -250,13 +248,10 @@
 
                     <!-- Fill Pattern Selection -->
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_protection_pattern"
-                        android:textColor="@color/vf_secondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <HorizontalScrollView
@@ -327,14 +322,11 @@
                         android:gravity="center_vertical">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_opacity_2"
-                            android:textColor="@color/vf_secondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_opacity_2" />
 
                         <TextView
                             android:id="@+id/tvWatermarkOpacityVal"
@@ -342,7 +334,7 @@
                             android:layout_height="wrap_content"
                             android:text="@string/ui_lbl_25"
                             android:textStyle="bold"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="13sp" />
                     </LinearLayout>
 
@@ -381,7 +373,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="@string/ui_font_size_2"
-                                    android:textColor="@color/vf_secondary"
+                                    android:textColor="?attr/colorSecondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
 
@@ -421,7 +413,7 @@
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
                                     android:text="@string/ui_rotation"
-                                    android:textColor="@color/vf_secondary"
+                                    android:textColor="?attr/colorSecondary"
                                     android:textSize="11sp"
                                     android:textStyle="bold" />
 

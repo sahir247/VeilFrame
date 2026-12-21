@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Header -->
@@ -14,14 +14,14 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_ai_model_required"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -32,7 +32,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <LinearLayout
@@ -46,7 +46,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_real_esrgan_general_2_is_required"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold"
             android:layout_marginBottom="8dp" />
@@ -56,7 +56,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_this_preset_uses_an_ai_neural_model_33_8_m"
-            android:textColor="@color/vf_text_secondary"
+            android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="13sp"
             android:lineSpacingExtra="3dp"
             android:layout_marginBottom="16dp" />
@@ -103,6 +103,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/ui_cancel"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 </LinearLayout>

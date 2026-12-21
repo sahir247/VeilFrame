@@ -23,7 +23,7 @@
             android:id="@+id/toolbarQrStudio"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
             app:title="@string/ui_qr_studio"
@@ -51,7 +51,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
             android:paddingTop="4dp"

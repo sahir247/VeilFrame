@@ -65,13 +65,10 @@
 
             <!-- Section 1: Base Theme Mode (4-Segment Horizontal Pill Bar) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/ui_theme_mode"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_theme_mode" />
 
             <com.google.android.material.button.MaterialButtonToggleGroup
                 android:id="@+id/toggleThemeMode"
@@ -166,14 +163,11 @@
 
             <!-- Section 3: Custom Accent Palettes (Horizontal Color Swatch Circles) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_accent_palette_when_dynamic_color_is_off"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_accent_palette_when_dynamic_color_is_off" />
 
             <TextView
                 android:id="@+id/tvDynamicColorNotice"
@@ -369,14 +363,11 @@
 
             <!-- Section 4: Font (2x2 Visual Cards) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_font"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_font" />
 
             <GridLayout
                 android:id="@+id/gridTypography"
@@ -525,14 +516,11 @@
 
             <!-- Section 5: Storage Governor (Horizontal Segmented Bar + Clear Cache Action) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_storage_governor"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_storage_governor" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -618,14 +606,11 @@
 
             <!-- Section 6: System Diagnostics & Console (Evicted from Home) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_diagnostics_logs"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_diagnostics_logs" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardSettingsDiagnostics"
@@ -753,14 +738,11 @@
 
             <!-- Section 7: About & In-App Updates (Evicted from Home) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_about_in_app_updates"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_about_in_app_updates" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardSettingsUpdates"
@@ -900,14 +882,11 @@
 
             <!-- Section 9: Resources & Community Links (2x2 Grid) -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:text="@string/ui_resources_community"
-                android:textColor="?attr/colorPrimary"
-                android:textSize="11sp"
-                android:letterSpacing="0.08"
-                android:textStyle="bold" />
+                android:text="@string/ui_resources_community" />
 
             <GridLayout
                 android:layout_width="match_parent"

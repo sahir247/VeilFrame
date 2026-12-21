@@ -16,7 +16,7 @@
         android:fillViewport="true"
         android:background="?android:attr/colorBackground"
         android:clipToPadding="false"
-        android:paddingBottom="48dp">
+        android:paddingBottom="112dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -141,7 +141,7 @@
                         android:layout_height="56dp"
                         android:src="@drawable/ic_tab_video"
                         android:layout_marginBottom="16dp"
-                        app:tint="@color/vf_secondary"
+                        app:tint="?attr/colorSecondary"
                         android:contentDescription="@string/ui_select_video_placeholder" />
 
                     <com.google.android.material.button.MaterialButton
@@ -204,7 +204,7 @@
                         android:orientation="horizontal"
                         android:gravity="center_vertical"
                         android:layout_marginBottom="8dp"
-                        android:background="@color/vf_surface_variant"
+                        android:background="?attr/colorSurfaceContainerHigh"
                         android:paddingStart="4dp"
                         android:paddingEnd="4dp"
                         android:paddingTop="2dp"
@@ -281,7 +281,7 @@
                                 android:layout_width="48dp"
                                 android:layout_height="48dp"
                                 android:scaleType="centerCrop"
-                                android:background="@color/vf_bg_dark"
+                                android:background="?android:attr/colorBackground"
                                 android:contentDescription="@string/ui_video_thumbnail" />
 
                             <LinearLayout
@@ -390,7 +390,7 @@
                     android:id="@+id/cardVidPlayerContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="@color/vf_bg_dark"
+                    android:background="?android:attr/colorBackground"
                     android:layout_marginBottom="8dp">
 
                     <!-- Dynamic Viewport (scales/crops according to aspect ratio 16:9, 9:16, 1:1) -->
@@ -756,7 +756,7 @@
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:cardBackgroundColor="@color/vf_surface_variant"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
                     app:cardCornerRadius="8dp"
                     app:strokeWidth="0dp">
 
@@ -794,7 +794,7 @@
                             android:layout_height="20dp"
                             android:layout_gravity="center_vertical"
                             android:src="@drawable/ic_arrow_forward"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:contentDescription="@string/ui_transformed_into" />
 
                         <LinearLayout
@@ -1012,13 +1012,10 @@
 
                 <!-- Target Size & Platform Presets -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_target_size_limits"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <HorizontalScrollView
@@ -1130,13 +1127,10 @@
                     android:visibility="gone">
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_status_resolution"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.06"
                         android:layout_marginBottom="4dp" />
 
                     <com.google.android.material.chip.ChipGroup
@@ -1221,13 +1215,10 @@
 
                 <!-- Container Format -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_container_format"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1269,13 +1260,10 @@
 
                 <!-- Codec Selection -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_encoder_codec"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1317,13 +1305,10 @@
 
                 <!-- Compression Speed / Efficiency (Slow Compress vs Fast Compress) -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_compression_speed_efficiency"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1358,13 +1343,10 @@
 
                 <!-- Pixel Color Format (YUV420p vs Auto) -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_pixel_color_format"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1426,17 +1408,14 @@
                     android:value="26"
                     android:stepSize="1"
                     android:layout_marginBottom="12dp"
-                    app:thumbColor="@color/vf_primary" />
+                    app:thumbColor="?attr/colorPrimary" />
 
                 <!-- Resolution Selection -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_resolution"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1485,13 +1464,10 @@
 
                 <!-- Audio Track -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_audio_track"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.chip.ChipGroup
@@ -1519,13 +1495,10 @@
 
                 <!-- Destination Folder -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_destination_folder"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.06"
                     android:layout_marginBottom="6dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -1549,7 +1522,7 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@drawable/ic_folder_pick"
-                            app:tint="@color/vf_primary"
+                            app:tint="?attr/colorPrimary"
                             android:contentDescription="@string/ui_destination_folder_2" />
 
                         <TextView

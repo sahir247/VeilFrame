@@ -5,7 +5,7 @@
         android:id="@+id/scrollTool"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="?attr/colorSurfaceContainerLowest"
+        android:background="?android:attr/colorBackground"
         android:fillViewport="true"
         android:paddingBottom="160dp"
         android:clipToPadding="false"

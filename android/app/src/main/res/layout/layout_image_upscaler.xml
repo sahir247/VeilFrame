@@ -98,7 +98,7 @@
                     android:layout_width="56dp"
                     android:layout_height="56dp"
                     android:src="@drawable/ic_resize"
-                    app:tint="@color/vf_primary"
+                    app:tint="?attr/colorPrimary"
                     android:layout_marginBottom="12dp"
                     android:contentDescription="@string/ui_select_image_icon" />
 
@@ -162,7 +162,7 @@
                     <com.veilframe.app.ui.preview.ResponsivePreviewFrame
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@color/vf_bg_dark">
+                        android:background="?android:attr/colorBackground">
 
                         <ImageView
                             android:id="@+id/imgUpscalerPreview"
@@ -177,7 +177,7 @@
                             android:layout_height="wrap_content"
                             android:layout_gravity="top|start"
                             android:layout_margin="8dp"
-                            android:background="@color/vf_surface_variant"
+                            android:background="?attr/colorSurfaceContainerHigh"
                             android:paddingStart="8dp"
                             android:paddingEnd="8dp"
                             android:paddingTop="3dp"
@@ -331,7 +331,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:indeterminate="true"
-                        app:trackColor="@color/vf_surface" />
+                        app:trackColor="?attr/colorSurfaceContainer" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -430,7 +430,7 @@
                             android:layout_width="20dp"
                             android:layout_height="20dp"
                             android:src="@drawable/ic_expand_more"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:contentDescription="@string/ui_expand_advanced_settings" />
                     </LinearLayout>
 
@@ -457,13 +457,10 @@
 
                         <!-- Preset Selection -->
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_preset"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.06"
                             android:layout_marginBottom="6dp" />
 
                         <HorizontalScrollView
@@ -621,7 +618,7 @@
                                         android:layout_width="20dp"
                                         android:layout_height="20dp"
                                         android:src="@drawable/ic_expand_more"
-                                        app:tint="@color/vf_secondary"
+                                        app:tint="?attr/colorSecondary"
                                         android:contentDescription="@string/ui_expand_diagnostics" />
                                 </LinearLayout>
 

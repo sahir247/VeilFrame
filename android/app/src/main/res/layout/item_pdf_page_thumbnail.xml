@@ -145,7 +145,7 @@
                 android:padding="3dp"
                 android:src="@drawable/ic_drag_handle"
                 android:contentDescription="@string/ui_drag_to_arrange_page"
-                app:tint="@color/vf_secondary"
+                app:tint="?attr/colorSecondary"
                 android:visibility="gone" />
 
             <com.google.android.material.checkbox.MaterialCheckBox

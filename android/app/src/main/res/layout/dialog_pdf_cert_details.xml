@@ -3,14 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/vf_surface_variant"
+        android:background="?attr/colorSurfaceContainerHigh"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="20dp"
@@ -36,7 +36,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_signer_certificate_details"
-                android:textColor="@color/vf_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -44,7 +44,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_x_509_cryptographic_identity"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
         </LinearLayout>
 
@@ -55,7 +55,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <androidx.core.widget.NestedScrollView
@@ -74,7 +74,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_issued_to_subject"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -85,7 +85,7 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
                 android:text="@string/ui_cn_signer"
-                android:textColor="@color/vf_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -94,7 +94,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_issued_by_ca"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -105,7 +105,7 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
                 android:text="@string/ui_cn_ca"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
             <!-- Validity -->
@@ -113,7 +113,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_validity_period"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -124,7 +124,7 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
                 android:text="@string/ui_valid_from_to"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
             <!-- Serial & Algorithm -->
@@ -132,7 +132,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_serial_algorithm"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -143,7 +143,7 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginBottom="12dp"
                 android:text="@string/ui_sha_256_with_rsa"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
             <!-- Fingerprint SHA-256 -->
@@ -151,7 +151,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_sha_256_fingerprint"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -164,7 +164,7 @@
                 android:background="@drawable/bg_pdf_code_box"
                 android:padding="8dp"
                 android:text="@string/ui_lbl_00_11_22"
-                android:textColor="@color/vf_text_primary"
+                android:textColor="?attr/colorOnSurface"
                 android:fontFamily="monospace"
                 android:textSize="11sp" />
 
@@ -184,7 +184,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_dismiss"
-                android:textColor="@color/vf_text_secondary" />
+                android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 </LinearLayout>

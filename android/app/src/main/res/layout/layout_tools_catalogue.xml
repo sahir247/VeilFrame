@@ -177,16 +177,13 @@
             <!-- CATEGORY 1: CREATE & EDIT (6 Workspaces)                        -->
             <!-- ============================================================== -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:id="@+id/headerCategoryCreateEdit"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/ui_create_edit_2"
-                android:textColor="?attr/colorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:text="@string/ui_create_edit_2" />
 
             <!-- Row 1: Image Studio + Video Studio -->
             <LinearLayout
@@ -330,16 +327,13 @@
             <!-- CATEGORY 2: PRIVACY & REDACT (2 Workspaces)                    -->
             <!-- ============================================================== -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:id="@+id/headerCategoryPrivacy"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/ui_privacy_redact_2"
-                android:textColor="?attr/colorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:text="@string/ui_privacy_redact_2" />
 
             <!-- Row 1: Image Cleaner + Video Cleaner -->
             <LinearLayout
@@ -391,16 +385,13 @@
             <!-- CATEGORY 3: ANALYZE & QUALITY (2 Workspaces)                   -->
             <!-- ============================================================== -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:id="@+id/headerCategoryAnalyze"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/ui_analyze_quality_2"
-                android:textColor="?attr/colorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:text="@string/ui_analyze_quality_2" />
 
             <!-- Row 1: Image Quality + Folder Scanner -->
             <LinearLayout
@@ -453,16 +444,13 @@
             <!-- CATEGORY 4: DEVELOPER & FORENSICS (3 Workspaces)                -->
             <!-- ============================================================== -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:id="@+id/headerCategoryDeveloper"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/ui_developer_forensics_2"
-                android:textColor="?attr/colorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:text="@string/ui_developer_forensics_2" />
 
             <!-- Row 1: Code Bundler + Markdown Studio -->
             <LinearLayout
@@ -561,16 +549,13 @@
             <!-- CATEGORY 5: PDF OPERATIONS                                     -->
             <!-- ============================================================== -->
             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                 android:id="@+id/headerCategoryPdfOperations"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:layout_marginBottom="8dp"
-                android:text="@string/ui_pdf_operations_2"
-                android:textColor="?attr/colorSecondary"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:text="@string/ui_pdf_operations_2" />
 
             <!-- Row PDF Hub: PDF Studio Hub -->
             <com.google.android.material.card.MaterialCardView

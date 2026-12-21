@@ -22,7 +22,7 @@
             android:id="@+id/toolbarDocScanner"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
             app:contentInsetStartWithNavigation="0dp">

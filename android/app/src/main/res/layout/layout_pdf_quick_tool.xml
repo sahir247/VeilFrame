@@ -20,9 +20,10 @@
             android:id="@+id/toolbarPdfQuickTool"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_pdf_operation"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_offline_processing"
@@ -82,7 +83,7 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_pdf_file"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:contentDescription="@string/ui_pdf_file_icon" />
 
                         <TextView
@@ -176,15 +177,12 @@
                         android:layout_marginBottom="6dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:id="@+id/tvMultiFileCount"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_selected_files_0"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_selected_files_0" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipMergeReverse"
@@ -346,13 +344,10 @@
                     android:layout_marginBottom="16dp">
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_split_method"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.chip.ChipGroup
@@ -415,14 +410,11 @@
                         android:layout_marginBottom="8dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_document_pages_preview"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_document_pages_preview" />
 
                         <TextView
                             android:id="@+id/tvSplitSelectionCount"
@@ -518,13 +510,10 @@
                     android:layout_marginBottom="16dp">
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_compression_engine"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.chip.ChipGroup
@@ -624,13 +613,10 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_document_permissions"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="6dp" />
 
                     <com.google.android.material.checkbox.MaterialCheckBox
@@ -672,14 +658,11 @@
                     android:layout_marginBottom="16dp">
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:id="@+id/tvRotateAngleLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_rotation_angle"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.chip.ChipGroup
@@ -732,14 +715,11 @@
                     </com.google.android.material.textfield.TextInputLayout>
                     <!-- Visual Thumbnails for Rotate / Delete / Reorder -->
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:id="@+id/tvRotateGridTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_page_previews_selection"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginTop="8dp"
                         android:layout_marginBottom="8dp" />
 
@@ -795,7 +775,7 @@
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
                             android:background="@drawable/rounded_card_bg"
-                            android:backgroundTint="@color/vf_container_high"
+                            android:backgroundTint="?attr/colorSurfaceContainerHigh"
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="8dp"
                             android:layout_marginBottom="8dp">
@@ -1049,14 +1029,11 @@
                         android:layout_marginBottom="8dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_draw_signature"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_draw_signature" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSignSaveToLibrary"
@@ -1090,18 +1067,15 @@
                             android:id="@+id/viewSignaturePad"
                             android:layout_width="match_parent"
                             android:layout_height="match_parent"
-                            android:background="@color/vf_container" />
+                            android:background="?attr/colorSurfaceContainer" />
                     </com.google.android.material.card.MaterialCardView>
 
                     <!-- Ink Colour Selection -->
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_ink_colour"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="6dp" />
 
                     <HorizontalScrollView
@@ -1164,14 +1138,11 @@
                         android:layout_marginTop="4dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_stroke_thickness"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_stroke_thickness" />
 
                         <TextView
                             android:id="@+id/tvSignStrokeThicknessVal"
@@ -1201,14 +1172,11 @@
                         android:gravity="center_vertical">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_opacity_2"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_opacity_2" />
 
                         <TextView
                             android:id="@+id/tvSignOpacityVal"
@@ -1239,14 +1207,11 @@
                         android:layout_marginTop="2dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_signature_size"
-                            android:textColor="?attr/colorSecondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08" />
+                            android:text="@string/ui_signature_size" />
 
                         <TextView
                             android:id="@+id/tvSignScaleVal"
@@ -1278,13 +1243,10 @@
 
                     <!-- Target Page Selection -->
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_target_page"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="6dp" />
 
                     <HorizontalScrollView
@@ -1374,14 +1336,11 @@
                                 android:layout_marginBottom="6dp">
 
                                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:text="@string/ui_signature_placement_touch_drag"
-                                    android:textColor="?attr/colorSecondary"
-                                    android:textSize="11sp"
-                                    android:textStyle="bold"
-                                    android:letterSpacing="0.08" />
+                                    android:text="@string/ui_signature_placement_touch_drag" />
 
                                 <TextView
                                     android:id="@+id/tvSignCoordBadge"
@@ -1406,7 +1365,7 @@
                                 android:id="@+id/frameSignInteractiveContainer"
                                 android:layout_width="match_parent"
                                 android:layout_height="260dp"
-                                android:background="@color/vf_container_low"
+                                android:background="?attr/colorSurfaceContainerLow"
                                 android:clipChildren="true">
 
                                 <!-- Rendered Page Thumbnail -->
@@ -1573,14 +1532,11 @@
                     android:layout_marginBottom="16dp">
 
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:id="@+id/tvDocPreviewTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_document_preview"
-                        android:textColor="?attr/colorSecondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <!-- Visual Page Sheet Preview Card -->
@@ -1606,15 +1562,12 @@
                             android:layout_marginBottom="8dp">
 
                             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                                 android:id="@+id/tvDocVisualBadge"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="@string/ui_page_1_visual_preview"
-                                android:textColor="?attr/colorSecondary"
-                                android:textSize="11sp"
-                                android:textStyle="bold"
-                                android:letterSpacing="0.08" />
+                                android:text="@string/ui_page_1_visual_preview" />
 
                             <TextView
                                 android:id="@+id/tvDocVisualPageSize"
@@ -1628,7 +1581,7 @@
                         <FrameLayout
                             android:layout_width="match_parent"
                             android:layout_height="320dp"
-                            android:background="@color/vf_container_low"
+                            android:background="?attr/colorSurfaceContainerLow"
                             android:clipChildren="true"
                             android:padding="10dp">
 
@@ -1727,8 +1680,9 @@
                 android:id="@+id/toolbarSignCanvas"
                 android:layout_width="match_parent"
                 android:layout_height="?attr/actionBarSize"
-                android:background="?attr/colorSurface"
-                app:title="@string/ui_sign_pdf"
+                android:background="?android:attr/colorBackground"
+                app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
+            app:title="@string/ui_sign_pdf"
                 app:titleTextColor="?attr/colorOnSurface">
 
                 <LinearLayout

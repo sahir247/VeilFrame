@@ -41,26 +41,11 @@
                         android:orientation="horizontal">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/ui_quick_file_intake"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="11sp"
-                            android:letterSpacing="0.08"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_badge_pill"
-                            android:paddingStart="10dp"
-                            android:paddingEnd="10dp"
-                            android:paddingTop="4dp"
-                            android:paddingBottom="4dp"
-                            android:text="@string/ui_auto_routing"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
+                            android:text="@string/ui_quick_file_intake" />
                     </LinearLayout>
 
                     <TextView
@@ -70,14 +55,6 @@
                         android:text="@string/ui_select_or_drop_any_file"
                         android:textAppearance="?attr/textAppearanceHeadlineSmallEmphasized"
                         android:textColor="?attr/colorOnSurface" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="@string/ui_pick_a_photo_video_or_pdf_to_immediately_r"
-                        android:textAppearance="?attr/textAppearanceBodySmall"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!-- Unmounted State: Intake Selector Buttons -->
                     <LinearLayout
@@ -253,14 +230,12 @@
 
                         <!-- Suggested Engines Header -->
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="@string/ui_recommended_engines"
-                            android:textColor="@color/vf_accent_green"
-                            android:textSize="11sp"
-                            android:letterSpacing="0.08"
-                            android:textStyle="bold" />
+                            android:textColor="@color/vf_accent_green" />
 
                         <!-- Dynamic Action Buttons Flow -->
                         <LinearLayout
@@ -721,17 +696,6 @@
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp" />
                     </LinearLayout>
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_badge_pill"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="3dp"
-                        android:text="@string/ui_protected"
-                        android:textColor="@color/vf_accent_green"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

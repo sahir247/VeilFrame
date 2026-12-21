@@ -20,9 +20,10 @@
             android:id="@+id/toolbarPdfExtractPages"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_extract_pages"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_extract_as_pdf_or_images"
@@ -81,7 +82,7 @@
                             android:layout_width="48dp"
                             android:layout_height="48dp"
                             android:src="@drawable/ic_file_download"
-                            app:tint="@color/vf_secondary"
+                            app:tint="?attr/colorSecondary"
                             android:importantForAccessibility="no" />
 
                         <TextView
@@ -89,7 +90,7 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="12dp"
                             android:text="@string/ui_select_pdf_to_extract_sheets"
-                            android:textColor="@color/vf_text_primary"
+                            android:textColor="?attr/colorOnSurface"
                             android:textSize="15sp"
                             android:textStyle="bold" />
 
@@ -99,7 +100,7 @@
                             android:layout_marginTop="4dp"
                             android:gravity="center"
                             android:text="@string/ui_extract_selected_page_ranges_as_a_new_docu"
-                            android:textColor="@color/vf_text_secondary"
+                            android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -132,7 +133,7 @@
                                 android:text="@string/ui_document_pdf"
                                 android:textStyle="bold"
                                 android:textSize="14sp"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:ellipsize="middle"
                                 android:singleLine="true" />
 
@@ -142,7 +143,7 @@
                                 android:layout_height="wrap_content"
                                 android:text="@string/ui_lbl_18_pages_3_7_mb"
                                 android:textSize="12sp"
-                                android:textColor="@color/vf_text_secondary"
+                                android:textColor="?attr/colorOnSurfaceVariant"
                                 android:layout_marginTop="2dp" />
                         </LinearLayout>
 
@@ -179,14 +180,11 @@
                             android:layout_marginBottom="8dp">
 
                             <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:text="@string/ui_select_pages_to_extract"
-                                android:textColor="@color/vf_secondary"
-                                android:textSize="11sp"
-                                android:textStyle="bold"
-                                android:letterSpacing="0.08" />
+                                android:text="@string/ui_select_pages_to_extract" />
 
                             <TextView
                                 android:id="@+id/tvExtractSelectionCount"
@@ -197,7 +195,7 @@
                                 android:text="@string/ui_lbl_0_selected"
                                 android:textSize="12sp"
                                 android:textStyle="bold"
-                                android:textColor="@color/vf_primary" />
+                                android:textColor="?attr/colorPrimary" />
                         </LinearLayout>
 
                         <!-- Fast Selection Buttons Row -->
@@ -313,13 +311,10 @@
 
                     <!-- TWIST: OUTPUT MODE SELECTION -->
                     <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_extraction_target_format"
-                        android:textColor="@color/vf_secondary"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:letterSpacing="0.08"
                         android:layout_marginBottom="8dp" />
 
                     <com.google.android.material.chip.ChipGroup
@@ -357,13 +352,10 @@
                         android:layout_marginBottom="16dp">
 
                         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_image_format_resolution"
-                            android:textColor="@color/vf_secondary"
-                            android:textSize="11sp"
-                            android:textStyle="bold"
-                            android:letterSpacing="0.08"
                             android:layout_marginBottom="8dp" />
 
                         <com.google.android.material.chip.ChipGroup

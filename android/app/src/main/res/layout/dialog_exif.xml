@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Dialog Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:id="@+id/tvExifDialogTitle"
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_edit_exif_metadata"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close_exif_dialog"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <!-- Scrollable Form Content -->
@@ -58,7 +58,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:text="@string/ui_view_edit_or_wipe_sensitive_camera_metadat"
-                android:textColor="@color/vf_text_secondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
             <!-- Section 1: Device & Camera Info -->
@@ -181,7 +181,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:padding="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnExifRestore"
@@ -195,7 +195,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_restore_original"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <View
             android:layout_width="0dp"

@@ -30,7 +30,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_model_name"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -48,7 +48,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/ui_not_installed"
-                android:textColor="@color/vf_text_muted"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 android:layout_marginStart="8dp" />
@@ -62,7 +62,7 @@
             android:layout_marginTop="10dp"
             android:indeterminate="true"
             android:visibility="gone"
-            app:trackColor="@color/vf_surface_variant" />
+            app:trackColor="?attr/colorSurfaceContainerHigh" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -78,7 +78,7 @@
                 android:layout_weight="1"
                 android:text="@string/ui_download"
                 app:icon="@drawable/ic_file_download"
-                app:iconTint="@color/vf_primary" />
+                app:iconTint="?attr/colorPrimary" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnItemModelDelete"

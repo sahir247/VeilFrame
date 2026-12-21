@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Dialog Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:id="@+id/tvWatermarkDialogTitle"
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_text_watermark_overlay"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <!-- Scrollable Content -->
@@ -58,7 +58,7 @@
                 android:id="@+id/watermarkPreviewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="180dp"
-                android:background="@color/vf_bg_dark"
+                android:background="?android:attr/colorBackground"
                 android:layout_marginBottom="16dp">
 
                 <ImageView
@@ -77,15 +77,15 @@
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
                 android:hint="@string/ui_watermark_text"
-                app:boxStrokeColor="@color/vf_primary"
-                app:hintTextColor="@color/vf_primary">
+                app:boxStrokeColor="?attr/colorPrimary"
+                app:hintTextColor="?attr/colorPrimary">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/etWatermarkText"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -231,7 +231,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_font_size"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -241,7 +241,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="@string/ui_lbl_32_sp"
-                    android:textColor="@color/vf_primary"
+                    android:textColor="?attr/colorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -254,7 +254,7 @@
                 android:valueTo="72"
                 android:value="32"
                 android:stepSize="2"
-                app:thumbColor="@color/vf_primary" />
+                app:thumbColor="?attr/colorPrimary" />
 
             <!-- Watermark Opacity -->
             <LinearLayout
@@ -269,7 +269,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_opacity"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -279,7 +279,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="@string/ui_lbl_100"
-                    android:textColor="@color/vf_primary"
+                    android:textColor="?attr/colorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -292,7 +292,7 @@
                 android:valueTo="100"
                 android:value="100"
                 android:stepSize="5"
-                app:thumbColor="@color/vf_primary" />
+                app:thumbColor="?attr/colorPrimary" />
 
             <!-- Font Family Selection -->
             <TextView
@@ -543,8 +543,8 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:hint="@string/ui_custom_hex_color_e_g_ff5722"
-                    app:boxStrokeColor="@color/vf_primary"
-                    app:hintTextColor="@color/vf_primary">
+                    app:boxStrokeColor="?attr/colorPrimary"
+                    app:hintTextColor="?attr/colorPrimary">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etWatermarkHex"
@@ -552,7 +552,7 @@
                         android:layout_height="wrap_content"
                         android:inputType="textCapCharacters|textNoSuggestions"
                         android:maxLength="9"
-                        android:textColor="@color/vf_text_primary"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -561,7 +561,7 @@
                     android:layout_height="38dp"
                     android:layout_marginStart="12dp"
                     app:cardCornerRadius="16dp"
-                    app:strokeColor="@color/vf_surface_stroke"
+                    app:strokeColor="?attr/colorOutlineVariant"
                     app:strokeWidth="1dp"
                     app:cardElevation="0dp">
 
@@ -581,7 +581,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:padding="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnWatermarkReset"
@@ -595,7 +595,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_clear"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <View
             android:layout_width="0dp"
@@ -615,7 +615,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_cancel"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnWatermarkApply"

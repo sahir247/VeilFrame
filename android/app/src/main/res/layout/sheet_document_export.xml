@@ -45,14 +45,11 @@
 
         <!-- 1. Scope Selection -->
         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
             android:id="@+id/tvExportScopeHeader"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_export_scope"
-            android:textColor="?attr/colorPrimary"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.08"
             android:layout_marginBottom="6dp" />
 
         <com.google.android.material.chip.ChipGroup
@@ -80,13 +77,10 @@
 
         <!-- 2. Format Selection -->
         <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/ui_output_format_2"
-            android:textColor="@color/vf_primary"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:letterSpacing="0.08"
             android:layout_marginBottom="6dp" />
 
         <com.google.android.material.chip.ChipGroup

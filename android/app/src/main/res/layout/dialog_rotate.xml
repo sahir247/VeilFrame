@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/vf_surface"
+    android:background="?attr/colorSurfaceContainer"
     android:orientation="vertical">
 
     <!-- Dialog Header -->
@@ -14,7 +14,7 @@
         android:orientation="horizontal"
         android:paddingStart="16dp"
         android:paddingEnd="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <TextView
             android:id="@+id/tvRotateDialogTitle"
@@ -22,7 +22,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="@string/ui_rotate_image"
-            android:textColor="@color/vf_text_primary"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -36,7 +36,7 @@
             android:layout_height="wrap_content"
             android:contentDescription="@string/ui_close_rotate_dialog"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary" />
+            app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <!-- Scrollable Content -->
@@ -57,7 +57,7 @@
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="200dp"
-                android:background="@color/vf_bg_dark"
+                android:background="?android:attr/colorBackground"
                 android:layout_marginBottom="16dp">
 
                 <ImageView
@@ -79,7 +79,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_degrees"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -89,7 +89,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:text="@string/ui_lbl_0_2"
-                    android:textColor="@color/vf_primary"
+                    android:textColor="?attr/colorPrimary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -103,7 +103,7 @@
                 android:valueTo="180"
                 android:value="0"
                 android:stepSize="1"
-                app:thumbColor="@color/vf_primary" />
+                app:thumbColor="?attr/colorPrimary" />
 
             <!-- Quick Rotation Buttons -->
             <LinearLayout
@@ -124,7 +124,7 @@
                     android:ellipsize="end"
                     android:text="@string/ui_lbl_90"
                     app:icon="@drawable/ic_rotate"
-                    app:iconTint="@color/vf_primary" />
+                    app:iconTint="?attr/colorPrimary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRotatePlus90"
@@ -138,7 +138,7 @@
                     android:ellipsize="end"
                     android:text="@string/ui_lbl_90_2"
                     app:icon="@drawable/ic_rotate"
-                    app:iconTint="@color/vf_primary" />
+                    app:iconTint="?attr/colorPrimary" />
             </LinearLayout>
 
             <!-- Flip Options -->
@@ -168,7 +168,7 @@
                     android:ellipsize="end"
                     android:text="@string/ui_flip_horizontal"
                     app:icon="@drawable/ic_rotate"
-                    app:iconTint="@color/vf_primary" />
+                    app:iconTint="?attr/colorPrimary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnFlipVertical"
@@ -182,7 +182,7 @@
                     android:ellipsize="end"
                     android:text="@string/ui_flip_vertical"
                     app:icon="@drawable/ic_rotate"
-                    app:iconTint="@color/vf_primary" />
+                    app:iconTint="?attr/colorPrimary" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -193,7 +193,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:padding="12dp"
-        android:background="@color/vf_surface_variant">
+        android:background="?attr/colorSurfaceContainerHigh">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRotateReset"
@@ -207,7 +207,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_reset"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <View
             android:layout_width="0dp"
@@ -227,7 +227,7 @@
             android:singleLine="true"
             android:ellipsize="end"
             android:text="@string/ui_cancel"
-            android:textColor="@color/vf_text_secondary" />
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRotateApply"

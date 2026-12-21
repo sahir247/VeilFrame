@@ -20,9 +20,10 @@
             android:id="@+id/toolbarPdfStudio"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:background="?android:attr/colorBackground"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
+            app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_pdf_studio"
             app:titleTextColor="?attr/colorOnSurface"
             app:subtitle="@string/ui_universal_offline_pdf_operations"
@@ -58,12 +59,19 @@
                 <!-- Search Input Container (collapsible or filter) -->
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilPdfStudioSearch"
-                    style="@style/Widget.VeilFrame.TextInputLayout.Tonal"
+                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:hint="@string/ui_search_pdf_tools_2"
-                    app:startIconDrawable="@drawable/ic_search">
+                    app:boxCornerRadiusBottomEnd="16dp"
+                    app:boxCornerRadiusBottomStart="16dp"
+                    app:boxCornerRadiusTopEnd="16dp"
+                    app:boxCornerRadiusTopStart="16dp"
+                    app:boxStrokeColor="?attr/colorPrimary"
+                    app:endIconMode="clear_text"
+                    app:startIconDrawable="@drawable/ic_search"
+                    app:startIconTint="?attr/colorPrimary">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etPdfStudioSearch"
@@ -130,14 +138,11 @@
 
                 <!-- SECTION 1: ORGANIZE & PAGES -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:id="@+id/tvSectionOrganize"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_organize_pages"
-                    android:textColor="?attr/colorSecondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp" />
 
                 <!-- Grid Row 1: Merge + Split -->
@@ -179,7 +184,7 @@
                         <com.veilframe.app.ui.tools.CatalogueCardContent
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            app:vfCatalogueIcon="@drawable/ic_crop"
+                            app:vfCatalogueIcon="@drawable/ic_trim"
                             app:vfCatalogueTitle="@string/ui_split_pdf"
                             app:vfCatalogueDescription="@string/ui_separate_pages_or_ranges"
                             app:vfCatalogueCompact="false" />
@@ -280,14 +285,11 @@
 
                 <!-- SECTION 2: CONVERT & OCR -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:id="@+id/tvSectionConvert"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_convert_ocr_2"
-                    android:textColor="?attr/colorSecondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp" />
 
                 <!-- Grid Row 4: Compress + PDF to Image -->
@@ -493,14 +495,11 @@
 
                 <!-- SECTION 3: SECURITY & PRIVACY -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:id="@+id/tvSectionSecurity"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_security_privacy"
-                    android:textColor="?attr/colorSecondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp" />
 
                 <!-- Grid Row 7: Lock + Unlock -->
@@ -643,14 +642,11 @@
 
                 <!-- SECTION 4: PUBLISHING & FORMS -->
                 <TextView
+                style="@style/Widget.VeilFrame.SectionHeading"
                     android:id="@+id/tvSectionPublishing"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_publishing_forms"
-                    android:textColor="?attr/colorSecondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08"
                     android:layout_marginBottom="8dp" />
 
                 <!-- Grid Row 10: Print Imposition + Fill Forms -->
