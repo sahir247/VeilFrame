@@ -1,0 +1,345 @@
+package com.veilframe.app.ui.compose.theme
+
+import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.FontFamily
+import com.google.android.material.color.DynamicColors
+import com.veilframe.app.settings.ThemeSettingsManager
+
+/**
+ * VeilFrame Material 3 Expressive root theme (`androidx.compose.material3:1.5.0-beta02`).
+ * Mirrors [ThemeSettingsManager] preferences verbatim: Light, Dark, AMOLED true-black,
+ * Dynamic Color, all 5 custom accent palettes, and typography style selection.
+ */
+@Composable
+fun VeilFrameExpressiveTheme(
+    context: Context = LocalContext.current,
+    content: @Composable () -> Unit,
+) {
+    val uiMode = LocalConfiguration.current.uiMode
+    val scheme = remember(
+        uiMode,
+        ThemeSettingsManager.getThemeMode(context),
+        ThemeSettingsManager.isDynamicColorEnabled(context),
+        ThemeSettingsManager.getAccentPalette(context),
+    ) {
+        resolveVeilFrameColorScheme(context, uiMode)
+    }
+    val typography = remember(ThemeSettingsManager.getTypographyStyle(context)) {
+        resolveVeilFrameTypography(context)
+    }
+
+    MaterialExpressiveTheme(
+        colorScheme = scheme,
+        motionScheme = MotionScheme.expressive(),
+        typography = typography,
+        content = content,
+    )
+}
+
+/** Creates a lifecycle-safe [ComposeView] themed with [VeilFrameExpressiveTheme] for hybrid dialogs/screens. */
+fun createVeilFrameComposeView(
+    context: Context,
+    content: @Composable () -> Unit,
+): ComposeView = ComposeView(context).apply {
+    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+    setContent {
+        VeilFrameExpressiveTheme(context = context, content = content)
+    }
+}
+
+private fun isNightActive(context: Context, uiMode: Int): Boolean = when (ThemeSettingsManager.getThemeMode(context)) {
+    ThemeSettingsManager.ThemeMode.LIGHT -> false
+    ThemeSettingsManager.ThemeMode.DARK,
+    ThemeSettingsManager.ThemeMode.AMOLED,
+    -> true
+    ThemeSettingsManager.ThemeMode.SYSTEM ->
+        (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+}
+
+private fun resolveVeilFrameColorScheme(context: Context, uiMode: Int): ColorScheme {
+    val night = isNightActive(context, uiMode)
+    val amoled = ThemeSettingsManager.isAmoledActive(context)
+    val dynamicEnabled = ThemeSettingsManager.isDynamicColorEnabled(context) && DynamicColors.isDynamicColorAvailable()
+
+    val base = if (dynamicEnabled) {
+        if (night) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        paletteColorScheme(ThemeSettingsManager.getAccentPalette(context), night)
+    }
+
+    return if (amoled && night) {
+        // True neutral carbon OLED surface ladder matching ThemeOverlay.VeilFrame.Amoled.
+        base.copy(
+            background = Color.Black,
+            surface = Color(0xFF141417),
+            surfaceVariant = Color(0xFF1E1E22),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0C0C0E),
+            surfaceContainer = Color(0xFF141417),
+            surfaceContainerHigh = Color(0xFF1E1E22),
+            surfaceContainerHighest = Color(0xFF28282D),
+            outlineVariant = Color(0xFF2C2C32),
+        )
+    } else {
+        base
+    }
+}
+
+private fun paletteColorScheme(
+    palette: ThemeSettingsManager.AccentPalette,
+    night: Boolean,
+): ColorScheme {
+    val neutral = if (night) {
+        darkColorScheme(
+            background = Color(0xFF111113),
+            surface = Color(0xFF1B1B1F),
+            surfaceVariant = Color(0xFF25252A),
+            surfaceContainerLowest = Color(0xFF0A0A0C),
+            surfaceContainerLow = Color(0xFF161619),
+            surfaceContainer = Color(0xFF1B1B1F),
+            surfaceContainerHigh = Color(0xFF25252A),
+            surfaceContainerHighest = Color(0xFF303036),
+            onSurface = Color(0xFFF4F4F5),
+            onSurfaceVariant = Color(0xFFA1A1AA),
+            outline = Color(0xFF52525B),
+            outlineVariant = Color(0xFF3F3F46),
+            error = Color(0xFFBA5D60),
+            errorContainer = Color(0xFF291617),
+        )
+    } else {
+        expressiveLightColorScheme().copy(
+            background = Color(0xFFECEFF4),
+            surface = Color.White,
+            surfaceVariant = Color(0xFFE6EAF2),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color(0xFFF8F9FC),
+            surfaceContainer = Color(0xFFE8ECF3),
+            surfaceContainerHigh = Color(0xFFDEE3EC),
+            surfaceContainerHighest = Color(0xFFD2D8E4),
+            onSurface = Color(0xFF09090B),
+            onSurfaceVariant = Color(0xFF52525B),
+            outline = Color(0xFFA1A1AA),
+            outlineVariant = Color(0xFFD4D4D8),
+            error = Color(0xFFC53030),
+            errorContainer = Color(0xFFFED7D7),
+        )
+    }
+
+    return when (palette) {
+        ThemeSettingsManager.AccentPalette.MONOCHROME -> if (night) {
+            neutral.copy(
+                primary = Color(0xFFE4E4E7),
+                onPrimary = Color(0xFF121214),
+                primaryContainer = Color(0xFF27272A),
+                onPrimaryContainer = Color(0xFFF4F4F5),
+                secondary = Color(0xFFA1A1AA),
+                onSecondary = Color(0xFF121214),
+                secondaryContainer = Color(0xFF27272A),
+                onSecondaryContainer = Color(0xFFF4F4F5),
+                tertiary = Color(0xFFD4D4D8),
+                onTertiary = Color(0xFF121214),
+                tertiaryContainer = Color(0xFF2C2C32),
+                onTertiaryContainer = Color(0xFFF4F4F5),
+            )
+        } else {
+            neutral.copy(
+                primary = Color(0xFF18181B),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFE4E4E7),
+                onPrimaryContainer = Color(0xFF18181B),
+                secondary = Color(0xFF52525B),
+                onSecondary = Color(0xFFFAFAFA),
+                secondaryContainer = Color(0xFFE4E4E7),
+                onSecondaryContainer = Color(0xFF18181B),
+                tertiary = Color(0xFF3F3F46),
+                onTertiary = Color(0xFFFAFAFA),
+                tertiaryContainer = Color(0xFFD4D4D8),
+                onTertiaryContainer = Color(0xFF18181B),
+            )
+        }
+        ThemeSettingsManager.AccentPalette.SAGE -> if (night) {
+            neutral.copy(
+                primary = Color(0xFF6AA878),
+                onPrimary = Color(0xFF0D2814),
+                primaryContainer = Color(0xFF1E3826),
+                onPrimaryContainer = Color(0xFFDCE8DE),
+                secondary = Color(0xFF9DB5A3),
+                onSecondary = Color(0xFF16211A),
+                secondaryContainer = Color(0xFF2A3A2E),
+                onSecondaryContainer = Color(0xFFDCE8DE),
+                tertiary = Color(0xFFCBB76E),
+                onTertiary = Color(0xFF241D08),
+                tertiaryContainer = Color(0xFF332B12),
+                onTertiaryContainer = Color(0xFFEFE6C8),
+            )
+        } else {
+            neutral.copy(
+                primary = Color(0xFF2E7D32),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFC8E6C9),
+                onPrimaryContainer = Color(0xFF10240F),
+                secondary = Color(0xFF5B7261),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFDCE8DE),
+                onSecondaryContainer = Color(0xFF16211A),
+                tertiary = Color(0xFF7D6B2F),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFEFE6C8),
+                onTertiaryContainer = Color(0xFF241D08),
+            )
+        }
+        ThemeSettingsManager.AccentPalette.OCEAN -> if (night) {
+            neutral.copy(
+                primary = Color(0xFF7EA8D4),
+                onPrimary = Color(0xFF0A1929),
+                primaryContainer = Color(0xFF163050),
+                onPrimaryContainer = Color(0xFFD8E3F0),
+                secondary = Color(0xFF9FB4CF),
+                onSecondary = Color(0xFF12203A),
+                secondaryContainer = Color(0xFF2B3A52),
+                onSecondaryContainer = Color(0xFFD8E3F0),
+                tertiary = Color(0xFF6FC7DC),
+                onTertiary = Color(0xFF0A2E36),
+                tertiaryContainer = Color(0xFF123844),
+                onTertiaryContainer = Color(0xFFCFF3F8),
+            )
+        } else {
+            neutral.copy(
+                primary = Color(0xFF1976D2),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFBBDEFB),
+                onPrimaryContainer = Color(0xFF0A1929),
+                secondary = Color(0xFF51688A),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFD8E3F0),
+                onSecondaryContainer = Color(0xFF12203A),
+                tertiary = Color(0xFF0E7490),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFCFF3F8),
+                onTertiaryContainer = Color(0xFF0A2E36),
+            )
+        }
+        ThemeSettingsManager.AccentPalette.AMBER -> if (night) {
+            neutral.copy(
+                primary = Color(0xFFD4A44C),
+                onPrimary = Color(0xFF291A08),
+                primaryContainer = Color(0xFF4A3010),
+                onPrimaryContainer = Color(0xFFEBDFCE),
+                secondary = Color(0xFFCBB493),
+                onSecondary = Color(0xFF2B2013),
+                secondaryContainer = Color(0xFF453A28),
+                onSecondaryContainer = Color(0xFFEBDFCE),
+                tertiary = Color(0xFF79C2BC),
+                onTertiary = Color(0xFF10312F),
+                tertiaryContainer = Color(0xFF1B4442),
+                onTertiaryContainer = Color(0xFFCFE9E6),
+            )
+        } else {
+            neutral.copy(
+                primary = Color(0xFFB45309),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFDE68A),
+                onPrimaryContainer = Color(0xFF291A08),
+                secondary = Color(0xFF7A6248),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFEBDFCE),
+                onSecondaryContainer = Color(0xFF2B2013),
+                tertiary = Color(0xFF2C6E69),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFCFE9E6),
+                onTertiaryContainer = Color(0xFF10312F),
+            )
+        }
+        ThemeSettingsManager.AccentPalette.VIOLET -> if (night) {
+            neutral.copy(
+                primary = Color(0xFFA78BFA),
+                onPrimary = Color(0xFF1A0E33),
+                primaryContainer = Color(0xFF2E1A5C),
+                onPrimaryContainer = Color(0xFFE4DEF2),
+                secondary = Color(0xFFB7A8DC),
+                onSecondary = Color(0xFF1E1633),
+                secondaryContainer = Color(0xFF3A2E5C),
+                onSecondaryContainer = Color(0xFFE4DEF2),
+                tertiary = Color(0xFFEF9BDD),
+                onTertiary = Color(0xFF3B1130),
+                tertiaryContainer = Color(0xFF5C1E4C),
+                onTertiaryContainer = Color(0xFFF8D7EC),
+            )
+        } else {
+            neutral.copy(
+                primary = Color(0xFF7C3AED),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFDDD6FE),
+                onPrimaryContainer = Color(0xFF1A0E33),
+                secondary = Color(0xFF68598C),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE4DEF2),
+                onSecondaryContainer = Color(0xFF1E1633),
+                tertiary = Color(0xFFA33E8C),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFF8D7EC),
+                onTertiaryContainer = Color(0xFF3B1130),
+            )
+        }
+    }
+}
+
+private fun resolveVeilFrameTypography(context: Context): Typography {
+    val base = Typography()
+    val family = when (ThemeSettingsManager.getTypographyStyle(context)) {
+        ThemeSettingsManager.TypographyStyle.MONOSPACE -> FontFamily.Monospace
+        ThemeSettingsManager.TypographyStyle.SERIF -> FontFamily.Serif
+        ThemeSettingsManager.TypographyStyle.SYSTEM,
+        ThemeSettingsManager.TypographyStyle.DEFAULT,
+        -> FontFamily.SansSerif
+    }
+    if (family == FontFamily.SansSerif) return base
+    return Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = family),
+        displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = base.headlineMedium.copy(fontFamily = family),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family),
+        titleMedium = base.titleMedium.copy(fontFamily = family),
+        titleSmall = base.titleSmall.copy(fontFamily = family),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelLarge = base.labelLarge.copy(fontFamily = family),
+        labelMedium = base.labelMedium.copy(fontFamily = family),
+        labelSmall = base.labelSmall.copy(fontFamily = family),
+        displayLargeEmphasized = base.displayLargeEmphasized.copy(fontFamily = family),
+        displayMediumEmphasized = base.displayMediumEmphasized.copy(fontFamily = family),
+        displaySmallEmphasized = base.displaySmallEmphasized.copy(fontFamily = family),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.copy(fontFamily = family),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.copy(fontFamily = family),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.copy(fontFamily = family),
+        titleLargeEmphasized = base.titleLargeEmphasized.copy(fontFamily = family),
+        titleMediumEmphasized = base.titleMediumEmphasized.copy(fontFamily = family),
+        titleSmallEmphasized = base.titleSmallEmphasized.copy(fontFamily = family),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.copy(fontFamily = family),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.copy(fontFamily = family),
+        bodySmallEmphasized = base.bodySmallEmphasized.copy(fontFamily = family),
+        labelLargeEmphasized = base.labelLargeEmphasized.copy(fontFamily = family),
+        labelMediumEmphasized = base.labelMediumEmphasized.copy(fontFamily = family),
+        labelSmallEmphasized = base.labelSmallEmphasized.copy(fontFamily = family),
+    )
+}

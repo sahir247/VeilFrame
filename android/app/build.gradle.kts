@@ -2,6 +2,7 @@ import java.util.jar.JarFile
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // Explicit opt-in for the native x86_64 instrumentation build. The normal
@@ -131,6 +132,7 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        compose = true
     }
 
     androidResources {
@@ -302,6 +304,13 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.2")
+    // Jetpack Compose + Material 3 Expressive (1.5.0-beta02 pinned explicitly over BOM)
+    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
+    implementation("androidx.compose.material3:material3:1.5.0-beta02")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
     // Spring physics for M3 Expressive motion (VfSprings)
     implementation("androidx.dynamicanimation:dynamicanimation:1.1.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.0")
