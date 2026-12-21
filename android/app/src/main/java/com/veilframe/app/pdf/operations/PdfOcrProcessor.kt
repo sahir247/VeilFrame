@@ -1620,7 +1620,7 @@ class PdfOcrProcessor(
         val fallback by lazy { TableGridExtractor.extractTablesAndBlocks(oriented.bitmap, words, pageNumber) }
         val tables = ocria.tables.ifEmpty { fallback.first }
         val blocks = if (ocria.blocks.isNotEmpty()) {
-            if (ocria.tables.isEmpty() && tables.isNotEmpty()) {
+            if (tables.isNotEmpty()) {
                 val tBoxes = tables.mapNotNull { it.bbox }
                 ocria.blocks.filterNot { blk ->
                     val bb = blk.bbox ?: return@filterNot false

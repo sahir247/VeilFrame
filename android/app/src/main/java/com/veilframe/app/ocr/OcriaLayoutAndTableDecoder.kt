@@ -965,6 +965,10 @@ object OcriaLayoutAndTableDecoder {
         if (nRows * 5 < table.nRows * 4 || nCols * 5 < table.nCols * 4) {
             return table
         }
+        // Upper-bound sanity guard: double borders/underlines must not explode table dimensions.
+        if (nRows > table.nRows * 2 + 2 || nCols > table.nCols * 2 + 2) {
+            return table
+        }
 
         fun bandOf(center: Float, edges: List<Float>): Int {
             for (i in 0 until edges.size - 1) {

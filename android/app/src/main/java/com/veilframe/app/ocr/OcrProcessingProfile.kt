@@ -40,7 +40,7 @@ enum class OcrProcessingProfile(
     ACCURATE(
         adaptiveMultiRes = true,
         overlappingTiling = false,
-        enhancedFaintSmall = false,
+        enhancedFaintSmall = true,
         improvedRectificationPad = false,
         confidenceAwareRouting = true,
         alternateRecognizerRetry = true,
@@ -56,7 +56,7 @@ enum class OcrProcessingProfile(
     PRIVACY(
         adaptiveMultiRes = true,
         overlappingTiling = false,
-        enhancedFaintSmall = false,
+        enhancedFaintSmall = true,
         improvedRectificationPad = false,
         confidenceAwareRouting = true,
         alternateRecognizerRetry = true,

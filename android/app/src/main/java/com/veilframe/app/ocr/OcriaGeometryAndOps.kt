@@ -156,7 +156,9 @@ object OcriaGeometryAndOps {
                 val mh = min(m[4], cur[4])
                 if (ov > 0.5f * mh) {
                     val gap = max(cur[0] - m[2], m[0] - cur[2])
-                    if (gap >= 0f && gap <= maxGapH * max(m[4], cur[4])) {
+                    val maxH = max(m[4], cur[4])
+                    // Merge slightly overlapping duplicates as well as small collinear gaps.
+                    if (gap >= -0.5f * maxH && gap <= maxGapH * maxH) {
                         m[0] = min(m[0], cur[0])
                         m[1] = min(m[1], cur[1])
                         m[2] = max(m[2], cur[2])

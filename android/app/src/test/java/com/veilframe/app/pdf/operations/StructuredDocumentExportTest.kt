@@ -226,6 +226,35 @@ class StructuredDocumentExportTest {
             assertEquals("01", tbl.getRow(1).getCell(0).text)
             assertTrue(tbl.getRow(2).getCell(1).text.contains("Default constructor"))
             assertEquals("88.5", tbl.getRow(2).getCell(3).text)
+
+            // Verify explicit page geometry, fixed table layout, proportional tblGrid/gridCol,
+            // tcW, single line spacing, and right-aligned numeric cells (prevents wide gaps).
+            val sectPr = xwpf.document.body.sectPr
+            assertNotNull("Expected explicit sectPr", sectPr)
+            assertTrue("Expected positive page width", sectPr.pgSz.w.toString().toLong() > 10000L)
+
+            val tblPr = tbl.ctTbl.tblPr
+            assertEquals(
+                org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblWidth.DXA,
+                tblPr.tblW.type,
+            )
+            assertEquals(
+                org.openxmlformats.schemas.wordprocessingml.x2006.main.STTblLayoutType.FIXED,
+                tblPr.tblLayout.type,
+            )
+            val gridCols = tbl.ctTbl.tblGrid.gridColList
+            assertEquals(4, gridCols.size)
+            assertTrue(
+                "Long description column must be wider than short SL NO column",
+                gridCols[1].w.toString().toLong() > gridCols[0].w.toString().toLong(),
+            )
+            assertEquals(tblPr.tblW.w.toString().toLong(), gridCols.sumOf { it.w.toString().toLong() })
+
+            val numCellP = tbl.getRow(2).getCell(3).paragraphs.first()
+            assertEquals(org.apache.poi.xwpf.usermodel.ParagraphAlignment.RIGHT, numCellP.alignment)
+            assertEquals(0, numCellP.spacingBefore)
+            assertEquals(0, numCellP.spacingAfter)
+            assertEquals(240L, numCellP.ctp.pPr.spacing.line.toString().toLong())
         }
     }
 }

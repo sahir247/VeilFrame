@@ -163,7 +163,11 @@ class OcriaEndToEndPipeline(
                 packRepository = packRepository,
             ) { mgr ->
                 contextForThermal?.let { ctx ->
-                    runCatching { mgr.bindThermalMonitor(ctx) { availableRamMib } }
+                    runCatching {
+                        mgr.bindThermalMonitor(ctx) {
+                            com.veilframe.app.pdf.operations.OcrEngine.queryAvailableRamMib(ctx)
+                        }
+                    }
                 }
                 mgr.applyInitialThermalAwarePolicy(contextForThermal, availableRamMib)
                 val sequential = mgr.prefersSequentialStageRelease(availableRamMib)
@@ -341,29 +345,27 @@ class OcriaEndToEndPipeline(
                         }
                     }
 
-                    // Stage 7b: World recognizer strictly on WORLD lines (+ gated retry matching golden_ref)
+                    // Stage 7b: World recognizer strictly on WORLD lines (+ policy-driven retry across all Indic shares)
                     if (hasWorld) {
                         val wc = metaSnap.worldCharset
                         val wm = metaSnap.worldMeta
                         val wH = wm.optInt("input_h", 48)
                         val wXs = wm.optDouble("xscale", 1.0).toFloat()
                         val retryCandidates = ArrayList<Int>()
-                        if (shares[OcrStrictScriptRouter.GROUP_WORLD] >= 0.15f) {
-                            for (i in latinIndices) {
-                                val prim = recResults[i] ?: continue
-                                val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
-                                val decision = OcrConfidenceRoutingPolicy.decideAlternateRetry(
-                                    profile = profile,
-                                    primaryGroup = "latin",
-                                    primaryText = prim.text,
-                                    primaryConfidence = prim.conf,
-                                    boxWidthPx = b.width,
-                                    boxHeightPx = b.height,
-                                    routerWorldShare = shares[OcrStrictScriptRouter.GROUP_WORLD],
-                                )
-                                if (decision.shouldRetry && decision.targetGroup == "world") {
-                                    retryCandidates += i
-                                }
+                        for (i in latinIndices) {
+                            val prim = recResults[i] ?: continue
+                            val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
+                            val decision = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+                                profile = profile,
+                                primaryGroup = "latin",
+                                primaryText = prim.text,
+                                primaryConfidence = prim.conf,
+                                boxWidthPx = b.width,
+                                boxHeightPx = b.height,
+                                routerWorldShare = shares[OcrStrictScriptRouter.GROUP_WORLD],
+                            )
+                            if (decision.shouldRetry && decision.targetGroup == "world") {
+                                retryCandidates += i
                             }
                         }
                         val allWorld = (directWorldIndices + retryCandidates).distinct()
@@ -485,7 +487,7 @@ class OcriaEndToEndPipeline(
                             continue
                         }
 
-                        val parts = txt.split(Regex("\\s+")).filter { it.isNotEmpty() }
+                        val parts = txt.split(Regex("[\\s\\u00A0]+")).filter { it.isNotEmpty() }
                         val ct = allTransforms[i]
                         val exactSpans = rd.wordSpans.size == parts.size
                         val spans = if (exactSpans) rd.wordSpans else WordAdvanceEstimator.estimateNormalizedSpans(parts)
@@ -638,17 +640,32 @@ class OcriaEndToEndPipeline(
                         )
                     } else {
                         try {
+                            // Ensure LayoutNet sees upright image, rules, and boxes when the page was 180° flipped.
+                            val layoutGray = if (flipped180) {
+                                ByteArray(grayBytes.size) { idx -> grayBytes[grayBytes.lastIndex - idx] }
+                            } else {
+                                grayBytes
+                            }
+                            val layoutLines = if (flipped180) {
+                                ocrLines.map { ln ->
+                                    val b = ln.bbox
+                                    ln.copy(bbox = OcriaBounds(imgW - b.x1, imgH - b.y1, imgW - b.x0, imgH - b.y0))
+                                }
+                            } else {
+                                ocrLines
+                            }
+                            val layoutRules = if (flipped180) null else pageRules
                             val layoutRes = runLayoutAndTables(
                                 mgr = mgr,
-                                grayBytes = grayBytes,
+                                grayBytes = layoutGray,
                                 imgW = imgW,
                                 imgH = imgH,
-                                ocrLines = ocrLines,
+                                ocrLines = layoutLines,
                                 dpi = dpi,
                                 ptScale = ptScale,
                                 ptToPx = ptToPx,
                                 pageNumber = pageNumber,
-                                precomputedRules = pageRules,
+                                precomputedRules = layoutRules,
                                 hasAxialHead = metaSnap.hasAxialHead,
                                 cancelled = cancelled,
                                 availableRamMib = availableRamMib,
