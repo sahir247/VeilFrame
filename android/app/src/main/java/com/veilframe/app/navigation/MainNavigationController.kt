@@ -219,17 +219,24 @@ class MainNavigationController(
         return when (currentScreen) {
             ScreenState.HOME -> binding.scrollHome
             ScreenState.TOOLS -> binding.layoutToolsCatalogue.root
+            ScreenState.LIBRARY -> binding.layoutLibrary.scrollLibrary
             else -> null
         }
     }
 
     internal fun navigateRootTabBySwipe(target: ScreenState) {
         if (rootTabSwipeContent() == null) return
-        when {
-            currentScreen == ScreenState.HOME && target == ScreenState.TOOLS ->
+        when (target) {
+            ScreenState.HOME -> if (currentScreen != ScreenState.HOME) performBackNavigation { showHomeScreen() }
+            ScreenState.TOOLS -> if (currentScreen != ScreenState.TOOLS) {
+                (activity as? MainActivity)?.clearHomeFileIntake()
                 performBackNavigation { showToolsScreen() }
-            currentScreen == ScreenState.TOOLS && target == ScreenState.HOME ->
-                performBackNavigation { showHomeScreen() }
+            }
+            ScreenState.LIBRARY -> if (currentScreen != ScreenState.LIBRARY) {
+                (activity as? MainActivity)?.clearHomeFileIntake()
+                performBackNavigation { showLibraryScreen() }
+            }
+            else -> Unit
         }
     }
 
@@ -359,6 +366,46 @@ class MainNavigationController(
                 navigate = ::navigateRootTabBySwipe
             )
         }
+        val libraryRv = binding.layoutLibrary.scrollLibrary
+        val librarySwipe = RootTabSwipeCoordinator(activity)
+        var libraryOwnsSwipe = false
+        libraryRv.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
+                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    libraryOwnsSwipe = false
+                    librarySwipe.reset()
+                }
+                val screen = currentScreen.takeIf { rootTabSwipeContent() === rv }
+                val handled = librarySwipe.handle(e, screen, rv, ::navigateRootTabBySwipe)
+                if (handled && e.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                    libraryOwnsSwipe = true
+                    return true
+                }
+                return false
+            }
+
+            override fun onTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent) {
+                val screen = currentScreen.takeIf { rootTabSwipeContent() === rv }
+                librarySwipe.handle(e, screen, rv, ::navigateRootTabBySwipe)
+                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                    libraryOwnsSwipe = false
+                    librarySwipe.reset()
+                }
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                if (disallowIntercept && !libraryOwnsSwipe) {
+                    librarySwipe.reset()
+                }
+            }
+        })
+        libraryRv.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) = Unit
+            override fun onViewDetachedFromWindow(v: View) {
+                libraryOwnsSwipe = false
+                librarySwipe.reset()
+            }
+        })
     }
 
     private fun configureNavigationBar(navBar: NavigationBarView) {

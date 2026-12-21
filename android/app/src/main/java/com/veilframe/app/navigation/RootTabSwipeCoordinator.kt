@@ -3,6 +3,7 @@ package com.veilframe.app.navigation
 import android.content.Context
 import android.graphics.Rect
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -16,26 +17,43 @@ import com.google.android.material.slider.RangeSlider
 import com.google.android.material.slider.Slider
 import kotlin.math.abs
 
-/** Root-tab gesture, independent of the system edge back gesture and tool navigation stack. */
+/**
+ * Root-tab horizontal swipe gesture (Home ↔ Tools ↔ Library), matching bottom-navbar order
+ * and standard Android ViewPager2 direction, independent of system edge back gestures.
+ */
 internal class RootTabSwipeCoordinator(context: Context) {
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val density = context.resources.displayMetrics.density
     private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val commitDistance = maxOf(72f * density, slop * 4f)
+    private val flingVelocityPxPerSec = 400f * density
     private val edgeGuard = 24f * density
     private var origin: ScreenState? = null
     private var downX = 0f
     private var downY = 0f
     private var claimed = false
     private var rejected = false
+    private var velocityTracker: VelocityTracker? = null
 
     companion object {
-        /** Physical finger direction: right from Home, left from Tools. */
-        internal fun targetFor(screen: ScreenState, dx: Float, dy: Float, minimum: Float): ScreenState? {
+        /**
+         * Physical finger direction matching bottom navbar order (Home | Tools | Library).
+         * In LTR: swipe left (`dx < 0`) moves forward to the right tab; swipe right (`dx > 0`)
+         * moves back to the left tab. In RTL the horizontal mapping is mirrored.
+         */
+        internal fun targetFor(
+            screen: ScreenState,
+            dx: Float,
+            dy: Float,
+            minimum: Float,
+            isRtl: Boolean = false
+        ): ScreenState? {
             if (abs(dx) < minimum || abs(dx) <= abs(dy) * 1.5f) return null
-            return when {
-                screen == ScreenState.HOME && dx > 0f -> ScreenState.TOOLS
-                screen == ScreenState.TOOLS && dx < 0f -> ScreenState.HOME
+            val forward = if (isRtl) dx > 0f else dx < 0f
+            return when (screen) {
+                ScreenState.HOME -> if (forward) ScreenState.TOOLS else null
+                ScreenState.TOOLS -> if (forward) ScreenState.LIBRARY else ScreenState.HOME
+                ScreenState.LIBRARY -> if (!forward) ScreenState.TOOLS else null
                 else -> null
             }
         }
@@ -45,6 +63,8 @@ internal class RootTabSwipeCoordinator(context: Context) {
         origin = null
         claimed = false
         rejected = false
+        velocityTracker?.recycle()
+        velocityTracker = null
     }
 
     /** Return true only for a sequence owned by the scoped host. ViewGroup cancels its child. */
@@ -54,11 +74,12 @@ internal class RootTabSwipeCoordinator(context: Context) {
         content: View,
         navigate: (ScreenState) -> Unit
     ): Boolean {
+        val isRtl = ViewCompat.getLayoutDirection(content) == ViewCompat.LAYOUT_DIRECTION_RTL
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 reset()
                 if (accessibility?.isTouchExplorationEnabled == true) return false
-                if (!content.isShown || screen !in setOf(ScreenState.HOME, ScreenState.TOOLS)) return false
+                if (!content.isShown || screen !in setOf(ScreenState.HOME, ScreenState.TOOLS, ScreenState.LIBRARY)) return false
                 val x = event.rawX
                 val y = event.rawY
                 if (!contains(content, x, y)) return false
@@ -72,6 +93,7 @@ internal class RootTabSwipeCoordinator(context: Context) {
                 origin = screen
                 downX = x
                 downY = y
+                velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                 return false
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> {
@@ -85,19 +107,31 @@ internal class RootTabSwipeCoordinator(context: Context) {
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
                 val start = origin ?: return false
+                velocityTracker?.addMovement(event)
                 val dx = event.rawX - downX
                 val dy = event.rawY - downY
                 if (screen != start || event.pointerCount != 1) rejected = true
                 if (!claimed && !rejected && event.actionMasked == MotionEvent.ACTION_MOVE) {
                     if (abs(dy) >= slop && abs(dy) >= abs(dx)) {
                         rejected = true
-                    } else if (targetFor(start, dx, dy, slop * 2f) != null) {
+                    } else if (targetFor(start, dx, dy, slop * 2f, isRtl) != null) {
                         claimed = true
                     }
                 }
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
                     val consumed = claimed
-                    val target = if (claimed && !rejected) targetFor(start, dx, dy, commitDistance) else null
+                    var target: ScreenState? = null
+                    if (claimed && !rejected) {
+                        target = targetFor(start, dx, dy, commitDistance, isRtl)
+                        if (target == null) {
+                            velocityTracker?.computeCurrentVelocity(1000)
+                            val vx = velocityTracker?.xVelocity ?: 0f
+                            val sameDirection = (vx > 0f && dx > 0f) || (vx < 0f && dx < 0f)
+                            if (sameDirection && abs(vx) >= flingVelocityPxPerSec) {
+                                target = targetFor(start, dx, dy, slop * 2f, isRtl)
+                            }
+                        }
+                    }
                     reset()
                     if (target != null) navigate(target)
                     return consumed
