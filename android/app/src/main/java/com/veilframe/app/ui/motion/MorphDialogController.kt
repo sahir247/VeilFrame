@@ -44,7 +44,7 @@ class MorphDialogController {
         onDismissComplete: (() -> Unit)? = null
     ) {
         if (state == DialogMotionState.OPENING || state == DialogMotionState.OPEN) {
-            return
+            dialogView.animate().cancel()
         }
         state = DialogMotionState.OPENING
 
@@ -110,31 +110,35 @@ class MorphDialogController {
             val dialogCenterX = dialogLoc[0] + (dialogW / 2.0f)
             val dialogCenterY = dialogLoc[1] + (dialogH / 2.0f)
 
-            // Calculate scale and translation deltas
-            val initialScaleX = (originW.toFloat() / dialogW.toFloat()).coerceIn(0.08f, 1.0f)
-            val initialScaleY = (originH.toFloat() / dialogH.toFloat()).coerceIn(0.08f, 1.0f)
+            // Uniform scale prevents squashing text/icons during origin morph (#40, #54).
+            val uniformScale = maxOf(
+                originW.toFloat() / dialogW.toFloat(),
+                originH.toFloat() / dialogH.toFloat(),
+            ).coerceIn(0.75f, 1.0f)
             val initialTransX = originCenterX - dialogCenterX
             val initialTransY = originCenterY - dialogCenterY
 
             // Set initial transformed state
-            dialogView.scaleX = initialScaleX
-            dialogView.scaleY = initialScaleY
+            dialogView.scaleX = uniformScale
+            dialogView.scaleY = uniformScale
             dialogView.translationX = initialTransX
             dialogView.translationY = initialTransY
             dialogView.alpha = 0f
 
-            // Animate organically expanding from the origin button
+            // Animate organically expanding from the origin button (snappy 240ms ease-out, #46/#47)
             dialogView.animate()
                 .alpha(1.0f)
                 .scaleX(1.0f)
                 .scaleY(1.0f)
                 .translationX(0f)
                 .translationY(0f)
-                .setDuration(MotionSpec.MORPH)
-                .setInterpolator(MotionSpec.OVERSHOOT_DIALOG)
+                .setDuration(MotionSpec.NORMAL)
+                .setInterpolator(MotionSpec.EMPHASIZED_DECELERATE)
                 .setListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(animation: Animator) { cancelled = true }
                     override fun onAnimationEnd(animation: Animator) {
-                        state = DialogMotionState.OPEN
+                        if (!cancelled) state = DialogMotionState.OPEN
                     }
                 })
                 .start()
@@ -160,8 +164,10 @@ class MorphDialogController {
         // Execute commit actions immediately before closing presentation
         commitAction?.invoke()
 
-        if (originView == null || !originView.isAttachedToWindow || ExpressiveMotion.isReducedMotion(dialogView.context)) {
-            dialog.dismiss()
+        val originVisibleRect = android.graphics.Rect()
+        val originVisible = originView != null && originView.isAttachedToWindow && originView.getGlobalVisibleRect(originVisibleRect)
+        if (!originVisible || ExpressiveMotion.isReducedMotion(dialogView.context)) {
+            try { dialog.dismiss() } catch (_: Throwable) {}
             state = DialogMotionState.DISMISSED
             onDismissComplete?.invoke()
             return
@@ -182,38 +188,34 @@ class MorphDialogController {
         val dialogCenterX = dialogLoc[0] + (dialogW / 2.0f)
         val dialogCenterY = dialogLoc[1] + (dialogH / 2.0f)
 
-        val targetScaleX = (originW.toFloat() / dialogW.toFloat()).coerceIn(0.08f, 1.0f)
-        val targetScaleY = (originH.toFloat() / dialogH.toFloat()).coerceIn(0.08f, 1.0f)
+        val targetScale = maxOf(
+            originW.toFloat() / dialogW.toFloat(),
+            originH.toFloat() / dialogH.toFloat(),
+        ).coerceIn(0.75f, 1.0f)
         val targetTransX = originCenterX - dialogCenterX
         val targetTransY = originCenterY - dialogCenterY
 
+        // Fast close: 130ms ease-in (#45, #47), cancel-safe (#49).
         dialogView.animate().cancel()
         dialogView.animate()
             .alpha(0f)
-            .scaleX(targetScaleX)
-            .scaleY(targetScaleY)
+            .scaleX(targetScale)
+            .scaleY(targetScale)
             .translationX(targetTransX)
             .translationY(targetTransY)
-            .setDuration(MotionSpec.NORMAL)
-            .setInterpolator(MotionSpec.EMPHASIZED_DECELERATE)
+            .setDuration(130L)
+            .setInterpolator(MotionSpec.EMPHASIZED_ACCELERATE)
             .setListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
                 override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
                     try {
                         dialog.dismiss()
                     } catch (_: Throwable) {}
                     state = DialogMotionState.DISMISSED
                     ExpressiveMotion.performConfirmationHaptic(originView)
-
-                    // Gentle spring settle on originating control without jarring multi-stage wobble
-                    originView.animate()
-                        .scaleX(1.0f)
-                        .scaleY(1.0f)
-                        .setDuration(160L)
-                        .setInterpolator(MotionSpec.EMPHASIZED_DECELERATE)
-                        .withEndAction {
-                            onDismissComplete?.invoke()
-                        }
-                        .start()
+                    onDismissComplete?.invoke()
                 }
             })
             .start()

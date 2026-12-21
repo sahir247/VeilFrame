@@ -19,11 +19,11 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBrushClose"
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:padding="0dp"
             app:icon="@drawable/ic_close"
-            app:iconTint="@color/vf_text_secondary"
+            app:iconTint="?attr/colorOnSurfaceVariant"
             android:contentDescription="@string/ui_close_brush_canvas" />
 
         <View
@@ -34,21 +34,21 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBrushUndo"
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:padding="0dp"
             app:icon="@drawable/ic_undo"
-            app:iconTint="@color/vf_text_primary"
+            app:iconTint="?attr/colorOnSurface"
             android:contentDescription="@string/ui_undo" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnBrushRedo"
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:padding="0dp"
             app:icon="@drawable/ic_redo"
-            app:iconTint="@color/vf_text_primary"
+            app:iconTint="?attr/colorOnSurface"
             android:contentDescription="@string/ui_redo" />
 
         <com.google.android.material.button.MaterialButton

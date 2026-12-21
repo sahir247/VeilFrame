@@ -336,7 +336,7 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/ui_extracted_content"
-                            android:textColor="@color/vf_secondary"
+                            android:textColor="?attr/colorSecondary"
                             android:textSize="11sp"
                             android:textStyle="bold"
                             android:letterSpacing="0.08" />
@@ -346,8 +346,9 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/ui_lbl_342_words_2_150_chars"
+                            android:fontFeatureSettings="tnum"
                             android:textSize="12sp"
-                            android:textColor="@color/vf_text_secondary" />
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <TextView
@@ -425,7 +426,7 @@
                                 android:id="@+id/tvExtractedContent"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:textColor="@color/vf_text_primary"
+                                android:textColor="?attr/colorOnSurface"
                                 android:textSize="13sp"
                                 android:lineSpacingExtra="4dp"
                                 android:textIsSelectable="true" />
@@ -443,7 +444,8 @@
                             android:id="@+id/btnExtractTextSaveDocx"
                             style="@style/Widget.Material3.Button"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="5dp"
                             android:text="@string/ui_save_as_docx"
@@ -454,7 +456,8 @@
                             android:id="@+id/btnExtractTextSaveXlsx"
                             style="@style/Widget.Material3.Button"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_weight="1"
                             android:layout_marginStart="5dp"
                             android:text="@string/ui_save_as_xlsx"
@@ -473,7 +476,8 @@
                             android:id="@+id/btnExtractTextSaveSearchablePdf"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_weight="1"
                             android:layout_marginEnd="5dp"
                             android:text="@string/ui_save_searchable_pdf"
@@ -484,7 +488,8 @@
                             android:id="@+id/btnExtractTextSaveTxt"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_weight="1"
                             android:layout_marginStart="5dp"
                             android:text="@string/ui_save_as_txt"

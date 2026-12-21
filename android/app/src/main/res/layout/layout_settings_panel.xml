@@ -726,7 +726,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Document Intelligence Models"
+                            android:text="@string/ocr_models_title"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="14sp"
                             android:textStyle="bold" />
@@ -736,7 +736,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:text="Offline OCR, Indian language, and table layout packs"
+                            android:text="@string/ocr_models_subtitle"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="11sp" />
                     </LinearLayout>
@@ -805,26 +805,26 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginEnd="6dp"
+                        android:minHeight="48dp"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
                         android:text="@string/ui_repair"
                         android:textColor="@color/vf_accent_amber"
                         app:strokeColor="@color/vf_accent_amber"
                         app:icon="@drawable/ic_reset"
-                        app:iconSize="13dp"
+                        app:iconSize="14dp"
                         app:iconTint="@color/vf_accent_amber" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSettingsCheckUpdates"
                         style="@style/Widget.VeilFrame.Button.Utility"
                         android:layout_width="0dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="6dp"
-                        android:paddingTop="0dp"
-                        android:paddingBottom="0dp"
-                        android:minHeight="0dp"
+                        android:minHeight="48dp"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
-                        android:textSize="12sp"
                         android:text="@string/ui_update"
                         android:textColor="?attr/colorPrimary"
                         app:icon="@drawable/ic_system_update"

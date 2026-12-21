@@ -23,7 +23,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Additional OCR Models Needed"
+            android:text="@string/ocr_req_title"
+            android:accessibilityHeading="true"
             android:textColor="?attr/colorOnSurface"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -33,7 +34,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close dialog"
+            android:contentDescription="@string/ocr_req_close_cd"
             app:icon="@drawable/ic_close"
             app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
@@ -63,7 +64,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="Downloaded once per device. All document processing remains completely offline."
+                android:text="@string/ocr_req_offline_note"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp" />
 
@@ -90,6 +91,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:textColor="?attr/colorPrimary"
+                android:fontFeatureSettings="tnum"
                 android:textSize="13sp"
                 android:textStyle="bold" />
 
@@ -108,6 +110,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:textColor="?attr/colorOnSurfaceVariant"
+                android:accessibilityLiveRegion="polite"
+                android:fontFeatureSettings="tnum"
                 android:textSize="12sp"
                 android:visibility="gone" />
 
@@ -117,7 +121,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="Download and continue"
+                android:text="@string/ocr_req_download_continue"
                 app:icon="@drawable/ic_system_update" />
 
             <com.google.android.material.button.MaterialButton
@@ -126,7 +130,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Pause"
+                android:text="@string/ocr_req_pause"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -135,7 +139,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="Continue with available models" />
+                android:text="@string/ocr_req_continue_available" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnOcrReqCancel"
@@ -143,7 +147,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Cancel"
+                android:text="@string/ocr_req_cancel"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </com.veilframe.app.ui.MaxHeightNestedScrollView>

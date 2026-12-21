@@ -147,59 +147,79 @@ class LibraryCoordinator(
         }
     }
 
+    private var pendingUndoSessionId: String? = null
+
     private fun confirmDelete(row: LibraryRow) {
-        val title: Int
-        val message: Int
-        val name: String
         when (row) {
             is LibraryRow.Session -> {
-                title = R.string.library_delete_session_title
-                message = R.string.library_delete_session_message
-                name = row.session.title
+                // Reversible local session removal: remove immediately and defer disk delete until Snackbar timeout (#19).
+                val sid = row.session.sessionId
+                pendingUndoSessionId = sid
+                val currentList = rows.currentList.filterNot { it is LibraryRow.Session && it.session.sessionId == sid }
+                rows.submitList(currentList)
+                header.containerLibraryEmpty.visibility = if (currentList.isEmpty()) View.VISIBLE else View.GONE
+                com.veilframe.app.ui.dialogs.VfFeedback.show(
+                    anchor = header.root,
+                    message = "Removed \"${row.session.title.take(28)}\"",
+                    durationMs = 6000,
+                    actionLabel = "Undo",
+                    onAction = {
+                        if (pendingUndoSessionId == sid) pendingUndoSessionId = null
+                        refresh()
+                    },
+                    onDismissed = { event ->
+                        if (event != com.google.android.material.snackbar.Snackbar.Callback.DISMISS_EVENT_ACTION &&
+                            pendingUndoSessionId == sid
+                        ) {
+                            pendingUndoSessionId = null
+                            scope.launch(Dispatchers.IO) {
+                                runCatching { DocumentSession.deleteSession(activity, sid) }
+                                withContext(Dispatchers.Main) {
+                                    if (!activity.isFinishing && !activity.isDestroyed) refresh()
+                                }
+                            }
+                        }
+                    },
+                )
             }
             is LibraryRow.Export -> {
-                title = R.string.library_delete_export_title
-                message = R.string.library_delete_export_message
-                name = row.item.displayName
+                val name = row.item.displayName
+                MaterialAlertDialogBuilder(activity)
+                    .setTitle(R.string.library_delete_export_title)
+                    .setMessage(activity.getString(R.string.library_delete_export_message, name))
+                    .setNegativeButton(R.string.ui_cancel, null)
+                    .setPositiveButton("Delete \"${name.take(20)}\"") { _, _ ->
+                        if (pendingDelete != null) return@setPositiveButton
+                        ++generation
+                        refreshJob?.cancel()
+                        scope.launch(Dispatchers.Main.immediate) {
+                            var permissionError: SecurityException? = null
+                            val deleted = withContext(Dispatchers.IO) {
+                                try {
+                                    repository.delete(row.item)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: SecurityException) {
+                                    permissionError = e
+                                    false
+                                } catch (e: Exception) {
+                                    android.util.Log.w("VeilFrame.Library", "Delete failed", e)
+                                    false
+                                }
+                            }
+                            if (activity.isFinishing || activity.isDestroyed) return@launch
+                            val permission = permissionError
+                            val contentUri = row.item.contentUri
+                            if (!deleted && contentUri != null && permission != null && requestDeleteConsent(contentUri, permission)) return@launch
+                            if (!deleted) com.veilframe.app.ui.dialogs.VfFeedback.show(
+                                header.root,
+                                activity.getString(R.string.library_delete_export_failed),
+                            )
+                            refresh()
+                        }
+                    }.showWithTypography()
             }
             LibraryRow.SessionHeading -> return
         }
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(title)
-            .setMessage(activity.getString(message, name))
-            .setNegativeButton(R.string.ui_cancel, null)
-            .setPositiveButton(R.string.ui_delete) { _, _ ->
-                if (pendingDelete != null) return@setPositiveButton
-                ++generation
-                refreshJob?.cancel()
-                scope.launch(Dispatchers.Main.immediate) {
-                    var permissionError: SecurityException? = null
-                    val deleted = withContext(Dispatchers.IO) {
-                        try {
-                            when (row) {
-                                is LibraryRow.Session -> DocumentSession.deleteSession(activity, row.session.sessionId)
-                                is LibraryRow.Export -> repository.delete(row.item)
-                                LibraryRow.SessionHeading -> false
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: SecurityException) {
-                            permissionError = e
-                            false
-                        } catch (e: Exception) {
-                            android.util.Log.w("VeilFrame.Library", "Delete failed", e)
-                            false
-                        }
-                    }
-                    if (activity.isFinishing || activity.isDestroyed) return@launch
-                    val uri = (row as? LibraryRow.Export)?.item?.contentUri
-                    val permission = permissionError
-                    if (!deleted && uri != null && permission != null && requestDeleteConsent(uri, permission)) return@launch
-                    if (!deleted) Toast.makeText(activity,
-                        if (row is LibraryRow.Session) R.string.library_delete_session_failed
-                        else R.string.library_delete_export_failed, Toast.LENGTH_LONG).show()
-                    refresh()
-                }
-            }.showWithTypography()
     }
 }

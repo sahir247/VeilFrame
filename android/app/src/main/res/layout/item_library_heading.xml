@@ -6,6 +6,7 @@
     android:paddingEnd="16dp"
     android:paddingTop="8dp"
     android:paddingBottom="12dp"
+    android:background="?android:attr/colorBackground"
     android:accessibilityHeading="true"
     android:text="@string/ui_active_sessions"
     android:textAppearance="?attr/textAppearanceLabelMedium"

@@ -17,6 +17,9 @@ import androidx.core.graphics.drawable.toDrawable
 class M3ExpressiveProgressDialog(private val context: Context) {
     private var dialog: Dialog? = null
     private var binding: DialogM3ExpressiveProgressBinding? = null
+    private var startedAtMs: Long = 0L
+    private var lastPercent: Int = 0
+    private var lastEtaUpdateMs: Long = 0L
 
     val isShowing: Boolean
         get() = dialog?.isShowing == true
@@ -29,12 +32,17 @@ class M3ExpressiveProgressDialog(private val context: Context) {
         onCancel: (() -> Unit)? = null
     ) {
         dismiss()
+        startedAtMs = android.os.SystemClock.elapsedRealtime()
+        lastPercent = 0
+        lastEtaUpdateMs = 0L
         val inflater = LayoutInflater.from(context)
         val b = DialogM3ExpressiveProgressBinding.inflate(inflater)
         binding = b
 
         b.tvProgressTitle.text = title
         b.tvProgressSubtitle.text = initialStatus
+        b.tvProgressEta.visibility = View.INVISIBLE
+        b.tvProgressEta.text = ""
         b.progressCircular.isIndeterminate = isIndeterminate
         if (!isIndeterminate) {
             b.progressCircular.progress = 0
@@ -85,11 +93,27 @@ class M3ExpressiveProgressDialog(private val context: Context) {
         if (b.progressCircular.isIndeterminate) {
             b.progressCircular.isIndeterminate = false
         }
-        val safe = percent.coerceIn(0, 100)
-        b.progressCircular.progress = safe
+        // Monotonic guard: progress must never jump backward (#32).
+        val safe = maxOf(lastPercent, percent.coerceIn(0, 100))
+        lastPercent = safe
+        b.progressCircular.setProgressCompat(safe, true)
         b.tvProgressPercent.text = "$safe%"
         if (!statusText.isNullOrBlank()) {
             b.tvProgressSubtitle.text = statusText
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        val elapsedMs = now - startedAtMs
+        if (safe in 5..99 && elapsedMs >= 2500L && (now - lastEtaUpdateMs) >= 1000L) {
+            val estRemainSec = (((elapsedMs * (100 - safe)) / safe) / 1000L).coerceAtLeast(1L)
+            b.tvProgressEta.text = if (estRemainSec >= 60L) {
+                "About ${estRemainSec / 60L}m ${estRemainSec % 60L}s left"
+            } else {
+                "About ${estRemainSec}s left"
+            }
+            b.tvProgressEta.visibility = View.VISIBLE
+            lastEtaUpdateMs = now
+        } else if (safe == 100) {
+            b.tvProgressEta.visibility = View.INVISIBLE
         }
     }
 

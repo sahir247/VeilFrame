@@ -80,8 +80,7 @@ internal class LibraryExportIndex(private val context: Context) {
             try {
                 context.contentResolver.query(
                     collection, columns,
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0" +
-                        if (Build.VERSION.SDK_INT >= 30) " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0" else "",
+                    "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.IS_TRASHED} = 0",
                     arrayOf("%/VeilFrame/%", context.packageName), null
                 )?.use { cursor ->
                     while (cursor.moveToNext()) {

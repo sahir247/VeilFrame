@@ -97,6 +97,15 @@ class ToolsCatalogueCoordinator(
             else -> null
         }
 
+        if (!com.veilframe.app.ui.motion.ExpressiveMotion.isReducedMotion(binding.root.context)) {
+            androidx.transition.TransitionManager.beginDelayedTransition(
+                binding.containerToolCards,
+                androidx.transition.AutoTransition().apply {
+                    duration = 180L
+                    interpolator = com.veilframe.app.ui.motion.MotionSpec.EMPHASIZED_DECELERATE
+                },
+            )
+        }
         var visibleCount = 0
         cards.forEach { (route, card) ->
             val matchesQuery = route in matchingRoutes

@@ -464,7 +464,7 @@
             style="@style/Widget.VeilFrame.Button.Quiet"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/ui_more_options_2"
+            android:text="@string/export_more_options"
             android:tag="closed"
             app:icon="@drawable/ic_expand_more"
             app:iconGravity="textStart" />

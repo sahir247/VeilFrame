@@ -94,11 +94,17 @@ object VfSprings {
     }
 
     fun isReducedMotion(context: Context): Boolean = try {
-        Settings.Global.getFloat(
+        val animatorOff = Settings.Global.getFloat(
             context.contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE,
-            1.0f
+            1.0f,
         ) == 0f
+        val transitionOff = Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.TRANSITION_ANIMATION_SCALE,
+            1.0f,
+        ) == 0f
+        animatorOff || transitionOff
     } catch (_: Throwable) {
         false
     }
@@ -223,17 +229,21 @@ object VfSprings {
             .start()
     }
 
-    /** Home → workspace content stagger helper (first frame only). */
-    fun staggerRise(container: ViewGroup, childOffsetPx: Float = 28f, staggerMs: Long = 40L) {
+    /** Home -> workspace content stagger helper capped to <= 6 items and <= 280ms total cascade (#50). */
+    fun staggerRise(container: ViewGroup, childOffsetDp: Float = 24f, staggerMs: Long = 40L) {
         if (isReducedMotion(container.context)) return
+        val maxStaggerIndex = 6
+        val maxCascadeMs = 280L
+        val stepMs = staggerMs.coerceIn(25L, 60L)
         for (i in 0 until container.childCount) {
             val child = container.getChildAt(i)
             (child.getTag(com.veilframe.app.R.id.vf_tag_stagger_runnable) as? Runnable)?.let {
                 child.removeCallbacks(it)
                 child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
             }
+            val delayMs = (i.coerceAtMost(maxStaggerIndex) * stepMs).coerceAtMost(maxCascadeMs)
             child.alpha = 0f
-            child.translationY = childOffsetPx * child.resources.displayMetrics.density
+            child.translationY = childOffsetDp * child.resources.displayMetrics.density
             val runnable = object : Runnable {
                 override fun run() {
                     child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, null)
@@ -251,7 +261,7 @@ object VfSprings {
                 }
             }
             child.setTag(com.veilframe.app.R.id.vf_tag_stagger_runnable, runnable)
-            child.postDelayed(runnable, i * staggerMs)
+            child.postDelayed(runnable, delayMs)
         }
     }
 

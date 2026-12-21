@@ -108,19 +108,19 @@
 
             <ImageView
                 android:id="@+id/btnMergeDragHandle"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_drag_to_arrange"
                 android:src="@drawable/ic_drag_handle"
                 android:scaleType="centerInside"
                 app:tint="?attr/colorOnSurfaceVariant"
-                android:padding="6dp" />
+                android:padding="12dp" />
 
             <ImageButton
                 android:id="@+id/btnMergeMoveUp"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_move_up"
                 android:src="@drawable/ic_arrow_up"
@@ -128,8 +128,8 @@
 
             <ImageButton
                 android:id="@+id/btnMergeMoveDown"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_move_down"
                 android:src="@drawable/ic_arrow_down"
@@ -137,8 +137,8 @@
 
             <ImageButton
                 android:id="@+id/btnMergeRemove"
-                android:layout_width="36dp"
-                android:layout_height="36dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/ui_remove_file"
                 android:src="@drawable/ic_close"

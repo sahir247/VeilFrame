@@ -325,7 +325,7 @@ object NavigationMotionController {
     }
 
     /**
-     * Slides in the Settings overlay using native standard Android transition.
+     * Slides in the Settings overlay with fast ease-out spatial motion (`260ms`) and `0f -> 1f` scrim (#43, #46, #47, #49).
      */
     fun openSettings(
         settingsContainer: View,
@@ -333,11 +333,14 @@ object NavigationMotionController {
         onComplete: (() -> Unit)? = null
     ) {
         val context = settingsContainer.context
-        val parent = settingsContainer.parent as? ViewGroup
+        val isRtl = settingsContainer.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val offscreenSign = if (isRtl) -1f else 1f
+        settingsContainer.animate().cancel()
+        scrimView?.animate()?.cancel()
 
-        if (parent == null || ExpressiveMotion.isReducedMotion(context)) {
+        if (ExpressiveMotion.isReducedMotion(context)) {
             scrimView?.isVisible = true
-            scrimView?.alpha = 0.6f
+            scrimView?.alpha = 1f
             scrimView?.clipBounds = null
             settingsContainer.isVisible = true
             settingsContainer.translationX = 0f
@@ -348,31 +351,41 @@ object NavigationMotionController {
             return
         }
 
-        val transition = TransitionSet().apply {
-            ordering = TransitionSet.ORDERING_TOGETHER
-            scrimView?.let { addTransition(Fade(Fade.IN).addTarget(it)) }
-            addTransition(Slide(Gravity.END).addTarget(settingsContainer))
-            duration = SETTINGS_DURATION_MS
-            interpolator = FastOutSlowInInterpolator()
-            addListener(object : TransitionListenerAdapter() {
-                override fun onTransitionEnd(transition: Transition) {
-                    onComplete?.invoke()
-                }
-            })
-        }
-
-        TransitionManager.beginDelayedTransition(parent, transition)
         scrimView?.isVisible = true
         scrimView?.clipBounds = null
+        scrimView?.alpha = 0f
         settingsContainer.isVisible = true
-        settingsContainer.translationX = 0f
         settingsContainer.scaleX = 1f
         settingsContainer.scaleY = 1f
         settingsContainer.alpha = 1f
+
+        val start = {
+            val w = settingsContainer.width.coerceAtLeast(1).toFloat()
+            settingsContainer.translationX = offscreenSign * w
+            settingsContainer.animate()
+                .translationX(0f)
+                .setDuration(260L)
+                .setInterpolator(MotionSpec.EMPHASIZED_DECELERATE)
+                .setListener(object : AnimatorListenerAdapter() {
+                    private var cancelled = false
+                    override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                    override fun onAnimationEnd(animation: Animator) {
+                        if (!cancelled) onComplete?.invoke()
+                    }
+                })
+                .start()
+            scrimView?.animate()
+                ?.alpha(1f)
+                ?.setDuration(200L)
+                ?.setInterpolator(MotionSpec.STANDARD_DECELERATE)
+                ?.start()
+        }
+        if (settingsContainer.width > 0) start() else settingsContainer.post { start() }
     }
 
     /**
-     * Slides out the Settings overlay using native standard Android transition.
+     * Slides out the Settings overlay faster than open (`130ms` ease-in, #45, #47),
+     * continuing smoothly from the current `translationX` (#27, #49).
      */
     fun closeSettings(
         settingsContainer: View,
@@ -380,9 +393,12 @@ object NavigationMotionController {
         onComplete: (() -> Unit)? = null
     ) {
         val context = settingsContainer.context
-        val parent = settingsContainer.parent as? ViewGroup
+        val isRtl = settingsContainer.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val offscreenSign = if (isRtl) -1f else 1f
+        settingsContainer.animate().cancel()
+        scrimView?.animate()?.cancel()
 
-        if (parent == null || ExpressiveMotion.isReducedMotion(context)) {
+        if (ExpressiveMotion.isReducedMotion(context) || settingsContainer.width <= 0) {
             settingsContainer.isVisible = false
             scrimView?.isVisible = false
             scrimView?.clipBounds = null
@@ -395,32 +411,40 @@ object NavigationMotionController {
             return
         }
 
-        val transition = TransitionSet().apply {
-            ordering = TransitionSet.ORDERING_TOGETHER
-            scrimView?.let { addTransition(Fade(Fade.OUT).addTarget(it)) }
-            addTransition(Slide(Gravity.END).addTarget(settingsContainer))
-            duration = SETTINGS_DURATION_MS
-            interpolator = FastOutSlowInInterpolator()
-            addListener(object : TransitionListenerAdapter() {
-                override fun onTransitionEnd(transition: Transition) {
+        val w = settingsContainer.width.toFloat()
+        val remainingFrac = (1f - (abs(settingsContainer.translationX) / w)).coerceIn(0.25f, 1f)
+        val durationMs = (130L * remainingFrac).toLong().coerceAtLeast(80L)
+        settingsContainer.animate()
+            .translationX(offscreenSign * w)
+            .setDuration(durationMs)
+            .setInterpolator(MotionSpec.EMPHASIZED_ACCELERATE)
+            .setListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: Animator) {
+                    if (cancelled) return
+                    settingsContainer.isVisible = false
                     settingsContainer.translationX = 0f
                     settingsContainer.scaleX = 1f
                     settingsContainer.scaleY = 1f
                     settingsContainer.alpha = 1f
+                    scrimView?.isVisible = false
                     scrimView?.clipBounds = null
                     scrimView?.alpha = 1f
                     onComplete?.invoke()
                 }
             })
-        }
-
-        TransitionManager.beginDelayedTransition(parent, transition)
-        settingsContainer.isVisible = false
-        scrimView?.isVisible = false
+            .start()
+        scrimView?.animate()
+            ?.alpha(0f)
+            ?.setDuration(durationMs)
+            ?.setInterpolator(MotionSpec.EMPHASIZED_ACCELERATE)
+            ?.start()
     }
 
     /**
-     * Attaches left-to-right swipe-to-dismiss gesture handling to the Settings panel.
+     * Attaches directional swipe-to-dismiss gesture handling (RTL-aware, #38) with
+     * 25% distance / 0.4 dp-per-ms fling thresholds (#27) and live scrim fade (#43).
      */
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun attachSwipeToDismiss(
@@ -431,12 +455,16 @@ object NavigationMotionController {
         val context = settingsContainer.context
         val viewConfig = ViewConfiguration.get(context)
         val touchSlop = viewConfig.scaledTouchSlop
+        val density = context.resources.displayMetrics.density
+        val flingThresholdPxPerSec = 400f * density
         var initialX = 0f
         var initialY = 0f
         var isDragging = false
         var velocityTracker: VelocityTracker? = null
 
         settingsContainer.setOnTouchListener { v, event ->
+            val isRtl = v.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val dirSign = if (isRtl) -1f else 1f
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     initialX = event.rawX
@@ -449,7 +477,7 @@ object NavigationMotionController {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     velocityTracker?.addMovement(event)
-                    val dx = event.rawX - initialX
+                    val dx = (event.rawX - initialX) * dirSign
                     val dy = event.rawY - initialY
 
                     if (!isDragging && dx > touchSlop && dx > abs(dy) * 1.5f) {
@@ -458,11 +486,11 @@ object NavigationMotionController {
                     }
 
                     if (isDragging) {
-                        val transX = dx.coerceAtLeast(0f)
-                        v.translationX = transX
+                        val transMag = dx.coerceAtLeast(0f)
+                        v.translationX = transMag * dirSign
                         val width = v.width.coerceAtLeast(1).toFloat()
-                        val progress = (transX / width).coerceIn(0f, 1f)
-                        scrimView?.alpha = (0.6f * (1f - progress)).coerceAtLeast(0f)
+                        val progress = (transMag / width).coerceIn(0f, 1f)
+                        scrimView?.alpha = (1f - progress).coerceIn(0f, 1f)
                         true
                     } else {
                         false
@@ -472,21 +500,21 @@ object NavigationMotionController {
                     if (isDragging) {
                         velocityTracker?.addMovement(event)
                         velocityTracker?.computeCurrentVelocity(1000)
-                        val xVelocity = velocityTracker?.xVelocity ?: 0f
-                        val transX = v.translationX
+                        val directionalVel = (velocityTracker?.xVelocity ?: 0f) * dirSign
+                        val transMag = abs(v.translationX)
                         val width = v.width.coerceAtLeast(1).toFloat()
 
-                        val shouldDismiss = transX > (width * 0.35f) || xVelocity > 1000f
+                        val shouldDismiss = transMag > (width * 0.25f) || directionalVel > flingThresholdPxPerSec
                         if (shouldDismiss) {
                             closeSettings(settingsContainer, scrimView, onDismiss)
                         } else {
                             v.animate()
                                 .translationX(0f)
                                 .setDuration(180L)
-                                .setInterpolator(FastOutSlowInInterpolator())
+                                .setInterpolator(MotionSpec.EMPHASIZED_DECELERATE)
                                 .start()
                             scrimView?.animate()
-                                ?.alpha(0.6f)
+                                ?.alpha(1f)
                                 ?.setDuration(180L)
                                 ?.start()
                         }

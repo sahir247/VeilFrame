@@ -506,6 +506,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_lbl_00_00_0"
+                        android:fontFeatureSettings="tnum"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -517,6 +518,7 @@
                         android:layout_weight="1"
                         android:gravity="center"
                         android:text="@string/ui_trimmed_0_0s"
+                        android:fontFeatureSettings="tnum"
                         android:textColor="@color/vf_accent_green"
                         android:textSize="11sp"
                         android:textStyle="bold" />

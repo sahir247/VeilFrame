@@ -172,16 +172,20 @@ object MainShellUiBinder {
                 val scrollBottom = scrollY + sv.height
                 val distanceToBottom = child.height - scrollBottom
                 val progress = (1.0f - (distanceToBottom / thresholdPx)).coerceIn(0.0f, 1.0f)
-                val targetDocked = if (binding.cardResultSummary.isVisible) {
-                    binding.btnResultSave
+                if (binding.cardResultSummary.isVisible) {
+                    ExpressiveMotion.updateDockProgress(
+                        floatingDock = binding.cardCleanerActionDock,
+                        dockedActions = binding.btnResultSave,
+                        progress = progress
+                    )
                 } else {
-                    binding.cardPrivacySummary
+                    binding.cardPrivacySummary.alpha = 1f
+                    ExpressiveMotion.updateDockProgress(
+                        floatingDock = binding.cardCleanerActionDock,
+                        dockedActions = binding.cardCleanerActionDock,
+                        progress = progress
+                    )
                 }
-                ExpressiveMotion.updateDockProgress(
-                    floatingDock = binding.cardCleanerActionDock,
-                    dockedActions = targetDocked,
-                    progress = progress
-                )
             }
         )
     }

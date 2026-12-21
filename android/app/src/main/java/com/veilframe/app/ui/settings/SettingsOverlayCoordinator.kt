@@ -47,13 +47,7 @@ class SettingsOverlayCoordinator(
     fun open(animate: Boolean = true, restoreScrollY: Int? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         ThemeSettingsManager.consumePendingRecreate()
-
-        val rootInsets = ViewCompat.getRootWindowInsets(rootCoordinator)
-        val sTop = rootInsets?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
-        val nBottom = rootInsets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-        if (sTop > 0 || nBottom > 0) {
-            settingsContainer.setPadding(0, sTop, 0, nBottom)
-        }
+        // Insets are owned solely by MainShellUiBinder (preserves horizontal cutouts + IME padding).
 
         // 1. Theme mode selection (4-Segment Horizontal Pill Bar)
         val currentThemeMode = ThemeSettingsManager.getThemeMode(activity)
@@ -108,11 +102,12 @@ class SettingsOverlayCoordinator(
         }
 
         // 3. Custom accent palette swatches (5 colored circle swatches)
+        fun dpToPx(dp: Float): Int = (dp * activity.resources.displayMetrics.density + 0.5f).toInt()
         fun updateSwatchSelection(selected: ThemeSettingsManager.AccentPalette) {
             val primaryColor = MaterialColors.getColor(activity, androidx.appcompat.R.attr.colorPrimary, activity.getColor(R.color.vf_primary))
             fun updateCard(card: MaterialCardView, checkView: View, isSelected: Boolean) {
                 checkView.visibility = if (isSelected) View.VISIBLE else View.GONE
-                card.strokeWidth = if (isSelected) 6 else 0
+                card.strokeWidth = if (isSelected) dpToPx(2.5f) else 0
                 card.strokeColor = primaryColor
             }
 
@@ -151,7 +146,7 @@ class SettingsOverlayCoordinator(
             val outlineVariantColor = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOutlineVariant, activity.getColor(R.color.vf_outline_variant))
 
             fun highlight(card: MaterialCardView, isSelected: Boolean) {
-                card.strokeWidth = if (isSelected) 4 else 0
+                card.strokeWidth = if (isSelected) dpToPx(2f) else 0
                 card.strokeColor = if (isSelected) primaryColor else outlineVariantColor
             }
 
@@ -207,14 +202,19 @@ class SettingsOverlayCoordinator(
             }
         }
 
-        // Live Cache Size & Clear Cache Action
+        // Live Cache Size & Clear Cache Action (poka-yoke disable when 0 B, #18)
         fun refreshCacheButtonLabel() {
             scope.launch(Dispatchers.IO) {
                 val cacheBytes = StorageGovernor.getAppCacheSizeBytes(activity)
                 val formatted = StorageGovernor.formatBytes(cacheBytes)
                 withContext(Dispatchers.Main) {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        panelBinding.btnClearCacheNow.text = "Clear Cache Now ($formatted)"
+                        panelBinding.btnClearCacheNow.isEnabled = cacheBytes > 0L
+                        panelBinding.btnClearCacheNow.text = if (cacheBytes > 0L) {
+                            "Clear Cache Now ($formatted)"
+                        } else {
+                            "Cache Empty (0 B)"
+                        }
                     }
                 }
             }
@@ -222,13 +222,24 @@ class SettingsOverlayCoordinator(
         refreshCacheButtonLabel()
 
         panelBinding.btnClearCacheNow.setOnClickListener {
+            panelBinding.btnClearCacheNow.isEnabled = false
             scope.launch(Dispatchers.IO) {
                 val freedBytes = StorageGovernor.clearCache(activity)
+                val remainingBytes = StorageGovernor.getAppCacheSizeBytes(activity)
                 val formattedFreed = StorageGovernor.formatBytes(freedBytes)
+                val formattedRemaining = StorageGovernor.formatBytes(remainingBytes)
                 withContext(Dispatchers.Main) {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        panelBinding.btnClearCacheNow.text = "Cache Cleared (0 B)"
-                        android.widget.Toast.makeText(activity, "Freed $formattedFreed temporary cache", android.widget.Toast.LENGTH_SHORT).show()
+                        panelBinding.btnClearCacheNow.isEnabled = remainingBytes > 0L
+                        panelBinding.btnClearCacheNow.text = if (remainingBytes > 0L) {
+                            "Clear Cache Now ($formattedRemaining)"
+                        } else {
+                            "Cache Empty (0 B)"
+                        }
+                        com.veilframe.app.ui.dialogs.VfFeedback.show(
+                            panelBinding.root,
+                            "Freed $formattedFreed temporary cache",
+                        )
                     }
                 }
             }
@@ -242,12 +253,22 @@ class SettingsOverlayCoordinator(
 
         panelBinding.layoutSettingsWhatsNewHeader.setOnClickListener {
             val isVisible = panelBinding.cardSettingsWhatsNew.isVisible
+            if (!com.veilframe.app.ui.motion.ExpressiveMotion.isReducedMotion(activity)) {
+                (panelBinding.cardSettingsWhatsNew.parent as? android.view.ViewGroup)?.let { grp ->
+                    androidx.transition.TransitionManager.beginDelayedTransition(
+                        grp,
+                        androidx.transition.AutoTransition().apply { duration = 180L },
+                    )
+                }
+            }
             if (isVisible) {
                 panelBinding.cardSettingsWhatsNew.visibility = View.GONE
-                panelBinding.ivSettingsWhatsNewChevron.animate().rotation(0f).setDuration(200).start()
+                panelBinding.ivSettingsWhatsNewChevron.animate().rotation(0f).setDuration(140L)
+                    .setInterpolator(com.veilframe.app.ui.motion.MotionSpec.EMPHASIZED_ACCELERATE).start()
             } else {
                 panelBinding.cardSettingsWhatsNew.visibility = View.VISIBLE
-                panelBinding.ivSettingsWhatsNewChevron.animate().rotation(180f).setDuration(200).start()
+                panelBinding.ivSettingsWhatsNewChevron.animate().rotation(180f).setDuration(200L)
+                    .setInterpolator(com.veilframe.app.ui.motion.MotionSpec.EMPHASIZED_DECELERATE).start()
             }
         }
 

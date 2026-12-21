@@ -104,12 +104,12 @@
         <item name="iconSize">18dp</item>
         <item name="iconPadding">6dp</item>
         <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">42dp</item>
+        <item name="android:minHeight">48dp</item>
         <item name="android:paddingStart">12dp</item>
         <item name="android:paddingEnd">12dp</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetTop">3dp</item>
+        <item name="android:insetBottom">3dp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
     </style>
@@ -125,12 +125,12 @@
         <item name="iconSize">18dp</item>
         <item name="iconPadding">6dp</item>
         <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">42dp</item>
+        <item name="android:minHeight">48dp</item>
         <item name="android:paddingStart">10dp</item>
         <item name="android:paddingEnd">10dp</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetTop">3dp</item>
+        <item name="android:insetBottom">3dp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
     </style>
@@ -140,15 +140,15 @@
         <item name="iconGravity">textStart</item>
         <item name="iconSize">16dp</item>
         <item name="iconPadding">4dp</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="android:minHeight">36dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
         <item name="android:paddingStart">10dp</item>
         <item name="android:paddingEnd">10dp</item>
         <item name="android:paddingTop">6dp</item>
         <item name="android:paddingBottom">6dp</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
+        <item name="android:insetTop">6dp</item>
+        <item name="android:insetBottom">6dp</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
     </style>
@@ -156,18 +156,18 @@
     <style name="Widget.VeilFrame.IconButton.Compact" parent="Widget.Material3Expressive.Button.IconButton.Tonal">
         <item name="materialSizeOverlay">@style/SizeOverlay.Material3Expressive.Button.IconButton.Small</item>
         <item name="shapeAppearance">@style/ShapeAppearance.VeilFrame.M</item>
-        <item name="android:minWidth">40dp</item>
-        <item name="android:minHeight">42dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:insetLeft">0dp</item>
-        <item name="android:insetRight">0dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:insetTop">3dp</item>
+        <item name="android:insetBottom">3dp</item>
+        <item name="android:insetLeft">4dp</item>
+        <item name="android:insetRight">4dp</item>
     </style>
 
     <style name="Widget.VeilFrame.InfoButton" parent="">
-        <item name="android:layout_width">28dp</item>
-        <item name="android:layout_height">28dp</item>
-        <item name="android:padding">5dp</item>
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:padding">15dp</item>
         <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
         <item name="android:src">@drawable/ic_info_outline</item>
         <item name="android:scaleType">centerInside</item>
@@ -182,8 +182,13 @@
         <item name="android:paddingEnd">40dp</item>
         <item name="android:paddingTop">0dp</item>
         <item name="android:paddingBottom">0dp</item>
-        <item name="android:minHeight">44dp</item>
+        <item name="android:minHeight">48dp</item>
         <item name="android:gravity">center_vertical</item>
+    </style>
+
+    <!-- Tabular numeric style for aligned timers, percentages, and counters (#3) -->
+    <style name="TextAppearance.VeilFrame.Numeric" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFeatureSettings">tnum</item>
     </style>
 
     <!-- ================= CHIPS & FORM FIELDS ================= -->

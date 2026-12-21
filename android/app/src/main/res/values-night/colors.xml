@@ -66,6 +66,6 @@
     <!-- Brand Emblem Vectors -->
     <color name="vf_brand_shield">#E4E4E7</color>
     <color name="vf_brand_inner">#1E1E24</color>
-    <!-- Modal scrim (tokenized, was hardcoded #99000000) -->
-    <color name="vf_scrim">#B3000000</color>
+    <!-- Modal scrim (#43: dark UIs need 60-75%; 72% opacity, never double-multiplied) -->
+    <color name="vf_scrim">#B8000000</color>
 </resources>

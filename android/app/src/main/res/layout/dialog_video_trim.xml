@@ -117,7 +117,8 @@
                     android:paddingTop="2dp"
                     android:paddingBottom="2dp"
                     android:text="@string/ui_lbl_00_00_0"
-                    android:textColor="@color/vf_text_primary"
+                    android:textColor="@android:color/white"
+                    android:fontFeatureSettings="tnum"
                     android:textSize="11sp"
                     android:fontFamily="monospace" />
             </FrameLayout>
@@ -150,7 +151,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ui_lbl_00_00_0"
-                        android:textColor="@color/vf_text_primary"
+                        android:fontFeatureSettings="tnum"
+                        android:textColor="?attr/colorOnSurface"
                         android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>

@@ -62,6 +62,7 @@ class RootTabScrollView @JvmOverloads constructor(
             return true
         }
         if (observe(event)) {
+            performClick()
             // No child is involved here: cancel only our own inherited scroll handler.
             if (scrollingSelf) {
                 val cancel = MotionEvent.obtain(event)

@@ -57,37 +57,43 @@
 
         <TextView
             android:id="@+id/btn_qr_zoom_1x"
-            android:layout_width="44dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="@string/ui_lbl_1x"
             android:textColor="#FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
+            android:fontFeatureSettings="tnum"
             android:clickable="true"
             android:focusable="true" />
 
         <TextView
             android:id="@+id/btn_qr_zoom_2x"
-            android:layout_width="44dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="@string/ui_lbl_2x"
             android:textColor="#B3FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
+            android:fontFeatureSettings="tnum"
             android:clickable="true"
             android:focusable="true" />
 
         <TextView
             android:id="@+id/btn_qr_zoom_3x"
-            android:layout_width="44dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
             android:gravity="center"
             android:text="@string/ui_lbl_3x"
             android:textColor="#B3FFFFFF"
             android:textSize="13sp"
             android:textStyle="bold"
+            android:fontFeatureSettings="tnum"
             android:clickable="true"
             android:focusable="true" />
     </LinearLayout>
@@ -100,7 +106,7 @@
         android:layout_gravity="top|end"
         android:layout_marginTop="16dp"
         android:layout_marginEnd="16dp"
-        app:fabSize="mini"
+        app:fabCustomSize="48dp"
         android:contentDescription="@string/ui_toggle_flashlight"
         app:srcCompat="@drawable/ic_flash_off"
         app:tint="#FFFFFF"

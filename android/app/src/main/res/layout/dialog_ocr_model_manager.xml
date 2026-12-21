@@ -22,7 +22,8 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Document Intelligence Models"
+            android:text="@string/ocr_models_title"
+            android:accessibilityHeading="true"
             android:textColor="?attr/colorOnSurface"
             android:textSize="16sp"
             android:textStyle="bold" />
@@ -32,7 +33,7 @@
             style="@style/Widget.VeilFrame.IconButton.Toolbar"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:contentDescription="Close Document Intelligence Models"
+            android:contentDescription="@string/ocr_models_close_cd"
             app:icon="@drawable/ic_close"
             app:iconTint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
@@ -69,7 +70,8 @@
                         android:id="@+id/tvOcrMgrStorageTotal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Model storage: 0 B installed"
+                        android:text="@string/ocr_models_storage_initial"
+                        android:fontFeatureSettings="tnum"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="13sp"
                         android:textStyle="bold" />
@@ -79,7 +81,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:text="Offline OCRia-nano 1.5.2 packs (ML Kit stays active until validation &amp; licensing clear)"
+                        android:text="@string/ocr_models_storage_detail"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
                 </LinearLayout>

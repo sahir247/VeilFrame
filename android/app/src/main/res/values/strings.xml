@@ -1578,4 +1578,17 @@
         <item quantity="one">%d page</item>
         <item quantity="other">%d pages</item>
     </plurals>
+    <string name="ocr_models_title">Document Intelligence Models</string>
+    <string name="ocr_models_subtitle">Offline OCR, Indian language, and table layout packs</string>
+    <string name="ocr_models_close_cd">Close Document Intelligence Models</string>
+    <string name="ocr_models_storage_initial">Model storage: 0 B installed</string>
+    <string name="ocr_models_storage_detail">Offline OCRia-nano 1.5.2 packs (ML Kit stays active until validation &amp; licensing clear)</string>
+    <string name="ocr_req_title">Additional OCR Models Needed</string>
+    <string name="ocr_req_close_cd">Close dialog</string>
+    <string name="ocr_req_offline_note">Downloaded once per device. All document processing remains completely offline.</string>
+    <string name="ocr_req_download_continue">Download and continue</string>
+    <string name="ocr_req_pause">Pause</string>
+    <string name="ocr_req_continue_available">Continue with available models</string>
+    <string name="ocr_req_cancel">Cancel</string>
+    <string name="export_more_options">Paper, margins &amp; quality · more</string>
 </resources>
