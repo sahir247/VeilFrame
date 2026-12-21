@@ -103,6 +103,8 @@ data class StructuredPage(
     val regions: List<com.veilframe.app.ocr.OcrRegionRecord> = emptyList(),
     val routerObservations: List<com.veilframe.app.ocr.packs.OcrRouterLineObservation> = emptyList(),
     val preserveLayoutOrder: Boolean = false,
+    val horizontalRuleCount: Int = 0,
+    val verticalRuleCount: Int = 0,
 )
 
 data class StructuredDocument(

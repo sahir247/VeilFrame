@@ -549,8 +549,8 @@ class PdfExtractTextController(
                     StructureBox(it.bboxPx.left, it.bboxPx.top, it.bboxPx.right, it.bboxPx.bottom)
                 }
                 OpenCvDocumentStructureDetector.analyzeStructureBoxes(
-                    horizontalRuleCount = 0,
-                    verticalRuleCount = 0,
+                    horizontalRuleCount = sample.horizontalRuleCount,
+                    verticalRuleCount = sample.verticalRuleCount,
                     lineBoxes = boxes,
                     pageWidth = sample.widthPx.toFloat(),
                     pageHeight = sample.heightPx.toFloat(),

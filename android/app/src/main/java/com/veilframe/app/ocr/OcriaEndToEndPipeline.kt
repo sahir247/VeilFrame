@@ -54,6 +54,8 @@ data class OcriaPageResult(
     val structuredWarnings: List<OcrWarning> = emptyList(),
     val regions: List<OcrRegionRecord> = emptyList(),
     val routerObservations: List<OcrRouterLineObservation> = emptyList(),
+    val horizontalRuleCount: Int = 0,
+    val verticalRuleCount: Int = 0,
 )
 
 data class OcriaAssetsAvailability(
@@ -404,6 +406,55 @@ class OcriaEndToEndPipeline(
                         }
                     }
 
+                    // Stage 7b-2: Reverse retry (world -> latin) for low-confidence World lines.
+                    if (hasWorld && directWorldIndices.isNotEmpty()) {
+                        val worldToLatin = ArrayList<Int>()
+                        for (i in directWorldIndices) {
+                            val prim = recResults[i] ?: continue
+                            val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
+                            val decision = OcrConfidenceRoutingPolicy.decideAlternateRetry(
+                                profile = profile,
+                                primaryGroup = "world",
+                                primaryText = prim.text,
+                                primaryConfidence = prim.conf,
+                                boxWidthPx = b.width,
+                                boxHeightPx = b.height,
+                                routerWorldShare = shares[OcrStrictScriptRouter.GROUP_WORLD],
+                            )
+                            if (decision.shouldRetry && decision.targetGroup == "latin") {
+                                worldToLatin += i
+                            }
+                        }
+                        if (worldToLatin.isNotEmpty()) {
+                            val lH = metaSnap.latinMeta.optInt("input_h", 48)
+                            val lXs = metaSnap.latinMeta.optDouble("xscale", 1.0).toFloat()
+                            val lRes = runRecognizer(
+                                mgr, OcrModelSlot.REC_LATIN, metaSnap.latinCharset, lH, lXs,
+                                worldToLatin.map { mainGrayCrops[it] }, "latin", cancelled, availableRamMib, checkpoint,
+                            )
+                            if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_LATIN)
+                            worldToLatin.forEachIndexed { pos, lineIdx ->
+                                val alt = lRes[pos]
+                                val primHyp = hypothesesByLine[lineIdx].firstOrNull() ?: return@forEachIndexed
+                                val altHyp = OcrTextHypothesis(
+                                    text = alt.text,
+                                    confidence = alt.conf,
+                                    source = "ocria_v152",
+                                    pageNumber = pageNumber,
+                                    routeGroup = "latin",
+                                    reason = "world_to_latin_retry",
+                                )
+                                val sel = OcrConfidenceRoutingPolicy.selectPreferredLine(primHyp, altHyp, profile)
+                                hypothesesByLine[lineIdx].clear()
+                                hypothesesByLine[lineIdx].addAll(sel.allHypotheses)
+                                if (sel.swappedToAlternate) {
+                                    recResults[lineIdx] = alt
+                                    groups[lineIdx] = OcrStrictScriptRouter.GROUP_LATIN
+                                }
+                            }
+                        }
+                    }
+
                     // Stage 7c: Faint short-token recovery (only if dominant group's recognizer is available)
                     val allBoxes = ArrayList(mainBoxes)
                     val allTransforms = ArrayList<CropTransformMeta?>(mainTransforms)
@@ -628,9 +679,20 @@ class OcriaEndToEndPipeline(
                     checkCancelled(cancelled, checkpoint)
                     val rt = Runtime.getRuntime()
                     val heapFree = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())).coerceAtLeast(0L)
-                    if (!OcrMemoryBudget.canLoadLayoutModels(true, availableRamMib) ||
-                        !LayoutMemoryGuard.canExecuteLayoutSinglePass(ocrLines.size, availableRamMib, heapFree)
-                    ) {
+                    val singlePassAllowed = LayoutMemoryGuard.canExecuteLayoutSinglePass(ocrLines.size, availableRamMib, heapFree)
+                    val windows = if (!singlePassAllowed && ocrLines.size > OcrMemoryBudget.MAX_SINGLE_PASS_LAYOUT_UNITS) {
+                        OcrMemoryBudget.partitionDenseLayoutUnits(ocrLines.size)
+                    } else {
+                        emptyList()
+                    }
+                    val allWindowsFit = windows.isNotEmpty() && windows.all { w ->
+                        LayoutMemoryGuard.canExecuteLayoutSinglePass(
+                            w.endIndexExclusive - w.startIndex,
+                            availableRamMib,
+                            heapFree,
+                        )
+                    }
+                    if (!OcrMemoryBudget.canLoadLayoutModels(true, availableRamMib) || (!singlePassAllowed && !allWindowsFit)) {
                         structuredWarnings += OcrWarning(
                             code = OcrWarningCode.LAYOUT_MEMORY_GUARD,
                             severity = OcrWarningSeverity.WARNING,
@@ -655,26 +717,82 @@ class OcriaEndToEndPipeline(
                                 ocrLines
                             }
                             val layoutRules = if (flipped180) null else pageRules
-                            val layoutRes = runLayoutAndTables(
-                                mgr = mgr,
-                                grayBytes = layoutGray,
-                                imgW = imgW,
-                                imgH = imgH,
-                                ocrLines = layoutLines,
-                                dpi = dpi,
-                                ptScale = ptScale,
-                                ptToPx = ptToPx,
-                                pageNumber = pageNumber,
-                                precomputedRules = layoutRules,
-                                hasAxialHead = metaSnap.hasAxialHead,
-                                cancelled = cancelled,
-                                availableRamMib = availableRamMib,
-                                checkpoint = checkpoint,
-                            )
-                            tables = layoutRes.first
-                            blocks = layoutRes.second
-                            usedLayoutNet = true
-                            usedAxial = layoutRes.third
+                            if (singlePassAllowed) {
+                                val layoutRes = runLayoutAndTables(
+                                    mgr = mgr,
+                                    grayBytes = layoutGray,
+                                    imgW = imgW,
+                                    imgH = imgH,
+                                    ocrLines = layoutLines,
+                                    dpi = dpi,
+                                    ptScale = ptScale,
+                                    ptToPx = ptToPx,
+                                    pageNumber = pageNumber,
+                                    precomputedRules = layoutRules,
+                                    hasAxialHead = metaSnap.hasAxialHead,
+                                    cancelled = cancelled,
+                                    availableRamMib = availableRamMib,
+                                    checkpoint = checkpoint,
+                                )
+                                tables = layoutRes.first
+                                blocks = layoutRes.second
+                                usedLayoutNet = true
+                                usedAxial = layoutRes.third
+                            } else {
+                                val mergedTables = mutableListOf<StructuredTable>()
+                                val mergedBlocks = mutableListOf<StructuredBlock>()
+                                val seenBlockKeys = HashSet<String>()
+                                var anyAxial = false
+                                for (win in windows) {
+                                    checkCancelled(cancelled, checkpoint)
+                                    val subLines = layoutLines.subList(win.startIndex, win.endIndexExclusive)
+                                    val winRes = runLayoutAndTables(
+                                        mgr = mgr,
+                                        grayBytes = layoutGray,
+                                        imgW = imgW,
+                                        imgH = imgH,
+                                        ocrLines = subLines,
+                                        dpi = dpi,
+                                        ptScale = ptScale,
+                                        ptToPx = ptToPx,
+                                        pageNumber = pageNumber,
+                                        precomputedRules = layoutRules,
+                                        hasAxialHead = metaSnap.hasAxialHead,
+                                        cancelled = cancelled,
+                                        availableRamMib = availableRamMib,
+                                        checkpoint = checkpoint,
+                                    )
+                                    if (winRes.third) anyAxial = true
+                                    for (tbl in winRes.first) {
+                                        val isDup = mergedTables.any { existing ->
+                                            val eb = existing.bbox
+                                            val tb = tbl.bbox
+                                            if (eb != null && tb != null) {
+                                                val ix0 = max(eb.left, tb.left)
+                                                val iy0 = max(eb.top, tb.top)
+                                                val ix1 = min(eb.right, tb.right)
+                                                val iy1 = min(eb.bottom, tb.bottom)
+                                                val inter = (ix1 - ix0).coerceAtLeast(0) * (iy1 - iy0).coerceAtLeast(0)
+                                                val areaE = (eb.right - eb.left).coerceAtLeast(1) * (eb.bottom - eb.top).coerceAtLeast(1)
+                                                val areaT = (tb.right - tb.left).coerceAtLeast(1) * (tb.bottom - tb.top).coerceAtLeast(1)
+                                                val union = (areaE + areaT - inter).coerceAtLeast(1)
+                                                inter.toFloat() / union.toFloat() >= 0.5f
+                                            } else {
+                                                existing.rows == tbl.rows
+                                            }
+                                        }
+                                        if (!isDup) mergedTables += tbl
+                                    }
+                                    for (blk in winRes.second) {
+                                        val key = "${blk.kind}|${blk.text.trim().lowercase().replace(Regex("\\s+"), " ")}"
+                                        if (seenBlockKeys.add(key)) mergedBlocks += blk
+                                    }
+                                }
+                                tables = mergedTables
+                                blocks = mergedBlocks
+                                usedLayoutNet = true
+                                usedAxial = anyAxial
+                            }
                             if (sequential) {
                                 mgr.releaseStageAndPurge(OcrModelSlot.TABLENET)
                                 mgr.releaseStageAndPurge(OcrModelSlot.AXIAL_TNMX)
@@ -711,6 +829,8 @@ class OcriaEndToEndPipeline(
                     structuredWarnings = structuredWarnings,
                     regions = regions,
                     routerObservations = routerObservations,
+                    horizontalRuleCount = pageRules.h.size,
+                    verticalRuleCount = pageRules.v.size,
                 )
             }
         } finally {

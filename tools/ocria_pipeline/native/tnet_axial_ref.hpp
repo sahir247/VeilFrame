@@ -32,7 +32,30 @@ struct LinearLayer {
         for (int64_t r = 0; r < rows; ++r) {
             const float* xr = x + r * in_dim;
             float* yr = y + r * out_dim;
-            for (int64_t o = 0; o < out_dim; ++o) {
+            int64_t o = 0;
+            // 4-row output tiling cuts xr loads 4x while preserving exact inner i accumulation order.
+            for (; o + 3 < out_dim; o += 4) {
+                const float* w0 = weight.data() + (o + 0) * in_dim;
+                const float* w1 = weight.data() + (o + 1) * in_dim;
+                const float* w2 = weight.data() + (o + 2) * in_dim;
+                const float* w3 = weight.data() + (o + 3) * in_dim;
+                float a0 = bias.empty() ? 0.0f : bias[o + 0];
+                float a1 = bias.empty() ? 0.0f : bias[o + 1];
+                float a2 = bias.empty() ? 0.0f : bias[o + 2];
+                float a3 = bias.empty() ? 0.0f : bias[o + 3];
+                for (int64_t i = 0; i < in_dim; ++i) {
+                    const float xv = xr[i];
+                    a0 += xv * w0[i];
+                    a1 += xv * w1[i];
+                    a2 += xv * w2[i];
+                    a3 += xv * w3[i];
+                }
+                yr[o + 0] = a0;
+                yr[o + 1] = a1;
+                yr[o + 2] = a2;
+                yr[o + 3] = a3;
+            }
+            for (; o < out_dim; ++o) {
                 const float* wo = weight.data() + o * in_dim;
                 float acc = bias.empty() ? 0.0f : bias[o];
                 for (int64_t i = 0; i < in_dim; ++i) {
@@ -195,24 +218,62 @@ inline float fp16_to_fp32(uint16_t h) {
     return f;
 }
 
+inline size_t find_json_value_start(const std::string& scope, const std::string& key) {
+    const std::string needle = "\"" + key + "\"";
+    size_t search = 0;
+    while (search < scope.size()) {
+        size_t pos = scope.find(needle, search);
+        if (pos == std::string::npos) return std::string::npos;
+        size_t after = pos + needle.size();
+        while (after < scope.size() && (scope[after] == ' ' || scope[after] == '\t' || scope[after] == '\r' || scope[after] == '\n')) {
+            ++after;
+        }
+        if (after < scope.size() && scope[after] == ':') {
+            ++after;
+            while (after < scope.size() && (scope[after] == ' ' || scope[after] == '\t' || scope[after] == '\r' || scope[after] == '\n')) {
+                ++after;
+            }
+            return after;
+        }
+        search = pos + 1;
+    }
+    return std::string::npos;
+}
+
 inline int64_t find_json_int(const std::string& scope, const std::string& key, int64_t def) {
-    size_t pos = scope.find("\"" + key + "\"");
-    if (pos == std::string::npos) return def;
-    pos = scope.find(':', pos);
-    if (pos == std::string::npos) return def;
-    return std::strtoll(scope.c_str() + pos + 1, nullptr, 10);
+    size_t pos = find_json_value_start(scope, key);
+    if (pos == std::string::npos || pos >= scope.size()) return def;
+    char* endp = nullptr;
+    errno = 0;
+    long long v = std::strtoll(scope.c_str() + pos, &endp, 10);
+    if (errno != 0 || endp == scope.c_str() + pos) return def;
+    return static_cast<int64_t>(v);
 }
 
 inline std::string find_json_str(const std::string& scope, const std::string& key, const std::string& def) {
-    size_t pos = scope.find("\"" + key + "\"");
-    if (pos == std::string::npos) return def;
-    pos = scope.find(':', pos);
-    if (pos == std::string::npos) return def;
-    size_t q1 = scope.find('"', pos + 1);
-    if (q1 == std::string::npos) return def;
-    size_t q2 = scope.find('"', q1 + 1);
-    if (q2 == std::string::npos) return def;
-    return scope.substr(q1 + 1, q2 - q1 - 1);
+    size_t pos = find_json_value_start(scope, key);
+    if (pos == std::string::npos || pos >= scope.size() || scope[pos] != '"') return def;
+    std::string out;
+    for (size_t i = pos + 1; i < scope.size(); ++i) {
+        char c = scope[i];
+        if (c == '\\' && i + 1 < scope.size()) {
+            char next = scope[++i];
+            switch (next) {
+                case '"': out.push_back('"'); break;
+                case '\\': out.push_back('\\'); break;
+                case '/': out.push_back('/'); break;
+                case 'n': out.push_back('\n'); break;
+                case 'r': out.push_back('\r'); break;
+                case 't': out.push_back('\t'); break;
+                default: out.push_back(next); break;
+            }
+        } else if (c == '"') {
+            return out;
+        } else {
+            out.push_back(c);
+        }
+    }
+    return def;
 }
 
 // Loads `TNET` (FP32), `TN16` (FP16), or `TNMX` (mixed INT8-per-row / FP16 / FP32) strictly with bounds checks.

@@ -16,6 +16,7 @@ import com.veilframe.app.ocr.OcrBackendAvailability
 import com.veilframe.app.ocr.OcrBackendCoordinator
 import com.veilframe.app.ocr.OcrBackendKind
 import com.veilframe.app.ocr.OcrBackendResolution
+import com.veilframe.app.ocr.OcrProcessingProfile
 import com.veilframe.app.ocr.OcriaAssetsAvailability
 import com.veilframe.app.ocr.OcriaEndToEndPipeline
 import com.veilframe.app.ocr.OcriaPageResult
@@ -48,6 +49,7 @@ class OcrEngine(
     private val ocriaModelsDir: File? = null,
     val featureKind: OcrFeatureKind = OcrFeatureKind.PLAIN_OCR,
     private val ocriaPackRepository: OcrPackRepository? = null,
+    val profile: OcrProcessingProfile = OcrProcessingProfile.ACCURATE,
 ) : AutoCloseable {
     private val appContext = context.applicationContext
     @Volatile private var cachedAvailability: OcriaAssetsAvailability? = null
@@ -76,6 +78,7 @@ class OcrEngine(
             OcriaEndToEndPipeline(
                 modelsDir = it.modelsDir,
                 packRepository = it.packRepository,
+                profile = profile,
             )
         }
         return fresh
@@ -89,6 +92,7 @@ class OcrEngine(
             OcriaEndToEndPipeline(
                 modelsDir = avail.modelsDir,
                 packRepository = avail.packRepository,
+                profile = profile,
             ).also { cachedPipeline = it }
         }
 

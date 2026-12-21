@@ -1040,6 +1040,8 @@ class PdfOcrProcessor(
                                 regions = ocria?.regions.orEmpty(),
                                 routerObservations = ocria?.routerObservations.orEmpty(),
                                 preserveLayoutOrder = preserveOrder,
+                                horizontalRuleCount = ocria?.horizontalRuleCount ?: 0,
+                                verticalRuleCount = ocria?.verticalRuleCount ?: 0,
                             )
                         }
                     } finally {
@@ -1193,6 +1195,8 @@ class PdfOcrProcessor(
                                     regions = ocria?.regions.orEmpty(),
                                     routerObservations = ocria?.routerObservations.orEmpty(),
                                     preserveLayoutOrder = preserveOrder && decision?.mode != PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
+                                    horizontalRuleCount = ocria?.horizontalRuleCount ?: 0,
+                                    verticalRuleCount = ocria?.verticalRuleCount ?: 0,
                                 )
                             }
                         } finally {
