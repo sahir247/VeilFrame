@@ -102,8 +102,7 @@ class PdfSuiteCoordinator(
             var successful = false
             try {
                 PdfFileExport.copyAndDelete(file) {
-                    activity.contentResolver.openOutputStream(destination)
-                        ?: throw IOException("Unable to open destination document")
+                    PdfFileExport.openTruncatingOutputStream(activity.contentResolver, destination)
                 }
                 successful = true
                 withContext(Dispatchers.Main) {
@@ -706,8 +705,7 @@ class PdfSuiteCoordinator(
             destination: Uri,
             bytes: ByteArray
         ) {
-            val stream = contentResolver.openOutputStream(destination)
-                ?: throw IOException("Unable to open destination document")
+            val stream = PdfFileExport.openTruncatingOutputStream(contentResolver, destination)
             stream.use { it.write(bytes) }
         }
     }

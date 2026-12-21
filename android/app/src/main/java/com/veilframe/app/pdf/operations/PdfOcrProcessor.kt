@@ -964,7 +964,15 @@ class PdfOcrProcessor(
                         val (wPt, hPt) = OcrImageGeometry.pdfPoints(oriented.bitmap.width, oriented.bitmap.height)
                         val page = PDPage(PDRectangle(wPt, hPt))
                         document.addPage(page)
-                        val pdImage = JPEGFactory.createFromImage(document, oriented.bitmap, 0.88f)
+                        // Encode opaque JPEG bytes directly so PDFBox emits clean /DCTDecode /DeviceRGB
+                        // with no redundant FlateDecode /SMask alpha plane that trips strict PDF viewers.
+                        val jpegBytes = java.io.ByteArrayOutputStream().use { bos ->
+                            if (!oriented.bitmap.compress(Bitmap.CompressFormat.JPEG, 88, bos)) {
+                                throw IOException("Failed to JPEG-encode page ${idx + 1}")
+                            }
+                            bos.toByteArray()
+                        }
+                        val pdImage = JPEGFactory.createFromByteArray(document, jpegBytes)
                         PDPageContentStream(document, page).use { cs ->
                             cs.drawImage(pdImage, 0f, 0f, wPt, hPt)
                         }

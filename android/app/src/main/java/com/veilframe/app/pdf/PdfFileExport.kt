@@ -55,6 +55,27 @@ internal object PdfFileExport {
         }
     }
 
+    /**
+     * Opens a SAF destination with `"wt"` truncation so overwriting an existing larger file
+     * cannot leave trailing garbage bytes past EOF (e.g. corrupt PDFs). Falls back to default
+     * mode only if a document provider rejects `"wt"`.
+     */
+    fun openTruncatingOutputStream(
+        contentResolver: android.content.ContentResolver,
+        destination: Uri,
+    ): OutputStream {
+        return try {
+            contentResolver.openOutputStream(destination, "wt")
+                ?: throw IOException("Unable to open destination document")
+        } catch (_: IllegalArgumentException) {
+            contentResolver.openOutputStream(destination)
+                ?: throw IOException("Unable to open destination document")
+        } catch (_: UnsupportedOperationException) {
+            contentResolver.openOutputStream(destination)
+                ?: throw IOException("Unable to open destination document")
+        }
+    }
+
     fun copyAndDelete(file: File, openDestination: () -> OutputStream): Long {
         try {
             if (!file.isFile || file.length() == 0L) {

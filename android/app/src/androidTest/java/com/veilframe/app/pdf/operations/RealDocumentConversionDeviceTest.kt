@@ -114,6 +114,7 @@ class RealDocumentConversionDeviceTest {
                 assertTrue("Searchable PDF page 1 text missing", layerText.length > 20)
                 assertNotNull("Document outline missing", saved.documentCatalog.documentOutline)
             }
+            verifyOpensInAndroidPdfRenderer(searchableFile, listOf(0, 10, 29))
 
             // Expect OpenCV ruled-grid table detected on Page 1 INDEX
             assertTrue("Expected at least 1 table detected on Page 1 INDEX", page1.tables.isNotEmpty())
@@ -231,9 +232,41 @@ class RealDocumentConversionDeviceTest {
                     node = node.nextSibling
                 }
                 assertEquals(2, count)
+                // Ensure pure opaque DCTDecode JPEG embedding (no redundant /SMask alpha plane).
+                val p0Res = saved.getPage(0).resources
+                for (name in p0Res.xObjectNames) {
+                    val img = p0Res.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
+                    if (img != null) {
+                        assertEquals("Unexpected /SMask on opaque JPEG image $name", null, img.softMask)
+                    }
+                }
             }
+            verifyOpensInAndroidPdfRenderer(searchablePdf, listOf(0, 1))
         } finally {
             processor.close()
+        }
+    }
+
+    private fun verifyOpensInAndroidPdfRenderer(pdfFile: File, pageIndices: List<Int>) {
+        android.os.ParcelFileDescriptor.open(pdfFile, android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            android.graphics.pdf.PdfRenderer(pfd).use { renderer ->
+                Log.i(TAG, "PdfRenderer opened ${pdfFile.name}: pages=${renderer.pageCount}")
+                for (pi in pageIndices) {
+                    renderer.openPage(pi).use { page ->
+                        val bmp = Bitmap.createBitmap(
+                            (page.width / 2).coerceAtLeast(100),
+                            (page.height / 2).coerceAtLeast(100),
+                            Bitmap.Config.ARGB_8888,
+                        )
+                        try {
+                            page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            Log.i(TAG, "PdfRenderer rendered ${pdfFile.name} p${pi + 1}: ${bmp.width}x${bmp.height}")
+                        } finally {
+                            bmp.recycle()
+                        }
+                    }
+                }
+            }
         }
     }
 
