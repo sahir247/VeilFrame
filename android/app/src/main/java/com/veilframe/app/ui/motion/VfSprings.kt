@@ -285,6 +285,79 @@ object VfSprings {
     }
 
     /**
+     * Squishy spring animation for BottomNavigationView / NavigationRailView tab changes (#54, #52).
+     * Runs on both tap and root-tab swipe; skips motion when reduced-motion is enabled.
+     */
+    fun animateNavBarSelection(
+        navBar: com.google.android.material.navigation.NavigationBarView,
+        selectedItemId: Int,
+        withHaptic: Boolean = true,
+    ) {
+        if (withHaptic) Haptics.selectionTick(navBar)
+        if (!navBar.isAttachedToWindow || isReducedMotion(navBar.context)) return
+        val menuView = navBar.getChildAt(0) as? ViewGroup ?: return
+        var targetItem: View? = null
+        val menu = navBar.menu
+        var targetIndex = -1
+        for (i in 0 until menu.size()) {
+            if (menu.getItem(i).itemId == selectedItemId) {
+                targetIndex = i
+                break
+            }
+        }
+        if (targetIndex in 0 until menuView.childCount) {
+            targetItem = menuView.getChildAt(targetIndex)
+        }
+        if (targetItem == null) return
+
+        // Underdamped squishy jelly spring: unmistakable tactile bounce on icon + active pill.
+        val iconSquish = SpringSpec(dampingRatio = 0.42f, stiffness = 560f)
+        val pillSquish = SpringSpec(dampingRatio = 0.48f, stiffness = 500f)
+
+        val iconView = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_icon_view
+        ) ?: targetItem
+        val indicatorView = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_active_indicator_view
+        )
+        val labelGroup = targetItem.findViewById<View?>(
+            com.google.android.material.R.id.navigation_bar_item_labels_group
+        )
+
+        stopProperty(iconView, DynamicAnimation.SCALE_X)
+        stopProperty(iconView, DynamicAnimation.SCALE_Y)
+        iconView.scaleX = 1.24f
+        iconView.scaleY = 0.78f
+        track(iconView, DynamicAnimation.SCALE_X, SpringAnimation(iconView, DynamicAnimation.SCALE_X)
+            .setSpring(iconSquish.create(1f))).start()
+        track(iconView, DynamicAnimation.SCALE_Y, SpringAnimation(iconView, DynamicAnimation.SCALE_Y)
+            .setSpring(iconSquish.create(1f))).start()
+
+        if (indicatorView != null) {
+            stopProperty(indicatorView, DynamicAnimation.SCALE_X)
+            stopProperty(indicatorView, DynamicAnimation.SCALE_Y)
+            indicatorView.scaleX = 0.62f
+            indicatorView.scaleY = 1.22f
+            track(indicatorView, DynamicAnimation.SCALE_X, SpringAnimation(indicatorView, DynamicAnimation.SCALE_X)
+                .setSpring(pillSquish.create(1f))).start()
+            track(indicatorView, DynamicAnimation.SCALE_Y, SpringAnimation(indicatorView, DynamicAnimation.SCALE_Y)
+                .setSpring(pillSquish.create(1f))).start()
+        }
+
+        if (labelGroup != null) {
+            stopProperty(labelGroup, DynamicAnimation.SCALE_X)
+            stopProperty(labelGroup, DynamicAnimation.SCALE_Y)
+            labelGroup.scaleX = 0.90f
+            labelGroup.scaleY = 0.90f
+            val labelSpring = SpringSpec(dampingRatio = 0.60f, stiffness = 520f)
+            track(labelGroup, DynamicAnimation.SCALE_X, SpringAnimation(labelGroup, DynamicAnimation.SCALE_X)
+                .setSpring(labelSpring.create(1f))).start()
+            track(labelGroup, DynamicAnimation.SCALE_Y, SpringAnimation(labelGroup, DynamicAnimation.SCALE_Y)
+                .setSpring(labelSpring.create(1f))).start()
+        }
+    }
+
+    /**
      * Neutralizes a view: cancels tracked in-flight springs AND
      * ViewPropertyAnimators, then resets transforms.
      */

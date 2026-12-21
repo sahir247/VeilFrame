@@ -225,19 +225,15 @@ class MainNavigationController(
     }
 
     internal fun navigateRootTabBySwipe(target: ScreenState) {
-        if (rootTabSwipeContent() == null) return
-        when (target) {
-            ScreenState.HOME -> if (currentScreen != ScreenState.HOME) performBackNavigation { showHomeScreen() }
-            ScreenState.TOOLS -> if (currentScreen != ScreenState.TOOLS) {
-                (activity as? MainActivity)?.clearHomeFileIntake()
-                performBackNavigation { showToolsScreen() }
-            }
-            ScreenState.LIBRARY -> if (currentScreen != ScreenState.LIBRARY) {
-                (activity as? MainActivity)?.clearHomeFileIntake()
-                performBackNavigation { showLibraryScreen() }
-            }
-            else -> Unit
+        if (rootTabSwipeContent() == null || target == currentScreen) return
+        val show = when (target) {
+            ScreenState.HOME -> ::showHomeScreen
+            ScreenState.TOOLS -> ::showToolsScreen
+            ScreenState.LIBRARY -> ::showLibraryScreen
+            else -> return
         }
+        if (target != ScreenState.HOME) (activity as? MainActivity)?.clearHomeFileIntake()
+        performBackNavigation { show() }
     }
 
     internal fun getTransitionState(): TransitionState = predictiveBack.currentState
@@ -366,77 +362,30 @@ class MainNavigationController(
                 navigate = ::navigateRootTabBySwipe
             )
         }
-        val libraryRv = binding.layoutLibrary.scrollLibrary
-        val librarySwipe = RootTabSwipeCoordinator(activity)
-        var libraryOwnsSwipe = false
-        libraryRv.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.OnItemTouchListener {
-            override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent): Boolean {
-                if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                    libraryOwnsSwipe = false
-                    librarySwipe.reset()
-                }
-                val screen = currentScreen.takeIf { rootTabSwipeContent() === rv }
-                val handled = librarySwipe.handle(e, screen, rv, ::navigateRootTabBySwipe)
-                if (handled && e.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
-                    libraryOwnsSwipe = true
-                    return true
-                }
-                return false
-            }
-
-            override fun onTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: android.view.MotionEvent) {
-                val screen = currentScreen.takeIf { rootTabSwipeContent() === rv }
-                librarySwipe.handle(e, screen, rv, ::navigateRootTabBySwipe)
-                if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
-                    libraryOwnsSwipe = false
-                    librarySwipe.reset()
-                }
-            }
-
-            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
-                if (disallowIntercept && !libraryOwnsSwipe) {
-                    librarySwipe.reset()
-                }
-            }
-        })
-        libraryRv.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) = Unit
-            override fun onViewDetachedFromWindow(v: View) {
-                libraryOwnsSwipe = false
-                librarySwipe.reset()
-            }
-        })
+        RootTabSwipeCoordinator.attachToRecyclerView(
+            recyclerView = binding.layoutLibrary.scrollLibrary,
+            current = { currentScreen.takeIf { rootTabSwipeContent() === binding.layoutLibrary.scrollLibrary } },
+            navigate = ::navigateRootTabBySwipe,
+        )
     }
 
     private fun configureNavigationBar(navBar: NavigationBarView) {
         navBar.setOnItemSelectedListener { item ->
             if (isSyncingBottomNav) return@setOnItemSelectedListener true
-            when (item.itemId) {
-                R.id.nav_home -> {
-                    if (currentScreen != ScreenState.HOME) {
-                        performBackNavigation { showHomeScreen() }
-                    }
-                    true
-                }
-                R.id.nav_tools -> {
-                    (activity as? MainActivity)?.clearHomeFileIntake()
-                    if (currentScreen != ScreenState.TOOLS) {
-                        performBackNavigation { showToolsScreen() }
-                    }
-                    true
-                }
-                R.id.nav_library -> {
-                    (activity as? MainActivity)?.clearHomeFileIntake()
-                    if (currentScreen != ScreenState.LIBRARY) {
-                        performBackNavigation { showLibraryScreen() }
-                    }
-                    true
-                }
-                else -> false
+            val (target, show) = when (item.itemId) {
+                R.id.nav_home -> ScreenState.HOME to ::showHomeScreen
+                R.id.nav_tools -> ScreenState.TOOLS to ::showToolsScreen
+                R.id.nav_library -> ScreenState.LIBRARY to ::showLibraryScreen
+                else -> return@setOnItemSelectedListener false
             }
+            if (target != ScreenState.HOME) (activity as? MainActivity)?.clearHomeFileIntake()
+            if (currentScreen != target) performBackNavigation { show() }
+            else com.veilframe.app.ui.motion.VfSprings.animateNavBarSelection(navBar, item.itemId)
+            true
         }
 
         navBar.setOnItemReselectedListener { item ->
+            com.veilframe.app.ui.motion.VfSprings.animateNavBarSelection(navBar, item.itemId)
             when (item.itemId) {
                 R.id.nav_home -> binding.scrollHome.smoothScrollTo(0, 0)
                 R.id.nav_tools -> binding.layoutToolsCatalogue.scrollToolsCatalogue.smoothScrollTo(0, 0)
@@ -650,11 +599,13 @@ class MainNavigationController(
     }
 
     private fun syncBottomNavSelection(itemId: Int) {
-        if (binding.bottomNavigation.selectedItemId != itemId || binding.navigationRail.selectedItemId != itemId) {
-            isSyncingBottomNav = true
-            binding.bottomNavigation.selectedItemId = itemId
-            binding.navigationRail.selectedItemId = itemId
-            isSyncingBottomNav = false
+        if (binding.bottomNavigation.selectedItemId == itemId && binding.navigationRail.selectedItemId == itemId) return
+        isSyncingBottomNav = true
+        binding.bottomNavigation.selectedItemId = itemId
+        binding.navigationRail.selectedItemId = itemId
+        isSyncingBottomNav = false
+        if (!isRestoringState && !suppressNextTransitionAnimation) {
+            com.veilframe.app.ui.motion.VfSprings.animateNavBarSelection(activeNavBar(), itemId, withHaptic = true)
         }
     }
 

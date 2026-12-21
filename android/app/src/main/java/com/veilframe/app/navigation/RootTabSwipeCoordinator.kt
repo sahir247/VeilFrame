@@ -36,6 +36,48 @@ internal class RootTabSwipeCoordinator(context: Context) {
     private var velocityTracker: VelocityTracker? = null
 
     companion object {
+        internal fun attachToRecyclerView(
+            recyclerView: androidx.recyclerview.widget.RecyclerView,
+            current: () -> ScreenState?,
+            navigate: (ScreenState) -> Unit,
+        ) {
+            val swipe = RootTabSwipeCoordinator(recyclerView.context)
+            var ownsSwipe = false
+            recyclerView.addOnItemTouchListener(object : androidx.recyclerview.widget.RecyclerView.OnItemTouchListener {
+                override fun onInterceptTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: MotionEvent): Boolean {
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                        ownsSwipe = false
+                        swipe.reset()
+                    }
+                    val handled = swipe.handle(e, current(), rv, navigate)
+                    if (handled && e.actionMasked == MotionEvent.ACTION_MOVE) {
+                        ownsSwipe = true
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onTouchEvent(rv: androidx.recyclerview.widget.RecyclerView, e: MotionEvent) {
+                    swipe.handle(e, current(), rv, navigate)
+                    if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) {
+                        ownsSwipe = false
+                        swipe.reset()
+                    }
+                }
+
+                override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+                    if (disallowIntercept && !ownsSwipe) swipe.reset()
+                }
+            })
+            recyclerView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    ownsSwipe = false
+                    swipe.reset()
+                }
+            })
+        }
+
         /**
          * Physical finger direction matching bottom navbar order (Home | Tools | Library).
          * In LTR: swipe left (`dx < 0`) moves forward to the right tab; swipe right (`dx > 0`)
@@ -74,7 +116,7 @@ internal class RootTabSwipeCoordinator(context: Context) {
         content: View,
         navigate: (ScreenState) -> Unit
     ): Boolean {
-        val isRtl = ViewCompat.getLayoutDirection(content) == ViewCompat.LAYOUT_DIRECTION_RTL
+        val isRtl = content.layoutDirection == View.LAYOUT_DIRECTION_RTL
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 reset()
