@@ -124,7 +124,9 @@ data class OcrResult(
 data class SearchablePdfResult(
     val success: Boolean,
     val pagesProcessed: Int,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val unrecognizedNonBlankPages: List<Int> = emptyList(),
+    val warnings: List<String> = emptyList(),
 )
 
 /**
@@ -737,7 +739,34 @@ class PdfOcrProcessor(
                 ownsWorking = d0Owns
                 deskewApplied = d0Skew
 
-                var ocria = ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = runLayout)
+                // On normal upright pages, run det+router+rec+layout once. On sideways/flipped/sparse pages,
+                // skip LayoutNet on pass 1 so only the winning upright orientation executes LayoutNet.
+                val pass1LayoutGate: ((List<com.veilframe.app.ocr.OcriaRecognizedLine>, Boolean) -> Boolean)? =
+                    if (autoRotate && runLayout) {
+                        { lines, flipped ->
+                            val samples = lines.map { ln ->
+                                StructuredLineSample(
+                                    text = ln.text,
+                                    p0x = ln.quad.tl.x.toFloat(),
+                                    p0y = ln.quad.tl.y.toFloat(),
+                                    p1x = ln.quad.tr.x.toFloat(),
+                                    p1y = ln.quad.tr.y.toFloat(),
+                                )
+                            }
+                            val corr = StructuredDocumentLayout.detectDominantQuadrantCorrection(samples)
+                            val wordCount = lines.sumOf { it.words.size }
+                            corr == 0 && !flipped && lines.size >= 4 && wordCount >= 8
+                        }
+                    } else {
+                        null
+                    }
+                var ocria = ocrEngine.recognizeOcriaPage(
+                    bitmap = working,
+                    pageNumber = pageNumber,
+                    dpi = dpi,
+                    runLayout = runLayout,
+                    runLayoutIf = pass1LayoutGate,
+                )
                 var chosenCorrection = 0
                 if (autoRotate && ocria.lines.isNotEmpty()) {
                     val samples = ocria.lines.map { ln ->
@@ -805,6 +834,11 @@ class PdfOcrProcessor(
                             } else {
                                 bestOcria
                             }
+                        } else if (runLayout && !ocria.usedLayoutNet && ocria.lines.size >= 2 &&
+                            ocria.lines.sumOf { it.text.length } >= 20
+                        ) {
+                            // Sparse/flipped page stayed at 0° after probing alternates; run layout once now.
+                            ocria = ocrEngine.recognizeOcriaPage(working, pageNumber, dpi, runLayout = true)
                         }
                     } finally {
                         bestBmp?.let { if (!it.isRecycled && it !== source) it.recycle() }
@@ -918,6 +952,7 @@ class PdfOcrProcessor(
         sourceIsImages: Boolean,
         sourceTitle: String,
         pageRange: IntRange? = null,
+        pageIndices: List<Int>? = null,
         preferNativePdfText: Boolean = true,
         autoRotate: Boolean = true,
         autoDeskew: Boolean = true,
@@ -933,10 +968,26 @@ class PdfOcrProcessor(
 
             if (sourceIsImages) {
                 val total = sourceUris.size
-                for ((idx, uri) in sourceUris.withIndex()) {
+                val selectedIndices = when {
+                    pageIndices != null -> pageIndices.distinct().sorted().also { list ->
+                        require(list.isNotEmpty() && list.all { it in 0 until total }) {
+                            "Requested image indices are outside 1..$total"
+                        }
+                    }
+                    pageRange != null -> {
+                        require(!pageRange.isEmpty() && pageRange.first >= 0 && pageRange.last < total) {
+                            "Requested image range is outside 1..$total"
+                        }
+                        pageRange.toList()
+                    }
+                    else -> (0 until total).toList()
+                }
+                val workCount = selectedIndices.size.coerceAtLeast(1)
+                for ((step, idx) in selectedIndices.withIndex()) {
+                    val uri = sourceUris[idx]
                     ensureActive()
                     progressCallback(
-                        ((idx * 90) / total).coerceIn(0, 95),
+                        ((step * 90) / workCount).coerceIn(0, 95),
                         "Analyzing image ${idx + 1} of $total...",
                     )
                     val decoded = decodeOrientedImage(uri)
@@ -952,8 +1003,14 @@ class PdfOcrProcessor(
                         ).use { oriented ->
                             val words = oriented.recognition.words
                             val ocria = oriented.ocriaPage
+                            val preserveOrder = ocria?.blocks?.isNotEmpty() == true
                             val (tables, blocks) = resolveTablesAndBlocks(oriented, idx + 1)
-                            val pageText = buildOrderedPageText(blocks, tables, oriented.recognition.fullText)
+                            val pageText = buildOrderedPageText(
+                                blocks = blocks,
+                                tables = tables,
+                                fallbackText = oriented.recognition.fullText,
+                                preserveLayoutOrder = preserveOrder,
+                            )
                             val conf = ocria?.meanConfidence ?: pageOcrConfidence(words)
                             val strWarnings = buildStructuredPageWarnings(
                                 pageNumber = idx + 1,
@@ -980,12 +1037,13 @@ class PdfOcrProcessor(
                                 structuredWarnings = strWarnings,
                                 regions = ocria?.regions.orEmpty(),
                                 routerObservations = ocria?.routerObservations.orEmpty(),
+                                preserveLayoutOrder = preserveOrder,
                             )
                         }
                     } finally {
                         if (!decoded.isRecycled) decoded.recycle()
                     }
-                    if ((idx + 1) % OCR_CHUNK_SIZE == 0) yield()
+                    if ((step + 1) % OCR_CHUNK_SIZE == 0) yield()
                 }
             } else {
                 val pdfUri = sourceUris.first()
@@ -997,15 +1055,24 @@ class PdfOcrProcessor(
 
                 document = PDDocument.load(tempPdf, MemoryUsageSetting.setupTempFileOnly())
                 val totalPages = document.numberOfPages
-                val validPages = pageRange ?: (0 until totalPages)
-                require(!validPages.isEmpty() && validPages.first >= 0 && validPages.last < totalPages) {
-                    "Requested page range is outside 1..$totalPages"
+                val selectedPages = when {
+                    pageIndices != null -> pageIndices.distinct().sorted().also { list ->
+                        require(list.isNotEmpty() && list.all { it in 0 until totalPages }) {
+                            "Requested page indices are outside 1..$totalPages"
+                        }
+                    }
+                    pageRange != null -> {
+                        require(!pageRange.isEmpty() && pageRange.first >= 0 && pageRange.last < totalPages) {
+                            "Requested page range is outside 1..$totalPages"
+                        }
+                        pageRange.toList()
+                    }
+                    else -> (0 until totalPages).toList()
                 }
                 val renderer = PDFRenderer(document)
-                val stripper = PDFTextStripper().apply { sortByPosition = true }
-                val count = (validPages.last - validPages.first + 1).coerceAtLeast(1)
+                val count = selectedPages.size.coerceAtLeast(1)
 
-                for ((step, pageIndex) in validPages.withIndex()) {
+                for ((step, pageIndex) in selectedPages.withIndex()) {
                     ensureActive()
                     progressCallback(
                         ((step * 90) / count).coerceIn(0, 95),
@@ -1024,6 +1091,8 @@ class PdfOcrProcessor(
                         val dpi = getSafeOcrDpi(page.cropBox.width, page.cropBox.height)
                         val rendered = renderer.renderImageWithDPI(pageIndex, dpi)
                         try {
+                            val srcW = rendered.width
+                            val srcH = rendered.height
                             performDetailedOcrWithOrientation(
                                 source = rendered,
                                 autoRotate = autoRotate,
@@ -1034,6 +1103,7 @@ class PdfOcrProcessor(
                             ).use { oriented ->
                                 val words = oriented.recognition.words
                                 val ocria = oriented.ocriaPage
+                                val preserveOrder = ocria?.blocks?.isNotEmpty() == true
                                 val (tables, baseBlocks) = resolveTablesAndBlocks(oriented, pageIndex + 1)
                                 val extraWarnings = mutableListOf<OcrWarning>()
                                 val finalBlocks = if (decision?.mode == PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR && inspection.text.isNotBlank()) {
@@ -1044,23 +1114,40 @@ class PdfOcrProcessor(
                                         message = "Hybrid page ${pageIndex + 1} merged embedded digital text with OCR (${decision.reason}).",
                                     )
                                     val nativeBlocks = StructuredDocumentLayout.buildNativePage(pageIndex + 1, inspection.text).blocks
-                                    val scaleX = oriented.bitmap.width.toFloat() / page.cropBox.width.coerceAtLeast(1f)
-                                    val scaleY = oriented.bitmap.height.toFloat() / page.cropBox.height.coerceAtLeast(1f)
-                                    val nativeBoxesPx = inspection.nativeBoxesPt.map { b ->
-                                        OcrBenchmarkBox(b.left * scaleX, b.top * scaleY, b.right * scaleX, b.bottom * scaleY)
+                                    val scaleX = srcW.toFloat() / page.cropBox.width.coerceAtLeast(1f)
+                                    val scaleY = srcH.toFloat() / page.cropBox.height.coerceAtLeast(1f)
+                                    val transform = buildRotationDeskewMatrix(
+                                        srcW = srcW,
+                                        srcH = srcH,
+                                        rotationDeg = oriented.rotationAppliedDegrees,
+                                        deskewDeg = oriented.deskewAppliedDegrees,
+                                    )
+                                    val nativeLinesTransformed = inspection.nativeLines.map { nl ->
+                                        val b = nl.bboxPt
+                                        val mapped = mapBoxThroughMatrix(
+                                            OcrBenchmarkBox(b.left * scaleX, b.top * scaleY, b.right * scaleX, b.bottom * scaleY),
+                                            transform,
+                                        )
+                                        nl.text to mapped
                                     }
                                     val nonDupOcr = baseBlocks.filterNot { blk ->
                                         val bb = blk.bbox ?: return@filterNot false
-                                        HybridPdfAssessor.overlapsExistingBox(
-                                            OcrBenchmarkBox(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
-                                            nativeBoxesPx,
+                                        HybridPdfAssessor.isDuplicateOcrBlock(
+                                            ocrText = blk.text,
+                                            ocrBox = OcrBenchmarkBox(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
+                                            nativeLines = nativeLinesTransformed,
                                         )
                                     }
                                     nativeBlocks + nonDupOcr
                                 } else {
                                     baseBlocks
                                 }
-                                val pageText = buildOrderedPageText(finalBlocks, tables, oriented.recognition.fullText)
+                                val pageText = buildOrderedPageText(
+                                    blocks = finalBlocks,
+                                    tables = tables,
+                                    fallbackText = oriented.recognition.fullText,
+                                    preserveLayoutOrder = preserveOrder && decision?.mode != PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
+                                )
                                 val conf = ocria?.meanConfidence ?: pageOcrConfidence(words)
                                 val strWarnings = buildStructuredPageWarnings(
                                     pageNumber = pageIndex + 1,
@@ -1087,6 +1174,7 @@ class PdfOcrProcessor(
                                     structuredWarnings = strWarnings,
                                     regions = ocria?.regions.orEmpty(),
                                     routerObservations = ocria?.routerObservations.orEmpty(),
+                                    preserveLayoutOrder = preserveOrder && decision?.mode != PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
                                 )
                             }
                         } finally {
@@ -1164,6 +1252,7 @@ class PdfOcrProcessor(
             val fonts = SearchableOcrFonts(context, document).also { ownedFonts = it }
             val layerDigests = linkedMapOf<Int, ByteArray>()
             val outlineEntries = mutableListOf<Pair<Int, List<StructuredTable>>>()
+            val unrecognizedNonBlankPages = mutableListOf<Int>()
             val total = imageUris.size
 
             for ((idx, uri) in imageUris.withIndex()) {
@@ -1210,6 +1299,8 @@ class PdfOcrProcessor(
                                 fonts = fonts,
                             )
                             layerDigests[idx] = digestOcrWords(visibleWords.asSequence().map { it.text })
+                        } else if (hasNonBlankInk(oriented.bitmap)) {
+                            unrecognizedNonBlankPages += idx + 1
                         }
                         val tables = if (includeTableOutlines) {
                             oriented.ocriaPage?.tables?.takeIf { it.isNotEmpty() }
@@ -1245,7 +1336,20 @@ class PdfOcrProcessor(
                 }
             }) { FileOutputStream(outputFile) }
             progressCallback(100, "Complete")
-            SearchablePdfResult(success = true, pagesProcessed = total)
+            val warnings = if (unrecognizedNonBlankPages.isNotEmpty()) {
+                listOf(
+                    "${unrecognizedNonBlankPages.size} non-blank page(s) produced no readable text layer " +
+                        "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
+                )
+            } else {
+                emptyList()
+            }
+            SearchablePdfResult(
+                success = true,
+                pagesProcessed = total,
+                unrecognizedNonBlankPages = unrecognizedNonBlankPages,
+                warnings = warnings,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1301,6 +1405,7 @@ class PdfOcrProcessor(
             val fonts = SearchableOcrFonts(context, document).also { ownedFonts = it }
             val layerDigests = linkedMapOf<Int, ByteArray>()
             val outlineEntries = mutableListOf<Pair<Int, List<StructuredTable>>>()
+            val unrecognizedNonBlankPages = mutableListOf<Int>()
             val count = (validPages.last - validPages.first + 1).coerceAtLeast(1)
 
             for ((step, pageIndex) in validPages.withIndex()) {
@@ -1336,6 +1441,8 @@ class PdfOcrProcessor(
                                 fonts = fonts,
                             )
                             layerDigests[pageIndex] = digestOcrWords(visibleWords.asSequence().map { it.text })
+                        } else if (hasNonBlankInk(oriented.bitmap)) {
+                            unrecognizedNonBlankPages += pageIndex + 1
                         }
                         val tables = if (includeTableOutlines) {
                             oriented.ocriaPage?.tables?.takeIf { it.isNotEmpty() }
@@ -1371,7 +1478,20 @@ class PdfOcrProcessor(
                 }
             }) { FileOutputStream(outputFile) }
             progressCallback(100, "Complete")
-            SearchablePdfResult(success = true, pagesProcessed = count)
+            val warnings = if (unrecognizedNonBlankPages.isNotEmpty()) {
+                listOf(
+                    "${unrecognizedNonBlankPages.size} non-blank page(s) produced no readable text layer " +
+                        "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
+                )
+            } else {
+                emptyList()
+            }
+            SearchablePdfResult(
+                success = true,
+                pagesProcessed = count,
+                unrecognizedNonBlankPages = unrecognizedNonBlankPages,
+                warnings = warnings,
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1428,8 +1548,28 @@ class PdfOcrProcessor(
         blocks: List<StructuredBlock>,
         tables: List<StructuredTable>,
         fallbackText: String,
+        preserveLayoutOrder: Boolean = false,
     ): String {
         if (tables.isEmpty() && blocks.isEmpty()) return fallbackText.trim()
+        if (preserveLayoutOrder && blocks.isNotEmpty()) {
+            val ordered = ArrayList<String>(blocks.size + tables.size)
+            val remainingTables = tables.toMutableList()
+            for (blk in blocks) {
+                val bTop = blk.bbox?.top
+                if (bTop != null) {
+                    val before = remainingTables.filter { (it.bbox?.top ?: Int.MAX_VALUE) < bTop }
+                    for (t in before) {
+                        ordered += t.rows.joinToString("\n") { row -> row.joinToString(" | ") { it.replace("\n", " ").trim() } }
+                    }
+                    remainingTables.removeAll(before.toSet())
+                }
+                ordered += blk.text
+            }
+            for (t in remainingTables) {
+                ordered += t.rows.joinToString("\n") { row -> row.joinToString(" | ") { it.replace("\n", " ").trim() } }
+            }
+            return ordered.joinToString("\n\n").trim()
+        }
         val items = mutableListOf<Pair<Int, String>>()
         blocks.forEach { items += (it.bbox?.top ?: Int.MAX_VALUE / 2) to it.text }
         tables.forEach { table ->
@@ -1505,7 +1645,7 @@ class PdfOcrProcessor(
         }
         if (rotationDeg != 0) {
             out += OcrWarning(
-                code = OcrWarningCode.PARTIAL_COVERAGE,
+                code = OcrWarningCode.PAGE_ORIENTATION_ADJUSTED,
                 severity = OcrWarningSeverity.INFO,
                 pageNumber = pageNumber,
                 message = "Auto-rotated ${rotationDeg}°",
@@ -1513,7 +1653,7 @@ class PdfOcrProcessor(
         }
         if (kotlin.math.abs(deskewDeg) >= 0.45f) {
             out += OcrWarning(
-                code = OcrWarningCode.PARTIAL_COVERAGE,
+                code = OcrWarningCode.PAGE_ORIENTATION_ADJUSTED,
                 severity = OcrWarningSeverity.INFO,
                 pageNumber = pageNumber,
                 message = "Deskewed ${"%.1f".format(deskewDeg)}°",
@@ -1522,18 +1662,96 @@ class PdfOcrProcessor(
         return out
     }
 
+    data class NativeTextLine(
+        val text: String,
+        val bboxPt: OcrBenchmarkBox,
+    )
+
     data class PdfPageInspection(
         val text: String,
         val pageCount: Int,
         val nativeBoxesPt: List<OcrBenchmarkBox>,
         val decision: PdfPageContentDecision,
+        val nativeLines: List<NativeTextLine> = emptyList(),
     )
+
+    data class PdfDocumentProbeSummary(
+        val pageCount: Int,
+        val page1Inspection: PdfPageInspection,
+        val perPageModes: List<PdfPageContentMode>,
+    ) {
+        val allNativeOnly: Boolean get() = perPageModes.isNotEmpty() && perPageModes.all { it == PdfPageContentMode.NATIVE_ONLY }
+        val ocrOnlyCount: Int get() = perPageModes.count { it == PdfPageContentMode.OCR_ONLY }
+        val hybridCount: Int get() = perPageModes.count { it == PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR }
+        val recoveryCount: Int get() = perPageModes.count { it == PdfPageContentMode.OCR_RECOVERY }
+        val nativeOnlyCount: Int get() = perPageModes.count { it == PdfPageContentMode.NATIVE_ONLY }
+    }
+
+    /** Samples up to a 64x64 grid to distinguish blank margins from non-blank pages that yielded zero OCR text. */
+    private fun hasNonBlankInk(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0 || bitmap.isRecycled) return false
+        val stepX = (w / 64).coerceAtLeast(1)
+        val stepY = (h / 64).coerceAtLeast(1)
+        var samples = 0
+        var dark = 0
+        var y = 0
+        while (y < h) {
+            var x = 0
+            while (x < w) {
+                val px = bitmap.getPixel(x, y)
+                val r = (px ushr 16) and 0xFF
+                val g = (px ushr 8) and 0xFF
+                val b = px and 0xFF
+                val lum = (r * 30 + g * 59 + b * 11) / 100
+                if (lum < 230) dark++
+                samples++
+                x += stepX
+            }
+            y += stepY
+        }
+        return samples > 0 && dark * 100 >= samples
+    }
+
+    /** Builds the exact pixel-space matrix applied by `rotateBitmap` followed by `deskewBitmap`. */
+    private fun buildRotationDeskewMatrix(
+        srcW: Int,
+        srcH: Int,
+        rotationDeg: Int,
+        deskewDeg: Float,
+    ): android.graphics.Matrix {
+        val m = android.graphics.Matrix()
+        val norm = ((rotationDeg % 360) + 360) % 360
+        var curW = srcW.toFloat()
+        var curH = srcH.toFloat()
+        if (norm != 0) {
+            val rect = android.graphics.RectF(0f, 0f, curW, curH)
+            val rot = android.graphics.Matrix().apply { postRotate(norm.toFloat()) }
+            rot.mapRect(rect)
+            m.postRotate(norm.toFloat())
+            m.postTranslate(-rect.left, -rect.top)
+            curW = rect.width()
+            curH = rect.height()
+        }
+        if (kotlin.math.abs(deskewDeg) >= 0.35f && kotlin.math.abs(deskewDeg) <= 12f) {
+            m.postRotate(deskewDeg, curW * 0.5f, curH * 0.5f)
+        }
+        return m
+    }
+
+    private fun mapBoxThroughMatrix(box: OcrBenchmarkBox, matrix: android.graphics.Matrix): OcrBenchmarkBox {
+        val r = android.graphics.RectF(box.left, box.top, box.right, box.bottom)
+        matrix.mapRect(r)
+        return OcrBenchmarkBox(r.left, r.top, r.right, r.bottom)
+    }
 
     /** Inspects one PDF page's embedded text coverage, raster image area, CMap validity, and invisible text. */
     private fun inspectPdfPageContent(document: PDDocument, pageIndex: Int): PdfPageInspection {
         val page = document.getPage(pageIndex)
         val pageArea = (page.cropBox.width * page.cropBox.height).coerceAtLeast(1f)
-        val nativeBoxes = ArrayList<OcrBenchmarkBox>()
+        data class GlyphItem(val text: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val h: Float)
+        val glyphs = ArrayList<GlyphItem>()
         var textAreaSum = 0f
         var invisibleChars = 0
         var totalChars = 0
@@ -1548,6 +1766,7 @@ class PdfOcrProcessor(
                     startPage = pageIndex + 1
                     endPage = pageIndex + 1
                 }
+
                 override fun processTextPosition(pos: TextPosition) {
                     val s = pos.unicode.orEmpty()
                     val nonWs = s.count { !it.isWhitespace() }
@@ -1559,14 +1778,66 @@ class PdfOcrProcessor(
                     val bw = pos.widthDirAdj.coerceAtLeast(0f)
                     val bh = pos.heightDir.coerceAtLeast(0f)
                     textAreaSum += bw * bh
-                    if (bw > 0f && bh > 0f) {
-                        nativeBoxes += OcrBenchmarkBox(pos.xDirAdj, pos.yDirAdj - bh, pos.xDirAdj + bw, pos.yDirAdj)
+                    if (bw > 0f && bh > 0f && s.isNotEmpty()) {
+                        glyphs += GlyphItem(s, pos.xDirAdj, pos.yDirAdj - bh, pos.xDirAdj + bw, pos.yDirAdj, bh)
                     }
                     super.processTextPosition(pos)
                 }
             }
             collector.getText(document).trim()
         }.getOrDefault("")
+
+        // Aggregate individual glyphs into line-level native text boxes so tiny glyphs never erase OCR blocks.
+        val nativeLines = ArrayList<NativeTextLine>()
+        if (glyphs.isNotEmpty()) {
+            val sortedGlyphs = glyphs.sortedWith(compareBy<GlyphItem> { it.y1 }.thenBy { it.x0 })
+            val curText = StringBuilder()
+            var l = 0f
+            var t = 0f
+            var r = 0f
+            var b = 0f
+            var baseH = 0f
+            var started = false
+            fun flushLine() {
+                if (started) {
+                    val str = curText.toString().trim()
+                    if (str.isNotEmpty()) {
+                        nativeLines += NativeTextLine(str, OcrBenchmarkBox(l, t, r, b))
+                    }
+                    curText.setLength(0)
+                    started = false
+                }
+            }
+            for (g in sortedGlyphs) {
+                val h = g.h.coerceAtLeast(4f)
+                if (!started) {
+                    l = g.x0; t = g.y0; r = g.x1; b = g.y1; baseH = h
+                    curText.append(g.text)
+                    started = true
+                } else {
+                    val sameBaseline = kotlin.math.abs(g.y1 - b) <= maxOf(3f, maxOf(baseH, h) * 0.6f)
+                    val gapX = g.x0 - r
+                    if (sameBaseline && gapX <= maxOf(18f, baseH * 2.5f) && gapX >= -baseH) {
+                        if (gapX > baseH * 0.25f && curText.isNotEmpty() && !curText.last().isWhitespace()) {
+                            curText.append(' ')
+                        }
+                        curText.append(g.text)
+                        l = minOf(l, g.x0)
+                        t = minOf(t, g.y0)
+                        r = maxOf(r, g.x1)
+                        b = maxOf(b, g.y1)
+                        baseH = maxOf(baseH, h)
+                    } else {
+                        flushLine()
+                        l = g.x0; t = g.y0; r = g.x1; b = g.y1; baseH = h
+                        curText.append(g.text)
+                        started = true
+                    }
+                }
+            }
+            flushLine()
+        }
+        val nativeBoxes = nativeLines.map { it.bboxPt }
 
         for (ln in text.lines()) {
             val t = ln.trim()
@@ -1582,7 +1853,15 @@ class PdfOcrProcessor(
                     val h = kotlin.math.hypot(ctm.shearX.toDouble(), ctm.scalingFactorY.toDouble()).toFloat()
                     imageArea += (w * h).coerceAtLeast(0f)
                 }
-                override fun appendRectangle(p0: android.graphics.PointF, p1: android.graphics.PointF, p2: android.graphics.PointF, p3: android.graphics.PointF) {}
+
+                override fun appendRectangle(
+                    p0: android.graphics.PointF,
+                    p1: android.graphics.PointF,
+                    p2: android.graphics.PointF,
+                    p3: android.graphics.PointF
+                ) {
+                }
+
                 override fun clip(windingRule: android.graphics.Path.FillType) {}
                 override fun moveTo(x: Float, y: Float) {}
                 override fun lineTo(x: Float, y: Float) {}
@@ -1612,22 +1891,32 @@ class PdfOcrProcessor(
             pageCount = document.numberOfPages,
             nativeBoxesPt = nativeBoxes,
             decision = HybridPdfAssessor.assess(metrics),
+            nativeLines = nativeLines,
         )
     }
 
-    /** Public probe used by [PdfExtractTextController] so digital page numbers never hide scanned content. */
-    suspend fun probePdfPageDecision(pdfUri: Uri, pageIndex: Int = 0): Result<PdfPageInspection> = withContext(Dispatchers.IO) {
+    /** Probes every page's content mode so a digital cover page never hides scanned pages later in the PDF. */
+    suspend fun probeAllPdfPageModes(pdfUri: Uri): Result<PdfDocumentProbeSummary> = withContext(Dispatchers.IO) {
         var tempPdf: File? = null
         var doc: PDDocument? = null
         try {
             val cacheDir = File(context.cacheDir, "ocr_cache").apply { if (!exists()) mkdirs() }
-            tempPdf = File.createTempFile("temp_probe_", ".pdf", cacheDir)
+            tempPdf = File.createTempFile("temp_probe_all_", ".pdf", cacheDir)
             context.contentResolver.openInputStream(pdfUri)?.use { input ->
                 FileOutputStream(tempPdf).use { output -> input.copyTo(output) }
             } ?: return@withContext Result.failure(IOException("Cannot open PDF file"))
             doc = PDDocument.load(tempPdf, MemoryUsageSetting.setupTempFileOnly())
-            val safeIdx = pageIndex.coerceIn(0, (doc.numberOfPages - 1).coerceAtLeast(0))
-            Result.success(inspectPdfPageContent(doc, safeIdx))
+            val count = doc.numberOfPages.coerceAtLeast(1)
+            val modes = ArrayList<PdfPageContentMode>(count)
+            var p0: PdfPageInspection? = null
+            for (i in 0 until doc.numberOfPages) {
+                ensureActive()
+                val info = inspectPdfPageContent(doc, i)
+                if (i == 0) p0 = info
+                modes += info.decision.mode
+            }
+            val first = p0 ?: inspectPdfPageContent(doc, 0)
+            Result.success(PdfDocumentProbeSummary(doc.numberOfPages, first, modes))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1637,6 +1926,33 @@ class PdfOcrProcessor(
             tempPdf?.delete()
         }
     }
+
+    /** Public probe used by [PdfExtractTextController] so digital page numbers never hide scanned content. */
+    suspend fun probePdfPageDecision(pdfUri: Uri, pageIndex: Int = 0): Result<PdfPageInspection> =
+        withContext(Dispatchers.IO) {
+            var tempPdf: File? = null
+            var doc: PDDocument? = null
+            try {
+                val cacheDir = File(context.cacheDir, "ocr_cache").apply { if (!exists()) mkdirs() }
+                tempPdf = File.createTempFile("temp_probe_", ".pdf", cacheDir)
+                context.contentResolver.openInputStream(pdfUri)?.use { input ->
+                    FileOutputStream(tempPdf).use { output -> input.copyTo(output) }
+                } ?: return@withContext Result.failure(IOException("Cannot open PDF file"))
+                doc = PDDocument.load(tempPdf, MemoryUsageSetting.setupTempFileOnly())
+                val safeIdx = pageIndex.coerceIn(0, (doc.numberOfPages - 1).coerceAtLeast(0))
+                Result.success(inspectPdfPageContent(doc, safeIdx))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                try {
+                    doc?.close()
+                } catch (_: Exception) {
+                }
+                tempPdf?.delete()
+            }
+        }
 
     private fun buildPageWarnings(
         rawText: String,

@@ -17,6 +17,7 @@ enum class OcrWarningCode {
     LAYOUT_MEMORY_GUARD,
     HYBRID_PDF_MIXED_CONTENT,
     APPROXIMATE_WORD_COORDS,
+    PAGE_ORIENTATION_ADJUSTED,
     PARTIAL_COVERAGE,
     LEGAL_OR_MIGRATION_NOTICE,
 }
@@ -165,16 +166,89 @@ object HybridPdfAssessor {
         return false
     }
 
-    /** Summarizes structured warnings for user display without hiding non-"Low OCR" failures. */
+    /**
+     * Line-level hybrid PDF deduplication guard.
+     * Prevents a tiny native glyph box (e.g. `6x10` page number) from erasing a full OCR block,
+     * and requires both meaningful line-level overlap and normalized text agreement.
+     */
+    fun isDuplicateOcrBlock(
+        ocrText: String,
+        ocrBox: OcrBenchmarkBox,
+        nativeLines: List<Pair<String, OcrBenchmarkBox>>,
+        minLineOverlap: Float = 0.55f,
+        minTextSimilarity: Float = 0.35f,
+    ): Boolean {
+        val ocw = max(0f, ocrBox.right - ocrBox.left)
+        val och = max(0f, ocrBox.bottom - ocrBox.top)
+        val ocrArea = ocw * och
+        if (ocrArea <= 1e-4f) return false
+        val ocrTokens = normalizeTokens(ocrText)
+        val ocrAlnum = normalizeAlnum(ocrText)
+        for ((natText, ex) in nativeLines) {
+            val nw = max(0f, ex.right - ex.left)
+            val nh = max(0f, ex.bottom - ex.top)
+            val natArea = nw * nh
+            if (natArea <= 1e-4f) continue
+            // Reject glyph-sized fragments against multi-word OCR blocks.
+            if (natArea < ocrArea * 0.20f && nw < ocw * 0.30f) continue
+            val iw = max(0f, min(ocrBox.right, ex.right) - max(ocrBox.left, ex.left))
+            val ih = max(0f, min(ocrBox.bottom, ex.bottom) - max(ocrBox.top, ex.top))
+            if (iw <= 0f || ih <= 0f) continue
+            val inter = iw * ih
+            val overlapMin = inter / max(min(ocrArea, natArea), 1e-4f)
+            val union = ocrArea + natArea - inter
+            val iou = inter / max(union, 1e-4f)
+            if (overlapMin < minLineOverlap && iou < 0.35f) continue
+
+            val natTokens = normalizeTokens(natText)
+            val natAlnum = normalizeAlnum(natText)
+            if (ocrAlnum.length < 3 || natAlnum.length < 3) {
+                if (ocrAlnum == natAlnum && ocrAlnum.isNotEmpty()) return true
+                continue
+            }
+            val tokenOverlap = if (ocrTokens.isNotEmpty() && natTokens.isNotEmpty()) {
+                val common = ocrTokens.intersect(natTokens).size.toFloat()
+                common / min(ocrTokens.size, natTokens.size).toFloat()
+            } else 0f
+            val dice = bigramDice(ocrAlnum, natAlnum)
+            if (tokenOverlap >= minTextSimilarity || dice >= 0.45f) return true
+        }
+        return false
+    }
+
+    private fun normalizeTokens(s: String): Set<String> =
+        s.lowercase(java.util.Locale.ROOT)
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.isNotEmpty() }
+            .toSet()
+
+    private fun normalizeAlnum(s: String): String =
+        s.lowercase(java.util.Locale.ROOT).filter { it.isLetterOrDigit() }
+
+    private fun bigramDice(a: String, b: String): Float {
+        if (a.length < 2 || b.length < 2) return if (a == b) 1f else 0f
+        val ba = HashSet<String>(a.length)
+        for (i in 0 until a.length - 1) ba += a.substring(i, i + 2)
+        val bb = HashSet<String>(b.length)
+        for (i in 0 until b.length - 1) bb += b.substring(i, i + 2)
+        if (ba.isEmpty() || bb.isEmpty()) return 0f
+        return (2f * ba.intersect(bb).size) / (ba.size + bb.size).toFloat()
+    }
+
+    /** Summarizes structured warnings for user display without counting INFO notices as affected pages. */
     fun formatActionableSummary(warnings: List<OcrWarning>, totalPages: Int): String {
         if (warnings.isEmpty()) return ""
-        val affectedPages = warnings.mapNotNull { it.pageNumber }.toSet()
+        val substantive = warnings.filter { it.severity != OcrWarningSeverity.INFO }
+        val affectedPages = substantive.mapNotNull { it.pageNumber }.toSet()
         val header = if (affectedPages.isNotEmpty() && totalPages > 0) {
             "Partial recognition — ${affectedPages.size} of $totalPages page(s) affected"
-        } else {
+        } else if (substantive.isNotEmpty()) {
             "Recognition notices"
+        } else {
+            ""
         }
-        val grouped = warnings.groupBy { it.code to it.requiredPackId }
+        val ordered = substantive.ifEmpty { return "" }
+        val grouped = ordered.groupBy { it.code to it.requiredPackId }
         val lines = ArrayList<String>(grouped.size + 1)
         lines += header
         for ((key, items) in grouped) {
@@ -202,6 +276,8 @@ object HybridPdfAssessor {
                     "Hybrid PDF detected$pageSuffix — merged digital text with OCR."
                 OcrWarningCode.APPROXIMATE_WORD_COORDS ->
                     "Approximate word coordinates used on some lines$pageSuffix."
+                OcrWarningCode.PAGE_ORIENTATION_ADJUSTED ->
+                    items.first().message + pageSuffix
                 OcrWarningCode.PARTIAL_COVERAGE ->
                     items.first().message + pageSuffix
                 OcrWarningCode.LEGAL_OR_MIGRATION_NOTICE ->
@@ -343,9 +419,9 @@ object OcrStrictScriptRouter {
         widths: DoubleArray,
         heights: DoubleArray,
         minLineConfidence: Float = 0.65f,
-    ): Triple<List<Int>, FloatArray, BooleanArray> {
+    ): OcrRouterAssignment {
         val n = probsByLine.size
-        if (n == 0) return Triple(emptyList(), FloatArray(4), BooleanArray(0))
+        if (n == 0) return OcrRouterAssignment(emptyList(), IntArray(0), FloatArray(4), BooleanArray(0), BooleanArray(0))
         val wSum = widths.sum().coerceAtLeast(1.0)
         val share = FloatArray(4)
         for (i in 0 until n) {
@@ -358,20 +434,31 @@ object OcrStrictScriptRouter {
         if (dom != GROUP_LATIN && share[dom] <= 0.65f) dom = GROUP_LATIN
 
         val groups = ArrayList<Int>(n)
+        val rawGroups = IntArray(n)
         val ambiguous = BooleanArray(n)
+        val conflicts = BooleanArray(n)
         for (i in 0 until n) {
             val p = probsByLine[i]
             val own = (0..3).maxBy { if (it < p.size) p[it] else -1f }
             val pMax = if (own < p.size) p[own] else 0f
+            rawGroups[i] = own
             val cw = widths[i]
             val ch = heights[i].coerceAtLeast(1.0)
-            // Match golden_ref/router_and_rec.py thresholds (p > 0.90, w >= 4*h) so short
-            // cropped digits/dates never trigger false UNSUPPORTED_SCRIPT drops on Latin pages,
-            // while genuine non-Latin lines route strictly to WORLD/CJK/RTL without cross-script fallback.
+            // Keep golden_ref's p>0.90 & w>=4*h guard to avoid false CJK/RTL drops on tiny dates/digits,
+            // while explicitly marking high-confidence short non-Latin conflicts (`conflicts[i] = true`).
             val chosen = if (own != dom && pMax > 0.90f && cw >= 4.0 * ch) own else dom
             groups += chosen
             ambiguous[i] = pMax < minLineConfidence
+            conflicts[i] = own != chosen && own != GROUP_LATIN && pMax >= 0.85f
         }
-        return Triple(groups, share, ambiguous)
+        return OcrRouterAssignment(groups, rawGroups, share, ambiguous, conflicts)
     }
 }
+
+data class OcrRouterAssignment(
+    val groups: List<Int>,
+    val rawGroups: IntArray,
+    val shares: FloatArray,
+    val ambiguous: BooleanArray,
+    val conflicts: BooleanArray,
+)

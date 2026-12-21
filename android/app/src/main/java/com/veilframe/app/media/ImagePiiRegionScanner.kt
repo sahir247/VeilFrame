@@ -188,6 +188,8 @@ object ImagePiiRegionScanner {
         val found = mutableListOf<PiiDetection>()
         val successCounts = mutableMapOf<String, Int>()
         val firstFailureReason = mutableMapOf<String, String>()
+        val missingPacks = LinkedHashSet<com.veilframe.app.ocr.packs.OcrPackId>()
+        var anySummaryPartial = false
         var skippedTilePasses = 0
 
         fun recordSummary(summary: PiiScanSummary, countTransientErrors: Boolean) {
@@ -200,6 +202,8 @@ object ImagePiiRegionScanner {
                 }
                 if (countTransientErrors) skippedTilePasses++
             }
+            missingPacks.addAll(summary.missingOcrPacks)
+            if (summary.partialCoverage) anySummaryPartial = true
         }
 
         // Stage 1: EXIF-upright full-image scan first (letterboxed/sampled <= 1920px).
@@ -233,15 +237,21 @@ object ImagePiiRegionScanner {
         // Small/HD images fit completely in Stage 1 without loss of detail.
         if (probe.displayWidth <= TILE_EDGE && probe.displayHeight <= TILE_EDGE) {
             val (successful, fatalFailures) = aggregateEngineHealth(successCounts, firstFailureReason)
+            val isPartial = anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty()
             return PiiScanSummary(
                 detections = mergeRegionDetections(found),
                 successfulEngines = successful,
                 failedEngines = fatalFailures,
-                partialCoverage = false,
+                partialCoverage = isPartial,
                 scannedRegions = 1,
                 totalRegions = 1,
-                coverageNote = "Automated scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII.",
-                residualPiiGuaranteedAbsent = false
+                coverageNote = if (isPartial) {
+                    "Scan incomplete (missing packs=${missingPacks.joinToString(",") { it.id }}, failed=${fatalFailures.keys.joinToString(",")}); manual review required."
+                } else {
+                    "Automated scan completed; manual review is still recommended because heuristic detection cannot prove zero remaining PII."
+                },
+                residualPiiGuaranteedAbsent = false,
+                missingOcrPacks = missingPacks,
             )
         }
 
@@ -331,12 +341,15 @@ object ImagePiiRegionScanner {
         }
 
         val (successful, fatalFailures) = aggregateEngineHealth(successCounts, firstFailureReason)
-        val isPartial = scannedTiles < allGridTiles.size || skippedTilePasses > 0
+        val isPartial = scannedTiles < allGridTiles.size || skippedTilePasses > 0 || anySummaryPartial || missingPacks.isNotEmpty() || fatalFailures.isNotEmpty()
         val note = if (isPartial) {
             buildString {
                 append("Full preview + $scannedTiles of ${allGridTiles.size} native-resolution tiles scanned")
                 if (skippedTilePasses > 0) {
                     append(" ($skippedTilePasses localized pass error(s) bypassed because engines succeeded elsewhere)")
+                }
+                if (missingPacks.isNotEmpty()) {
+                    append(" • missing pack(s): ${missingPacks.joinToString(",") { it.id }}")
                 }
                 append(". Inspect image before exporting.")
             }
@@ -351,7 +364,8 @@ object ImagePiiRegionScanner {
             partialCoverage = isPartial,
             scannedRegions = scannedTiles,
             totalRegions = allGridTiles.size,
-            coverageNote = note
+            coverageNote = note,
+            missingOcrPacks = missingPacks,
         )
     }
 }

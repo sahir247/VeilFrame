@@ -261,6 +261,27 @@ class OcrSessionRequirementAggregator {
         accumulatedMissing.removeAll(packIds)
     }
 
+    /** Removes freshly installed packs so a resumed extraction never prompts for them again. */
+    fun markInstalled(packIds: Set<OcrPackId>) {
+        accumulatedMissing.removeAll(packIds)
+        declinedThisSession.removeAll(packIds)
+    }
+
+    /** Reconciles accumulated pending packs against live repository state before prompting. */
+    fun reconcileWithRepository(repository: OcrPackRepository) {
+        accumulatedMissing.removeAll { repository.isPackInstalled(it, verifyHashes = false) }
+    }
+
+    /** Records definite missing packs discovered directly by the pipeline (never diluted by page area). */
+    fun recordMissingPacks(packIds: Set<OcrPackId>, reasonByPack: Map<OcrPackId, String> = emptyMap()) {
+        for (pid in packIds) {
+            if (pid !in declinedThisSession && !OcrPackRegistry.manifestFor(pid).isFuturePack) {
+                accumulatedMissing += pid
+                reasonByPack[pid]?.let { reasons.putIfAbsent(pid, it) }
+            }
+        }
+    }
+
     fun shouldPromptNow(): Boolean =
         accumulatedMissing.any {
             val m = OcrPackRegistry.manifestFor(it)

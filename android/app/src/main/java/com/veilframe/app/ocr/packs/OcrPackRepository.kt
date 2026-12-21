@@ -169,11 +169,13 @@ class OcrPackRepository(
     }
 
     /**
-     * Atomically materializes bundled `core_latin` APK assets into an immutable versioned
-     * private directory verified by exact byte size + SHA-256 so OpenCV `Dnn.readNetFromONNX`
-     * works reliably on fresh installs with zero ADB-pushed model directory.
+     * Atomically materializes bundled `core_latin` APK assets (if not yet active) BEFORE any
+     * read lease is taken, preventing self-deadlock (`BusyInUse`) on fresh installs.
+     * Serializes concurrent first calls with [materializationLock].
      */
-    fun materializeBundledCoreAssetsIfNeeded(): OcrPackOperationResult {
+    private val materializationLock = Any()
+
+    fun materializeBundledCoreAssetsIfNeeded(): OcrPackOperationResult = synchronized(materializationLock) {
         if (!isCoreBundledInAssets()) {
             return OcrPackOperationResult.Failed("Bundled core_latin APK assets are absent")
         }
@@ -194,7 +196,7 @@ class OcrPackRepository(
             return OcrPackOperationResult.InsufficientStorage(requiredHeadroom, avail)
         }
         val tempRoot = File(stagingDir, "core_latin_assets_${System.nanoTime()}")
-        return try {
+        try {
             if (!tempRoot.mkdirs()) return OcrPackOperationResult.Failed("Cannot create core asset staging dir")
             for (artifact in core.artifacts) {
                 val rel = "${OcrPackRegistry.ASSET_CORE_DIR}/${artifact.fileName}"
@@ -225,10 +227,67 @@ class OcrPackRepository(
     }
 
     /**
+     * Atomically resolves + leases active immutable generations AFTER materializing any bundled
+     * assets so callers never hold a read lease while first-launch asset extraction runs.
+     * Every file read for the inference pass should come from [snapshot.generationDir].
+     */
+    fun acquireGenerationSnapshots(packIds: Set<OcrPackId>): Pair<Map<OcrPackId, OcrPackGenerationSnapshot>, OcrPackLease> {
+        if (OcrPackId.CORE_LATIN in packIds && isCoreBundledInAssets()) {
+            val mat = materializeBundledCoreAssetsIfNeeded()
+            if (mat !is OcrPackOperationResult.Success) {
+                throw IllegalStateException("Bundled core_latin materialization failed: $mat")
+            }
+        }
+        val leaseId = UUID.randomUUID().toString()
+        val snapshots = LinkedHashMap<OcrPackId, OcrPackGenerationSnapshot>()
+        val leasedIds = LinkedHashSet<OcrPackId>()
+        synchronized(lock) {
+            for (pid in packIds) {
+                val snap = readActivePointerLocked(pid) ?: run {
+                    val legacy = packDir(pid)
+                    val expected = OcrPackRegistry.manifestFor(pid)
+                    val ok = legacy.isDirectory && expected.artifacts.all {
+                        File(legacy, it.fileName).let { f -> f.isFile && f.length() == it.exactBytes }
+                    }
+                    if (ok) {
+                        val mf = File(legacy, "pack_manifest.json")
+                        val ver = if (mf.isFile) runCatching { JSONObject(mf.readText(Charsets.UTF_8)).optString("version", "legacy") }.getOrDefault("legacy") else "legacy"
+                        OcrPackGenerationSnapshot(pid, "legacy_${legacy.lastModified()}", legacy, ver)
+                    } else null
+                }
+                if (snap != null) {
+                    snapshots[pid] = snap
+                    leasedIds += pid
+                    activeLeasesByPack.getOrPut(pid) { HashSet() }.add(leaseId)
+                }
+            }
+        }
+        val lease = OcrPackLease(leaseId, leasedIds) { released ->
+            synchronized(lock) {
+                for (pid in released.packIds) {
+                    activeLeasesByPack[pid]?.let { set ->
+                        set.remove(released.leaseId)
+                        if (set.isEmpty()) activeLeasesByPack.remove(pid)
+                    }
+                }
+            }
+        }
+        return snapshots to lease
+    }
+
+    /** Reads [fileName] strictly from a leased immutable [snapshot] without touching global state. */
+    fun artifactFileInSnapshot(snapshot: OcrPackGenerationSnapshot, fileName: String): File? {
+        require(OcrPackManifestValidator.isSafeRelativeFileName(fileName)) { "Unsafe filename: $fileName" }
+        val f = File(snapshot.generationDir, fileName)
+        return if (f.isFile && f.length() > 0L) f else null
+    }
+
+    /**
      * Recovers interrupted installs/updates safely on startup:
      * - removes orphaned `active_manifest.json.tmp`
      * - removes leftover `_install_`, `_zip_`, `_assets_`, `.bak_` temp dirs
-     * - removes uncommitted `versions/<id>` dirs not referenced by `active_manifest.json`
+     * - deletes unreferenced `versions/<id>` dirs ONLY when `active_manifest.json` parses cleanly
+     *   and points to a valid existing generation directory (never wipes generations on corrupt/missing pointer!)
      * - preserves `staging/<packId>/<file>.part` resumable downloads untouched
      */
     fun recoverInterruptedUpdates() {
@@ -249,11 +308,12 @@ class OcrPackRepository(
                 val pDir = packDir(packId)
                 if (!pDir.isDirectory) continue
                 File(pDir, "$ACTIVE_POINTER_NAME.tmp").takeIf { it.exists() }?.delete()
-                val activeGen = readActivePointerLocked(packId)?.generationId
+                val activeSnap = readActivePointerLocked(packId) ?: continue
+                // Only prune old generations when we hold a verified valid active pointer.
                 val vDir = versionsDir(packId)
                 if (vDir.isDirectory && activeLeasesByPack[packId].isNullOrEmpty()) {
                     vDir.listFiles()?.forEach { gen ->
-                        if (gen.isDirectory && gen.name != activeGen) {
+                        if (gen.isDirectory && gen.name != activeSnap.generationId) {
                             runCatching { gen.deleteRecursively() }
                         }
                     }

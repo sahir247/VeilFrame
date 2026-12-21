@@ -269,6 +269,7 @@ class OcrEngine(
         pageNumber: Int,
         dpi: Float,
         runLayout: Boolean,
+        runLayoutIf: ((lines: List<com.veilframe.app.ocr.OcriaRecognizedLine>, flipped180: Boolean) -> Boolean)? = null,
     ): OcriaPageResult {
         val ctx = currentCoroutineContext()
         ctx.ensureActive()
@@ -291,6 +292,8 @@ class OcrEngine(
                 cancelled = cancelled,
                 availableRamMib = availRamMib,
                 contextForThermal = appContext,
+                checkpoint = { ctx.ensureActive() },
+                runLayoutIf = runLayoutIf,
             )
             ctx.ensureActive()
             result

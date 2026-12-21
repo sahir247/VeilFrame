@@ -52,11 +52,29 @@ object StructuredDocxExporter {
                     setText("Page ${page.pageNumber} • $srcLabel$rot")
                 }
 
-                // Interleave blocks and tables vertically using bounding boxes when available.
-                val items = mutableListOf<Pair<Int, Any>>()
-                page.blocks.forEach { items += (it.bbox?.top ?: Int.MAX_VALUE / 2) to it }
-                page.tables.forEach { items += (it.bbox?.top ?: (Int.MAX_VALUE / 2 + 1)) to it }
-                items.sortBy { it.first }
+                // Preserve LayoutNet learned reading order when present (multi-column pages);
+                // otherwise interleave blocks and tables vertically by bounding-box top.
+                val items: List<Any> = if (page.preserveLayoutOrder && page.blocks.isNotEmpty()) {
+                    val ordered = ArrayList<Any>(page.blocks.size + page.tables.size)
+                    val remainingTables = page.tables.toMutableList()
+                    for (blk in page.blocks) {
+                        val bTop = blk.bbox?.top
+                        if (bTop != null) {
+                            val before = remainingTables.filter { (it.bbox?.top ?: Int.MAX_VALUE) < bTop }
+                            ordered.addAll(before)
+                            remainingTables.removeAll(before.toSet())
+                        }
+                        ordered += blk
+                    }
+                    ordered.addAll(remainingTables)
+                    ordered
+                } else {
+                    val paired = mutableListOf<Pair<Int, Any>>()
+                    page.blocks.forEach { paired += (it.bbox?.top ?: Int.MAX_VALUE / 2) to it }
+                    page.tables.forEach { paired += (it.bbox?.top ?: (Int.MAX_VALUE / 2 + 1)) to it }
+                    paired.sortBy { it.first }
+                    paired.map { it.second }
+                }
 
                 if (items.isEmpty() && page.rawText.isNotBlank()) {
                     val p = doc.createParagraph()
@@ -65,7 +83,7 @@ object StructuredDocxExporter {
                         setText(page.rawText)
                     }
                 } else {
-                    for ((_, item) in items) {
+                    for (item in items) {
                         when (item) {
                             is StructuredBlock -> appendBlock(doc, item)
                             is StructuredTable -> appendTable(doc, item)
@@ -194,10 +212,44 @@ object StructuredDocxExporter {
                 lines.forEachIndexed { lIdx, line ->
                     val run = p.createRun()
                     if (lIdx > 0) run.addBreak()
-                    run.fontSize = if (isHeader) 9 else 9
+                    run.fontSize = 9
                     run.isBold = isHeader
                     run.color = "0F172A"
                     run.setText(line)
+                }
+            }
+        }
+
+        // Apply row/col merged spans (`gridSpan` and `vMerge`) using OOXML CT elements.
+        // Sort by descending col so cell removals never shift earlier indices on the same row.
+        val orderedSpans = structured.spans.sortedWith(compareBy<StructuredTableCellSpan> { it.row }.thenByDescending { it.col })
+        for (span in orderedSpans) {
+            val rStart = span.row.coerceIn(0, rows.lastIndex)
+            val rEnd = (span.row + span.rowSpan - 1).coerceIn(rStart, rows.lastIndex)
+            val cStart = span.col.coerceIn(0, colCount - 1)
+            val cEnd = (span.col + span.colSpan - 1).coerceIn(cStart, colCount - 1)
+            if (span.rowSpan > 1 && rEnd > rStart) {
+                val topTcPr = table.getRow(rStart).getCell(cStart)?.ctTc?.let { it.tcPr ?: it.addNewTcPr() }
+                if (topTcPr != null) {
+                    (topTcPr.vMerge ?: topTcPr.addNewVMerge()).`val` =
+                        org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge.RESTART
+                }
+                for (r in rStart + 1..rEnd) {
+                    val contCell = table.getRow(r).getCell(cStart) ?: continue
+                    val contTcPr = contCell.ctTc.let { it.tcPr ?: it.addNewTcPr() }
+                    (contTcPr.vMerge ?: contTcPr.addNewVMerge()).`val` =
+                        org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge.CONTINUE
+                }
+            }
+            if (span.colSpan > 1 && cEnd > cStart) {
+                for (r in rStart..rEnd) {
+                    val row = table.getRow(r)
+                    val firstTcPr = row.getCell(cStart)?.ctTc?.let { it.tcPr ?: it.addNewTcPr() } ?: continue
+                    (firstTcPr.gridSpan ?: firstTcPr.addNewGridSpan()).`val` =
+                        BigInteger.valueOf((cEnd - cStart + 1).toLong())
+                    for (c in cEnd downTo cStart + 1) {
+                        if (c < row.tableCells.size) row.removeCell(c)
+                    }
                 }
             }
         }

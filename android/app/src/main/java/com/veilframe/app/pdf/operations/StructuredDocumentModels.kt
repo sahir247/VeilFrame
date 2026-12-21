@@ -66,12 +66,20 @@ data class StructuredBlock(
     val bbox: OcrBoundingBox? = null,
 )
 
+data class StructuredTableCellSpan(
+    val row: Int,
+    val col: Int,
+    val rowSpan: Int = 1,
+    val colSpan: Int = 1,
+)
+
 data class StructuredTable(
     val rows: List<List<String>>,
     val hasHeaderRow: Boolean = true,
     val bbox: OcrBoundingBox? = null,
     val detectionMethod: String,
     val pageNumber: Int,
+    val spans: List<StructuredTableCellSpan> = emptyList(),
 ) {
     val rowCount: Int get() = rows.size
     val columnCount: Int get() = rows.maxOfOrNull { it.size } ?: 0
@@ -94,6 +102,7 @@ data class StructuredPage(
     val structuredWarnings: List<com.veilframe.app.ocr.OcrWarning> = emptyList(),
     val regions: List<com.veilframe.app.ocr.OcrRegionRecord> = emptyList(),
     val routerObservations: List<com.veilframe.app.ocr.packs.OcrRouterLineObservation> = emptyList(),
+    val preserveLayoutOrder: Boolean = false,
 )
 
 data class StructuredDocument(
@@ -129,9 +138,17 @@ data class StructuredDocument(
             }
         }
 
+    /** Counts actual recognized/extracted words, excluding table `|` formatting separators. */
     val wordCount: Int
-        get() = fullText.trim().takeIf { it.isNotEmpty() }
-            ?.split("\\s+".toRegex())?.count { it.isNotBlank() } ?: 0
+        get() = pages.sumOf { page ->
+            when {
+                page.ocrWords.isNotEmpty() -> page.ocrWords.count { it.text.isNotBlank() }
+                page.rawText.isNotBlank() -> page.rawText.split(Regex("\\s+")).count { it.isNotBlank() && it != "|" }
+                else -> page.tables.sumOf { t ->
+                    t.rows.sumOf { r -> r.sumOf { c -> c.split(Regex("\\s+")).count { it.isNotBlank() } } }
+                }
+            }
+        }
 
     val charCount: Int get() = fullText.length
 

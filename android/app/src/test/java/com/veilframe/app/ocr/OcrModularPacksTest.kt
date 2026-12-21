@@ -277,8 +277,36 @@ class OcrModularPacksTest {
             assertTrue(licBlocked is OcrPackOperationResult.Failed)
             assertEquals(OcrPackState.FAILED, mgr.statusOf(OcrPackId.LANG_WORLD).state)
 
-            val noHost = mgr.downloadPack(OcrPackId.DOC_INTELLIGENCE, allowUnverifiedEngineeringMirror = true)
-            assertTrue(noHost is OcrPackOperationResult.Failed)
+            // Verify GitHub Release URLs are allowlisted HTTPS origins and SHA-256 checksums are valid,
+            // while eligibility remains gated on written license clearance unless explicitly overridden.
+            for (pack in OcrPackRegistry.ACTIVE_PACKS) {
+                assertTrue(
+                    "${pack.packId} must stay blocked without clearance",
+                    OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = false)
+                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
+                )
+                assertTrue(
+                    "${pack.packId} should become eligible only under explicit engineering override",
+                    OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = true)
+                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
+                )
+                for (a in pack.artifacts) {
+                    assertTrue(
+                        "GitHub URL rejected by allowlist: ${a.downloadUrl}",
+                        com.veilframe.app.upscale.download.ModelDownloadManager.isAllowedModelUrl(a.downloadUrl),
+                    )
+                    assertTrue(
+                        "Expected GitHub Releases host template for ${a.fileName}",
+                        a.downloadUrl.startsWith(OcrPackManifestValidator.GITHUB_RELEASE_BASE_URL + "/"),
+                    )
+                    assertTrue("Invalid SHA-256 for ${a.fileName}", OcrPackManifestValidator.isValidSha256(a.sha256))
+                }
+            }
+            assertTrue(
+                "Future CJK pack must remain unavailable even with engineering override",
+                OcrPackRegistry.checkDownloadEligibility(OcrPackId.LANG_CJK, allowUnverifiedEngineeringMirror = true)
+                    is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
+            )
         }
     }
 

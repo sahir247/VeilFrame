@@ -4,6 +4,7 @@ import com.veilframe.app.pdf.operations.OcrBoundingBox
 import com.veilframe.app.pdf.operations.StructuredBlock
 import com.veilframe.app.pdf.operations.StructuredBlockKind
 import com.veilframe.app.pdf.operations.StructuredTable
+import com.veilframe.app.pdf.operations.StructuredTableCellSpan
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
@@ -43,18 +44,42 @@ data class OcriaDecodedTable(
     val bboxPt: FloatArray,
     val groupIndices: List<Int>,
 ) {
-    /** Converts the decoded table into VeilFrame's cross-exporter [StructuredTable]. */
+    /**
+     * Converts the decoded table into VeilFrame's cross-exporter [StructuredTable], preserving:
+     * - interior blank rows (only trims empty leading/trailing rows)
+     * - explicit `rowSpan` / `colSpan` merge regions
+     * - neural header decision strictly (`headRows.isNotEmpty()`) without forcing row 0 as header
+     */
     fun toStructuredTable(pageNumber: Int, ptToPx: Float, usedAxial: Boolean): StructuredTable {
-        val grid = Array(nRows) { Array(nCols) { "" } }
-        for (cell in cells) {
-            val r = cell.r0.coerceIn(0, nRows - 1)
-            val c = cell.c0.coerceIn(0, nCols - 1)
-            grid[r][c] = if (grid[r][c].isEmpty()) cell.text else "${grid[r][c]} ${cell.text}"
+        if (nRows <= 0 || nCols <= 0) {
+            return StructuredTable(emptyList(), false, null, if (usedAxial) "ocria-layoutnet-tnmx" else "ocria-layoutnet", pageNumber)
         }
-        val rows = grid.map { it.toList() }.filter { r -> r.any { it.isNotBlank() } }
+        val grid = Array(nRows) { Array(nCols) { "" } }
+        val rawSpans = ArrayList<StructuredTableCellSpan>()
+        for (cell in cells) {
+            val r0 = cell.r0.coerceIn(0, nRows - 1)
+            val r1 = cell.r1.coerceIn(r0, nRows - 1)
+            val c0 = cell.c0.coerceIn(0, nCols - 1)
+            val c1 = cell.c1.coerceIn(c0, nCols - 1)
+            grid[r0][c0] = if (grid[r0][c0].isEmpty()) cell.text else "${grid[r0][c0]} ${cell.text}"
+            if (r1 > r0 || c1 > c0) {
+                rawSpans += StructuredTableCellSpan(r0, c0, rowSpan = r1 - r0 + 1, colSpan = c1 - c0 + 1)
+            }
+        }
+        val firstNonEmpty = grid.indexOfFirst { r -> r.any { it.isNotBlank() } }
+        val lastNonEmpty = grid.indexOfLast { r -> r.any { it.isNotBlank() } }
+        if (firstNonEmpty < 0 || lastNonEmpty < firstNonEmpty) {
+            return StructuredTable(emptyList(), false, null, if (usedAxial) "ocria-layoutnet-tnmx" else "ocria-layoutnet", pageNumber)
+        }
+        val rows = (firstNonEmpty..lastNonEmpty).map { grid[it].toList() }
+        val shiftedSpans = rawSpans.mapNotNull { sp ->
+            val nr = sp.row - firstNonEmpty
+            val endR = (nr + sp.rowSpan - 1).coerceAtMost(rows.lastIndex)
+            if (nr < 0 || nr >= rows.size) null else sp.copy(row = nr, rowSpan = (endR - nr + 1).coerceAtLeast(1))
+        }
         return StructuredTable(
             rows = rows,
-            hasHeaderRow = headRows.contains(0) || rows.firstOrNull()?.any { it.isNotBlank() } == true,
+            hasHeaderRow = headRows.any { it == firstNonEmpty },
             bbox = OcrBoundingBox(
                 (bboxPt[0] * ptToPx).toInt(),
                 (bboxPt[1] * ptToPx).toInt(),
@@ -63,6 +88,7 @@ data class OcriaDecodedTable(
             ),
             detectionMethod = if (usedAxial) "ocria-layoutnet-tnmx" else "ocria-layoutnet",
             pageNumber = pageNumber,
+            spans = shiftedSpans,
         )
     }
 }
@@ -403,6 +429,7 @@ object OcriaLayoutAndTableDecoder {
         n: Int,
         thresh: Double = 0.0,
         cancelled: AtomicBoolean? = null,
+        checkpoint: (() -> Unit)? = null,
     ): List<List<Int>> {
         if (n == 0) return emptyList()
         val groups = ArrayList<MutableList<Int>>(n)
@@ -414,8 +441,9 @@ object OcriaLayoutAndTableDecoder {
 
         var iter = 0
         while (alive.size > 1) {
-            if ((iter++ and 15) == 0 && cancelled?.get() == true) {
-                throw CancellationException("OCRia table clustering cancelled")
+            if ((iter++ and 15) == 0) {
+                checkpoint?.invoke()
+                if (cancelled?.get() == true) throw CancellationException("OCRia table clustering cancelled")
             }
             var bestVal = Double.NEGATIVE_INFINITY
             var bestIa = -1
@@ -536,7 +564,9 @@ object OcriaLayoutAndTableDecoder {
         axialForward: ((gridFeatures: FloatArray, rows: Int, cols: Int) -> OcrAxialOutputs)? = null,
         rules: OcriaRules? = null,
         cancelled: AtomicBoolean? = null,
+        checkpoint: (() -> Unit)? = null,
     ): Pair<List<OcriaDecodedTable>, Boolean> {
+        checkpoint?.invoke()
         if (cancelled?.get() == true) throw CancellationException("OCRia table decode cancelled")
         val n = units.size
         val on = (0 until n).filter { nodeLogits[it * 2] > 0f }
@@ -546,7 +576,7 @@ object OcriaLayoutAndTableDecoder {
         for (a in 0 until mOn) {
             for (b in 0 until mOn) subP0[a * mOn + b] = pairLogits[on[a] * n + on[b]].toDouble()
         }
-        val groups = avgLink(subP0, mOn, 0.0, cancelled)
+        val groups = avgLink(subP0, mOn, 0.0, cancelled, checkpoint)
             .filter { it.size >= 2 }
             .map { g -> g.map { on[it] }.toMutableList() }
         if (groups.isEmpty()) return emptyList<OcriaDecodedTable>() to false
@@ -570,6 +600,7 @@ object OcriaLayoutAndTableDecoder {
         var usedAxial = false
         val tables = ArrayList<OcriaDecodedTable>(groups.size)
         for (g in groups) {
+            checkpoint?.invoke()
             if (cancelled?.get() == true) throw CancellationException("OCRia table decode cancelled")
             var grid = decodeOneGrid(units, g, nodeLogits, pairLogits)
             if (axialForward != null && xEmb != null && grid.nRows >= 2 && grid.nCols >= 2) {
@@ -926,11 +957,12 @@ object OcriaLayoutAndTableDecoder {
         }
         val rowEdges = dedupe(hLines, max(3f, th * 0.015f))
         val colEdges = dedupe(vLines, max(3f, tw * 0.015f))
-        // Require a genuine complete bordered grid that does not collapse neural predictions.
+        // Require a genuine complete bordered grid using exact integer cross-multiplication
+        // (avoids rounded-down truncation where 6 cols accepted 4 cols under float 0.8f).
         if (rowEdges.size < 4 || colEdges.size < 4) return table
         val nRows = rowEdges.size - 1
         val nCols = colEdges.size - 1
-        if (nRows < (table.nRows * 0.8f).toInt() || nCols < (table.nCols * 0.8f).toInt()) {
+        if (nRows * 5 < table.nRows * 4 || nCols * 5 < table.nCols * 4) {
             return table
         }
 
@@ -941,15 +973,15 @@ object OcriaLayoutAndTableDecoder {
             return edges.size - 2
         }
 
-        // Preserve empty topological cells only via explicit grid dims; merge colliding text in reading order.
         val bucket = LinkedHashMap<Pair<Int, Int>, MutableList<OcriaGridCell>>()
         for (c in table.cells) {
-            val cy = 0.5f * (c.bx[1] + c.bx[3])
-            val cx = 0.5f * (c.bx[0] + c.bx[2])
-            val r0 = bandOf(cy, rowEdges).coerceIn(0, nRows - 1)
-            val c0 = bandOf(cx, colEdges).coerceIn(0, nCols - 1)
+            val anchorY = if (c.r1 > c.r0) c.bx[1] + 2f else 0.5f * (c.bx[1] + c.bx[3])
+            val anchorX = if (c.c1 > c.c0) c.bx[0] + 2f else 0.5f * (c.bx[0] + c.bx[2])
+            val r0 = bandOf(anchorY, rowEdges).coerceIn(0, nRows - 1)
+            val c0 = bandOf(anchorX, colEdges).coerceIn(0, nCols - 1)
             bucket.getOrPut(r0 to c0) { ArrayList(2) }.add(c)
         }
+        // Reject destructive collisions where distinct non-merged neural cells collapse together.
         val snapped = bucket.entries.map { (pos, items) ->
             val (r0, c0) = pos
             val text = if (items.size == 1) {
@@ -963,17 +995,22 @@ object OcriaLayoutAndTableDecoder {
                 items.maxOf { it.bx[2] },
                 items.maxOf { it.bx[3] },
             )
-            // Keep merged spans when cell width crosses multiple printed vertical rule bands
-            val spanC1 = if (items.size == 1 && (items[0].c1 > items[0].c0)) {
+            // Preserve BOTH vertical rowSpan and horizontal colSpan from neural predictions.
+            val spanR1 = if (items.size == 1 && items[0].r1 > items[0].r0) {
+                bandOf(items[0].bx[3] - 2f, rowEdges).coerceIn(r0, nRows - 1)
+            } else {
+                r0
+            }
+            val spanC1 = if (items.size == 1 && items[0].c1 > items[0].c0) {
                 bandOf(items[0].bx[2] - 2f, colEdges).coerceIn(c0, nCols - 1)
             } else {
                 c0
             }
-            OcriaGridCell(r0, c0, r0, spanC1, text, union)
+            OcriaGridCell(r0, c0, spanR1, spanC1, text, union)
         }.sortedWith(compareBy<OcriaGridCell> { it.r0 }.thenBy { it.c0 })
 
-        // Never replace a rich neural table with a coarser snapped grid that collapses distinct cells.
-        if (snapped.size < (table.cells.size * 0.85f).toInt()) {
+        // Never replace a rich neural table with a coarser snapped grid (`85%` via exact integer math).
+        if (snapped.size * 20 < table.cells.size * 17) {
             return table
         }
 
@@ -983,7 +1020,8 @@ object OcriaLayoutAndTableDecoder {
         val hdrByRow = IntArray(nRows)
         val origHeadSet = table.headRows.toSet()
         for (mc in table.cells) {
-            val mappedR = bandOf(0.5f * (mc.bx[1] + mc.bx[3]), rowEdges).coerceIn(0, nRows - 1)
+            val anchorY = if (mc.r1 > mc.r0) mc.bx[1] + 2f else 0.5f * (mc.bx[1] + mc.bx[3])
+            val mappedR = bandOf(anchorY, rowEdges).coerceIn(0, nRows - 1)
             totalByRow[mappedR]++
             if (mc.r0 in origHeadSet) hdrByRow[mappedR]++
         }
@@ -1005,12 +1043,13 @@ object OcriaLayoutAndTableDecoder {
         clsLogits: FloatArray,
         orderLogits: FloatArray?,
         cancelled: AtomicBoolean? = null,
+        checkpoint: (() -> Unit)? = null,
     ): List<OcriaLayoutBlock> {
         val n = units.size
         if (n == 0 || pairLogits.size < 5 * n * n) return emptyList()
         val nn = n * n
         val p4 = DoubleArray(nn) { pairLogits[4 * nn + it].toDouble() }
-        val groups = avgLink(p4, n, 0.0, cancelled)
+        val groups = avgLink(p4, n, 0.0, cancelled, checkpoint)
         var blocks = groups.map { g ->
             val b = bboxOfUnits(units, g)
             var bestCls = 0

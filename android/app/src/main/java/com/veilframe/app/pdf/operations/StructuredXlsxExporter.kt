@@ -112,6 +112,17 @@ object StructuredXlsxExporter {
                 if (table.hasHeaderRow) {
                     sheet.createFreezePane(0, 1)
                 }
+                for (span in table.spans) {
+                    if (span.rowSpan > 1 || span.colSpan > 1) {
+                        val rEnd = (span.row + span.rowSpan - 1).coerceAtMost(table.rows.lastIndex)
+                        val cEnd = (span.col + span.colSpan - 1).coerceAtMost(table.columnCount - 1)
+                        if (rEnd > span.row || cEnd > span.col) {
+                            sheet.addMergedRegion(
+                                org.apache.poi.ss.util.CellRangeAddress(span.row, rEnd, span.col, cEnd),
+                            )
+                        }
+                    }
+                }
             }
 
             // 2. Extracted text sheet (always present if non-table blocks exist or no tables were found)
@@ -194,8 +205,17 @@ object StructuredXlsxExporter {
                     "P${it.pageNumber}=${it.rotationAppliedDegrees}deg"
                 }
             }
-            if (document.warnings.isNotEmpty()) {
-                infoRows += "Notes" to document.warnings.joinToString(" | ")
+            val noteLines = ArrayList<String>()
+            noteLines.addAll(document.warnings)
+            for (p in document.pages) {
+                for (w in p.structuredWarnings) {
+                    if (w.severity != com.veilframe.app.ocr.OcrWarningSeverity.INFO) {
+                        noteLines += "P${p.pageNumber} [${w.code.name}]: ${w.message}"
+                    }
+                }
+            }
+            if (noteLines.isNotEmpty()) {
+                infoRows += "Notes" to noteLines.distinct().joinToString(" | ")
             }
             infoRows.forEachIndexed { rIdx, (k, v) ->
                 val row = infoSheet.createRow(rIdx)

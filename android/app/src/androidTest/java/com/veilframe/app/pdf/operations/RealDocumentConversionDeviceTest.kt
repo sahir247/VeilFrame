@@ -68,10 +68,7 @@ class RealDocumentConversionDeviceTest {
             val page1 = doc.pages.first()
             Log.i(TAG, "P1 size=${page1.widthPx}x${page1.heightPx} rot=${page1.rotationAppliedDegrees} skew=${page1.deskewAppliedDegrees} tables=${page1.tables.size} words=${doc.wordCount}")
             page1.tables.forEachIndexed { i, t ->
-                Log.i(TAG, "P1 Table[$i] method=${t.detectionMethod} ${t.rowCount}x${t.columnCount} nonEmpty=${t.nonEmptyCellCount}")
-                t.rows.take(8).forEachIndexed { r, row ->
-                    Log.i(TAG, "  R$r: ${row.joinToString(" | ") { it.replace("\n", " / ") }}")
-                }
+                Log.i(TAG, "P1 Table[$i] method=${t.detectionMethod} ${t.rowCount}x${t.columnCount} nonEmpty=${t.nonEmptyCellCount} headerRows=${if (t.hasHeaderRow) 1 else 0}")
             }
 
             // Verify XLSX export round-trip
@@ -110,7 +107,7 @@ class RealDocumentConversionDeviceTest {
                 assertEquals(30, saved.numberOfPages)
                 val stripper = PDFTextStripper().apply { startPage = 1; endPage = 1 }
                 val layerText = stripper.getText(saved).trim()
-                Log.i(TAG, "P1 Searchable PDF text chars=${layerText.length} sample=${layerText.take(240).replace("\n", " ")}")
+                Log.i(TAG, "P1 Searchable PDF text chars=${layerText.length}")
                 assertTrue("Searchable PDF page 1 text missing", layerText.length > 20)
                 assertNotNull("Document outline missing", saved.documentCatalog.documentOutline)
             }
@@ -144,7 +141,6 @@ class RealDocumentConversionDeviceTest {
             val doc = res.getOrThrow()
             val p11 = doc.pages.first()
             Log.i(TAG, "P11 size=${p11.widthPx}x${p11.heightPx} rot=${p11.rotationAppliedDegrees} skew=${p11.deskewAppliedDegrees} tables=${p11.tables.size} words=${doc.wordCount}")
-            Log.i(TAG, "P11 text sample=${p11.rawText.take(360).replace("\n", " | ")}")
 
             val docxFile = File(outDir, "page11_sideways.docx")
             FileOutputStream(docxFile).use { StructuredDocxExporter.write(doc, it) }

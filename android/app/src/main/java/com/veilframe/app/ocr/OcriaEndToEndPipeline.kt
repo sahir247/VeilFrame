@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
 import com.veilframe.app.cv.core.CvRuntime
+import com.veilframe.app.ocr.packs.OcrPackGenerationSnapshot
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPackLease
 import com.veilframe.app.ocr.packs.OcrPackRepository
@@ -65,6 +66,14 @@ data class OcriaAssetsAvailability(
     val isReadyForOcr: Boolean get() = hasCore
 }
 
+/** Lightweight inverse homography metadata retained without keeping RGB crop `Mat`s alive. */
+private data class CropTransformMeta(
+    val invHomography: DoubleArray,
+    val rotated90Cw: Boolean,
+    val preRotW: Int,
+    val preRotH: Int,
+)
+
 /** Per-invocation snapshot of metadata + charsets loaded inside an active pack lease. */
 private data class ModelMetadataSnapshot(
     val detThresh: Float,
@@ -106,8 +115,10 @@ class OcriaEndToEndPipeline(
         cancelled: AtomicBoolean? = null,
         availableRamMib: Long,
         contextForThermal: Context? = null,
+        checkpoint: (() -> Unit)? = null,
+        runLayoutIf: ((lines: List<OcriaRecognizedLine>, flipped180: Boolean) -> Boolean)? = null,
     ): OcriaPageResult {
-        checkCancelled(cancelled)
+        checkCancelled(cancelled, checkpoint)
         CvRuntime.requireAvailable()
         val imgW = bitmap.width
         val imgH = bitmap.height
@@ -117,6 +128,7 @@ class OcriaEndToEndPipeline(
         val regions = mutableListOf<OcrRegionRecord>()
         val routerObservations = mutableListOf<OcrRouterLineObservation>()
         var metaLease: OcrPackLease? = null
+        var snapshots: Map<OcrPackId, OcrPackGenerationSnapshot> = emptyMap()
 
         try {
             Utils.bitmapToMat(bitmap, rgba)
@@ -126,21 +138,24 @@ class OcriaEndToEndPipeline(
             val rgbBytes = ByteArray(imgW * imgH * 3)
             rgb.get(0, 0, rgbBytes)
             val grayBytes = OcriaGeometryAndOps.rgbBytesToGray(rgbBytes, imgW, imgH)
-            checkCancelled(cancelled)
+            checkCancelled(cancelled, checkpoint)
 
-            // Hold leases over active generations before reading metadata, charsets, or running nets.
+            // Materialize bundled core assets & acquire immutable generation snapshots BEFORE any lease
+            // so first launch on an empty data directory never self-deadlocks with BusyInUse.
             val repo = packRepository
             if (repo != null) {
-                val installedIds = buildSet {
+                val candidateIds = buildSet {
                     add(OcrPackId.CORE_LATIN)
                     if (repo.isPackInstalled(OcrPackId.LANG_WORLD, verifyHashes = false)) add(OcrPackId.LANG_WORLD)
                     if (repo.isPackInstalled(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false)) add(OcrPackId.DOC_INTELLIGENCE)
                 }
-                metaLease = repo.acquirePackLease(installedIds)
+                val (snaps, lease) = repo.acquireGenerationSnapshots(candidateIds)
+                snapshots = snaps
+                metaLease = lease
             }
-            val metaSnap = loadMetadataSnapshot()
+            val metaSnap = loadMetadataSnapshot(snapshots)
             val hasWorld = metaSnap.worldMeta != null && metaSnap.worldCharset != null &&
-                resolveFile("rec_world.onnx", OcrPackId.LANG_WORLD) != null
+                resolveFile("rec_world.onnx", OcrPackId.LANG_WORLD, snapshots) != null
 
             return OcrBackendCoordinator.withSharedSession(
                 modelsDir = modelsDir,
@@ -150,13 +165,13 @@ class OcriaEndToEndPipeline(
                 contextForThermal?.let { ctx ->
                     runCatching { mgr.bindThermalMonitor(ctx) { availableRamMib } }
                 }
-                mgr.applyThreadPolicy(isLowThermalOrMemory = availableRamMib < 1200L)
+                mgr.applyInitialThermalAwarePolicy(contextForThermal, availableRamMib)
                 val sequential = mgr.prefersSequentialStageRelease(availableRamMib)
 
                 // Stage 1-4: Detector (+ adaptive fine pass + faint recovery) + vertical-rule splitting
-                val (rawMain, faintRaw) = runDetector(mgr, rgb, imgW, imgH, metaSnap.detThresh, cancelled, availableRamMib)
+                val (rawMain, faintRaw) = runDetector(mgr, rgb, imgW, imgH, metaSnap.detThresh, cancelled, availableRamMib, checkpoint)
                 if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.DETECTOR)
-                checkCancelled(cancelled)
+                checkCancelled(cancelled, checkpoint)
 
                 val pageRules = OcriaLayoutAndTableDecoder.detectRules(grayBytes, imgW, imgH, dpi / 72f)
                 val gutterSplit = OcriaGeometryAndOps.splitGutters(grayBytes, imgW, imgH, rawMain)
@@ -212,20 +227,25 @@ class OcriaEndToEndPipeline(
                 var ambiguousBoxes = ArrayList<OcrBenchmarkBox>()
                 var approxWordCount = 0
 
-                val mainCropResults = ArrayList<OcriaCropWithTransform>(mainBoxes.size)
+                val mainTransforms = ArrayList<CropTransformMeta>(mainBoxes.size)
                 val mainGrayCrops = ArrayList<Mat>(mainBoxes.size)
                 try {
                     for (q in mainBoxes) {
-                        checkCancelled(cancelled)
+                        checkCancelled(cancelled, checkpoint)
                         val c = OcriaGeometryAndOps.cropQuadWithTransform(rgb, q)
-                        mainCropResults += c
-                        mainGrayCrops += OcriaGeometryAndOps.cropToGrayMat(c.rgb)
+                        try {
+                            mainTransforms += CropTransformMeta(c.invHomography, c.rotated90Cw, c.preRotW, c.preRotH)
+                            mainGrayCrops += OcriaGeometryAndOps.cropToGrayMat(c.rgb)
+                        } finally {
+                            // Release RGB crop immediately so peak memory holds only 1-channel grayscale crops.
+                            c.rgb.release()
+                        }
                     }
 
                     // Stage 6: Strict 4-group router
-                    val routerOut = runRouter(mgr, mainGrayCrops, cancelled, availableRamMib)
+                    val routerOut = runRouter(mgr, mainGrayCrops, cancelled, availableRamMib, checkpoint)
                     if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.ROUTER)
-                    checkCancelled(cancelled)
+                    checkCancelled(cancelled, checkpoint)
                     flipped180 = routerOut.flipped
                     shares = routerOut.shares
                     routerObservations += routerOut.observations
@@ -250,7 +270,7 @@ class OcriaEndToEndPipeline(
                         val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
                         val box = OcrBenchmarkBox(b.x0, b.y0, b.x1, b.y1)
                         val quadList = mainBoxes[i].toList().map { it.x.toFloat() to it.y.toFloat() }
-                        if (routerOut.ambiguous[i]) ambiguousBoxes += box
+                        if (routerOut.ambiguous[i] || routerOut.conflicts[i]) ambiguousBoxes += box
                         when (OcrStrictScriptRouter.route(groups[i], hasWorld)) {
                             OcrRouteTarget.RECOGNIZE_LATIN -> latinIndices += i
                             OcrRouteTarget.RECOGNIZE_WORLD -> directWorldIndices += i
@@ -305,7 +325,7 @@ class OcriaEndToEndPipeline(
                         val xscale = metaSnap.latinMeta.optDouble("xscale", 1.0).toFloat()
                         val res = runRecognizer(
                             mgr, OcrModelSlot.REC_LATIN, metaSnap.latinCharset, inputH, xscale,
-                            latinIndices.map { mainGrayCrops[it] }, "latin", cancelled, availableRamMib,
+                            latinIndices.map { mainGrayCrops[it] }, "latin", cancelled, availableRamMib, checkpoint,
                         )
                         if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_LATIN)
                         latinIndices.forEachIndexed { pos, lineIdx ->
@@ -350,7 +370,7 @@ class OcriaEndToEndPipeline(
                         if (allWorld.isNotEmpty()) {
                             val wRes = runRecognizer(
                                 mgr, OcrModelSlot.REC_WORLD, wc, wH, wXs,
-                                allWorld.map { mainGrayCrops[it] }, "world", cancelled, availableRamMib,
+                                allWorld.map { mainGrayCrops[it] }, "world", cancelled, availableRamMib, checkpoint,
                             )
                             if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_WORLD)
                             allWorld.forEachIndexed { pos, lineIdx ->
@@ -384,7 +404,7 @@ class OcriaEndToEndPipeline(
 
                     // Stage 7c: Faint short-token recovery (only if dominant group's recognizer is available)
                     val allBoxes = ArrayList(mainBoxes)
-                    val allTransforms = ArrayList<OcriaCropWithTransform?>(mainCropResults)
+                    val allTransforms = ArrayList<CropTransformMeta?>(mainTransforms)
                     val allGroups = ArrayList(groups)
                     val allRec = ArrayList<DecodedRec?>(recResults.toList())
                     val allHyps = ArrayList<List<OcrTextHypothesis>>(hypothesesByLine.map { it.toList() })
@@ -394,14 +414,18 @@ class OcriaEndToEndPipeline(
                         else -> false
                     }
                     if (faintBoxes.isNotEmpty() && !flipped180 && canRunFaintForDom) {
-                        val fTransforms = ArrayList<OcriaCropWithTransform>(faintBoxes.size)
+                        val fTransforms = ArrayList<CropTransformMeta>(faintBoxes.size)
                         val fGrays = ArrayList<Mat>(faintBoxes.size)
                         try {
                             for (fq in faintBoxes) {
-                                checkCancelled(cancelled)
+                                checkCancelled(cancelled, checkpoint)
                                 val ct = OcriaGeometryAndOps.cropQuadWithTransform(rgb, fq)
-                                fTransforms += ct
-                                fGrays += OcriaGeometryAndOps.cropToGrayMat(ct.rgb)
+                                try {
+                                    fTransforms += CropTransformMeta(ct.invHomography, ct.rotated90Cw, ct.preRotW, ct.preRotH)
+                                    fGrays += OcriaGeometryAndOps.cropToGrayMat(ct.rgb)
+                                } finally {
+                                    ct.rgb.release()
+                                }
                             }
                             val useWorld = domGi == OcrStrictScriptRouter.GROUP_WORLD && hasWorld
                             val slot = if (useWorld) OcrModelSlot.REC_WORLD else OcrModelSlot.REC_LATIN
@@ -409,7 +433,7 @@ class OcriaEndToEndPipeline(
                             val meta = if (useWorld) metaSnap.worldMeta else metaSnap.latinMeta
                             val fRes = runRecognizer(
                                 mgr, slot, cs, meta.optInt("input_h", 48), meta.optDouble("xscale", 1.0).toFloat(),
-                                fGrays, if (useWorld) "world" else "latin", cancelled, availableRamMib,
+                                fGrays, if (useWorld) "world" else "latin", cancelled, availableRamMib, checkpoint,
                             )
                             if (sequential) mgr.releaseStageAndPurge(slot)
                             for (fi in faintBoxes.indices) {
@@ -434,7 +458,6 @@ class OcriaEndToEndPipeline(
                                 }
                             }
                         } finally {
-                            fTransforms.forEach { it.rgb.release() }
                             fGrays.forEach { it.release() }
                         }
                     }
@@ -519,8 +542,7 @@ class OcriaEndToEndPipeline(
                         )
                     }
                 } finally {
-                    // Explicitly release ALL recognition crops before entering LayoutNet!
-                    mainCropResults.forEach { it.rgb.release() }
+                    // Explicitly release ALL grayscale recognition crops before entering LayoutNet!
                     mainGrayCrops.forEach { it.release() }
                 }
 
@@ -598,9 +620,10 @@ class OcriaEndToEndPipeline(
                 var usedAxial = false
 
                 val wantsLayout = runLayout && metaSnap.hasDocIntelligence && ocrLines.size >= 2 &&
-                    ocrLines.sumOf { it.text.length } >= 20
+                    ocrLines.sumOf { it.text.length } >= 20 &&
+                    (runLayoutIf?.invoke(ocrLines, flipped180) != false)
                 if (wantsLayout) {
-                    checkCancelled(cancelled)
+                    checkCancelled(cancelled, checkpoint)
                     val rt = Runtime.getRuntime()
                     val heapFree = (rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())).coerceAtLeast(0L)
                     if (!OcrMemoryBudget.canLoadLayoutModels(true, availableRamMib) ||
@@ -629,6 +652,7 @@ class OcriaEndToEndPipeline(
                                 hasAxialHead = metaSnap.hasAxialHead,
                                 cancelled = cancelled,
                                 availableRamMib = availableRamMib,
+                                checkpoint = checkpoint,
                             )
                             tables = layoutRes.first
                             blocks = layoutRes.second
@@ -679,14 +703,14 @@ class OcriaEndToEndPipeline(
         }
     }
 
-    private fun loadMetadataSnapshot(): ModelMetadataSnapshot {
-        val detMeta = readMeta("det.meta.json", OcrPackId.CORE_LATIN)
-        val latinMeta = readMeta("rec_latin.meta.json", OcrPackId.CORE_LATIN)
-        val latinCharset = readCharset("rec_latin.charset.json", OcrPackId.CORE_LATIN)
-        val worldMeta = readMetaOrNull("rec_world.meta.json", OcrPackId.LANG_WORLD)
-        val worldCharset = readCharsetOrNull("rec_world.charset.json", OcrPackId.LANG_WORLD)
-        val hasTable = resolveFile("tablenet_E_attn_ffn_int8_v152.onnx", OcrPackId.DOC_INTELLIGENCE) != null
-        val hasAxial = resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE) != null
+    private fun loadMetadataSnapshot(snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>): ModelMetadataSnapshot {
+        val detMeta = readMeta("det.meta.json", OcrPackId.CORE_LATIN, snapshots)
+        val latinMeta = readMeta("rec_latin.meta.json", OcrPackId.CORE_LATIN, snapshots)
+        val latinCharset = readCharset("rec_latin.charset.json", OcrPackId.CORE_LATIN, snapshots)
+        val worldMeta = readMetaOrNull("rec_world.meta.json", OcrPackId.LANG_WORLD, snapshots)
+        val worldCharset = readCharsetOrNull("rec_world.charset.json", OcrPackId.LANG_WORLD, snapshots)
+        val hasTable = resolveFile("tablenet_E_attn_ffn_int8_v152.onnx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
+        val hasAxial = resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
         // Require BOTH LayoutNet + matching Axial Head when declaring DOC_INTELLIGENCE ready.
         return ModelMetadataSnapshot(
             detThresh = detMeta.optDouble("thresh", 0.55).toFloat(),
@@ -707,9 +731,10 @@ class OcriaEndToEndPipeline(
         detThresh: Float,
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
+        checkpoint: (() -> Unit)? = null,
     ): Pair<List<OcriaQuad>, List<OcriaQuad>> {
         fun detectAt(side: Int): Pair<OcriaDetectorOutput, Float> {
-            checkCancelled(cancelled)
+            checkCancelled(cancelled, checkpoint)
             val (tw, th) = OcriaGeometryAndOps.detectorTargetSize(imgW, imgH, side)
             val detIn = OcriaGeometryAndOps.buildDetectorInputMat(rgb, tw, th)
             val outs = ArrayList<Mat>()
@@ -721,6 +746,7 @@ class OcriaEndToEndPipeline(
                     outputs = outs,
                     cancelled = cancelled,
                     availableRamMib = availableRamMib,
+                    checkpoint = checkpoint,
                 )
                 val pMat = outs[0]
                 val ph = pMat.size(2)
@@ -759,6 +785,7 @@ class OcriaEndToEndPipeline(
         val shares: FloatArray,
         val orientShares: FloatArray,
         val ambiguous: BooleanArray,
+        val conflicts: BooleanArray,
         val observations: List<OcrRouterLineObservation>,
     )
 
@@ -767,12 +794,13 @@ class OcriaEndToEndPipeline(
         grayCrops: List<Mat>,
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
+        checkpoint: (() -> Unit)? = null,
     ): RouterRunResult {
         val batchSize = 16
         val gpAll = ArrayList<FloatArray>(grayCrops.size)
         val opAll = ArrayList<FloatArray>(grayCrops.size)
         for (start in grayCrops.indices step batchSize) {
-            checkCancelled(cancelled)
+            checkCancelled(cancelled, checkpoint)
             val end = min(start + batchSize, grayCrops.size)
             val b = end - start
             val buf = FloatArray(b * OcriaGeometryAndOps.ROUTER_H * OcriaGeometryAndOps.ROUTER_W)
@@ -791,6 +819,7 @@ class OcriaEndToEndPipeline(
                     outputs = outs,
                     cancelled = cancelled,
                     availableRamMib = availableRamMib,
+                    checkpoint = checkpoint,
                 )
                 val gArr = FloatArray(b * 4)
                 outs[0].get(intArrayOf(0, 0), gArr)
@@ -810,7 +839,7 @@ class OcriaEndToEndPipeline(
 
         val widths = DoubleArray(grayCrops.size) { grayCrops[it].cols().toDouble() }
         val heights = DoubleArray(grayCrops.size) { grayCrops[it].rows().toDouble() }
-        val (groups, share, ambiguous) = OcrStrictScriptRouter.assignGroups(gpAll, widths, heights)
+        val assigned = OcrStrictScriptRouter.assignGroups(gpAll, widths, heights)
         val wSum = max(widths.sum(), 1.0)
         val orient = FloatArray(4)
         val observations = ArrayList<OcrRouterLineObservation>(grayCrops.size)
@@ -824,7 +853,7 @@ class OcriaEndToEndPipeline(
             )
         }
         val flip = grayCrops.size >= 3 && orient[2] > 0.7f
-        return RouterRunResult(groups, flip, share, orient, ambiguous, observations)
+        return RouterRunResult(assigned.groups, flip, assigned.shares, orient, assigned.ambiguous, assigned.conflicts, observations)
     }
 
     private data class DecodedRec(
@@ -843,6 +872,7 @@ class OcriaEndToEndPipeline(
         routeGroup: String,
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
+        checkpoint: (() -> Unit)? = null,
     ): List<DecodedRec> {
         if (grayCrops.isEmpty()) return emptyList()
         val prepped = grayCrops.map { OcriaGeometryAndOps.prepRecognizerLine(it, inputH, xscale, stride = 4) }
@@ -851,7 +881,7 @@ class OcriaEndToEndPipeline(
 
         var start = 0
         while (start < order.size) {
-            checkCancelled(cancelled)
+            checkCancelled(cancelled, checkpoint)
             val probeW = prepped[order[start]].second
             val batchSize = OcrMemoryBudget.maxRecognitionBatch(probeW, availableRamMib).coerceAtMost(8)
             val end = min(start + batchSize, order.size)
@@ -882,6 +912,7 @@ class OcriaEndToEndPipeline(
                     outputs = outs,
                     cancelled = cancelled,
                     availableRamMib = availableRamMib,
+                    checkpoint = checkpoint,
                 )
                 val tAll = outs[0].size(1)
                 val idsFlat = readMatAsIntArray(outs[0], b * tAll)
@@ -928,8 +959,9 @@ class OcriaEndToEndPipeline(
         hasAxialHead: Boolean,
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
+        checkpoint: (() -> Unit)? = null,
     ): Triple<List<StructuredTable>, List<StructuredBlock>, Boolean> {
-        checkCancelled(cancelled)
+        checkCancelled(cancelled, checkpoint)
         val wPt = imgW * ptScale
         val hPt = imgH * ptScale
         val units = ocrLines.map { ln ->
@@ -990,8 +1022,9 @@ class OcriaEndToEndPipeline(
                 cancelled = cancelled,
                 availableRamMib = availableRamMib,
                 layoutRequested = true,
+                checkpoint = checkpoint,
             )
-            checkCancelled(cancelled)
+            checkCancelled(cancelled, checkpoint)
             val nodeArr = FloatArray(n * 2)
             outs[0].get(intArrayOf(0, 0, 0), nodeArr)
             val pairArr = FloatArray(5 * n * n)
@@ -1006,7 +1039,7 @@ class OcriaEndToEndPipeline(
 
             val axialFn: ((FloatArray, Int, Int) -> OcrAxialOutputs)? = if (hasAxialHead) {
                 { gf, rows, cols ->
-                    mgr.forwardAxial(gf, rows, cols, cancelled = cancelled, availableRamMib = availableRamMib, layoutRequested = true)
+                    mgr.forwardAxial(gf, rows, cols, cancelled = cancelled, availableRamMib = availableRamMib, layoutRequested = true, checkpoint = checkpoint)
                 }
             } else {
                 null
@@ -1021,8 +1054,9 @@ class OcriaEndToEndPipeline(
                 axialForward = axialFn,
                 rules = rules,
                 cancelled = cancelled,
+                checkpoint = checkpoint,
             )
-            val blocksRaw = OcriaLayoutAndTableDecoder.buildLayoutBlocks(units, pairArr, clsArr, orderArr, cancelled)
+            val blocksRaw = OcriaLayoutAndTableDecoder.buildLayoutBlocks(units, pairArr, clsArr, orderArr, cancelled, checkpoint)
             val structTables = decodedTables.map { it.toStructuredTable(pageNumber, ptToPx, usedAxial) }
             val structBlocks = blocksRaw
                 .filter { it.className != "Table" }
@@ -1049,28 +1083,51 @@ class OcriaEndToEndPipeline(
         }
     }
 
-    private fun checkCancelled(cancelled: AtomicBoolean?) {
+    private fun checkCancelled(cancelled: AtomicBoolean?, checkpoint: (() -> Unit)? = null) {
+        checkpoint?.invoke()
         if (cancelled?.get() == true) throw CancellationException("OCRia pipeline cancelled")
     }
 
-    private fun resolveFile(name: String, packId: OcrPackId): File? {
-        val fromRepo = packRepository?.artifactFile(packId, name)
+    private fun resolveFile(
+        name: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): File? {
+        val snap = snapshots[packId]
+        val repo = packRepository
+        if (snap != null && repo != null) {
+            repo.artifactFileInSnapshot(snap, name)?.let { return it }
+        }
+        val fromRepo = repo?.artifactFile(packId, name)
         if (fromRepo != null && fromRepo.isFile && fromRepo.length() > 0L) return fromRepo
         val flat = File(modelsDir, name)
         return if (flat.isFile && flat.length() > 0L) flat else null
     }
 
-    private fun readMeta(name: String, packId: OcrPackId): JSONObject =
-        JSONObject(requireNotNull(resolveFile(name, packId)) { "Missing $name" }.readText(Charsets.UTF_8))
+    private fun readMeta(
+        name: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): JSONObject = JSONObject(requireNotNull(resolveFile(name, packId, snapshots)) { "Missing $name" }.readText(Charsets.UTF_8))
 
-    private fun readMetaOrNull(name: String, packId: OcrPackId): JSONObject? =
-        resolveFile(name, packId)?.let { JSONObject(it.readText(Charsets.UTF_8)) }
+    private fun readMetaOrNull(
+        name: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): JSONObject? = resolveFile(name, packId, snapshots)?.let { JSONObject(it.readText(Charsets.UTF_8)) }
 
-    private fun readCharset(name: String, packId: OcrPackId): List<String> =
-        readCharsetOrNull(name, packId) ?: error("Missing $name")
+    private fun readCharset(
+        name: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): List<String> = readCharsetOrNull(name, packId, snapshots) ?: error("Missing $name")
 
-    private fun readCharsetOrNull(name: String, packId: OcrPackId): List<String>? {
-        val f = resolveFile(name, packId) ?: return null
+    private fun readCharsetOrNull(
+        name: String,
+        packId: OcrPackId,
+        snapshots: Map<OcrPackId, OcrPackGenerationSnapshot>,
+    ): List<String>? {
+        val f = resolveFile(name, packId, snapshots) ?: return null
         val arr = JSONArray(f.readText(Charsets.UTF_8))
         return List(arr.length()) { arr.getString(it) }
     }

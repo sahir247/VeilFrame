@@ -145,6 +145,9 @@ object OcrPackManifestValidator {
     const val CURRENT_ENGINE_VERSION = "opencv-5.1.0-qdq-arm64-v1"
     const val HF_COMMIT = "a3663803aa9d5b18a04cd1b4cd6177931c4e06d2"
     const val UPSTREAM_BASE_URL = "https://huggingface.co/llamaindex/OCRia-nano/resolve/$HF_COMMIT"
+    const val GITHUB_RELEASE_TAG = "ocria-models-v1.5.2"
+    const val GITHUB_RELEASE_BASE_URL =
+        "https://github.com/sahir247/VeilFrame/releases/download/$GITHUB_RELEASE_TAG"
 
     private val SHA256_REGEX = Regex("^[0-9a-fA-F]{64}$")
     private val SAFE_NAME_REGEX = Regex("^[A-Za-z0-9._\\-]+$")
@@ -261,6 +264,7 @@ object OcrPackRegistry {
     const val LOCKED_COMBINED_BYTES = 28_938_689L
     const val ASSET_CORE_DIR = "ocria_models/core_latin"
     private const val BASE = OcrPackManifestValidator.UPSTREAM_BASE_URL
+    private const val GH_BASE = OcrPackManifestValidator.GITHUB_RELEASE_BASE_URL
 
     val CORE_LATIN = OcrPackManifest(
         packId = OcrPackId.CORE_LATIN,
@@ -276,49 +280,55 @@ object OcrPackRegistry {
                 exactBytes = 1_841_589L,
                 sha256 = "d25798f552d3a8f593d569ebfe4abc0b51b4f546e77dc310dbe49148b1efc3a0",
                 role = OcrArtifactRole.DETECTOR,
-                downloadUrl = "$BASE/det.onnx",
+                downloadUrl = "$GH_BASE/det.onnx",
+                fallbackUrl = "$BASE/det.onnx",
             ),
             OcrPackArtifact(
                 fileName = "det.meta.json",
                 exactBytes = 17L,
                 sha256 = "ada6b3c5de0800eb43fa81dbec714d47cd2a712a22952ef23cf38c805b27350e",
                 role = OcrArtifactRole.DETECTOR_META,
-                downloadUrl = "$BASE/det.meta.json",
+                downloadUrl = "$GH_BASE/det.meta.json",
+                fallbackUrl = "$BASE/det.meta.json",
             ),
             OcrPackArtifact(
                 fileName = "router.onnx",
                 exactBytes = 159_029L,
                 sha256 = "daccb2e3ce3891b7cb95037ada3861e05fd288d7678d2a1e662d9483e04dd361",
                 role = OcrArtifactRole.ROUTER,
-                downloadUrl = "$BASE/router.onnx",
+                downloadUrl = "$GH_BASE/router.onnx",
+                fallbackUrl = "$BASE/router.onnx",
             ),
             OcrPackArtifact(
                 fileName = "rec_latin.onnx",
                 exactBytes = 4_908_333L,
                 sha256 = "98c4d195af6f9926c96ee0d7c87f5d0dea77f9b868ffb5cba79a616fc5483cc8",
                 role = OcrArtifactRole.RECOGNIZER,
-                downloadUrl = "$BASE/rec_latin.onnx",
+                downloadUrl = "$GH_BASE/rec_latin.onnx",
+                fallbackUrl = "$BASE/rec_latin.onnx",
             ),
             OcrPackArtifact(
                 fileName = "rec_latin.charset.json",
                 exactBytes = 5_106L,
                 sha256 = "28750343723775058ac5f5455bca5d23bd31a9f93d887ae70260e3ac029988d0",
                 role = OcrArtifactRole.CHARSET,
-                downloadUrl = "$BASE/rec_latin.charset.json",
+                downloadUrl = "$GH_BASE/rec_latin.charset.json",
+                fallbackUrl = "$BASE/rec_latin.charset.json",
             ),
             OcrPackArtifact(
                 fileName = "rec_latin.meta.json",
                 exactBytes = 36L,
                 sha256 = "955ab1af09fed77c7da9449693e4a1aab79ca50c9fb258a4c431e9acec0e21dd",
                 role = OcrArtifactRole.RECOGNIZER_META,
-                downloadUrl = "$BASE/rec_latin.meta.json",
+                downloadUrl = "$GH_BASE/rec_latin.meta.json",
+                fallbackUrl = "$BASE/rec_latin.meta.json",
             ),
         ),
         dictionaryCompatId = "ocria-latin-v1.5.2",
         precisionSummary = "FP32 detector + FP32 router + QDQ INT8 Latin recognizer",
-        licenseId = "OCRia-nano-License (Attachment A §2(c) unresolved vs GPL-3.0)",
+        licenseId = "OCRia-nano-License (Attachment A §2(c) Competing Service & GPL-3.0 unresolved)",
         licenseDistributionCleared = false,
-        downloadSource = BASE,
+        downloadSource = GH_BASE,
         supportedScripts = listOf("Latin", "English", "German", "Spanish", "French", "Greek", "Cyrillic*"),
         capabilities = listOf("Offline text detection", "Script & 180° routing", "Latin OCR", "Searchable PDF"),
         isOptional = false,
@@ -341,28 +351,31 @@ object OcrPackRegistry {
                 exactBytes = 11_030_166L,
                 sha256 = "196a9a0da8a6503ce5ba6cab2eea6338c06b90ed1788393463cfbc677a341143",
                 role = OcrArtifactRole.RECOGNIZER,
-                downloadUrl = "$BASE/rec_world.onnx",
+                downloadUrl = "$GH_BASE/rec_world.onnx",
+                fallbackUrl = "$BASE/rec_world.onnx",
             ),
             OcrPackArtifact(
                 fileName = "rec_world.charset.json",
                 exactBytes = 11_602L,
                 sha256 = "ebfd39142cec3f267eda2b81b42966ac9b0f73841a52285770f4db40a016d689",
                 role = OcrArtifactRole.CHARSET,
-                downloadUrl = "$BASE/rec_world.charset.json",
+                downloadUrl = "$GH_BASE/rec_world.charset.json",
+                fallbackUrl = "$BASE/rec_world.charset.json",
             ),
             OcrPackArtifact(
                 fileName = "rec_world.meta.json",
                 exactBytes = 36L,
                 sha256 = "955ab1af09fed77c7da9449693e4a1aab79ca50c9fb258a4c431e9acec0e21dd",
                 role = OcrArtifactRole.RECOGNIZER_META,
-                downloadUrl = "$BASE/rec_world.meta.json",
+                downloadUrl = "$GH_BASE/rec_world.meta.json",
+                fallbackUrl = "$BASE/rec_world.meta.json",
             ),
         ),
         dictionaryCompatId = "ocria-world-v1.5.2",
         precisionSummary = "QDQ INT8 World recognizer (unchanged upstream quantization)",
-        licenseId = "OCRia-nano-License (Attachment A §2(c) unresolved vs GPL-3.0)",
+        licenseId = "OCRia-nano-License (Attachment A §2(c) Competing Service & GPL-3.0 unresolved)",
         licenseDistributionCleared = false,
-        downloadSource = BASE,
+        downloadSource = GH_BASE,
         supportedScripts = listOf(
             "Bengali", "Hindi (Devanagari)", "Assamese", "Gujarati", "Punjabi (Gurmukhi)",
             "Odia", "Tamil", "Telugu", "Kannada", "Malayalam", "Thai",
@@ -388,21 +401,21 @@ object OcrPackRegistry {
                 exactBytes = 10_485_831L,
                 sha256 = "1b7f7eafd0c2ac0552dd0eee0bd930cd4e8ba451d762d8eecb8ceaa73620be8c",
                 role = OcrArtifactRole.LAYOUT_NET,
-                downloadUrl = "", // Optimized derivative — requires approved VeilFrame pack host once cleared.
+                downloadUrl = "$GH_BASE/tablenet_E_attn_ffn_int8_v152.onnx",
             ),
             OcrPackArtifact(
                 fileName = "tablenet_axial_E_keep_heads_proj_v152.tnmx",
                 exactBytes = 496_944L,
                 sha256 = "d6eca747266803c032bd20630e772d2cbef410e04399b4d69167a5aa944b0f04",
                 role = OcrArtifactRole.AXIAL_HEAD,
-                downloadUrl = "", // Optimized derivative — requires approved VeilFrame pack host once cleared.
+                downloadUrl = "$GH_BASE/tablenet_axial_E_keep_heads_proj_v152.tnmx",
             ),
         ),
         dictionaryCompatId = "ocria-layout-tnmx-e-v1.5.2",
         precisionSummary = "Mixed INT8 attn/FFN LayoutNet + TNMX E axial head (C++17 native)",
-        licenseId = "OCRia-nano-License derivative (Attachment A §2(c) unresolved vs GPL-3.0)",
+        licenseId = "OCRia-nano-License derivative (Attachment A §2(c) Competing Service & GPL-3.0 unresolved)",
         licenseDistributionCleared = false,
-        downloadSource = "local_verified_staging_pending_legal_host",
+        downloadSource = GH_BASE,
         supportedScripts = listOf("Layout-agnostic (pairs with Latin and World packs)"),
         capabilities = listOf(
             "Table grid & merged-cell reconstruction",
@@ -483,11 +496,35 @@ object OcrPackRegistry {
 
     /** Exact combined byte count of the 3 active OCRia-nano-v1.5.2 packs (`28,938,689 B`). */
     val ACTIVE_COMBINED_BYTES: Long = ACTIVE_PACKS.sumOf { it.exactBytesTotal }
+
+    /** Single authoritative download-eligibility check shared by dialog UI and downloader. */
+    fun checkDownloadEligibility(
+        packId: OcrPackId,
+        allowUnverifiedEngineeringMirror: Boolean = false,
+    ): OcrPackDownloadEligibility {
+        val m = manifestFor(packId)
+        return when {
+            m.isFuturePack || !m.validatedForProduction ->
+                OcrPackDownloadEligibility.Unavailable("${m.displayName} is not yet validated for VeilFrame.")
+            m.artifacts.any { it.downloadUrl.isBlank() } ->
+                OcrPackDownloadEligibility.Unavailable("${m.displayName} has no release download URL configured.")
+            !m.licenseDistributionCleared && !allowUnverifiedEngineeringMirror ->
+                OcrPackDownloadEligibility.Unavailable(
+                    "Automatic download disabled pending written LlamaIndex clearance (OCRia-nano Attachment A §2(c) Competing Service restriction & GPL-3.0 compatibility).",
+                )
+            else -> OcrPackDownloadEligibility.Eligible
+        }
+    }
+}
+
+sealed class OcrPackDownloadEligibility {
+    data object Eligible : OcrPackDownloadEligibility()
+    data class Unavailable(val reason: String) : OcrPackDownloadEligibility()
 }
 
 /**
  * Durable operation record preserved across activity recreation and process death so a
- * document operation resumes seamlessly at [completedPageCount] after pack installation.
+ * document operation resumes cleanly using [sourceUris] and disjoint [affectedPageNumbers].
  */
 data class OcrPendingOperation(
     val operationId: String,
@@ -501,6 +538,8 @@ data class OcrPendingOperation(
     val settingsJson: String = "{}",
     val resumeAfterInstall: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis(),
+    val sourceUris: List<String> = emptyList(),
+    val affectedPageNumbers: List<Int> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("operationId", operationId)
@@ -514,6 +553,8 @@ data class OcrPendingOperation(
         put("settingsJson", settingsJson)
         put("resumeAfterInstall", resumeAfterInstall)
         put("createdAtMs", createdAtMs)
+        put("sourceUris", JSONArray(sourceUris))
+        put("affectedPageNumbers", JSONArray(affectedPageNumbers))
     }
 
     companion object {
@@ -524,6 +565,12 @@ data class OcrPendingOperation(
             for (i in 0 until arr.length()) {
                 OcrPackId.fromId(arr.getString(i))?.let { packs += it }
             }
+            val uris = obj.optJSONArray("sourceUris")?.let { ua ->
+                (0 until ua.length()).map { ua.getString(it) }
+            }.orEmpty()
+            val affected = obj.optJSONArray("affectedPageNumbers")?.let { pa ->
+                (0 until pa.length()).map { pa.getInt(it) }
+            }.orEmpty()
             OcrPendingOperation(
                 operationId = obj.getString("operationId"),
                 toolKind = obj.getString("toolKind"),
@@ -536,6 +583,8 @@ data class OcrPendingOperation(
                 settingsJson = obj.optString("settingsJson", "{}"),
                 resumeAfterInstall = obj.optBoolean("resumeAfterInstall", false),
                 createdAtMs = obj.optLong("createdAtMs", 0L),
+                sourceUris = uris,
+                affectedPageNumbers = affected,
             )
         }.getOrNull()
     }

@@ -12,6 +12,7 @@ import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.databinding.DialogOcrPackRequiredBinding
+import com.veilframe.app.ocr.packs.OcrPackDownloadEligibility
 import com.veilframe.app.ocr.packs.OcrPackDownloadManager
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPackOperationResult
@@ -54,8 +55,15 @@ class OcrPackRequiredDialog(
         val selectablePacks = requirement.missingPacks
             .map { OcrPackRegistry.manifestFor(it) }
             .filter { it.validatedForProduction && !it.isFuturePack }
+        val eligiblePacks = selectablePacks.filter {
+            OcrPackRegistry.checkDownloadEligibility(it.packId) is OcrPackDownloadEligibility.Eligible
+        }
+        val unavailableReasons = selectablePacks.mapNotNull { m ->
+            val e = OcrPackRegistry.checkDownloadEligibility(m.packId)
+            if (e is OcrPackDownloadEligibility.Unavailable) "${m.displayName}: ${e.reason}" else null
+        }
 
-        val selected = LinkedHashSet(selectablePacks.map { it.packId })
+        val selected = LinkedHashSet(eligiblePacks.map { it.packId })
 
         val contextLines = buildString {
             append("Feature: ${requirement.feature.userLabel}\n")
@@ -80,30 +88,38 @@ class OcrPackRequiredDialog(
 
         fun updateTotal() {
             val total = selected.sumOf { OcrPackRegistry.manifestFor(it).exactBytesTotal }
-            binding.tvOcrReqTotalSize.text =
+            binding.tvOcrReqTotalSize.text = if (eligiblePacks.isEmpty()) {
+                "Automatic download unavailable — continue with installed models."
+            } else {
                 "Selected download size: ${formatMb(total)} (${selected.size} pack${if (selected.size == 1) "" else "s"})"
+            }
             binding.btnOcrReqDownloadContinue.isEnabled = selected.isNotEmpty()
         }
 
         val checkBoxes = LinkedHashMap<OcrPackId, MaterialCheckBox>()
         for (manifest in selectablePacks) {
+            val elig = OcrPackRegistry.checkDownloadEligibility(manifest.packId)
+            val isEligible = elig is OcrPackDownloadEligibility.Eligible
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(0, 8, 0, 8)
             }
             val cb = MaterialCheckBox(activity).apply {
                 text = "${manifest.displayName} (${formatMb(manifest.exactBytesTotal)})"
-                isChecked = true
+                isChecked = isEligible
+                isEnabled = isEligible
                 setTextColor(onSurface)
                 setOnCheckedChangeListener { _, checked ->
-                    if (checked) selected += manifest.packId else selected -= manifest.packId
+                    if (checked && isEligible) selected += manifest.packId else selected -= manifest.packId
                     updateTotal()
                 }
             }
             val reason = TextView(activity).apply {
                 text = buildString {
                     requirement.reasonsByPack[manifest.packId]?.let { append(it) }
-                    if (manifest.supportedScripts.isNotEmpty() && manifest.packId == OcrPackId.LANG_WORLD) {
+                    if (elig is OcrPackDownloadEligibility.Unavailable) {
+                        append("\nUnavailable: ${elig.reason}")
+                    } else if (manifest.supportedScripts.isNotEmpty() && manifest.packId == OcrPackId.LANG_WORLD) {
                         append("\nScripts: ${manifest.supportedScripts.joinToString(", ")}")
                     } else if (manifest.packId == OcrPackId.DOC_INTELLIGENCE) {
                         append("\nCapabilities: ${manifest.capabilities.joinToString(" • ")}")
@@ -117,6 +133,10 @@ class OcrPackRequiredDialog(
             row.addView(reason)
             binding.containerOcrReqPacks.addView(row)
             checkBoxes[manifest.packId] = cb
+        }
+        if (unavailableReasons.isNotEmpty() && requirement.chartDisclaimer == null) {
+            binding.tvOcrReqDisclaimer.text = unavailableReasons.first()
+            binding.tvOcrReqDisclaimer.visibility = View.VISIBLE
         }
         updateTotal()
 
@@ -232,7 +252,7 @@ class OcrPackRequiredDialog(
             }
             activePackId = null
             val declined = requirement.missingPacks - installed
-            pendingStore.clear(pendingOperation?.operationId)
+            // Keep pendingOperation persisted until the caller's resumed extraction completes cleanly.
             if (dlg.isShowing) dlg.dismiss()
             onDownloadAndResume(installed, declined)
         }

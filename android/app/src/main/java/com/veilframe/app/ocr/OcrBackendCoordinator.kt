@@ -84,6 +84,8 @@ object OcrBackendCoordinator {
     private var sessionRefCount: Int = 0
     @Volatile private var sharedPackRepo: OcrPackRepository? = null
     @Volatile private var sharedPackDownloader: OcrPackDownloadManager? = null
+    /** Process-scoped thermal scheduler preserving cooldown/hysteresis across pages & sessions. */
+    val sharedThermalScheduler: OcrThermalThreadScheduler = OcrThermalThreadScheduler()
 
     fun packRepository(context: Context): OcrPackRepository =
         sharedPackRepo ?: synchronized(this) {
@@ -260,6 +262,7 @@ object OcrBackendCoordinator {
                 modelsDir = canonical,
                 sequentialStageRelease = sequentialStageRelease,
                 packRepository = packRepository,
+                thermalScheduler = sharedThermalScheduler,
             )
             sharedSession = created
             sharedModelsDir = canonical

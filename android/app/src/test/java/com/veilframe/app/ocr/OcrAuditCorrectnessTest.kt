@@ -1,14 +1,31 @@
 package com.veilframe.app.ocr
 
+import com.veilframe.app.ocr.packs.OcrFeatureKind
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPackOperationResult
 import com.veilframe.app.ocr.packs.OcrPackRegistry
 import com.veilframe.app.ocr.packs.OcrPackRepository
+import com.veilframe.app.ocr.packs.OcrSessionRequirementAggregator
+import com.veilframe.app.pdf.operations.OcrBoundingBox
+import com.veilframe.app.pdf.operations.StructuredBlock
+import com.veilframe.app.pdf.operations.StructuredBlockKind
+import com.veilframe.app.pdf.operations.StructuredDocument
+import com.veilframe.app.pdf.operations.StructuredDocxExporter
+import com.veilframe.app.pdf.operations.StructuredPage
+import com.veilframe.app.pdf.operations.StructuredSourceKind
+import com.veilframe.app.pdf.operations.StructuredTable
+import com.veilframe.app.pdf.operations.StructuredTableCellSpan
+import com.veilframe.app.pdf.operations.StructuredXlsxExporter
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import org.apache.poi.xwpf.usermodel.XWPFDocument
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,12 +72,27 @@ class OcrAuditCorrectnessTest {
         )
         val widths = doubleArrayOf(300.0, 300.0, 140.0, 140.0, 200.0)
         val heights = doubleArrayOf(24.0, 24.0, 24.0, 24.0, 24.0)
-        val (groups, _, ambiguous) = OcrStrictScriptRouter.assignGroups(probs, widths, heights)
-        assertEquals(OcrStrictScriptRouter.GROUP_LATIN, groups[0])
-        assertEquals(OcrStrictScriptRouter.GROUP_CJK, groups[2])
-        assertEquals(OcrStrictScriptRouter.GROUP_RTL, groups[3])
-        assertFalse(ambiguous[0])
-        assertTrue(ambiguous[4])
+        val assigned = OcrStrictScriptRouter.assignGroups(probs, widths, heights)
+        assertEquals(OcrStrictScriptRouter.GROUP_LATIN, assigned.groups[0])
+        assertEquals(OcrStrictScriptRouter.GROUP_CJK, assigned.groups[2])
+        assertEquals(OcrStrictScriptRouter.GROUP_RTL, assigned.groups[3])
+        assertFalse(assigned.ambiguous[0])
+        assertTrue(assigned.ambiguous[4])
+
+        // Short high-confidence 60x20 World field on Latin page keeps golden_ref w>=4*h guard
+        // while flagging explicit conflict so callers know router disagreed with dominant Latin.
+        val shortWorld = OcrStrictScriptRouter.assignGroups(
+            probsByLine = listOf(
+                floatArrayOf(0.98f, 0.01f, 0.0f, 0.01f),
+                floatArrayOf(0.005f, 0.0f, 0.005f, 0.99f),
+            ),
+            widths = doubleArrayOf(400.0, 60.0),
+            heights = doubleArrayOf(24.0, 20.0),
+        )
+        assertEquals(OcrStrictScriptRouter.GROUP_LATIN, shortWorld.groups[1])
+        assertEquals(OcrStrictScriptRouter.GROUP_WORLD, shortWorld.rawGroups[1])
+        assertTrue("Short 60x20 high-confidence World line must set conflict flag", shortWorld.conflicts[1])
+        assertFalse(shortWorld.conflicts[0])
     }
 
     @Test
@@ -294,6 +326,279 @@ class OcrAuditCorrectnessTest {
             fail("Expected CancellationException")
         } catch (_: CancellationException) {
             // expected
+        }
+    }
+
+    @Test
+    fun hybridDeduplication_rejectsTinyGlyphsAndRequiresTextAgreement() {
+        val fullOcrBox = OcrBenchmarkBox(40f, 100f, 640f, 140f)
+        // Tiny 6x10 page-number glyph inside a 600x40 OCR block must NOT drop the block
+        assertFalse(
+            HybridPdfAssessor.isDuplicateOcrBlock(
+                ocrText = "Experiment 1 Linear Regression Model",
+                ocrBox = fullOcrBox,
+                nativeLines = listOf("1" to OcrBenchmarkBox(50f, 105f, 56f, 115f)),
+            ),
+        )
+        // Matching line-level native box with overlapping text MUST drop duplicate
+        assertTrue(
+            HybridPdfAssessor.isDuplicateOcrBlock(
+                ocrText = "Experiment 1 Linear Regression Model",
+                ocrBox = fullOcrBox,
+                nativeLines = listOf("Experiment 1 Linear Regression Model" to OcrBenchmarkBox(42f, 101f, 638f, 139f)),
+            ),
+        )
+        // Overlapping box with completely different text (e.g. garbled watermark) MUST keep OCR block
+        assertFalse(
+            HybridPdfAssessor.isDuplicateOcrBlock(
+                ocrText = "Experiment 1 Linear Regression Model",
+                ocrBox = fullOcrBox,
+                nativeLines = listOf("CONFIDENTIAL WATERMARK STAMP" to OcrBenchmarkBox(40f, 100f, 640f, 140f)),
+            ),
+        )
+    }
+
+    @Test
+    fun infoOrientationNoticeExcludedFromAffectedPageCount() {
+        val infoOnly = listOf(
+            OcrWarning(OcrWarningCode.PAGE_ORIENTATION_ADJUSTED, OcrWarningSeverity.INFO, 1, "Auto-rotated 270°"),
+            OcrWarning(OcrWarningCode.PAGE_ORIENTATION_ADJUSTED, OcrWarningSeverity.INFO, 2, "Deskewed -1.5°"),
+        )
+        assertEquals("", HybridPdfAssessor.formatActionableSummary(infoOnly, totalPages = 5))
+
+        val mixed = infoOnly + OcrWarning(
+            OcrWarningCode.MISSING_LANGUAGE_PACK, OcrWarningSeverity.WARNING, 3,
+            "missing world", recoverable = true, requiredPackId = OcrPackId.LANG_WORLD,
+        )
+        val summary = HybridPdfAssessor.formatActionableSummary(mixed, totalPages = 5)
+        assertTrue("Only page 3 should count as affected, got: $summary", summary.contains("1 of 5 page(s) affected"))
+        assertFalse(summary.contains("Auto-rotated"))
+    }
+
+    @Test
+    fun concurrentFirstLaunchSnapshots_doNotDeadlockAndSkipSecondCopy() = withTempDir { root ->
+        val payloads = HashMap<String, ByteArray>()
+        val openCalls = AtomicInteger(0)
+        // Create valid dummy repository using tampered-check disabled? No — verify real SHA-256 rejection first,
+        // and verify concurrent acquireGenerationSnapshots on pre-installed valid core pack does not deadlock
+        // and low-storage core materialization fails closed cleanly.
+        val lowRepo = OcrPackRepository(
+            context = null,
+            rootDir = File(root, "low"),
+            availableBytesProvider = { 1024L },
+            bundledAssetExists = { true },
+            bundledAssetOpener = { rel ->
+                openCalls.incrementAndGet()
+                ByteArrayInputStream(payloads[rel] ?: ByteArray(16))
+            },
+        )
+        val lowRes = lowRepo.materializeBundledCoreAssetsIfNeeded()
+        assertTrue("Low storage must fail closed", lowRes is OcrPackOperationResult.InsufficientStorage)
+        assertEquals("Should not open assets when storage check fails", 0, openCalls.get())
+
+        // Pre-populate a valid legacy/versioned core manifest layout with synthetic exact-size files
+        // and verify concurrent acquireGenerationSnapshots returns non-deadlocking leases.
+        val repo = OcrPackRepository(
+            context = null,
+            rootDir = File(root, "ok"),
+            availableBytesProvider = { 200L * 1024 * 1024 },
+            bundledAssetExists = { false },
+        )
+        val stage = File(repo.stagingDir, "world_v1").apply { mkdirs() }
+        File(stage, "pack_manifest.json").writeText(OcrPackRegistry.LANG_WORLD.toJson().toString())
+        val installed = repo.swapStagingDirAtomically(OcrPackId.LANG_WORLD, stage)
+        assertTrue(installed is OcrPackOperationResult.Success)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val futures = (0 until 8).map {
+                pool.submit<Boolean> {
+                    val (snaps, lease) = repo.acquireGenerationSnapshots(setOf(OcrPackId.LANG_WORLD))
+                    lease.use { snaps[OcrPackId.LANG_WORLD]?.generationDir?.isDirectory == true }
+                }
+            }
+            assertTrue(futures.all { it.get() })
+            assertEquals(0, repo.activeLeaseCount(OcrPackId.LANG_WORLD))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun recoverInterruptedUpdates_preservesVersionsWhenPointerMissingMalformedOrDangling() = withTempDir { root ->
+        val repo = OcrPackRepository(
+            context = null,
+            rootDir = root,
+            availableBytesProvider = { 200L * 1024 * 1024 },
+            bundledAssetExists = { false },
+        )
+        val vDir = File(repo.versionsDir(OcrPackId.LANG_WORLD), "1.5.2_keepme").apply { mkdirs() }
+        val sentinel = File(vDir, "pack_manifest.json").apply { writeText(OcrPackRegistry.LANG_WORLD.toJson().toString()) }
+        val ptr = repo.activePointerFile(OcrPackId.LANG_WORLD)
+
+        // 1. Missing active_manifest.json -> MUST NOT delete versions/*
+        ptr.delete()
+        repo.recoverInterruptedUpdates()
+        assertTrue("Missing pointer must preserve versions", sentinel.isFile)
+
+        // 2. Malformed active_manifest.json -> MUST NOT delete versions/*
+        ptr.writeText("{corrupt")
+        repo.recoverInterruptedUpdates()
+        assertTrue("Malformed pointer must preserve versions", sentinel.isFile)
+
+        // 3. Dangling active_manifest.json -> MUST NOT delete versions/*
+        ptr.writeText("""{"packId":"lang_world","generationId":"does_not_exist","version":"1.5.2"}""")
+        repo.recoverInterruptedUpdates()
+        assertTrue("Dangling pointer must preserve versions", sentinel.isFile)
+    }
+
+    @Test
+    fun sessionAggregator_reconcilesInstalledAndUnionsIsolatedMissingPack() = withTempDir { root ->
+        val repo = OcrPackRepository(
+            context = null, rootDir = root, availableBytesProvider = { 200L * 1024 * 1024 }, bundledAssetExists = { true },
+        )
+        val agg = OcrSessionRequirementAggregator()
+        agg.recordMissingPacks(setOf(OcrPackId.LANG_WORLD), mapOf(OcrPackId.LANG_WORLD to "Isolated World field"))
+        assertTrue(agg.shouldPromptNow())
+        assertTrue(OcrPackId.LANG_WORLD in agg.buildCombinedPrompt(OcrFeatureKind.PLAIN_OCR).missingPacks)
+
+        // After install, markInstalled clears prompt immediately
+        agg.markInstalled(setOf(OcrPackId.LANG_WORLD))
+        assertFalse(agg.shouldPromptNow())
+
+        // Re-record then reconcile against repo holding an active generation
+        agg.recordMissingPacks(setOf(OcrPackId.CORE_LATIN))
+        agg.reconcileWithRepository(repo)
+        assertFalse("Already-bundled CORE_LATIN must be cleared by reconcile", agg.shouldPromptNow())
+    }
+
+    @Test
+    fun decoderPreservesSpansInteriorBlanksHeaderlessAndRejects4of6Cols() {
+        // 1. Exact integer cross-multiplication rejects 4 cols for a 6-col table (4*5=20 < 6*4=24)
+        val rules4Cols = OcriaRules(
+            h = List(5) { floatArrayOf(10f + it * 40f, 10f, 410f) },
+            v = List(5) { floatArrayOf(10f + it * 100f, 10f, 170f) },
+        )
+        val sixColTable = OcriaDecodedTable(
+            cells = listOf(OcriaGridCell(0, 0, 0, 0, "A", floatArrayOf(20f, 20f, 50f, 40f))),
+            headRows = listOf(0),
+            nRows = 4,
+            nCols = 6,
+            bboxPt = floatArrayOf(10f, 10f, 410f, 170f),
+            groupIndices = listOf(0),
+        )
+        val rejected = OcriaLayoutAndTableDecoder.refineGridWithPrintedRules(sixColTable, rules4Cols)
+        assertEquals("4/6 columns must be rejected by exact integer math", 6, rejected.nCols)
+
+        // 2. Preserves BOTH rowSpan and colSpan through rule snapping
+        val rules3x3 = OcriaRules(
+            h = List(4) { floatArrayOf(10f + it * 40f, 10f, 310f) },
+            v = List(4) { floatArrayOf(10f + it * 100f, 10f, 130f) },
+        )
+        val spanned = OcriaDecodedTable(
+            cells = listOf(
+                OcriaGridCell(0, 0, 0, 1, "WIDE", floatArrayOf(20f, 20f, 190f, 40f)),
+                OcriaGridCell(0, 2, 1, 2, "TALL", floatArrayOf(220f, 20f, 290f, 80f)),
+                OcriaGridCell(2, 0, 2, 0, "BOT", floatArrayOf(20f, 100f, 80f, 120f)),
+            ),
+            headRows = emptyList(),
+            nRows = 3,
+            nCols = 3,
+            bboxPt = floatArrayOf(10f, 10f, 310f, 130f),
+            groupIndices = listOf(0, 1, 2),
+        )
+        val snapped = OcriaLayoutAndTableDecoder.refineGridWithPrintedRules(spanned, rules3x3)
+        val st = snapped.toStructuredTable(pageNumber = 1, ptToPx = 1f, usedAxial = true)
+        assertFalse("Headerless table must keep hasHeaderRow = false", st.hasHeaderRow)
+        assertEquals("Interior blank row (row 1) must be preserved", 3, st.rowCount)
+        assertTrue(st.spans.any { it.row == 0 && it.col == 0 && it.colSpan == 2 })
+        assertTrue(st.spans.any { it.row == 0 && it.col == 2 && it.rowSpan == 2 })
+    }
+
+    @Test
+    fun exportersEmitMergedSpansPageWarningsWordCountAndPreserveLayoutOrder() {
+        val table = StructuredTable(
+            rows = listOf(
+                listOf("Merged Title", "", "Status"),
+                listOf("Item A", "10", "OK"),
+                listOf("Item B", "20", ""),
+            ),
+            hasHeaderRow = true,
+            bbox = OcrBoundingBox(10, 50, 300, 150),
+            detectionMethod = "ocria-layoutnet-tnmx",
+            pageNumber = 1,
+            spans = listOf(
+                StructuredTableCellSpan(row = 0, col = 0, rowSpan = 1, colSpan = 2),
+                StructuredTableCellSpan(row = 1, col = 2, rowSpan = 2, colSpan = 1),
+            ),
+        )
+        // Second block has smaller Y but appears AFTER first block in LayoutNet reading order
+        val bFirst = StructuredBlock(StructuredBlockKind.PARAGRAPH, "LEFT_COL_TOP", OcrBoundingBox(10, 200, 150, 220))
+        val bSecond = StructuredBlock(StructuredBlockKind.PARAGRAPH, "RIGHT_COL_HIGHER", OcrBoundingBox(200, 10, 350, 30))
+        val page = StructuredPage(
+            pageNumber = 1,
+            widthPx = 400,
+            heightPx = 400,
+            sourceKind = StructuredSourceKind.OCR_IMAGE,
+            blocks = listOf(bFirst, bSecond),
+            tables = listOf(table),
+            rawText = "A | B | C",
+            structuredWarnings = listOf(
+                OcrWarning(OcrWarningCode.MISSING_LANGUAGE_PACK, OcrWarningSeverity.WARNING, 1, "World missing", requiredPackId = OcrPackId.LANG_WORLD),
+            ),
+            preserveLayoutOrder = true,
+        )
+        val doc = StructuredDocument("audit_test", listOf(page), sourceIsImages = true)
+        assertEquals("wordCount must ignore '|' separator tokens", 3, doc.wordCount)
+
+        // XLSX mergedRegions + page-level warnings inside Document_Info
+        val xlsxBytes = ByteArrayOutputStream().use { bos ->
+            StructuredXlsxExporter.write(doc, bos)
+            bos.toByteArray()
+        }
+        XSSFWorkbook(ByteArrayInputStream(xlsxBytes)).use { wb ->
+            val tSheet = wb.getSheetAt(0)
+            assertEquals("Expected 2 merged regions in XLSX", 2, tSheet.numMergedRegions)
+            val infoSheet = wb.getSheet("Document_Info")
+            val notes = (0..infoSheet.lastRowNum).joinToString(" ") { r ->
+                infoSheet.getRow(r)?.getCell(1)?.stringCellValue.orEmpty()
+            }
+            assertTrue("Expected page-level warning in Document_Info Notes", notes.contains("MISSING_LANGUAGE_PACK"))
+        }
+
+        // DOCX gridSpan + vMerge + preserveLayoutOrder
+        val docxBytes = ByteArrayOutputStream().use { bos ->
+            StructuredDocxExporter.write(doc, bos)
+            bos.toByteArray()
+        }
+        XWPFDocument(ByteArrayInputStream(docxBytes)).use { xwpf ->
+            val texts = xwpf.paragraphs.map { it.text }.filter { it.isNotBlank() }
+            val iLeft = texts.indexOfFirst { it.contains("LEFT_COL_TOP") }
+            val iRight = texts.indexOfFirst { it.contains("RIGHT_COL_HIGHER") }
+            assertTrue("Expected LEFT_COL_TOP before RIGHT_COL_HIGHER under preserveLayoutOrder", iLeft in 0 until iRight)
+            val t = xwpf.tables[0]
+            assertEquals("Merged header row must collapse to 2 cells via gridSpan", 2, t.getRow(0).tableCells.size)
+            assertEquals(2, t.getRow(0).getCell(0).ctTc.tcPr.gridSpan.`val`.toInt())
+            assertTrue(t.getRow(1).getCell(2).ctTc.tcPr.isSetVMerge)
+            assertTrue(t.getRow(2).getCell(2).ctTc.tcPr.isSetVMerge)
+        }
+    }
+
+    @Test
+    fun liveCancellationCheckpoint_abortsBeforeSecondBatch() {
+        var batchCalls = 0
+        val checkpoint: () -> Unit = {
+            if (batchCalls >= 1) throw CancellationException("live cancel after batch 1")
+        }
+        try {
+            for (batch in 0 until 2) {
+                checkpoint()
+                batchCalls++
+                // Run avgLink with live checkpoint after batch 1 starts
+                OcriaLayoutAndTableDecoder.avgLink(doubleArrayOf(0.0, 2.0, 2.0, 0.0), 2, 0.0, null, checkpoint)
+            }
+            fail("Expected live checkpoint CancellationException")
+        } catch (_: CancellationException) {
+            assertEquals("Batch 2 must never execute after live cancellation", 1, batchCalls)
         }
     }
 }

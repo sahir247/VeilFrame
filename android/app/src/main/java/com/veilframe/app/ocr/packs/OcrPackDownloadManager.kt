@@ -105,22 +105,9 @@ class OcrPackDownloadManager(
         onProgress: ((OcrPackTransferStatus) -> Unit)? = null,
     ): OcrPackOperationResult = withContext(Dispatchers.IO) {
         val manifest = OcrPackRegistry.manifestFor(packId)
-        if (manifest.isFuturePack || !manifest.validatedForProduction) {
-            return@withContext fail(packId, "Pack ${manifest.displayName} is not yet validated for VeilFrame.", onProgress)
-        }
-        if (!manifest.licenseDistributionCleared && !allowUnverifiedEngineeringMirror) {
-            return@withContext fail(
-                packId,
-                "Download blocked: upstream ${manifest.licenseId} clearance is pending.",
-                onProgress,
-            )
-        }
-        if (manifest.artifacts.any { it.downloadUrl.isBlank() }) {
-            return@withContext fail(
-                packId,
-                "Pack ${manifest.displayName} has no approved HTTPS download host configured yet.",
-                onProgress,
-            )
+        val eligibility = OcrPackRegistry.checkDownloadEligibility(packId, allowUnverifiedEngineeringMirror)
+        if (eligibility is OcrPackDownloadEligibility.Unavailable) {
+            return@withContext fail(packId, eligibility.reason, onProgress)
         }
         for (a in manifest.artifacts) {
             if (!ModelDownloadManager.isAllowedModelUrl(a.downloadUrl)) {

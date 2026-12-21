@@ -18,12 +18,15 @@ import com.veilframe.app.ocr.HybridPdfAssessor
 import com.veilframe.app.ocr.OcrBackendCoordinator
 import com.veilframe.app.ocr.OcrBackendKind
 import com.veilframe.app.ocr.OcrRegionStatus
+import com.veilframe.app.ocr.OcrWarningCode
 import com.veilframe.app.ocr.OcriaEndToEndPipeline
 import com.veilframe.app.ocr.PdfPageContentMode
 import com.veilframe.app.ocr.packs.OcrFeatureKind
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPendingOperation
 import com.veilframe.app.ocr.packs.OcrSessionRequirementAggregator
+import com.veilframe.app.ocr.packs.OpenCvDocumentStructureDetector
+import com.veilframe.app.ocr.packs.StructureBox
 import com.veilframe.app.ocr.ui.OcrPackRequiredDialog
 import java.util.UUID
 import com.veilframe.app.pdf.operations.DocumentExportPreset
@@ -238,7 +241,7 @@ class PdfExtractTextController(
         extractionJob = scope.launch(Dispatchers.IO) {
             val probeProcessor = PdfOcrProcessor(activity, selectedLanguage, requestedBackend = selectedBackend)
             val probeRes = try {
-                probeProcessor.probePdfPageDecision(uri, pageIndex = 0)
+                probeProcessor.probeAllPdfPageModes(uri)
             } finally {
                 probeProcessor.close()
             }
@@ -248,9 +251,10 @@ class PdfExtractTextController(
                 binding.containerExtractTextLoading.visibility = View.GONE
 
                 if (probeRes.isSuccess) {
-                    val info = probeRes.getOrThrow()
+                    val summary = probeRes.getOrThrow()
+                    val info = summary.page1Inspection
                     val text = info.text.trim()
-                    val pageCount = info.pageCount
+                    val pageCount = summary.pageCount
                     activeTotalPages = pageCount
                     binding.tilExtractPageRange.visibility = if (pageCount > 1) View.VISIBLE else View.GONE
                     binding.tvExtractTextDocMeta.text = "$pageCount page(s) • Ready"
@@ -258,26 +262,9 @@ class PdfExtractTextController(
                     val rangeHint = if (pageCount > 1) {
                         " Tip: enter a page range (e.g. 1 or 1-3) above to scan just what you need."
                     } else ""
-                    when (info.decision.mode) {
-                        PdfPageContentMode.OCR_ONLY -> {
-                            extractedTextContent = ""
-                            extractedDocument = null
-                            showActionBanner(
-                                title = "Scanned PDF Detected",
-                                body = "No embedded text stream found. Run on-device OCR with auto-orientation and table grid detection to export TXT, Word (.docx), Excel (.xlsx), or Searchable PDF.$rangeHint",
-                                buttonLabel = activePreset.defaultActionLabel,
-                            )
-                        }
-                        PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR, PdfPageContentMode.OCR_RECOVERY -> {
-                            extractedTextContent = ""
-                            extractedDocument = null
-                            showActionBanner(
-                                title = "Hybrid / Mixed PDF Detected",
-                                body = "Page contains raster images or incomplete embedded text (${info.decision.reason}). Run extraction to merge digital text with OCR without losing scanned content.$rangeHint",
-                                buttonLabel = activePreset.defaultActionLabel,
-                            )
-                        }
-                        PdfPageContentMode.NATIVE_ONLY -> {
+                    val needsOcrCount = summary.ocrOnlyCount + summary.hybridCount + summary.recoveryCount
+                    when {
+                        summary.allNativeOnly -> {
                             if (activePreset == DocumentExportPreset.EXCEL || activePreset == DocumentExportPreset.WORD) {
                                 runStructuredExtraction(forceOcr = false)
                             } else {
@@ -294,6 +281,24 @@ class PdfExtractTextController(
                                 extractedTextContent = allText
                                 displayResults(doc)
                             }
+                        }
+                        summary.ocrOnlyCount == pageCount -> {
+                            extractedTextContent = ""
+                            extractedDocument = null
+                            showActionBanner(
+                                title = "Scanned PDF Detected",
+                                body = "No embedded text stream found across $pageCount page(s). Run on-device OCR with auto-orientation and table grid detection to export TXT, Word (.docx), Excel (.xlsx), or Searchable PDF.$rangeHint",
+                                buttonLabel = activePreset.defaultActionLabel,
+                            )
+                        }
+                        else -> {
+                            extractedTextContent = ""
+                            extractedDocument = null
+                            showActionBanner(
+                                title = "Hybrid / Mixed PDF Detected",
+                                body = "$needsOcrCount of $pageCount page(s) require OCR or hybrid merging (${summary.nativeOnlyCount} digital, ${summary.hybridCount} hybrid, ${summary.ocrOnlyCount} scanned, ${summary.recoveryCount} recovery). Run extraction to merge digital text with OCR without losing scanned content.$rangeHint",
+                                buttonLabel = activePreset.defaultActionLabel,
+                            )
                         }
                     }
                 } else {
@@ -400,10 +405,20 @@ class PdfExtractTextController(
         DocumentExportPreset.TEXT_AND_OCR -> if (activeSourceIsImages) OcrFeatureKind.IMAGE_TO_TEXT else OcrFeatureKind.PLAIN_OCR
     }
 
-    private fun runStructuredExtraction(forceOcr: Boolean, baseDocument: StructuredDocument? = null, overridePages: IntRange? = null) {
+    private fun runStructuredExtraction(
+        forceOcr: Boolean,
+        baseDocument: StructuredDocument? = null,
+        overridePages: IntRange? = null,
+        overridePageIndices: List<Int>? = null,
+        pendingOpIdToClear: String? = null,
+    ) {
         val uris = activeSourceUris
         if (uris.isEmpty()) return
-        val (validRange, parsedRange) = if (overridePages != null) true to overridePages else validatePageRangeOrToast()
+        val (validRange, parsedRange) = if (overridePages != null || overridePageIndices != null) {
+            true to overridePages
+        } else {
+            validatePageRangeOrToast()
+        }
         if (!validRange) return
         val pageRange = parsedRange
 
@@ -436,6 +451,7 @@ class PdfExtractTextController(
                     sourceIsImages = isImages,
                     sourceTitle = title,
                     pageRange = pageRange,
+                    pageIndices = overridePageIndices,
                     preferNativePdfText = !forceOcr && !isImages,
                     autoRotate = true,
                     autoDeskew = true,
@@ -459,6 +475,9 @@ class PdfExtractTextController(
                             buttonLabel = "Retry Scan",
                         )
                         return@withContext
+                    }
+                    if (pendingOpIdToClear != null) {
+                        OcrBackendCoordinator.pendingOperationStore(activity).clear(pendingOpIdToClear)
                     }
                     // Merge freshly re-run pages into baseDocument so completed pages aren't discarded on resume.
                     val doc = if (baseDocument != null) {
@@ -521,20 +540,56 @@ class PdfExtractTextController(
         pageRange: IntRange?,
     ): Boolean {
         val repo = OcrBackendCoordinator.packRepository(activity)
+        sessionAggregator.reconcileWithRepository(repo)
         val allObs = doc.pages.flatMap { it.routerObservations }
+        val feature = activeFeatureKind()
+        val advisory = if (feature.benefitsFromDocIntelligenceHeuristics) {
+            doc.pages.firstOrNull { it.regions.isNotEmpty() && it.widthPx > 0 && it.heightPx > 0 }?.let { sample ->
+                val boxes = sample.regions.map {
+                    StructureBox(it.bboxPx.left, it.bboxPx.top, it.bboxPx.right, it.bboxPx.bottom)
+                }
+                OpenCvDocumentStructureDetector.analyzeStructureBoxes(
+                    horizontalRuleCount = 0,
+                    verticalRuleCount = 0,
+                    lineBoxes = boxes,
+                    pageWidth = sample.widthPx.toFloat(),
+                    pageHeight = sample.heightPx.toFloat(),
+                )
+            }
+        } else {
+            null
+        }
         val req = OcrBackendCoordinator.resolveFeatureCapabilities(
             context = activity,
-            feature = activeFeatureKind(),
+            feature = feature,
             routerObservations = allObs,
+            structureAssessment = advisory,
         )
         sessionAggregator.record(req)
+        val definiteMissing = doc.allStructuredWarnings
+            .filter { it.code == OcrWarningCode.MISSING_LANGUAGE_PACK && it.requiredPackId != null }
+            .mapNotNull { it.requiredPackId }
+            .toSet()
+        if (definiteMissing.isNotEmpty()) {
+            val reasons = doc.allStructuredWarnings
+                .filter { it.code == OcrWarningCode.MISSING_LANGUAGE_PACK && it.requiredPackId != null }
+                .associate { it.requiredPackId!! to it.message }
+            sessionAggregator.recordMissingPacks(definiteMissing, reasons)
+        }
+        sessionAggregator.reconcileWithRepository(repo)
         if (!sessionAggregator.shouldPromptNow()) return false
 
-        val combined = sessionAggregator.buildCombinedPrompt(activeFeatureKind())
+        val combined = sessionAggregator.buildCombinedPrompt(feature)
+        val affectedPages = doc.pages
+            .filter { p -> p.regions.any { it.status == OcrRegionStatus.MISSING_PACK } }
+            .map { it.pageNumber - 1 }
+            .distinct()
+            .sorted()
         val completedPages = doc.pages.count { p -> p.regions.none { it.status == OcrRegionStatus.MISSING_PACK } }
+        val opId = currentOperationId
         val pending = OcrPendingOperation(
-            operationId = currentOperationId,
-            toolKind = activeFeatureKind().name,
+            operationId = opId,
+            toolKind = feature.name,
             documentUri = activeSourceUris.firstOrNull()?.toString().orEmpty(),
             pageRangeStart = pageRange?.first ?: 0,
             pageRangeEnd = pageRange?.last ?: (activeTotalPages - 1).coerceAtLeast(0),
@@ -542,10 +597,9 @@ class PdfExtractTextController(
             progressPercent = if (doc.pages.isEmpty()) 0 else (completedPages * 100) / doc.pages.size,
             requestedPackIds = combined.missingPacks,
             resumeAfterInstall = true,
+            sourceUris = activeSourceUris.map { it.toString() },
+            affectedPageNumbers = affectedPages.map { it + 1 },
         )
-        val affectedPages = doc.pages
-            .filter { p -> p.regions.any { it.status == OcrRegionStatus.MISSING_PACK } }
-            .map { it.pageNumber - 1 }
 
         packDialog?.dismiss()
         packDialog = OcrPackRequiredDialog(
@@ -556,16 +610,24 @@ class PdfExtractTextController(
             requirement = combined,
             pendingOperation = pending,
             onDownloadAndResume = { installed, declined ->
+                if (opId != currentOperationId) return@OcrPackRequiredDialog
+                sessionAggregator.markInstalled(installed)
                 sessionAggregator.markDeclined(declined)
                 updateEngineButtonLabel()
                 val needsFullDocIntel = OcrPackId.DOC_INTELLIGENCE in installed
-                val resumeRange = if (!needsFullDocIntel && affectedPages.isNotEmpty() && !activeSourceIsImages) {
-                    affectedPages.min()..affectedPages.max()
+                val resumeIndices = if (!needsFullDocIntel && affectedPages.isNotEmpty()) {
+                    affectedPages
                 } else {
-                    pageRange
+                    null
                 }
-                val baseForMerge = if (!needsFullDocIntel && affectedPages.isNotEmpty() && !activeSourceIsImages) doc else null
-                runStructuredExtraction(forceOcr = forceOcr, baseDocument = baseForMerge, overridePages = resumeRange)
+                val baseForMerge = if (resumeIndices != null) doc else null
+                runStructuredExtraction(
+                    forceOcr = forceOcr,
+                    baseDocument = baseForMerge,
+                    overridePages = if (resumeIndices == null) pageRange else null,
+                    overridePageIndices = resumeIndices,
+                    pendingOpIdToClear = opId,
+                )
             },
             onContinueWithAvailable = { declined ->
                 sessionAggregator.markDeclined(declined)
@@ -623,7 +685,7 @@ class PdfExtractTextController(
 
     private fun setupActions() {
         binding.btnRunOcrFallback.setOnClickListener {
-            if (!isExtracting) runStructuredExtraction(forceOcr = true)
+            if (!isExtracting) runStructuredExtraction(forceOcr = false)
         }
         binding.btnForceMlKitOcr.setOnClickListener {
             if (!isExtracting) runStructuredExtraction(forceOcr = true)

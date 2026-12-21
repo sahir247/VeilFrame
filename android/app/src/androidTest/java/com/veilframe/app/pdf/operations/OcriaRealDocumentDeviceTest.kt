@@ -95,15 +95,29 @@ class OcriaRealDocumentDeviceTest {
             )
             assertTrue("Expected OCRia P1 mean conf >= 0.70, got ${p1.confidence}", (p1.confidence ?: 0f) >= 0.70f)
             assertTrue("Expected OCRia P1 ocrWords >= 80, got ${p1.ocrWords.size}", p1.ocrWords.size >= 80)
+            assertEquals("Expected wordCount to exclude '|' separators", p1.ocrWords.count { it.text.isNotBlank() }, p1Doc.wordCount)
             assertTrue("Expected at least 1 table detected on P1", p1Table != null)
             requireNotNull(p1Table)
+            assertEquals("Expected LayoutNet+TNMX provenance on P1 table", "ocria-layoutnet-tnmx", p1Table.detectionMethod)
             assertEquals("Expected 6 columns on P1 INDEX", 6, p1Table.columnCount)
             assertTrue("Expected >= 18 rows on P1 INDEX, got ${p1Table.rowCount}", p1Table.rowCount >= 18)
 
-            // Verify expected printed header labels survive in the reconstructed grid.
-            val headerBlob = p1Table.rows.take(3).flatten().joinToString(" ").lowercase()
-            for (expected in listOf("sl no", "name of experiment", "date of experiment", "date of submission", "marks", "signature")) {
-                assertTrue("Missing expected P1 column header '$expected'", headerBlob.contains(expected))
+            // Verify expected printed header labels sit in their exact column indices (never flattened blob).
+            val expectedCols = listOf(
+                0 to "sl no",
+                1 to "name of experiment",
+                2 to "date of experiment",
+                3 to "date of submission",
+                4 to "marks",
+                5 to "signature",
+            )
+            for ((colIdx, label) in expectedCols) {
+                val colHeader = p1Table.rows.take(3)
+                    .map { row -> row.getOrNull(colIdx).orEmpty() }
+                    .joinToString(" ")
+                    .replace(Regex("\\s+"), " ")
+                    .lowercase()
+                assertTrue("Column $colIdx missing expected header '$label'", colHeader.contains(label))
             }
 
             val xlsx1 = File(outDir, "ocria_page1_index.xlsx")
@@ -123,7 +137,18 @@ class OcriaRealDocumentDeviceTest {
                 XWPFDocument(fis).use { xwpf ->
                     assertTrue("Expected paragraphs in P1 DOCX", xwpf.paragraphs.isNotEmpty())
                     assertTrue("Expected reconstructed table in P1 DOCX", xwpf.tables.isNotEmpty())
-                    assertEquals("Expected 6 columns in P1 DOCX table", 6, xwpf.tables[0].getRow(0)?.tableCells?.size ?: 0)
+                    val docTable = xwpf.tables[0]
+                    val row0GridCols = docTable.getRow(0)?.tableCells?.sumOf { cell ->
+                        val tcPr = cell.ctTc.tcPr
+                        if (tcPr != null && tcPr.isSetGridSpan) tcPr.gridSpan.`val`.toInt() else 1
+                    } ?: 0
+                    val row1GridCols = docTable.getRow(1)?.tableCells?.sumOf { cell ->
+                        val tcPr = cell.ctTc.tcPr
+                        if (tcPr != null && tcPr.isSetGridSpan) tcPr.gridSpan.`val`.toInt() else 1
+                    } ?: 0
+                    assertEquals("Expected 6 logical grid columns in P1 DOCX row 0 (with gridSpan)", 6, row0GridCols)
+                    assertEquals("Expected 6 logical grid columns in P1 DOCX row 1 (with gridSpan)", 6, row1GridCols)
+                    assertTrue("Expected >= 18 rows in P1 DOCX table", docTable.rows.size >= 18)
                 }
             }
 

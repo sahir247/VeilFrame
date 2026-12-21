@@ -120,6 +120,7 @@ class OcrNativeOcriaSessionManager(
     private val availableProcessors: Int = Runtime.getRuntime().availableProcessors(),
     private val sequentialStageRelease: Boolean = true,
     private val packRepository: OcrPackRepository? = null,
+    private val thermalScheduler: OcrThermalThreadScheduler = OcrThermalThreadScheduler(availableProcessors),
 ) : Closeable {
     private val lock = Any()
     private val nets = LinkedHashMap<OcrModelSlot, Net>()
@@ -127,7 +128,6 @@ class OcrNativeOcriaSessionManager(
     private var axialHandle: Long = 0L
     private var activeThreadCount: Int = -1
     private val closed = AtomicBoolean(false)
-    private val thermalScheduler = OcrThermalThreadScheduler(availableProcessors)
     @Volatile private var burstModeEnabled: Boolean = false
     @Volatile private var lastThermalStatus: Int = PowerManager.THERMAL_STATUS_NONE
     private var boundPowerManager: PowerManager? = null
@@ -161,6 +161,16 @@ class OcrNativeOcriaSessionManager(
             lastThermalStatus = pm.currentThermalStatus
             pm.addThermalStatusListener(listener)
         }
+    }
+
+    fun currentThermalStatus(): Int = lastThermalStatus
+
+    /** Seeds thread count from current hardware thermal status AND live available RAM. */
+    fun applyInitialThermalAwarePolicy(context: Context?, availableRamMib: Long): OcrThreadPlan {
+        val status = context?.applicationContext?.getSystemService(PowerManager::class.java)?.currentThermalStatus
+            ?: lastThermalStatus
+        lastThermalStatus = status
+        return applyScheduledThreadPlan(status, availableRamMib)
     }
 
     fun applyScheduledThreadPlan(thermalStatus: Int, availableRamMib: Long): OcrThreadPlan {
@@ -237,14 +247,15 @@ class OcrNativeOcriaSessionManager(
         cancelled: AtomicBoolean? = null,
         availableRamMib: Long = 2048L,
         layoutRequested: Boolean = false,
+        checkpoint: (() -> Unit)? = null,
     ) {
         require(slot != OcrModelSlot.AXIAL_TNMX) { "Use forwardAxial() for AXIAL_TNMX" }
-        ensureNotClosedOrCancelled(cancelled)
+        ensureNotClosedOrCancelled(cancelled, checkpoint)
         if (slot == OcrModelSlot.TABLENET && !OcrMemoryBudget.canLoadLayoutModels(layoutRequested, availableRamMib)) {
             throw IllegalStateException("Layout models gated off (requested=$layoutRequested, availMiB=$availableRamMib)")
         }
         synchronized(lock) {
-            ensureNotClosedOrCancelled(cancelled)
+            ensureNotClosedOrCancelled(cancelled, checkpoint)
             val net = getOrLoadNetLocked(slot)
             for ((name, mat) in inputs) {
                 net.setInput(mat, name)
@@ -252,7 +263,7 @@ class OcrNativeOcriaSessionManager(
             outputs.clear()
             // OpenCV JNI List_to_vector_String requires ArrayList (Kotlin listOf() returns SingletonList for size 1).
             net.forward(outputs, ArrayList(outputNames))
-            ensureNotClosedOrCancelled(cancelled)
+            ensureNotClosedOrCancelled(cancelled, checkpoint)
         }
     }
 
@@ -268,8 +279,9 @@ class OcrNativeOcriaSessionManager(
         cancelled: AtomicBoolean? = null,
         availableRamMib: Long = 2048L,
         layoutRequested: Boolean = true,
+        checkpoint: (() -> Unit)? = null,
     ): OcrAxialOutputs {
-        ensureNotClosedOrCancelled(cancelled)
+        ensureNotClosedOrCancelled(cancelled, checkpoint)
         if (!OcrMemoryBudget.canLoadLayoutModels(layoutRequested, availableRamMib)) {
             throw IllegalStateException("Axial head gated off (requested=$layoutRequested, availMiB=$availableRamMib)")
         }
@@ -277,7 +289,7 @@ class OcrNativeOcriaSessionManager(
             throw IllegalStateException("libveilframe_ocria_axial.so failed to load")
         }
         val packed = synchronized(lock) {
-            ensureNotClosedOrCancelled(cancelled)
+            ensureNotClosedOrCancelled(cancelled, checkpoint)
             if (axialHandle == 0L) {
                 val file = resolveFileForSlot(OcrModelSlot.AXIAL_TNMX)
                 require(file != null && file.isFile && file.length() > 0L) { "Missing AXIAL_TNMX model file" }
@@ -375,8 +387,9 @@ class OcrNativeOcriaSessionManager(
         }
     }
 
-    private fun ensureNotClosedOrCancelled(cancelled: AtomicBoolean?) {
+    private fun ensureNotClosedOrCancelled(cancelled: AtomicBoolean?, checkpoint: (() -> Unit)? = null) {
         if (closed.get()) throw IllegalStateException("OcrNativeOcriaSessionManager is closed")
+        checkpoint?.invoke()
         if (cancelled?.get() == true) throw CancellationException("OCRia inference cancelled")
     }
 
