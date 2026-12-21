@@ -601,4 +601,94 @@ class OcrAuditCorrectnessTest {
             assertEquals("Batch 2 must never execute after live cancellation", 1, batchCalls)
         }
     }
+
+    @Test
+    fun storageGovernorProtectsActiveJobsScannedDocsAndUpdateApks() {
+        val sg = com.veilframe.app.storage.StorageGovernor
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/scanned_docs/s1/page.jpg")))
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/motionlab_123/frame.yuv")))
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/upscale_streaming/band.bin")))
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/studio_output/out.mp4")))
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/update_staging_v2.apk")))
+        assertTrue(sg.isProtectedExportFile(File("/data/user/0/x/cache/motion_clip_12.mp4")))
+        assertFalse(sg.isProtectedExportFile(File("/data/user/0/x/cache/ocr_cache/temp_probe_1.pdf")))
+    }
+
+    @Test
+    fun repositoryRejectsDuplicateZipEntriesAndMismatchedManifestOverride() = withTempDir { root ->
+        val repo = OcrPackRepository(
+            context = null,
+            rootDir = root,
+            availableBytesProvider = { 500L * 1024 * 1024 },
+            bundledAssetExists = { false },
+        )
+        // Duplicate entry inside pack ZIP must be rejected (patch second entry name in raw ZIP bytes
+        // because ZipOutputStream itself refuses duplicate names while malicious ZIPs may contain them).
+        val dupZip = File(root, "dup.zip")
+        val rawZip = java.io.ByteArrayOutputStream().also { baos ->
+            java.util.zip.ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(java.util.zip.ZipEntry("rec_world.meta.json"))
+                zos.write("{}".toByteArray())
+                zos.closeEntry()
+                zos.putNextEntry(java.util.zip.ZipEntry("rec_world.meta.jso_"))
+                zos.write("{}".toByteArray())
+                zos.closeEntry()
+            }
+        }.toByteArray()
+        val needle = "rec_world.meta.jso_".toByteArray(Charsets.UTF_8)
+        val repl = "rec_world.meta.json".toByteArray(Charsets.UTF_8)
+        var patched = 0
+        var idx = 0
+        while (idx <= rawZip.size - needle.size) {
+            if (needle.indices.all { rawZip[idx + it] == needle[it] }) {
+                System.arraycopy(repl, 0, rawZip, idx, repl.size)
+                patched++
+                idx += needle.size
+            } else {
+                idx++
+            }
+        }
+        assertEquals("Expected local + central headers patched", 2, patched)
+        dupZip.writeBytes(rawZip)
+        val dupRes = repo.installFromZipArchive(OcrPackId.LANG_WORLD, dupZip, deleteArchiveAfterInstall = false)
+        assertTrue("Duplicate ZIP entry must fail integrity", dupRes is OcrPackOperationResult.InvalidIntegrity)
+
+        // Manifest override with mismatched artifact SHA-256 must be rejected
+        val stage = File(repo.stagingDir, "bad_manifest_stage").apply { mkdirs() }
+        val tampered = OcrPackRegistry.LANG_WORLD.copy(
+            artifacts = OcrPackRegistry.LANG_WORLD.artifacts.mapIndexed { i, a ->
+                if (i == 0) a.copy(sha256 = "0".repeat(64)) else a
+            },
+        )
+        val overrideRes = repo.installFromVerifiedStagingDir(
+            OcrPackId.LANG_WORLD,
+            stage,
+            manifestOverrideJson = tampered.toJson().toString(),
+        )
+        assertTrue("Tampered manifest override must fail integrity", overrideRes is OcrPackOperationResult.InvalidIntegrity)
+
+        // LayoutMemoryGuard must fail closed when free heap is 0 (no 24 MiB fake floor)
+        assertFalse(LayoutMemoryGuard.canExecuteLayoutSinglePass(64, availableRamMib = 4096L, heapFreeBytes = 0L))
+    }
+
+    @Test
+    fun thermalSchedulerUpdatesSynchronizedUnderConcurrency() {
+        val sched = OcrThermalThreadScheduler(availableProcessors = 8, dwellMs = 10_000L)
+        val pool = Executors.newFixedThreadPool(4)
+        try {
+            val futures = (0 until 32).map { idx ->
+                pool.submit<Int> {
+                    sched.update(
+                        thermalStatus = if (idx % 3 == 0) 3 else 0,
+                        availableRamMib = 2048L,
+                        burstEnabled = true,
+                        nowMs = idx * 100L,
+                    ).cpuThreads
+                }
+            }
+            assertTrue(futures.all { it.get() in 1..8 })
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }

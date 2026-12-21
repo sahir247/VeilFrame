@@ -368,6 +368,7 @@ class BackgroundRemoverController(
         invalidateSourceLoad()
         cancelProcessing()
         try {
+            binding.splitViewBgCompare.setBitmaps(null, null)
             binding.refineBrushCanvas.cleanup()
             com.veilframe.app.cv.segmentation.rembg.ColorOsMattingPlugin.close()
             sessionManager.closeAll()

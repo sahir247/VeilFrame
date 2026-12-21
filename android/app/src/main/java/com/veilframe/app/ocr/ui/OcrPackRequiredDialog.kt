@@ -96,19 +96,21 @@ class OcrPackRequiredDialog(
             binding.btnOcrReqDownloadContinue.isEnabled = selected.isNotEmpty()
         }
 
+        val density = activity.resources.displayMetrics.density
+        fun dp(v: Int): Int = (v * density).toInt()
         val checkBoxes = LinkedHashMap<OcrPackId, MaterialCheckBox>()
         for (manifest in selectablePacks) {
             val elig = OcrPackRegistry.checkDownloadEligibility(manifest.packId)
             val isEligible = elig is OcrPackDownloadEligibility.Eligible
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(0, 8, 0, 8)
+                setPadding(0, dp(4), 0, dp(4))
             }
             val cb = MaterialCheckBox(activity).apply {
                 text = "${manifest.displayName} (${formatMb(manifest.exactBytesTotal)})"
                 isChecked = isEligible
                 isEnabled = isEligible
-                setTextColor(onSurface)
+                if (isEligible) setTextColor(onSurface)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked && isEligible) selected += manifest.packId else selected -= manifest.packId
                     updateTotal()
@@ -127,15 +129,18 @@ class OcrPackRequiredDialog(
                 }.trim()
                 setTextColor(onSurfaceVar)
                 textSize = 12f
-                setPadding(cb.paddingLeft + 48, 0, 0, 0)
+                setPadding(cb.paddingLeft + dp(28), 0, 0, 0)
             }
             row.addView(cb)
             row.addView(reason)
             binding.containerOcrReqPacks.addView(row)
             checkBoxes[manifest.packId] = cb
         }
-        if (unavailableReasons.isNotEmpty() && requirement.chartDisclaimer == null) {
-            binding.tvOcrReqDisclaimer.text = unavailableReasons.first()
+        if (unavailableReasons.isNotEmpty()) {
+            val joined = unavailableReasons.joinToString("\n")
+            binding.tvOcrReqDisclaimer.text = if (requirement.chartDisclaimer != null) {
+                "${requirement.chartDisclaimer}\n$joined"
+            } else joined
             binding.tvOcrReqDisclaimer.visibility = View.VISIBLE
         }
         updateTotal()
@@ -145,6 +150,22 @@ class OcrPackRequiredDialog(
             .setCancelable(false)
             .create()
         dialog = dlg
+        val completedThisDialog = LinkedHashSet<OcrPackId>()
+
+        dlg.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                if (binding.progressOcrReq.isIndeterminate && binding.progressOcrReq.visibility == View.VISIBLE) {
+                    return@setOnKeyListener true // Wait for SHA-256 verification to finish atomically
+                }
+                downloadJob?.cancel()
+                activePackId?.let { downloadManager.cancel(it) }
+                dlg.dismiss()
+                onCancel()
+                true
+            } else {
+                false
+            }
+        }
 
         binding.btnOcrReqClose.setOnClickListener {
             downloadJob?.cancel()
@@ -176,15 +197,17 @@ class OcrPackRequiredDialog(
             } else {
                 isPaused = false
                 binding.btnOcrReqPauseResume.text = "Pause"
-                startBatchDownload(binding, selected.toList(), checkBoxes, dlg)
+                startBatchDownload(binding, selected.toList(), completedThisDialog, checkBoxes, dlg)
             }
         }
         binding.btnOcrReqDownloadContinue.setOnClickListener {
             if (selected.isEmpty()) return@setOnClickListener
+            isPaused = false
+            binding.btnOcrReqPauseResume.text = "Pause"
             pendingOperation?.let { op ->
                 pendingStore.save(op.copy(requestedPackIds = selected.toSet(), resumeAfterInstall = true))
             }
-            startBatchDownload(binding, selected.toList(), checkBoxes, dlg)
+            startBatchDownload(binding, selected.toList(), completedThisDialog, checkBoxes, dlg)
         }
 
         dlg.show()
@@ -194,19 +217,21 @@ class OcrPackRequiredDialog(
     private fun startBatchDownload(
         binding: DialogOcrPackRequiredBinding,
         packsToInstall: List<OcrPackId>,
+        installed: MutableSet<OcrPackId>,
         checkBoxes: Map<OcrPackId, MaterialCheckBox>,
         dlg: AlertDialog,
     ) {
+        val remaining = packsToInstall.filterNot { it in installed }
         checkBoxes.values.forEach { it.isEnabled = false }
         binding.btnOcrReqDownloadContinue.isEnabled = false
         binding.btnOcrReqPauseResume.visibility = View.VISIBLE
         binding.progressOcrReq.visibility = View.VISIBLE
+        binding.progressOcrReq.isIndeterminate = false
         binding.tvOcrReqProgressText.visibility = View.VISIBLE
 
         downloadJob?.cancel()
         downloadJob = scope.launch {
-            val installed = LinkedHashSet<OcrPackId>()
-            for ((idx, packId) in packsToInstall.withIndex()) {
+            for ((idx, packId) in remaining.withIndex()) {
                 activePackId = packId
                 val manifest = OcrPackRegistry.manifestFor(packId)
                 val res = downloadManager.downloadPack(packId) { st ->
@@ -215,12 +240,16 @@ class OcrPackRequiredDialog(
                         val pct = if (st.totalBytes > 0L) {
                             ((st.bytesDownloaded * 100L) / st.totalBytes).toInt().coerceIn(0, 100)
                         } else 0
-                        binding.progressOcrReq.isIndeterminate = st.state == OcrPackState.VERIFYING
-                        if (st.state != OcrPackState.VERIFYING) {
+                        val verifying = st.state == OcrPackState.VERIFYING
+                        binding.progressOcrReq.isIndeterminate = verifying
+                        binding.btnOcrReqCancel.isEnabled = !verifying
+                        binding.btnOcrReqContinueAvailable.isEnabled = !verifying
+                        binding.btnOcrReqClose.isEnabled = !verifying
+                        if (!verifying) {
                             binding.progressOcrReq.setProgressCompat(pct, true)
                         }
                         binding.tvOcrReqProgressText.text = when (st.state) {
-                            OcrPackState.DOWNLOADING -> "(${idx + 1}/${packsToInstall.size}) ${manifest.displayName}: $pct%"
+                            OcrPackState.DOWNLOADING -> "(${idx + 1}/${remaining.size}) ${manifest.displayName}: $pct%"
                             OcrPackState.VERIFYING -> "Verifying SHA-256 for ${manifest.displayName}…"
                             OcrPackState.PAUSED -> "Paused — partial download saved."
                             OcrPackState.INSTALLED -> "Installed ${manifest.displayName}"
@@ -231,9 +260,13 @@ class OcrPackRequiredDialog(
                 if (res is OcrPackOperationResult.Success) {
                     installed += packId
                 } else {
+                    binding.progressOcrReq.isIndeterminate = false
+                    binding.btnOcrReqCancel.isEnabled = true
+                    binding.btnOcrReqContinueAvailable.isEnabled = true
+                    binding.btnOcrReqClose.isEnabled = true
                     val errText = when (res) {
                         is OcrPackOperationResult.InsufficientStorage ->
-                            "Insufficient storage (${res.availableBytes / (1024 * 1024)} MB free)."
+                            "Insufficient storage (${res.requiredBytes / (1024 * 1024)} MB needed, ${res.availableBytes / (1024 * 1024)} MB free)."
 
                         is OcrPackOperationResult.InvalidIntegrity -> res.reason
                         is OcrPackOperationResult.BusyInUse -> "Pack is actively in use."
@@ -251,10 +284,15 @@ class OcrPackRequiredDialog(
                 }
             }
             activePackId = null
+            binding.progressOcrReq.isIndeterminate = false
+            binding.btnOcrReqCancel.isEnabled = true
+            binding.btnOcrReqContinueAvailable.isEnabled = true
+            binding.btnOcrReqClose.isEnabled = true
             val declined = requirement.missingPacks - installed
+            if (activity.isFinishing || activity.isDestroyed) return@launch
             // Keep pendingOperation persisted until the caller's resumed extraction completes cleanly.
             if (dlg.isShowing) dlg.dismiss()
-            onDownloadAndResume(installed, declined)
+            onDownloadAndResume(installed.toSet(), declined)
         }
     }
 

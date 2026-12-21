@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
+import com.veilframe.app.pdf.PdfFileExport
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -16,7 +18,9 @@ import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
 import com.tom_roush.pdfbox.util.Matrix
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -209,15 +213,26 @@ class PdfWatermarker {
     ): WatermarkResult = withContext(Dispatchers.IO) {
         var document: PDDocument? = null
         try {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val cfgType = config.type
+            if (cfgType is WatermarkType.Text) {
+                if (cfgType.content.isBlank()) {
+                    return@withContext WatermarkResult(false, 0, "Watermark text cannot be empty")
+                }
+                if (!cfgType.fontSize.isFinite() || cfgType.fontSize <= 0f) {
+                    return@withContext WatermarkResult(false, 0, "Watermark font size must be positive")
+                }
+            }
+            if (cfgType is WatermarkType.Image) {
+                return@withContext WatermarkResult(false, 0, "Image watermarks are not yet supported in PDF export")
+            }
             progressCallback(0)
-            val inputStream = context.contentResolver.openInputStream(inputUri)
-                ?: return@withContext WatermarkResult(false, 0, "Cannot open source PDF")
-            document = PDDocument.load(inputStream)
-            inputStream.close()
+            document = context.contentResolver.openInputStream(inputUri)?.use { inputStream ->
+                PDDocument.load(inputStream, MemoryUsageSetting.setupTempFileOnly())
+            } ?: return@withContext WatermarkResult(false, 0, "Cannot open source PDF")
 
             val totalPages = document.numberOfPages
             if (totalPages == 0) {
-                document.close()
                 return@withContext WatermarkResult(false, 0, "PDF has no pages")
             }
 
@@ -226,24 +241,31 @@ class PdfWatermarker {
             } else {
                 config.specificPages.filter { it in 0 until totalPages }
             }
+            if (pagesToProcess.isEmpty()) {
+                return@withContext WatermarkResult(false, 0, "No valid pages selected for watermarking")
+            }
 
             pagesToProcess.forEachIndexed { index, pageIndex ->
+                kotlin.coroutines.coroutineContext.ensureActive()
                 val page = document.getPage(pageIndex)
                 applyWatermarkToPage(document, page, config)
                 progressCallback(10 + ((index + 1) * 80 / pagesToProcess.size))
             }
 
-            context.contentResolver.openOutputStream(outputUri)?.use { outputStream ->
+            val outStream = PdfFileExport.openTruncatingOutputStream(context.contentResolver, outputUri)
+            outStream.use { outputStream ->
                 document.save(outputStream)
                 outputStream.flush()
             }
-            document.close()
             progressCallback(100)
 
             WatermarkResult(true, pagesToProcess.size)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            document?.close()
-            WatermarkResult(false, 0, e.message)
+            WatermarkResult(false, 0, e.message ?: "Failed to apply watermark")
+        } finally {
+            try { document?.close() } catch (_: Exception) {}
         }
     }
 
@@ -252,9 +274,9 @@ class PdfWatermarker {
         page: PDPage,
         config: WatermarkConfig
     ) {
-        val pageRect = page.mediaBox
-        val pageWidth = pageRect.width
-        val pageHeight = pageRect.height
+        val pageRect = page.cropBox ?: page.mediaBox
+        val pageWidth = pageRect.width.coerceAtLeast(1f)
+        val pageHeight = pageRect.height.coerceAtLeast(1f)
 
         val contentStream = PDPageContentStream(
             document,
@@ -266,8 +288,8 @@ class PdfWatermarker {
 
         try {
             val graphicsState = PDExtendedGraphicsState().apply {
-                nonStrokingAlphaConstant = config.opacity
-                strokingAlphaConstant = config.opacity
+                nonStrokingAlphaConstant = config.opacity.coerceIn(0.02f, 1.0f)
+                strokingAlphaConstant = config.opacity.coerceIn(0.02f, 1.0f)
             }
             contentStream.setGraphicsStateParameters(graphicsState)
 
@@ -275,37 +297,45 @@ class PdfWatermarker {
                 is WatermarkType.Text -> {
                     val font = PDType1Font.HELVETICA_BOLD
                     contentStream.setFont(font, type.fontSize)
-                    contentStream.setNonStrokingColor(128, 128, 128)
+                    contentStream.setNonStrokingColor(
+                        Color.red(type.colorHex),
+                        Color.green(type.colorHex),
+                        Color.blue(type.colorHex),
+                    )
 
-                    val textWidth = font.getStringWidth(type.content) / 1000f * type.fontSize
-                    val textHeight = type.fontSize
+                    val textWidth = (font.getStringWidth(type.content) / 1000f * type.fontSize).coerceAtLeast(type.fontSize)
+                    val textHeight = type.fontSize.coerceAtLeast(8f)
+                    val stepX = (textWidth * 1.5f).coerceAtLeast(48f)
+                    val stepY = (textHeight * 4f).coerceAtLeast(36f)
+                    val vStepY = (textWidth * 1.5f).coerceAtLeast(48f)
+                    val vStepX = (textHeight * 4f).coerceAtLeast(36f)
 
                     when (config.pattern) {
                         WatermarkFillPattern.SINGLE_CENTER -> {
-                            val x = (pageWidth - textWidth) / 2f
-                            val y = (pageHeight - textHeight) / 2f
+                            val x = pageRect.lowerLeftX + (pageWidth - textWidth) / 2f
+                            val y = pageRect.lowerLeftY + (pageHeight - textHeight) / 2f
                             drawRotatedText(contentStream, type.content, x, y, type.rotation)
                         }
                         WatermarkFillPattern.FILL_HORIZONTAL -> {
-                            var y = textHeight * 3
-                            while (y < pageHeight) {
-                                var x = 40f
-                                while (x < pageWidth) {
+                            var y = pageRect.lowerLeftY + textHeight * 3
+                            while (y < pageRect.upperRightY) {
+                                var x = pageRect.lowerLeftX + 40f
+                                while (x < pageRect.upperRightX) {
                                     drawRotatedText(contentStream, type.content, x, y, 0f)
-                                    x += textWidth * 1.5f
+                                    x += stepX
                                 }
-                                y += textHeight * 4
+                                y += stepY
                             }
                         }
                         WatermarkFillPattern.FILL_VERTICAL -> {
-                            var x = textHeight * 3
-                            while (x < pageWidth) {
-                                var y = 40f
-                                while (y < pageHeight) {
+                            var x = pageRect.lowerLeftX + textHeight * 3
+                            while (x < pageRect.upperRightX) {
+                                var y = pageRect.lowerLeftY + 40f
+                                while (y < pageRect.upperRightY) {
                                     drawRotatedText(contentStream, type.content, x, y, 90f)
-                                    y += textWidth * 1.5f
+                                    y += vStepY
                                 }
-                                x += textHeight * 4
+                                x += vStepX
                             }
                         }
                         WatermarkFillPattern.FILL_DIAGONAL_LTR -> {
@@ -321,7 +351,7 @@ class PdfWatermarker {
                     }
                 }
                 is WatermarkType.Image -> {
-                    // Image watermark
+                    throw UnsupportedOperationException("Image watermarks are not yet supported in PDF export")
                 }
             }
         } finally {

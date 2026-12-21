@@ -186,6 +186,7 @@ class OcrThermalThreadScheduler(
     private var currentThreads: Int = -1
     private var lastChangeMs: Long = Long.MIN_VALUE / 4
 
+    @Synchronized
     fun update(
         thermalStatus: Int,
         availableRamMib: Long,

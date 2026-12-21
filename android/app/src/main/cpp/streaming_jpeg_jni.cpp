@@ -70,6 +70,7 @@ bool geometry(jint w, jint h) {
     return w > 0 && h > 0 && w <= 65500 && h <= 65500;
 }
 FILE* openPath(JNIEnv* env, jstring path, const char* mode) {
+    if (!path) return nullptr;
     const char* chars = env->GetStringUTFChars(path, nullptr);
     if (!chars) return nullptr;
     FILE* f = std::fopen(chars, mode);

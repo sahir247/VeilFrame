@@ -37,12 +37,12 @@ data class DocumentSegmentation(
     override fun toMat(): Mat = toProbMat()
 
     fun toProbMat(): Mat {
-        if (!CvRuntime.isNativeAvailable) return Mat()
+        CvRuntime.requireAvailable()
         return Mat(height, width, CvType.CV_32FC1).also { it.put(0, 0, probmap) }
     }
 
     fun toBinaryMat(threshold: Float = 0.5f): Mat {
-        if (!CvRuntime.isNativeAvailable) return Mat()
+        CvRuntime.requireAvailable()
         val data = ByteArray(width * height) { i ->
             if (probmap[i] >= threshold) 255.toByte() else 0.toByte()
         }

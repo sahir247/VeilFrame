@@ -28,8 +28,10 @@ object MainActivityIntentHandler {
                     activity.navigationController.showMotionLabScreen()
                     activity.workspaceHost.getOrInflateMotionLab()
                     activity.syncMotionLabIfActive()
-                    val motionUri = intent.data ?: intent.getStringExtra("extra_video_uri")?.let { it.toUri() }
-                    if (motionUri != null && !activity.isMotionLabProcessing) {
+                    val motionUri = intent.data ?: intent.getStringExtra("extra_video_uri")
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { it.toUri() }
+                    if (motionUri != null && motionUri != Uri.EMPTY && isSafeExternalUri(activity, motionUri) && !activity.isMotionLabProcessing) {
                         activity.setMotionLabSource(motionUri)
                     }
                 }
@@ -47,8 +49,14 @@ object MainActivityIntentHandler {
             null
         }
 
-        if (uri != null) {
-            activity.safStorageManager.persistReadPermission(uri)
+        if (uri != null && uri != Uri.EMPTY) {
+            if (!isSafeExternalUri(activity, uri)) {
+                android.util.Log.w("VeilFrame.Intent", "Rejected unsafe external URI scheme or private path")
+                return
+            }
+            if (uri.scheme.equals("content", ignoreCase = true)) {
+                activity.safStorageManager.persistReadPermission(uri)
+            }
             val displayName = DocumentFile.fromSingleUri(activity, uri)?.name ?: uri.lastPathSegment ?: ""
             val nameLower = displayName.lowercase(Locale.ROOT)
             val isMarkdown = nameLower.endsWith(".md") ||
@@ -67,6 +75,24 @@ object MainActivityIntentHandler {
                 activity.openImageStudio()
                 activity.imageStudioController.handleImageSelected(uri)
             }
+        }
+    }
+
+    private fun isSafeExternalUri(activity: MainActivity, uri: Uri): Boolean {
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return false
+        if (scheme == "content") return true
+        if (scheme != "file") return false
+        val rawPath = uri.path ?: return false
+        return try {
+            val target = java.io.File(rawPath).canonicalPath
+            val privateRoots = listOfNotNull(
+                activity.applicationInfo.dataDir,
+                activity.filesDir?.canonicalPath,
+                activity.cacheDir?.canonicalPath,
+            ).map { java.io.File(it).canonicalPath + java.io.File.separator }
+            privateRoots.none { root -> target.startsWith(root) || target + java.io.File.separator == root }
+        } catch (_: Exception) {
+            false
         }
     }
 }

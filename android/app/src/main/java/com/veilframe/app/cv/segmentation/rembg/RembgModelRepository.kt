@@ -199,7 +199,7 @@ class RembgModelRepository(
             val stat = StatFs(context.filesDir.absolutePath)
             stat.availableBlocksLong * stat.blockSizeLong
         } catch (_: Exception) {
-            1024L * 1024L * 1024L // 1 GB fallback
+            0L // Fail closed instead of fabricating 1 GB free space
         }
     }
 }

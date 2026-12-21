@@ -289,8 +289,8 @@ class SafStorageManager(private val context: Context) {
                 data class Child(val uri: Uri, val name: String, val mime: String)
                 val children = mutableListOf<Child>()
                 cursor.use {
-                    if (it.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
-                        !it.extras.getString(DocumentsContract.EXTRA_ERROR).isNullOrBlank()) {
+                    if (it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true ||
+                        !it.extras?.getString(DocumentsContract.EXTRA_ERROR).isNullOrBlank()) {
                         throw IOException("Provider directory listing is incomplete")
                     }
                     while (it.moveToNext()) {

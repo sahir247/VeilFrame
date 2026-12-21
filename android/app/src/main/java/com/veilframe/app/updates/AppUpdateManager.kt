@@ -292,6 +292,7 @@ class AppUpdateManager(
     }
 
     fun onDestroy() {
+        AppUpdateDownloadService.downloadListener = null
         activeUpdateDialog?.dismiss()
         activeDownloadDialog?.dismiss()
         downloadJob?.cancel()
@@ -424,13 +425,14 @@ class AppUpdateManager(
                 val manifestUrlStr = "https://raw.githubusercontent.com/sahir247/VeilFrame/main/android/update.json"
                 if (isAllowedUpdateUrl(manifestUrlStr)) {
                     try {
-                        val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 10000
-                            readTimeout = 10000
-                            setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
-                            setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
-                            setRequestProperty("Pragma", "no-cache")
-                        }
+                    val manifestConn = (URL(manifestUrlStr).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        setRequestProperty("User-Agent", com.veilframe.app.util.AppVersionProvider.getUserAgent(activity))
+                        setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
+                        setRequestProperty("Pragma", "no-cache")
+                    }
+                    try {
                         if (manifestConn.responseCode in 200..299) {
                             val jsonStr = manifestConn.inputStream.bufferedReader().use { it.readText() }
                             val manifestJson = JSONObject(jsonStr)
@@ -442,6 +444,9 @@ class AppUpdateManager(
                                     "Update manifest missing required Ed25519 signature! Refusing unsigned manifest metadata."
                                 }
                                 onLog("[SEC] CRITICAL: $reason")
+                                if (sigStatus is ManifestSignatureStatus.Invalid) {
+                                    return@launch
+                                }
                             } else {
                                 onLog("[SEC] Manifest cryptographic signature verified successfully via Ed25519.")
                                 remoteVersionCode = manifestJson.optLong("versionCode", 0L)
@@ -455,9 +460,12 @@ class AppUpdateManager(
                                 }
                             }
                         }
-                    } catch (e: Exception) {
-                        onLog("[WARN] Manifest fetch notice: ${e.message}")
+                    } finally {
+                        manifestConn.disconnect()
                     }
+                } catch (e: Exception) {
+                    onLog("[WARN] Manifest fetch notice: ${e.message}")
+                }
                 }
 
                 // 2. Query GitHub Releases
@@ -487,7 +495,10 @@ class AppUpdateManager(
                         if (remoteVersionCode <= 0L) {
                             val parts = remoteVersionName.split(".")
                             if (parts.size >= 3) {
-                                remoteVersionCode = (parts[0].toLongOrNull() ?: 0) * 100 + (parts[1].toLongOrNull() ?: 0) * 10 + (parts[2].toLongOrNull() ?: 0)
+                                val maj = (parts[0].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                val min = (parts[1].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                val pat = (parts[2].toLongOrNull() ?: 0L).coerceIn(0L, 999L)
+                                remoteVersionCode = maj * 1_000_000L + min * 1_000L + pat
                             }
                         }
 
@@ -548,13 +559,8 @@ class AppUpdateManager(
                     }
                 }
 
-                // GitHub's release API digest belongs to the exact selected asset and
-                // takes precedence over a potentially stale raw-manifest checksum.
-                if (releaseAssetSha256.isNotEmpty()) {
-                    if (apkExpectedSha256.isNotBlank() &&
-                        !apkExpectedSha256.equals(releaseAssetSha256, ignoreCase = true)) {
-                        onLog("[SEC] Manifest SHA-256 differs from GitHub's selected release asset digest; using the release asset digest.")
-                    }
+                // Only fall back to GitHub's release asset digest when no Ed25519-signed manifest checksum exists.
+                if (apkExpectedSha256.isBlank() && releaseAssetSha256.isNotEmpty()) {
                     apkExpectedSha256 = releaseAssetSha256
                 }
 

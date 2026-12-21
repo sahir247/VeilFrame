@@ -324,8 +324,9 @@ class ModelDownloadBackgroundService : Service() {
             }
 
             override fun onError(error: String) {
-                activeDownloads.remove(modelId)
+                val wasActive = activeDownloads.remove(modelId) != null
                 downloadJobs.remove(modelId)
+                if (!wasActive) return
                 listeners.forEach { it.onError(modelId, error) }
                 if (isBackgroundMode) {
                     showDownloadFailedNotification(modelName, error)
@@ -377,8 +378,9 @@ class ModelDownloadBackgroundService : Service() {
             }
 
             override fun onError(error: String) {
-                activeDownloads.remove(modelId)
+                val wasActive = activeDownloads.remove(modelId) != null
                 downloadJobs.remove(modelId)
+                if (!wasActive) return
                 listeners.forEach { it.onError(modelId, error) }
                 if (isBackgroundMode) {
                     showDownloadFailedNotification(modelName, error)
@@ -397,12 +399,7 @@ class ModelDownloadBackgroundService : Service() {
     private suspend fun downloadOcrPack(packIdRaw: String, modelName: String) {
         val packId = com.veilframe.app.ocr.packs.OcrPackId.fromId(packIdRaw)
             ?: throw IllegalArgumentException("Unknown OCR pack: $packIdRaw")
-        val repo = com.veilframe.app.ocr.packs.OcrPackRepository(applicationContext)
-        val mgr = com.veilframe.app.ocr.packs.OcrPackDownloadManager(
-            context = applicationContext,
-            repository = repo,
-            userAgent = com.veilframe.app.util.AppVersionProvider.getUserAgent(applicationContext),
-        )
+        val mgr = com.veilframe.app.ocr.OcrBackendCoordinator.packDownloadManager(applicationContext)
         val res = mgr.downloadPack(packId) { st ->
             when (st.state) {
                 com.veilframe.app.ocr.packs.OcrPackState.DOWNLOADING -> {

@@ -882,9 +882,17 @@ class OcriaEndToEndPipeline(
         var start = 0
         while (start < order.size) {
             checkCancelled(cancelled, checkpoint)
-            val probeW = prepped[order[start]].second
-            val batchSize = OcrMemoryBudget.maxRecognitionBatch(probeW, availableRamMib).coerceAtMost(8)
-            val end = min(start + batchSize, order.size)
+            // Bound batch size by the WIDEST line included (prevents 8x padding blowup when narrow and wide lines share a batch).
+            val firstW = prepped[order[start]].second
+            val maxBatch = OcrMemoryBudget.maxRecognitionBatch(firstW, availableRamMib).coerceAtMost(8)
+            var end = start + 1
+            while (end < order.size && (end - start) < maxBatch) {
+                val candW = prepped[order[end]].second
+                val candPad = ((candW + OcriaGeometryAndOps.BUCKET_W - 1) / OcriaGeometryAndOps.BUCKET_W) * OcriaGeometryAndOps.BUCKET_W
+                val allowedAtCand = OcrMemoryBudget.maxRecognitionBatch(candPad, availableRamMib).coerceAtMost(8)
+                if ((end - start + 1) > allowedAtCand) break
+                end++
+            }
             val bIdx = order.subList(start, end)
             val b = bIdx.size
             val maxW = bIdx.maxOf { prepped[it].second }

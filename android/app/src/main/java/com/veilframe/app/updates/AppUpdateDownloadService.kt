@@ -352,7 +352,7 @@ class AppUpdateDownloadService : Service() {
                         conn.disconnect()
                         activeConnection = null
                         if (!redirectLoc.isNullOrEmpty()) {
-                            currentUrl = redirectLoc
+                            currentUrl = URL(URL(currentUrl), redirectLoc).toString()
                             redirectCount++
                             continue
                         }
@@ -412,14 +412,16 @@ class AppUpdateDownloadService : Service() {
                     throw IOException("Truncated download: received $actualLen bytes, expected $totalLength bytes")
                 }
 
-                // Cryptographic SHA-256 verification
+                // Cryptographic SHA-256 verification (fail closed when missing or malformed)
                 val cleanExpectedSha256 = expectedSha256.trim().lowercase(Locale.ROOT)
+                if (!cleanExpectedSha256.matches(Regex("^[a-f0-9]{64}$"))) {
+                    stagingFile.delete()
+                    throw SecurityException("Missing or malformed expected SHA-256 checksum for APK update")
+                }
                 val computedSha256 = digest.digest().joinToString("") { "%02x".format(it) }
-                if (cleanExpectedSha256.isNotEmpty()) {
-                    if (!computedSha256.equals(cleanExpectedSha256, ignoreCase = true)) {
-                        stagingFile.delete()
-                        throw SecurityException("SHA-256 verification failed (expected $cleanExpectedSha256, got $computedSha256)")
-                    }
+                if (!computedSha256.equals(cleanExpectedSha256, ignoreCase = true)) {
+                    stagingFile.delete()
+                    throw SecurityException("SHA-256 verification failed (expected $cleanExpectedSha256, got $computedSha256)")
                 }
 
                 // Publisher certificate & package identity verification

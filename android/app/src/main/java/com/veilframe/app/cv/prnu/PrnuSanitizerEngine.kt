@@ -306,14 +306,14 @@ object PrnuSanitizerEngine {
             val isJpeg = outExt in setOf("jpg", "jpeg", "")
             val encodedBuf = MatOfByte().also { matsToRelease.add(it) }
 
-            val encodeParams = if (isJpeg) {
+            val encodeParams = (if (isJpeg) {
                 MatOfInt(
                     Imgcodecs.IMWRITE_JPEG_QUALITY, outQuality,
                     Imgcodecs.IMWRITE_JPEG_OPTIMIZE, 1
                 )
             } else {
                 MatOfInt(Imgcodecs.IMWRITE_PNG_COMPRESSION, 6)
-            }
+            }).also { matsToRelease.add(it) }
 
             val encodeExt = if (isJpeg) ".jpg" else ".$outExt"
             val encodeOk = Imgcodecs.imencode(encodeExt, remappedMat, encodedBuf, encodeParams)

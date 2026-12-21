@@ -1,6 +1,8 @@
 // Pure C++17 JNI bridge for OCRia-nano v1.5.2 TNMX E axial attention table head.
 // Zero OpenCV or NCNN link dependency (~50 KB stripped ARM64 .so).
+#include <cerrno>
 #include <jni.h>
+#include <limits>
 #include <malloc.h>
 #include <memory>
 #include <string>
@@ -10,6 +12,7 @@
 
 namespace {
 void throwIllegalState(JNIEnv* env, const char* msg) {
+    if (env->ExceptionCheck()) return;
     jclass cls = env->FindClass("java/lang/IllegalStateException");
     if (cls != nullptr) {
         env->ThrowNew(cls, msg);
@@ -72,8 +75,10 @@ Java_com_veilframe_app_ocr_OcrAxialHeadNative_nativeForward(
     }
     const jsize nFeats = env->GetArrayLength(featsArr);
     const jlong cells = static_cast<jlong>(rows) * static_cast<jlong>(cols);
-    if (nFeats <= 0 || (nFeats % cells) != 0) {
-        throwIllegalState(env, "Feature array length must be a positive multiple of rows * cols");
+    auto* head = reinterpret_cast<ocria::native::AxialGridHeadCpp*>(handle);
+    if (nFeats <= 0 || cells <= 0 || (nFeats % cells) != 0 ||
+        (static_cast<jlong>(nFeats) / cells) != head->input_dim()) {
+        throwIllegalState(env, "Feature array length must match rows * cols * axial inputDim");
         return nullptr;
     }
     jfloat* feats = env->GetFloatArrayElements(featsArr, nullptr);
@@ -83,7 +88,6 @@ Java_com_veilframe_app_ocr_OcrAxialHeadNative_nativeForward(
     }
     std::vector<float> mr, md, hd;
     try {
-        auto* head = reinterpret_cast<ocria::native::AxialGridHeadCpp*>(handle);
         head->forward(feats, rows, cols, mr, md, hd);
     } catch (const std::exception& e) {
         env->ReleaseFloatArrayElements(featsArr, feats, JNI_ABORT);
@@ -92,7 +96,12 @@ Java_com_veilframe_app_ocr_OcrAxialHeadNative_nativeForward(
     }
     env->ReleaseFloatArrayElements(featsArr, feats, JNI_ABORT);
 
-    const jsize outLen = static_cast<jsize>(mr.size() + md.size() + hd.size());
+    const size_t totalOut = mr.size() + md.size() + hd.size();
+    if (totalOut > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        throwIllegalState(env, "Axial output exceeds jsize limit");
+        return nullptr;
+    }
+    const jsize outLen = static_cast<jsize>(totalOut);
     jfloatArray out = env->NewFloatArray(outLen);
     if (out == nullptr) {
         throwIllegalState(env, "Failed to allocate axial output array");

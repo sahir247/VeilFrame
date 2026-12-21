@@ -257,9 +257,15 @@ class OcrModularPacksTest {
         repo.manifestFile(OcrPackId.DOC_INTELLIGENCE).writeText(badManifest)
         assertEquals(OcrPackState.INCOMPATIBLE, repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false))
 
-        // Older valid version -> UPDATE_AVAILABLE
+        // Older version with corrupted/missing artifacts must remain CORRUPTED (never mask corruption as UPDATE_AVAILABLE)
         val oldVer = OcrPackRegistry.DOC_INTELLIGENCE.copy(version = "1.5.1").toJson().toString()
         repo.manifestFile(OcrPackId.DOC_INTELLIGENCE).writeText(oldVer)
+        assertEquals(OcrPackState.CORRUPTED, repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false))
+
+        // Older valid-sized artifacts -> UPDATE_AVAILABLE when hash check is deferred
+        for (artifact in OcrPackRegistry.DOC_INTELLIGENCE.artifacts) {
+            java.io.RandomAccessFile(File(dir, artifact.fileName), "rw").use { it.setLength(artifact.exactBytes) }
+        }
         assertEquals(OcrPackState.UPDATE_AVAILABLE, repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false))
     }
 

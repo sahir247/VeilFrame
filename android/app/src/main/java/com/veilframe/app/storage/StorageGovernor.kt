@@ -122,7 +122,19 @@ object StorageGovernor {
 
     internal fun isProtectedExportFile(file: File): Boolean {
         val path = file.absolutePath.replace('\\', '/')
-        return path.contains("/exports/") || path.contains("/studio_exports/")
+        return path.contains("/exports/") ||
+            path.contains("/studio_exports/") ||
+            path.contains("/scanned_docs/") ||
+            path.contains("/studio_output/") ||
+            path.contains("/upscale_streaming/") ||
+            path.contains("/motionlab_") ||
+            path.contains("/update_staging") ||
+            file.name.startsWith("motion_clip_") ||
+            file.name.startsWith("vf_verified_") ||
+            file.name.startsWith("vf_hw_prnu_") ||
+            file.name.startsWith("saf_import_") ||
+            file.name.startsWith("update_staging_") ||
+            file.extension.equals("apk", ignoreCase = true)
     }
 
     internal fun isProtectedModelFile(file: File): Boolean {

@@ -183,7 +183,10 @@ class AndroidMediaBackend(private val context: Context) : IMediaBackend {
         val success = if (needsReencode) {
             ImageMetadataSanitizer.reencodePixels(inFile, outFile, format = outExt, quality = quality)
         } else {
-            inFile.copyTo(outFile, overwrite = true)
+            val sameFile = runCatching { inFile.canonicalFile == outFile.canonicalFile }.getOrDefault(false)
+            if (!sameFile) {
+                inFile.copyTo(outFile, overwrite = true)
+            }
             true
         }
         return success && outFile.exists() && outFile.length() > 0L

@@ -1099,12 +1099,22 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
     jfieldID argbField = env->GetStaticFieldID(configClass, "ARGB_8888", "Landroid/graphics/Bitmap$Config;");
     if (!argbField) return nullptr;
     jobject argbConfig = env->GetStaticObjectField(configClass, argbField);
+    if (env->ExceptionCheck() || !argbConfig) return nullptr;
 
     jobject dstBitmap = env->CallStaticObjectMethod(
         bitmapClass, createBitmapMethod,
         targetW, targetH, argbConfig
     );
-    if (!dstBitmap) return nullptr;
+    if (env->ExceptionCheck() || !dstBitmap) return nullptr;
+
+    AndroidBitmapInfo dst_info;
+    if (AndroidBitmap_getInfo(env, dstBitmap, &dst_info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+        dst_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
+        static_cast<int>(dst_info.width) != targetW ||
+        static_cast<int>(dst_info.height) != targetH ||
+        dst_info.stride < static_cast<uint32_t>(targetW) * 4u) {
+        return nullptr;
+    }
 
     veilframe::BitmapPixelScope src_scope(env, srcBitmap);
     if (!src_scope.locked || !src_scope.pixels) return nullptr;
@@ -1114,7 +1124,8 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
 
     const unsigned char* src_rgba = reinterpret_cast<const unsigned char*>(src_scope.pixels);
     unsigned char* dst_rgba = reinterpret_cast<unsigned char*>(dst_scope.pixels);
-    const int src_stride = src_info.stride;
+    const size_t src_stride = static_cast<size_t>(src_info.stride);
+    const size_t dst_stride = static_cast<size_t>(dst_info.stride);
 
     struct FilterWeights {
         int indices[8];
@@ -1162,7 +1173,12 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
             }
         }
 
-        std::vector<float> temp_buf(static_cast<size_t>(targetW) * src_h * 4);
+        const size_t max_temp_elems = static_cast<size_t>(64 * 1024 * 1024); // 256 MiB float cap
+        const size_t row_elems = static_cast<size_t>(targetW) * 4u;
+        if (src_h <= 0 || targetW <= 0 || static_cast<size_t>(src_h) > max_temp_elems / row_elems) {
+            return nullptr;
+        }
+        std::vector<float> temp_buf(static_cast<size_t>(src_h) * row_elems);
         #pragma omp parallel for
         for (int y = 0; y < src_h; y++) {
             const unsigned char* in_row = src_rgba + y * src_stride;
@@ -1189,7 +1205,7 @@ Java_com_veilframe_app_upscale_inference_NcnnNative_nativeScaleLanczos4(
         #pragma omp parallel for
         for (int y = 0; y < targetH; y++) {
             const FilterWeights& fw = v_weights[y];
-            unsigned char* out_row = dst_rgba + y * targetW * 4;
+            unsigned char* out_row = dst_rgba + static_cast<size_t>(y) * dst_stride;
 
             for (int x = 0; x < targetW; x++) {
                 float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;

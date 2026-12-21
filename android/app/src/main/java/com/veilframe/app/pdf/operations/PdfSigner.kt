@@ -170,7 +170,11 @@ class PdfSigner(private val context: Context) {
     ): SignatureResult = withContext(Dispatchers.IO) {
         try {
             progressCallback(0)
-            val signatureFile = File(savedSignature.bitmapPath)
+            val signatureFile = File(savedSignature.bitmapPath).canonicalFile
+            val allowedDir = signaturesDir.canonicalFile
+            if (signatureFile.parentFile != allowedDir || !signatureFile.isFile) {
+                return@withContext SignatureResult(false, "Saved signature path is outside app signature storage")
+            }
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(signatureFile.absolutePath,bounds)
             require(bounds.outWidth > 0 && bounds.outHeight > 0 &&

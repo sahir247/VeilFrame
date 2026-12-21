@@ -974,12 +974,14 @@ class PdfOcrProcessor(
                             "Requested image indices are outside 1..$total"
                         }
                     }
+
                     pageRange != null -> {
                         require(!pageRange.isEmpty() && pageRange.first >= 0 && pageRange.last < total) {
                             "Requested image range is outside 1..$total"
                         }
                         pageRange.toList()
                     }
+
                     else -> (0 until total).toList()
                 }
                 val workCount = selectedIndices.size.coerceAtLeast(1)
@@ -1061,12 +1063,14 @@ class PdfOcrProcessor(
                             "Requested page indices are outside 1..$totalPages"
                         }
                     }
+
                     pageRange != null -> {
                         require(!pageRange.isEmpty() && pageRange.first >= 0 && pageRange.last < totalPages) {
                             "Requested page range is outside 1..$totalPages"
                         }
                         pageRange.toList()
                     }
+
                     else -> (0 until totalPages).toList()
                 }
                 val renderer = PDFRenderer(document)
@@ -1106,42 +1110,56 @@ class PdfOcrProcessor(
                                 val preserveOrder = ocria?.blocks?.isNotEmpty() == true
                                 val (tables, baseBlocks) = resolveTablesAndBlocks(oriented, pageIndex + 1)
                                 val extraWarnings = mutableListOf<OcrWarning>()
-                                val finalBlocks = if (decision?.mode == PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR && inspection.text.isNotBlank()) {
-                                    extraWarnings += OcrWarning(
-                                        code = OcrWarningCode.HYBRID_PDF_MIXED_CONTENT,
-                                        severity = OcrWarningSeverity.INFO,
-                                        pageNumber = pageIndex + 1,
-                                        message = "Hybrid page ${pageIndex + 1} merged embedded digital text with OCR (${decision.reason}).",
-                                    )
-                                    val nativeBlocks = StructuredDocumentLayout.buildNativePage(pageIndex + 1, inspection.text).blocks
-                                    val scaleX = srcW.toFloat() / page.cropBox.width.coerceAtLeast(1f)
-                                    val scaleY = srcH.toFloat() / page.cropBox.height.coerceAtLeast(1f)
-                                    val transform = buildRotationDeskewMatrix(
-                                        srcW = srcW,
-                                        srcH = srcH,
-                                        rotationDeg = oriented.rotationAppliedDegrees,
-                                        deskewDeg = oriented.deskewAppliedDegrees,
-                                    )
-                                    val nativeLinesTransformed = inspection.nativeLines.map { nl ->
-                                        val b = nl.bboxPt
-                                        val mapped = mapBoxThroughMatrix(
-                                            OcrBenchmarkBox(b.left * scaleX, b.top * scaleY, b.right * scaleX, b.bottom * scaleY),
-                                            transform,
+                                val finalBlocks =
+                                    if (decision?.mode == PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR && inspection.text.isNotBlank()) {
+                                        extraWarnings += OcrWarning(
+                                            code = OcrWarningCode.HYBRID_PDF_MIXED_CONTENT,
+                                            severity = OcrWarningSeverity.INFO,
+                                            pageNumber = pageIndex + 1,
+                                            message = "Hybrid page ${pageIndex + 1} merged embedded digital text with OCR (${decision.reason}).",
                                         )
-                                        nl.text to mapped
-                                    }
-                                    val nonDupOcr = baseBlocks.filterNot { blk ->
-                                        val bb = blk.bbox ?: return@filterNot false
-                                        HybridPdfAssessor.isDuplicateOcrBlock(
-                                            ocrText = blk.text,
-                                            ocrBox = OcrBenchmarkBox(bb.left.toFloat(), bb.top.toFloat(), bb.right.toFloat(), bb.bottom.toFloat()),
-                                            nativeLines = nativeLinesTransformed,
+                                        val nativeBlocks = StructuredDocumentLayout.buildNativePage(
+                                            pageIndex + 1,
+                                            inspection.text
+                                        ).blocks
+                                        val scaleX = srcW.toFloat() / page.cropBox.width.coerceAtLeast(1f)
+                                        val scaleY = srcH.toFloat() / page.cropBox.height.coerceAtLeast(1f)
+                                        val transform = buildRotationDeskewMatrix(
+                                            srcW = srcW,
+                                            srcH = srcH,
+                                            rotationDeg = oriented.rotationAppliedDegrees,
+                                            deskewDeg = oriented.deskewAppliedDegrees,
                                         )
+                                        val nativeLinesTransformed = inspection.nativeLines.map { nl ->
+                                            val b = nl.bboxPt
+                                            val mapped = mapBoxThroughMatrix(
+                                                OcrBenchmarkBox(
+                                                    b.left * scaleX,
+                                                    b.top * scaleY,
+                                                    b.right * scaleX,
+                                                    b.bottom * scaleY
+                                                ),
+                                                transform,
+                                            )
+                                            nl.text to mapped
+                                        }
+                                        val nonDupOcr = baseBlocks.filterNot { blk ->
+                                            val bb = blk.bbox ?: return@filterNot false
+                                            HybridPdfAssessor.isDuplicateOcrBlock(
+                                                ocrText = blk.text,
+                                                ocrBox = OcrBenchmarkBox(
+                                                    bb.left.toFloat(),
+                                                    bb.top.toFloat(),
+                                                    bb.right.toFloat(),
+                                                    bb.bottom.toFloat()
+                                                ),
+                                                nativeLines = nativeLinesTransformed,
+                                            )
+                                        }
+                                        nativeBlocks + nonDupOcr
+                                    } else {
+                                        baseBlocks
                                     }
-                                    nativeBlocks + nonDupOcr
-                                } else {
-                                    baseBlocks
-                                }
                                 val pageText = buildOrderedPageText(
                                     blocks = finalBlocks,
                                     tables = tables,
@@ -1339,7 +1357,7 @@ class PdfOcrProcessor(
             val warnings = if (unrecognizedNonBlankPages.isNotEmpty()) {
                 listOf(
                     "${unrecognizedNonBlankPages.size} non-blank page(s) produced no readable text layer " +
-                        "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
+                            "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
                 )
             } else {
                 emptyList()
@@ -1481,7 +1499,7 @@ class PdfOcrProcessor(
             val warnings = if (unrecognizedNonBlankPages.isNotEmpty()) {
                 listOf(
                     "${unrecognizedNonBlankPages.size} non-blank page(s) produced no readable text layer " +
-                        "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
+                            "(p.${unrecognizedNonBlankPages.joinToString(",")}).",
                 )
             } else {
                 emptyList()
@@ -1559,7 +1577,11 @@ class PdfOcrProcessor(
                 if (bTop != null) {
                     val before = remainingTables.filter { (it.bbox?.top ?: Int.MAX_VALUE) < bTop }
                     for (t in before) {
-                        ordered += t.rows.joinToString("\n") { row -> row.joinToString(" | ") { it.replace("\n", " ").trim() } }
+                        ordered += t.rows.joinToString("\n") { row ->
+                            row.joinToString(" | ") {
+                                it.replace("\n", " ").trim()
+                            }
+                        }
                     }
                     remainingTables.removeAll(before.toSet())
                 }
@@ -1750,7 +1772,9 @@ class PdfOcrProcessor(
     private fun inspectPdfPageContent(document: PDDocument, pageIndex: Int): PdfPageInspection {
         val page = document.getPage(pageIndex)
         val pageArea = (page.cropBox.width * page.cropBox.height).coerceAtLeast(1f)
+
         data class GlyphItem(val text: String, val x0: Float, val y0: Float, val x1: Float, val y1: Float, val h: Float)
+
         val glyphs = ArrayList<GlyphItem>()
         var textAreaSum = 0f
         var invisibleChars = 0
@@ -1922,7 +1946,10 @@ class PdfOcrProcessor(
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
-            try { doc?.close() } catch (_: Exception) {}
+            try {
+                doc?.close()
+            } catch (_: Exception) {
+            }
             tempPdf?.delete()
         }
     }

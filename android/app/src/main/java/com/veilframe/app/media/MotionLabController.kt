@@ -365,18 +365,27 @@ class MotionLabController(
         sourceGeneration++
         try {
             val retriever = android.media.MediaMetadataRetriever()
-            if (uri.scheme == "file" && uri.path != null) {
-                retriever.setDataSource(uri.path)
-            } else {
-                retriever.setDataSource(activity, uri)
+            val durationMs: Long
+            val captureFps: Float?
+            val rawW: Int
+            val rawH: Int
+            val rot: Int
+            val hasAudioMeta: String?
+            try {
+                if (uri.scheme == "file" && uri.path != null) {
+                    retriever.setDataSource(uri.path)
+                } else {
+                    retriever.setDataSource(activity, uri)
+                }
+                durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                captureFps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
+                rawW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
+                rawH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
+                rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                hasAudioMeta = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+            } finally {
+                runCatching { retriever.release() }
             }
-            val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val captureFps = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)?.toFloatOrNull()
-            val rawW = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 1280
-            val rawH = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 720
-            val rot = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            val hasAudioMeta = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
-            runCatching { retriever.release() }
 
             val orientedW = if (rot == 90 || rot == 270) rawH else rawW
             val orientedH = if (rot == 90 || rot == 270) rawW else rawH

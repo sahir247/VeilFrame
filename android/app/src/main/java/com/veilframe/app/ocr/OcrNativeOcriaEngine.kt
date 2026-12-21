@@ -130,8 +130,12 @@ class OcrNativeOcriaSessionManager(
     private val closed = AtomicBoolean(false)
     @Volatile private var burstModeEnabled: Boolean = false
     @Volatile private var lastThermalStatus: Int = PowerManager.THERMAL_STATUS_NONE
-    private var boundPowerManager: PowerManager? = null
-    private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+    @Volatile private var boundPowerManager: PowerManager? = null
+    @Volatile private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
+    @Volatile private var ramMibProvider: (() -> Long)? = null
+    private val thermalExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vf-ocr-thermal").apply { isDaemon = true }
+    }
 
     val loadedSlots: Set<OcrModelSlot>
         get() = synchronized(lock) {
@@ -145,21 +149,22 @@ class OcrNativeOcriaSessionManager(
         burstModeEnabled = enabled
     }
 
-    /** Binds Android's thermal listener so thread counts adapt smoothly with step-up hysteresis. */
+    /** Binds Android's thermal listener on a background executor so binder/UI threads never block on lock. */
     fun bindThermalMonitor(context: Context, availableRamMibProvider: () -> Long) {
+        ramMibProvider = availableRamMibProvider
         val pm = context.applicationContext.getSystemService(PowerManager::class.java) ?: return
         synchronized(lock) {
             if (closed.get() || thermalListener != null) return
             val listener = PowerManager.OnThermalStatusChangedListener { status ->
                 lastThermalStatus = status
                 if (!closed.get()) {
-                    applyScheduledThreadPlan(status, availableRamMibProvider())
+                    applyScheduledThreadPlan(status, ramMibProvider?.invoke() ?: 1024L)
                 }
             }
             boundPowerManager = pm
             thermalListener = listener
             lastThermalStatus = pm.currentThermalStatus
-            pm.addThermalStatusListener(listener)
+            pm.addThermalStatusListener(thermalExecutor, listener)
         }
     }
 
@@ -395,12 +400,20 @@ class OcrNativeOcriaSessionManager(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        val listenerToRemove: PowerManager.OnThermalStatusChangedListener?
+        val pmToUnbind: PowerManager?
         synchronized(lock) {
-            thermalListener?.let { listener ->
-                boundPowerManager?.removeThermalStatusListener(listener)
-            }
+            listenerToRemove = thermalListener
+            pmToUnbind = boundPowerManager
             thermalListener = null
             boundPowerManager = null
+        }
+        // Unregister outside `lock` so synchronous PowerManager dispatch cannot deadlock.
+        if (listenerToRemove != null && pmToUnbind != null) {
+            runCatching { pmToUnbind.removeThermalStatusListener(listenerToRemove) }
+        }
+        thermalExecutor.shutdownNow()
+        synchronized(lock) {
             nets.clear()
             if (axialHandle != 0L) {
                 OcrAxialHeadNative.nativeDestroy(axialHandle)

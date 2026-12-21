@@ -177,9 +177,9 @@ class UpscaleForegroundService : Service() {
                 Log.w(TAG, "Fallback startForeground failed: ${e2.message}")
                 try {
                     startForeground(NOTIFICATION_ID, notification)
-                } catch (_: Exception) {
-                    // Do not call stopSelf() here if startForeground failed; let the service run
-                    // without dying and taking down the process.
+                } catch (e3: Exception) {
+                    Log.e(TAG, "All startForeground fallbacks failed: ${e3.message}; stopping service")
+                    stopSelf()
                 }
             }
         }

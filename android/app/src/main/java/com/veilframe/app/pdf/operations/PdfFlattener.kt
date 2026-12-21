@@ -3,6 +3,7 @@ package com.veilframe.app.pdf.operations
 import android.content.Context
 import com.tom_roush.pdfbox.cos.COSName
 import android.net.Uri
+import com.veilframe.app.pdf.PdfFileExport
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -170,8 +171,7 @@ class PdfFlattener {
                 }
                 PdfActiveContentSanitizer.verify(saved, config.removeJavaScript, config.removeEmbeddedFiles) { work.ensureActive() }
             }) {
-                context.contentResolver.openOutputStream(outputUri)
-                    ?: throw IOException("Cannot open destination URI for writing: $outputUri")
+                PdfFileExport.openTruncatingOutputStream(context.contentResolver, outputUri)
             }
 
             progressCallback(100)

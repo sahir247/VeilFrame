@@ -508,12 +508,11 @@ Java_com_veilframe_app_media_rife_RifeNcnnNative_nativeInterpolateRgbBuffer(
             g_rife_gpu_lease.reset();
             int cpu_threads = std::max(2, ncnn::get_big_cpu_count());
             if (cpu_threads > 4) cpu_threads = 4;
-            g_rife = new RIFE(-1, false, false, false, cpu_threads, false, true, g_rife_padding);
-            if (g_rife->load(g_rife_model_dir) == 0) {
+            auto fallback = std::make_unique<RIFE>(-1, false, false, false, cpu_threads, false, true, g_rife_padding);
+            if (fallback->load(g_rife_model_dir) == 0) {
+                g_rife = fallback.release();
                 ret = g_rife->process(in0, in1, timestep, outimage);
             } else {
-                delete g_rife;
-                g_rife = nullptr;
                 return JNI_FALSE;
             }
         }
@@ -545,6 +544,12 @@ Java_com_veilframe_app_media_rife_RifeNcnnNative_nativePackToYuv420Planes(
 ) {
     if (!srcBuf || !yPlane || !uPlane || !vPlane) return JNI_FALSE;
     if (srcW <= 0 || srcH <= 0 || padW < srcW || padH < srcH || (padW & 1) != 0 || (padH & 1) != 0) {
+        return JNI_FALSE;
+    }
+    if (yPixelStride <= 0 || uPixelStride <= 0 || vPixelStride <= 0 ||
+        yRowStride < static_cast<jlong>(padW) * yPixelStride ||
+        uRowStride < static_cast<jlong>(padW / 2) * uPixelStride ||
+        vRowStride < static_cast<jlong>(padW / 2) * vPixelStride) {
         return JNI_FALSE;
     }
     const auto* src = static_cast<const unsigned char*>(env->GetDirectBufferAddress(srcBuf));
@@ -616,7 +621,12 @@ Java_com_veilframe_app_media_rife_RifeNcnnNative_nativeRgbBufferToBgrArray(
     jobject rgbBuf, jbyteArray dstBgr, jint width, jint height
 ) {
     if (!rgbBuf || !dstBgr || width <= 0 || height <= 0) return JNI_FALSE;
-    const size_t totalPixels = static_cast<size_t>(width) * static_cast<size_t>(height);
+    const uint64_t totalPixels64 = static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+    if (totalPixels64 > static_cast<uint64_t>(64ULL * 1024ULL * 1024ULL) ||
+        totalPixels64 > static_cast<uint64_t>(std::numeric_limits<jsize>::max()) / 3ULL) {
+        return JNI_FALSE;
+    }
+    const size_t totalPixels = static_cast<size_t>(totalPixels64);
     const size_t needed = totalPixels * 3u;
     const auto* src = static_cast<const unsigned char*>(env->GetDirectBufferAddress(rgbBuf));
     if (!src || env->GetDirectBufferCapacity(rgbBuf) < static_cast<jlong>(needed)) return JNI_FALSE;

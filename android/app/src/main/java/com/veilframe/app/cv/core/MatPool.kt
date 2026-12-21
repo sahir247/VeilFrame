@@ -267,11 +267,10 @@ class MatLease internal constructor(
     val cols: Int = runCatching { mat.cols() }.getOrDefault(0),
     val type: Int = runCatching { mat.type() }.getOrDefault(0),
 ) : AutoCloseable {
-    private var closed = false
+    private val closed = java.util.concurrent.atomic.AtomicBoolean(false)
 
     override fun close() {
-        if (!closed) {
-            closed = true
+        if (closed.compareAndSet(false, true)) {
             pool.release(mat, this)
         }
     }

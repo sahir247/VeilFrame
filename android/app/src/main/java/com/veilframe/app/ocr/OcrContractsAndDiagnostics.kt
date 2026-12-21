@@ -109,36 +109,43 @@ object HybridPdfAssessor {
                 reason = "no_embedded_text",
                 metrics = metrics,
             )
+
             replRatio >= BROKEN_REPLACEMENT_RATIO -> PdfPageContentDecision(
                 mode = PdfPageContentMode.OCR_RECOVERY,
                 reason = "broken_unicode_mapping",
                 metrics = metrics,
             )
+
             invisRatio >= INVISIBLE_LAYER_RATIO && imgCov >= SIGNIFICANT_IMAGE_COVERAGE -> PdfPageContentDecision(
                 mode = PdfPageContentMode.OCR_RECOVERY,
                 reason = "existing_invisible_ocr_layer",
                 metrics = metrics,
             )
+
             metrics.duplicateTextLayerSuspected && imgCov >= SIGNIFICANT_IMAGE_COVERAGE -> PdfPageContentDecision(
                 mode = PdfPageContentMode.OCR_RECOVERY,
                 reason = "duplicate_text_layer",
                 metrics = metrics,
             )
+
             total < MIN_RELIABLE_NATIVE_CHARS && imgCov >= SIGNIFICANT_IMAGE_COVERAGE -> PdfPageContentDecision(
                 mode = PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
                 reason = "sparse_digital_text_with_large_image",
                 metrics = metrics,
             )
+
             imgCov >= FULL_SCAN_IMAGE_COVERAGE && txtCov < LOW_NATIVE_TEXT_COVERAGE -> PdfPageContentDecision(
                 mode = PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
                 reason = "full_page_scan_with_small_digital_overlay",
                 metrics = metrics,
             )
+
             imgCov >= SIGNIFICANT_IMAGE_COVERAGE -> PdfPageContentDecision(
                 mode = PdfPageContentMode.HYBRID_NATIVE_PLUS_OCR,
                 reason = "mixed_digital_text_and_raster_content",
                 metrics = metrics,
             )
+
             else -> PdfPageContentDecision(
                 mode = PdfPageContentMode.NATIVE_ONLY,
                 reason = "reliable_digital_text",
@@ -258,28 +265,40 @@ object HybridPdfAssessor {
             val line = when (code) {
                 OcrWarningCode.MISSING_LANGUAGE_PACK ->
                     "Missing ${packId?.id ?: "optional"} pack$pageSuffix — download pack and retry affected pages."
+
                 OcrWarningCode.UNSUPPORTED_SCRIPT ->
                     "Unsupported script detected$pageSuffix — left unrecognized rather than misread."
+
                 OcrWarningCode.AMBIGUOUS_SCRIPT ->
                     "Ambiguous script regions$pageSuffix — verify recognized text manually."
+
                 OcrWarningCode.LOW_CONFIDENCE ->
                     "Low-confidence text$pageSuffix — verify values visually."
+
                 OcrWarningCode.UNREADABLE_REGION ->
                     "Unreadable regions skipped$pageSuffix."
+
                 OcrWarningCode.NO_TEXT_DETECTED ->
                     "No readable text detected$pageSuffix."
+
                 OcrWarningCode.LAYOUTNET_UNAVAILABLE ->
                     "Layout analysis unavailable$pageSuffix — fell back to geometric extraction."
+
                 OcrWarningCode.LAYOUT_MEMORY_GUARD ->
                     "Dense page exceeded safe LayoutNet RAM budget$pageSuffix — partial layout used."
+
                 OcrWarningCode.HYBRID_PDF_MIXED_CONTENT ->
                     "Hybrid PDF detected$pageSuffix — merged digital text with OCR."
+
                 OcrWarningCode.APPROXIMATE_WORD_COORDS ->
                     "Approximate word coordinates used on some lines$pageSuffix."
+
                 OcrWarningCode.PAGE_ORIENTATION_ADJUSTED ->
                     items.first().message + pageSuffix
+
                 OcrWarningCode.PARTIAL_COVERAGE ->
                     items.first().message + pageSuffix
+
                 OcrWarningCode.LEGAL_OR_MIGRATION_NOTICE ->
                     items.first().message
             }
@@ -369,7 +388,7 @@ object LayoutMemoryGuard {
         val availBytes = (availableRamMib.coerceAtLeast(0L)) * 1024L * 1024L
         val ramBudget = availBytes / 3L
         val heapBudget = (heapFreeBytes.coerceAtLeast(0L) * 2L) / 3L
-        val effectiveBudget = min(ramBudget, heapBudget.coerceAtLeast(24L * 1024L * 1024L))
+        val effectiveBudget = min(ramBudget, heapBudget)
         return est <= effectiveBudget
     }
 }
@@ -421,7 +440,13 @@ object OcrStrictScriptRouter {
         minLineConfidence: Float = 0.65f,
     ): OcrRouterAssignment {
         val n = probsByLine.size
-        if (n == 0) return OcrRouterAssignment(emptyList(), IntArray(0), FloatArray(4), BooleanArray(0), BooleanArray(0))
+        if (n == 0) return OcrRouterAssignment(
+            emptyList(),
+            IntArray(0),
+            FloatArray(4),
+            BooleanArray(0),
+            BooleanArray(0)
+        )
         val wSum = widths.sum().coerceAtLeast(1.0)
         val share = FloatArray(4)
         for (i in 0 until n) {

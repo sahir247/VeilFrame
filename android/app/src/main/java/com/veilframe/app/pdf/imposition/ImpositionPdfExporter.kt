@@ -9,12 +9,15 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -34,109 +37,112 @@ object ImpositionPdfExporter {
         sheetLayouts: List<SheetLayout>,
         outputFile: File
     ): File = withContext(Dispatchers.IO) {
+        kotlin.coroutines.coroutineContext.ensureActive()
         val contentResolver = context.contentResolver
         val pfd = contentResolver.openFileDescriptor(inputUri, "r")
             ?: throw IllegalArgumentException("Failed to open source PDF descriptor")
-
-        val pdfRenderer = PdfRenderer(pfd)
-        val outDocument = PDDocument()
+        var pdfRenderer: PdfRenderer? = null
+        val outDocument = PDDocument(MemoryUsageSetting.setupTempFileOnly())
+        val parent = outputFile.parentFile ?: context.cacheDir
+        parent.mkdirs()
+        val tempOut = File.createTempFile("vf_impose_", ".pdf", parent)
 
         try {
+            pdfRenderer = PdfRenderer(pfd)
             for (sheet in sheetLayouts) {
+                kotlin.coroutines.coroutineContext.ensureActive()
                 val pdPage = PDPage(PDRectangle(sheet.widthPt, sheet.heightPt))
                 outDocument.addPage(pdPage)
 
-                // Render sheet onto high-res Android bitmap canvas (300 DPI scaling = 300 / 72 = 4.166f)
-                val dpiScale = 3f
-                val bitmapWidth = (sheet.widthPt * dpiScale).toInt()
-                val bitmapHeight = (sheet.heightPt * dpiScale).toInt()
+                // Bound sheet raster scale to avoid OOM on poster/A3 sheets.
+                val rawDpiScale = 3f
+                val maxSide = maxOf(sheet.widthPt, sheet.heightPt).coerceAtLeast(1f)
+                val dpiScale = minOf(rawDpiScale, 3600f / maxSide).coerceAtLeast(0.75f)
+                val bitmapWidth = (sheet.widthPt * dpiScale).toInt().coerceAtLeast(1)
+                val bitmapHeight = (sheet.heightPt * dpiScale).toInt().coerceAtLeast(1)
 
                 val sheetBitmap = createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(sheetBitmap)
-                canvas.drawColor(android.graphics.Color.WHITE) // Clean background
+                try {
+                    val canvas = Canvas(sheetBitmap)
+                    canvas.drawColor(android.graphics.Color.WHITE)
 
-                // Render each placed page onto sheet canvas
-                for (placement in sheet.placements) {
-                    if (placement.sourcePageIndex < 0 || placement.sourcePageIndex >= pdfRenderer.pageCount) {
-                        // Render empty blank page box
-                        continue
-                    }
-
-                    val sourcePage = pdfRenderer.openPage(placement.sourcePageIndex)
-                    try {
-                        val srcWidth = sourcePage.width
-                        val srcHeight = sourcePage.height
-
-                        // Render source page to temp bitmap
-                        val srcScale = 2f
-                        val pageBitmap = createBitmap(
-                            (srcWidth * srcScale).toInt(),
-                            (srcHeight * srcScale).toInt(),
-                            Bitmap.Config.ARGB_8888
-                        )
-                        sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                        canvas.save()
-
-                        // Position and scale on sheet canvas
-                        val destLeft = placement.xPt * dpiScale
-                        val destTop = placement.yPt * dpiScale
-                        val destWidth = placement.widthPt * dpiScale
-                        val destHeight = placement.heightPt * dpiScale
-
-                        // Apply center rotation if needed
-                        if (placement.rotationDegrees != 0f) {
-                            val centerX = destLeft + destWidth / 2f
-                            val centerY = destTop + destHeight / 2f
-                            canvas.rotate(placement.rotationDegrees, centerX, centerY)
+                    for (placement in sheet.placements) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
+                        if (placement.sourcePageIndex < 0 || placement.sourcePageIndex >= pdfRenderer.pageCount) {
+                            continue
                         }
 
-                        val destRect = RectF(destLeft, destTop, destLeft + destWidth, destTop + destHeight)
+                        val sourcePage = pdfRenderer.openPage(placement.sourcePageIndex)
+                        var pageBitmap: Bitmap? = null
+                        try {
+                            val srcWidth = sourcePage.width.coerceAtLeast(1)
+                            val srcHeight = sourcePage.height.coerceAtLeast(1)
+                            val srcScale = minOf(2f, 2400f / maxOf(srcWidth, srcHeight).toFloat()).coerceAtLeast(0.5f)
+                            pageBitmap = createBitmap(
+                                (srcWidth * srcScale).toInt().coerceAtLeast(1),
+                                (srcHeight * srcScale).toInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-                        // Handle crop box if specified
-                        val srcRect = if (placement.cropBox != null) {
-                            val crop = placement.cropBox
-                            val l = (pageBitmap.width * crop.leftPct).toInt()
-                            val t = (pageBitmap.height * crop.topPct).toInt()
-                            val r = (pageBitmap.width * (1f - crop.rightPct)).toInt()
-                            val b = (pageBitmap.height * (1f - crop.bottomPct)).toInt()
-                            Rect(l, t, r, b)
-                        } else {
-                            Rect(0, 0, pageBitmap.width, pageBitmap.height)
+                            canvas.save()
+                            val destLeft = placement.xPt * dpiScale
+                            val destTop = placement.yPt * dpiScale
+                            val destWidth = placement.widthPt * dpiScale
+                            val destHeight = placement.heightPt * dpiScale
+                            if (placement.rotationDegrees != 0f) {
+                                canvas.rotate(placement.rotationDegrees, destLeft + destWidth / 2f, destTop + destHeight / 2f)
+                            }
+                            val destRect = RectF(destLeft, destTop, destLeft + destWidth, destTop + destHeight)
+                            val srcRect = if (placement.cropBox != null) {
+                                val crop = placement.cropBox
+                                val l = (pageBitmap.width * crop.leftPct.coerceIn(0f, 0.99f)).toInt()
+                                val t = (pageBitmap.height * crop.topPct.coerceIn(0f, 0.99f)).toInt()
+                                val r = (pageBitmap.width * (1f - crop.rightPct.coerceIn(0f, 0.99f))).toInt()
+                                val b = (pageBitmap.height * (1f - crop.bottomPct.coerceIn(0f, 0.99f))).toInt()
+                                require(l < r && t < b) { "Invalid imposition cropBox bounds" }
+                                Rect(l, t, r, b)
+                            } else {
+                                Rect(0, 0, pageBitmap.width, pageBitmap.height)
+                            }
+                            canvas.drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                            canvas.restore()
+                        } finally {
+                            pageBitmap?.let { if (!it.isRecycled) it.recycle() }
+                            sourcePage.close()
                         }
 
-                        canvas.drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                        canvas.restore()
-                        pageBitmap.recycle()
-                    } finally {
-                        sourcePage.close()
+                        if (sheet.showPageNumbers) {
+                            drawPageNumber(canvas, placement, dpiScale)
+                        }
                     }
 
-                    // Page number pill at the cell's bottom-right (order check).
-                    if (sheet.showPageNumbers) {
-                        drawPageNumber(canvas, placement, dpiScale)
+                    drawPrintMarks(canvas, sheet, dpiScale)
+                    val pdImage = LosslessFactory.createFromImage(outDocument, sheetBitmap)
+                    PDPageContentStream(outDocument, pdPage).use { cs ->
+                        cs.drawImage(pdImage, 0f, 0f, sheet.widthPt, sheet.heightPt)
                     }
+                } finally {
+                    if (!sheetBitmap.isRecycled) sheetBitmap.recycle()
                 }
-
-                // Draw Crop Marks, Registration Targets, and Safe Zones
-                drawPrintMarks(canvas, sheet, dpiScale)
-
-                // Embed high-res sheet bitmap into PDFBox page
-                val pdImage = LosslessFactory.createFromImage(outDocument, sheetBitmap)
-                val cs = PDPageContentStream(outDocument, pdPage)
-                cs.drawImage(pdImage, 0f, 0f, sheet.widthPt, sheet.heightPt)
-                cs.close()
-
-                sheetBitmap.recycle()
             }
 
-            FileOutputStream(outputFile).use { fos ->
+            FileOutputStream(tempOut).use { fos ->
                 outDocument.save(fos)
+                fos.flush()
+                fos.fd.sync()
             }
+            if (!tempOut.renameTo(outputFile)) {
+                tempOut.copyTo(outputFile, overwrite = true)
+                tempOut.delete()
+            }
+        } catch (t: Throwable) {
+            tempOut.delete()
+            throw t
         } finally {
-            outDocument.close()
-            pdfRenderer.close()
-            pfd.close()
+            try { outDocument.close() } catch (_: Exception) {}
+            try { pdfRenderer?.close() } catch (_: Exception) {}
+            try { pfd.close() } catch (_: Exception) {}
         }
 
         outputFile

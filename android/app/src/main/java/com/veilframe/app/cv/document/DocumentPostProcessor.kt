@@ -294,10 +294,22 @@ object DocumentPostProcessor {
 
         // Stretch toward white
         val hist = Mat()
-        Imgproc.calcHist(ArrayList(listOf(result8u)), MatOfInt(0), Mat(), hist, MatOfInt(256), MatOfFloat(0f, 256f))
-        // OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1).
+        val channels = MatOfInt(0)
+        val maskEmpty = Mat()
+        val histSize = MatOfInt(256)
+        val histRange = MatOfFloat(0f, 256f)
         val bins = FloatArray(256)
-        hist.get(IntArray(hist.dims()), bins)
+        try {
+            Imgproc.calcHist(ArrayList(listOf(result8u)), channels, maskEmpty, hist, histSize, histRange)
+            // OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1).
+            hist.get(IntArray(hist.dims()), bins)
+        } finally {
+            channels.release()
+            maskEmpty.release()
+            histSize.release()
+            histRange.release()
+            hist.release()
+        }
 
         var modeVal = 220
         var modeCount = 0.0
@@ -308,7 +320,6 @@ object DocumentPostProcessor {
                 modeVal = i
             }
         }
-        hist.release()
 
         val stretched8u = Mat()
         if (modeVal >= 254) {

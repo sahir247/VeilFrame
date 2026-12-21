@@ -141,7 +141,9 @@ class VideoStudioForegroundService : Service() {
             Log.w(TAG, "startForeground failed: ${e.message}")
             try {
                 startForeground(NOTIFICATION_ID, notification)
-            } catch (_: Exception) {
+            } catch (e2: Exception) {
+                Log.e(TAG, "All startForeground fallbacks failed: ${e2.message}; stopping service")
+                stopSelf()
             }
         }
     }

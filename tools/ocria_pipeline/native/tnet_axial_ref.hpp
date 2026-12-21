@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -223,11 +224,17 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
     int64_t& layers_out) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
     if (!f) throw std::runtime_error("Cannot open axial archive: " + path);
-    const size_t fsize = static_cast<size_t>(f.tellg());
+    const std::streampos end_pos = f.tellg();
+    if (end_pos < 8 || end_pos > static_cast<std::streampos>(128LL * 1024 * 1024)) {
+        throw std::runtime_error("Invalid or oversized axial archive: " + path);
+    }
+    const size_t fsize = static_cast<size_t>(end_pos);
     f.seekg(0);
     std::vector<uint8_t> raw(fsize);
-    f.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(fsize));
-    if (fsize < 8) throw std::runtime_error("Truncated axial archive: " + path);
+    if (!f.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(fsize)) ||
+        static_cast<size_t>(f.gcount()) != fsize) {
+        throw std::runtime_error("Failed reading axial archive: " + path);
+    }
 
     const bool is_tnet = (std::memcmp(raw.data(), "TNET", 4) == 0);
     const bool is_tn16 = (std::memcmp(raw.data(), "TN16", 4) == 0);
@@ -238,7 +245,7 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
     format_out = is_tnet ? "TNET" : (is_tn16 ? "TN16" : "TNMX");
 
     const uint32_t hlen = read_u32_le(raw.data() + 4);
-    if (static_cast<size_t>(8) + hlen > fsize) throw std::runtime_error("Header exceeds archive size");
+    if (hlen > fsize - 8) throw std::runtime_error("Header exceeds archive size");
     const std::string hdr(reinterpret_cast<const char*>(raw.data() + 8), hlen);
     const uint8_t* payload = raw.data() + 8 + hlen;
     const size_t payload_len = fsize - (8 + hlen);
@@ -248,6 +255,9 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
     d_out = find_json_int(ax_scope, "d", 128);
     layers_out = find_json_int(ax_scope, "layers", 2);
     heads_out = find_json_int(ax_scope, "heads", 4);
+    if (d_out <= 0 || layers_out <= 0 || layers_out > 64 || heads_out <= 0 || (d_out % heads_out) != 0) {
+        throw std::runtime_error("Invalid axial hyperparameters in header");
+    }
 
     size_t tpos = hdr.find("\"tensors\"");
     if (tpos == std::string::npos) throw std::runtime_error("Missing tensors array");
@@ -267,8 +277,11 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
         if (name.empty()) continue;
 
         size_t s_k = obj.find("\"shape\"");
+        if (s_k == std::string::npos) throw std::runtime_error("Missing shape for " + name);
         size_t sb = obj.find('[', s_k);
+        if (sb == std::string::npos) throw std::runtime_error("Malformed shape for " + name);
         size_t se = obj.find(']', sb);
+        if (se == std::string::npos || se <= sb) throw std::runtime_error("Unterminated shape for " + name);
         std::string s_str = obj.substr(sb + 1, se - sb - 1);
         std::vector<int64_t> shape;
         size_t numel = 1;
@@ -277,25 +290,44 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
             while (p < s_str.size() && (s_str[p] == ' ' || s_str[p] == ',')) ++p;
             if (p >= s_str.size()) break;
             char* endp = nullptr;
+            errno = 0;
             int64_t val = std::strtoll(s_str.c_str() + p, &endp, 10);
-            if (val <= 0) throw std::runtime_error("Invalid dim in shape for " + name);
+            if (errno != 0 || endp == s_str.c_str() + p || val <= 0) {
+                throw std::runtime_error("Invalid dim in shape for " + name);
+            }
+            const size_t uval = static_cast<size_t>(val);
+            if (numel > (std::numeric_limits<size_t>::max() / uval) ||
+                numel * uval > static_cast<size_t>(16 * 1024 * 1024)) {
+                throw std::runtime_error("Tensor numel overflow for " + name);
+            }
             shape.push_back(val);
-            numel *= static_cast<size_t>(val);
+            numel *= uval;
             p = static_cast<size_t>(endp - s_str.c_str());
         }
+        if (shape.empty()) throw std::runtime_error("Empty shape for " + name);
 
         TensorView tv;
         tv.shape = shape;
         tv.data.resize(numel);
 
         if (is_tnet || is_tn16) {
-            const size_t raw_off = static_cast<size_t>(find_json_int(obj, "offset", 0));
-            const size_t f16_off = (obj.find("\"f16_offset\"") != std::string::npos)
-                ? static_cast<size_t>(find_json_int(obj, "f16_offset", 0))
-                : (raw_off / 2);
-            const size_t byte_off = is_tn16 ? f16_off : raw_off;
+            const int64_t raw_off_i = find_json_int(obj, "offset", 0);
+            if (raw_off_i < 0) throw std::runtime_error("Negative offset for " + name);
+            const size_t raw_off = static_cast<size_t>(raw_off_i);
+            size_t byte_off = raw_off;
+            if (is_tn16) {
+                if (obj.find("\"f16_offset\"") != std::string::npos) {
+                    const int64_t f16_off_i = find_json_int(obj, "f16_offset", -1);
+                    if (f16_off_i < 0) throw std::runtime_error("Negative f16_offset for " + name);
+                    byte_off = static_cast<size_t>(f16_off_i);
+                } else {
+                    byte_off = raw_off / 2;
+                }
+            }
             const size_t elem_bytes = is_tn16 ? 2 : 4;
-            if (byte_off + numel * elem_bytes > payload_len) throw std::runtime_error("Out of bounds tensor: " + name);
+            if (numel > payload_len / elem_bytes || byte_off > payload_len - numel * elem_bytes) {
+                throw std::runtime_error("Out of bounds tensor: " + name);
+            }
             if (is_tnet) {
                 std::memcpy(tv.data.data(), payload + byte_off, numel * sizeof(float));
                 tv.storage_dtype = "float32";
@@ -311,9 +343,12 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
             const std::string sdt = find_json_str(obj, "storage_dtype", "float32");
             tv.storage_dtype = sdt;
             tv.compute_dtype = find_json_str(obj, "compute_dtype", "float32");
-            const size_t off = static_cast<size_t>(find_json_int(obj, "offset", -1));
-            const size_t blen = static_cast<size_t>(find_json_int(obj, "byte_len", 0));
-            if (off + blen > payload_len) throw std::runtime_error("TNMX data OOB for " + name);
+            const int64_t off_i = find_json_int(obj, "offset", -1);
+            const int64_t blen_i = find_json_int(obj, "byte_len", -1);
+            if (off_i < 0 || blen_i < 0) throw std::runtime_error("Negative TNMX offset/len for " + name);
+            const size_t off = static_cast<size_t>(off_i);
+            const size_t blen = static_cast<size_t>(blen_i);
+            if (off > payload_len || blen > payload_len - off) throw std::runtime_error("TNMX data OOB for " + name);
 
             if (sdt == "float32") {
                 if (blen != numel * 4) throw std::runtime_error("TNMX f32 length mismatch for " + name);
@@ -329,14 +364,22 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
                 if (axis != 0) throw std::runtime_error("TNMX currently expects quant_axis=0 for " + name);
                 const size_t n_rows = static_cast<size_t>(shape[0]);
                 const size_t row_stride = numel / n_rows;
-                const size_t s_off = static_cast<size_t>(find_json_int(obj, "scale_offset", 0));
-                const size_t s_len = static_cast<size_t>(find_json_int(obj, "scale_len", 0));
-                if (s_len != n_rows * 4 || s_off + s_len > payload_len) throw std::runtime_error("TNMX scale OOB for " + name);
-                const size_t z_off = static_cast<size_t>(find_json_int(obj, "zp_offset", 0));
-                const size_t z_len = static_cast<size_t>(find_json_int(obj, "zp_len", 0));
-                const bool has_zp = (z_len == n_rows && z_off + z_len <= payload_len);
+                const int64_t s_off_i = find_json_int(obj, "scale_offset", -1);
+                const int64_t s_len_i = find_json_int(obj, "scale_len", -1);
+                if (s_off_i < 0 || s_len_i < 0) throw std::runtime_error("TNMX negative scale offset/len for " + name);
+                const size_t s_off = static_cast<size_t>(s_off_i);
+                const size_t s_len = static_cast<size_t>(s_len_i);
+                if (s_len != n_rows * 4 || s_off > payload_len || s_len > payload_len - s_off) {
+                    throw std::runtime_error("TNMX scale OOB for " + name);
+                }
+                const int64_t z_off_i = find_json_int(obj, "zp_offset", 0);
+                const int64_t z_len_i = find_json_int(obj, "zp_len", 0);
+                const bool has_zp = (z_off_i >= 0 && z_len_i >= 0 &&
+                    static_cast<size_t>(z_len_i) == n_rows &&
+                    static_cast<size_t>(z_off_i) <= payload_len &&
+                    static_cast<size_t>(z_len_i) <= payload_len - static_cast<size_t>(z_off_i));
                 const int8_t* qptr = reinterpret_cast<const int8_t*>(payload + off);
-                const int8_t* zptr = has_zp ? reinterpret_cast<const int8_t*>(payload + z_off) : nullptr;
+                const int8_t* zptr = has_zp ? reinterpret_cast<const int8_t*>(payload + static_cast<size_t>(z_off_i)) : nullptr;
                 for (size_t r = 0; r < n_rows; ++r) {
                     float scale = 0.0f;
                     std::memcpy(&scale, payload + s_off + r * 4, sizeof(float));
@@ -363,6 +406,7 @@ inline std::unordered_map<std::string, TensorView> load_axial_archive(
 class AxialGridHeadCpp {
   public:
     std::string loaded_format;
+    int64_t input_dim() const { return cell_proj_.in_dim; }
 
     void load(const std::string& archive_path) {
         int64_t heads = 4, d = 128, layers = 2;
@@ -372,6 +416,9 @@ class AxialGridHeadCpp {
         auto make_lin = [&](const std::string& w_key, const std::string& b_key) {
             const auto& wt = ts.at(w_key);
             const auto& bt = ts.at(b_key);
+            if (wt.shape.size() != 2 || bt.shape.size() != 1 || bt.shape[0] != wt.shape[0]) {
+                throw std::runtime_error("Invalid linear layer shape for " + w_key);
+            }
             LinearLayer l;
             l.out_dim = wt.shape[0];
             l.in_dim = wt.shape[1];
@@ -382,6 +429,9 @@ class AxialGridHeadCpp {
         auto make_ln = [&](const std::string& w_key, const std::string& b_key) {
             const auto& wt = ts.at(w_key);
             const auto& bt = ts.at(b_key);
+            if (wt.shape.size() != 1 || bt.shape.size() != 1 || wt.shape[0] != bt.shape[0] || wt.shape[0] != d_) {
+                throw std::runtime_error("Invalid LayerNorm shape for " + w_key);
+            }
             LayerNormLayer ln;
             ln.d = wt.shape[0];
             ln.gamma = wt.data;
@@ -390,6 +440,9 @@ class AxialGridHeadCpp {
         };
 
         cell_proj_ = make_lin("axial.cell_proj.weight", "axial.cell_proj.bias");
+        if (cell_proj_.out_dim != d_ || cell_proj_.in_dim <= 0) {
+            throw std::runtime_error("Invalid cell_proj dimensions");
+        }
         blocks_.resize(static_cast<size_t>(layers));
         for (int64_t i = 0; i < layers; ++i) {
             std::string p = "axial.blocks." + std::to_string(i);
@@ -404,10 +457,18 @@ class AxialGridHeadCpp {
             b.fn_norm = make_ln(p + ".fn.weight", p + ".fn.bias");
             b.ff0 = make_lin(p + ".ff.0.weight", p + ".ff.0.bias");
             b.ff2 = make_lin(p + ".ff.2.weight", p + ".ff.2.bias");
+            if (b.ra_in.in_dim != d_ || b.ra_in.out_dim != 3 * d_ || b.ra_out.in_dim != d_ || b.ra_out.out_dim != d_ ||
+                b.ca_in.in_dim != d_ || b.ca_in.out_dim != 3 * d_ || b.ca_out.in_dim != d_ || b.ca_out.out_dim != d_ ||
+                b.ff0.in_dim != d_ || b.ff2.in_dim != b.ff0.out_dim || b.ff2.out_dim != d_) {
+                throw std::runtime_error("Incompatible axial block dimensions at layer " + std::to_string(i));
+            }
         }
         merge_r_ = make_lin("axial.merge_r.weight", "axial.merge_r.bias");
         merge_d_ = make_lin("axial.merge_d.weight", "axial.merge_d.bias");
         hdr_ = make_lin("axial.hdr.weight", "axial.hdr.bias");
+        if (merge_r_.in_dim != 2 * d_ || merge_d_.in_dim != 2 * d_ || hdr_.in_dim != d_) {
+            throw std::runtime_error("Incompatible axial output head dimensions");
+        }
     }
 
     void forward(const float* grid_feats, int64_t n_rows, int64_t n_cols,

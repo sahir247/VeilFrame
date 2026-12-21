@@ -172,7 +172,9 @@ class MainActivity : AppCompatActivity() {
             MainActivityIntentHandler.handle(this, intent)
         }
 
-        appUpdateManager.checkForUpdates(isUserInitiated = false)
+        if (savedInstanceState == null) {
+            appUpdateManager.checkForUpdates(isUserInitiated = false)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

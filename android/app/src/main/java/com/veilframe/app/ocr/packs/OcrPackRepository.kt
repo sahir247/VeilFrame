@@ -364,8 +364,11 @@ class OcrPackRepository(
         }
 
         // Validate persisted manifest compatibility and update availability
+        var isUpdateAvailable = false
         if (mf.isFile) {
-            when (val res = OcrPackManifestValidator.parseAndValidate(mf.readText(Charsets.UTF_8))) {
+            val mfText = runCatching { mf.readText(Charsets.UTF_8) }.getOrNull()
+                ?: return OcrPackState.CORRUPTED
+            when (val res = OcrPackManifestValidator.parseAndValidate(mfText)) {
                 is OcrManifestValidationResult.Invalid -> {
                     return if (res.incompatible) OcrPackState.INCOMPATIBLE else OcrPackState.CORRUPTED
                 }
@@ -373,7 +376,7 @@ class OcrPackRepository(
                     if (res.manifest.packId != packId) return OcrPackState.INCOMPATIBLE
                     if (res.manifest.dictionaryCompatId != expected.dictionaryCompatId) return OcrPackState.INCOMPATIBLE
                     if (res.manifest.version != expected.version && expected.validatedForProduction) {
-                        return OcrPackState.UPDATE_AVAILABLE
+                        isUpdateAvailable = true
                     }
                 }
             }
@@ -385,7 +388,7 @@ class OcrPackRepository(
             if (!f.isFile || f.length() != a.exactBytes) return OcrPackState.CORRUPTED
             if (verifyHashes && !ModelDownloadVerifier.verify(f, a.sha256)) return OcrPackState.CORRUPTED
         }
-        return OcrPackState.INSTALLED
+        return if (isUpdateAvailable) OcrPackState.UPDATE_AVAILABLE else OcrPackState.INSTALLED
     }
 
     fun hasPartialStage(packId: OcrPackId): Boolean {
@@ -422,11 +425,27 @@ class OcrPackRepository(
                     if (parsed.manifest.packId != packId || parsed.manifest.dictionaryCompatId != expected.dictionaryCompatId) {
                         return OcrPackOperationResult.InvalidIntegrity("Manifest packId or dictionary incompatible", OcrPackState.INCOMPATIBLE)
                     }
+                    val expectedByName = expected.artifacts.associateBy { it.fileName }
+                    val actualByName = parsed.manifest.artifacts.associateBy { it.fileName }
+                    if (actualByName.keys != expectedByName.keys ||
+                        expectedByName.any { (k, exp) ->
+                            val got = actualByName[k]
+                            got == null || got.exactBytes != exp.exactBytes || !got.sha256.equals(exp.sha256, ignoreCase = true)
+                        }
+                    ) {
+                        return OcrPackOperationResult.InvalidIntegrity("Manifest artifact hashes or sizes do not match pinned pack", OcrPackState.INCOMPATIBLE)
+                    }
                     parsed.manifest
                 }
             }
         } else {
             expected
+        }
+
+        // Fail fast if pack is actively leased before copying staged payloads.
+        synchronized(lock) {
+            val leases = activeLeasesByPack[packId]?.size ?: 0
+            if (leases > 0) return OcrPackOperationResult.BusyInUse(packId, leases)
         }
 
         // Check storage headroom before staging copies (1.2x pack bytes + 512 KiB safety margin)
@@ -437,7 +456,7 @@ class OcrPackRepository(
         }
 
         // Verify ALL source artifacts BEFORE touching destination or backup
-        val tempRoot = File(stagingDir, "${packId.id}_install_${System.nanoTime()}")
+        val tempRoot = File(stagingDir, "${packId.id}_install_${UUID.randomUUID()}")
         try {
             if (!tempRoot.mkdirs()) return OcrPackOperationResult.Failed("Cannot create staging directory")
             for (artifact in expected.artifacts) {
@@ -451,12 +470,23 @@ class OcrPackRepository(
                     )
                 }
                 val staged = File(tempRoot, artifact.fileName)
-                src.copyTo(staged, overwrite = true)
+                src.inputStream().use { input ->
+                    FileOutputStream(staged).use { out ->
+                        input.copyTo(out)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                }
                 if (!ModelDownloadVerifier.verify(staged, artifact.sha256)) {
                     return OcrPackOperationResult.InvalidIntegrity("SHA-256 mismatch for ${artifact.fileName}")
                 }
             }
-            File(tempRoot, "pack_manifest.json").writeText(manifestToWrite.toJson().toString(2), Charsets.UTF_8)
+            val manifestFile = File(tempRoot, "pack_manifest.json")
+            FileOutputStream(manifestFile).use { out ->
+                out.write(manifestToWrite.toJson().toString(2).toByteArray(Charsets.UTF_8))
+                out.flush()
+                out.fd.sync()
+            }
             return swapStagingDirAtomically(packId, tempRoot)
         } catch (e: Exception) {
             return OcrPackOperationResult.Failed(e.message ?: "Pack installation failed")
@@ -478,10 +508,11 @@ class OcrPackRepository(
         if (!zipFile.isFile) return OcrPackOperationResult.Failed("Archive does not exist: ${zipFile.name}")
         val expected = OcrPackRegistry.manifestFor(packId)
         val allowedNames = expected.artifacts.map { it.fileName }.toSet() + "pack_manifest.json"
-        val tempRoot = File(stagingDir, "${packId.id}_zip_${System.nanoTime()}")
+        val tempRoot = File(stagingDir, "${packId.id}_zip_${UUID.randomUUID()}")
         val maxEntries = 32
         val maxUncompressed = expected.exactBytesTotal + 2L * 1024L * 1024L
-        val requiredHeadroom = (expected.exactBytesTotal * 1.3).toLong() + 1024L * 1024L
+        // Extraction (1x) + verified generation copy (1x) + prior generation during switch (1x).
+        val requiredHeadroom = (expected.exactBytesTotal * 3L) + 1024L * 1024L
         val avail = getAvailableStorageBytes()
         if (avail < requiredHeadroom) {
             return OcrPackOperationResult.InsufficientStorage(requiredHeadroom, avail)
@@ -491,6 +522,7 @@ class OcrPackRepository(
             val rootCanonical = tempRoot.canonicalPath + File.separator
             var entryCount = 0
             var totalBytes = 0L
+            val seenNames = HashSet<String>()
             val buf = ByteArray(32 * 1024)
             ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
                 while (true) {
@@ -507,9 +539,12 @@ class OcrPackRepository(
                     if (!OcrPackManifestValidator.isSafeRelativeFileName(rawName) || rawName !in allowedNames) {
                         return OcrPackOperationResult.InvalidIntegrity("Rejected unsafe or unexpected archive entry: $rawName")
                     }
+                    if (!seenNames.add(rawName)) {
+                        return OcrPackOperationResult.InvalidIntegrity("Duplicate archive entry rejected: $rawName")
+                    }
                     val dest = File(tempRoot, rawName)
-                    if (!dest.canonicalPath.startsWith(rootCanonical)) {
-                        return OcrPackOperationResult.InvalidIntegrity("Path traversal rejected: $rawName")
+                    if (Files.isSymbolicLink(dest.toPath()) || !dest.canonicalPath.startsWith(rootCanonical)) {
+                        return OcrPackOperationResult.InvalidIntegrity("Path traversal or symlink rejected: $rawName")
                     }
                     FileOutputStream(dest).use { out ->
                         while (true) {
@@ -522,15 +557,15 @@ class OcrPackRepository(
                             out.write(buf, 0, r)
                         }
                         out.flush()
-                    }
-                    if (Files.isSymbolicLink(dest.toPath())) {
-                        dest.delete()
-                        return OcrPackOperationResult.InvalidIntegrity("Symbolic link rejected: $rawName")
+                        out.fd.sync()
                     }
                     zis.closeEntry()
                 }
             }
-            val result = installFromVerifiedStagingDir(packId, tempRoot)
+            val manifestOverride = File(tempRoot, "pack_manifest.json")
+                .takeIf { it.isFile }
+                ?.readText(Charsets.UTF_8)
+            val result = installFromVerifiedStagingDir(packId, tempRoot, manifestOverrideJson = manifestOverride)
             if (result is OcrPackOperationResult.Success && deleteArchiveAfterInstall) {
                 runCatching { zipFile.delete() }
             }
@@ -606,12 +641,12 @@ class OcrPackRepository(
                 }
                 runCatching { File(stagingDir, packId.id).deleteRecursively() }
                 OcrPackOperationResult.Success(targetGenDir, OcrPackState.INSTALLED)
-            } catch (t: Throwable) {
+            } catch (e: Exception) {
                 runCatching { tmpPointer.delete() }
                 if (targetGenDir.exists() && readActivePointerLocked(packId)?.generationId != genId) {
                     runCatching { targetGenDir.deleteRecursively() }
                 }
-                OcrPackOperationResult.Failed("Atomic versioned pack activation failed: ${t.message}")
+                OcrPackOperationResult.Failed("Atomic versioned pack activation failed: ${e.message}")
             }
         }
     }

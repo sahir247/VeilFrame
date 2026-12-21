@@ -493,7 +493,7 @@ class MainWorkspaceRegistry(
         if (isVideoStudioControllerInitialized && !isVideoProcessing) videoStudioController.clear()
         if (::videoPlayerController.isInitialized && !isVideoProcessing) videoPlayerController.clearMedia()
         if (isImageStudioControllerInitialized && !isImageProcessing) imageStudioController.clear()
-        if (isImageUpscalerControllerInitialized && !isUpscalerProcessing) imageUpscalerController.release()
+        if (isImageUpscalerControllerInitialized && !isUpscalerProcessing) imageUpscalerController.resetSession()
         if (isDocScannerControllerInitialized && !isDocScannerProcessing) docScannerController.release()
         if (isBackgroundRemoverControllerInitialized && !isBgRemoverProcessing) backgroundRemoverController.cleanup()
         if (isMotionLabControllerInitialized && !isMotionLabRunning) motionLabController.reset()
@@ -525,7 +525,7 @@ class MainWorkspaceRegistry(
     fun releaseAllOnDestroy() {
         if (::toolExecutionController.isInitialized) toolExecutionController.release()
         if (isDocScannerControllerInitialized) docScannerController.release()
-        if (isMotionLabControllerInitialized) motionLabController.cancel()
+        if (isMotionLabControllerInitialized && !activity.isChangingConfigurations) motionLabController.cancel()
         if (isImageStudioControllerInitialized) imageStudioController.release()
         if (isVideoStudioControllerInitialized) videoStudioController.release()
         if (::videoPlayerController.isInitialized) videoPlayerController.release()

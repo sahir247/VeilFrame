@@ -1652,8 +1652,11 @@ class ImageUpscalerController(
         }
     }
 
-    fun release() {
-        released = true
+    /**
+     * Resets transient session state when navigating back to Home while keeping [scope] alive
+     * so re-opening Image Upscaler never lands on a permanently cancelled controller.
+     */
+    fun resetSession() {
         ++imageLoadGeneration
         currentLoadJob?.cancel()
         inferenceJob?.cancel()
@@ -1661,9 +1664,17 @@ class ImageUpscalerController(
         upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
         retireSource()
         retireResult()
-        scope.cancel()
+        selectedUri = null
+        sourceW = 0
+        sourceH = 0
         com.veilframe.app.upscale.UpscaleForegroundService.cancelHook = null
         com.veilframe.app.upscale.UpscaleForegroundService.stop(activity)
         com.veilframe.app.runtime.ThermalGovernor.unregister()
+    }
+
+    fun release() {
+        released = true
+        resetSession()
+        scope.cancel()
     }
 }

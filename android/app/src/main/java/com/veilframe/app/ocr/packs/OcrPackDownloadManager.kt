@@ -44,7 +44,11 @@ class OcrPackDownloadManager(
 
     private val activeConnections = ConcurrentHashMap<OcrPackId, HttpURLConnection>()
     private val pausedFlags = ConcurrentHashMap<OcrPackId, Boolean>()
+    private val cancelledFlags = ConcurrentHashMap<OcrPackId, Boolean>()
     private val inFlight = ConcurrentHashMap<OcrPackId, Boolean>()
+    private val cancelExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "vf-ocr-dl-cancel").apply { isDaemon = true }
+    }
 
     fun statusOf(packId: OcrPackId): OcrPackTransferStatus {
         val current = _statuses.value[packId]
@@ -64,10 +68,11 @@ class OcrPackDownloadManager(
         )
     }
 
-    /** Pauses an in-flight download while preserving `.part` bytes for HTTP Range resume. */
+    /** Pauses an in-flight download off the main thread while preserving `.part` bytes for HTTP Range resume. */
     fun pause(packId: OcrPackId) {
         pausedFlags[packId] = true
-        runCatching { activeConnections.remove(packId)?.disconnect() }
+        val conn = activeConnections.remove(packId)
+        if (conn != null) cancelExecutor.execute { runCatching { conn.disconnect() } }
         val prev = _statuses.value[packId]
         updateStatus(
             OcrPackTransferStatus(
@@ -79,18 +84,22 @@ class OcrPackDownloadManager(
         )
     }
 
-    /** Cancels an in-flight download and deletes temporary `.part` files. */
+    /** Cancels an in-flight download off the main thread and deletes temporary `.part` files. */
     fun cancel(packId: OcrPackId) {
+        cancelledFlags[packId] = true
         pausedFlags[packId] = false
-        runCatching { activeConnections.remove(packId)?.disconnect() }
-        runCatching { File(repository.stagingDir, packId.id).deleteRecursively() }
-        updateStatus(
-            OcrPackTransferStatus(
-                packId = packId,
-                state = repository.inspectPackState(packId, verifyHashes = false),
-                totalBytes = OcrPackRegistry.manifestFor(packId).exactBytesTotal,
-            ),
-        )
+        val conn = activeConnections.remove(packId)
+        cancelExecutor.execute {
+            runCatching { conn?.disconnect() }
+            runCatching { File(repository.stagingDir, packId.id).deleteRecursively() }
+            updateStatus(
+                OcrPackTransferStatus(
+                    packId = packId,
+                    state = repository.inspectPackState(packId, verifyHashes = false),
+                    totalBytes = OcrPackRegistry.manifestFor(packId).exactBytesTotal,
+                ),
+            )
+        }
     }
 
     /**
@@ -121,9 +130,11 @@ class OcrPackDownloadManager(
             return@withContext OcrPackOperationResult.BusyInUse(packId, 1)
         }
         pausedFlags[packId] = false
+        cancelledFlags[packId] = false
 
         val totalBytes = manifest.exactBytesTotal
-        val requiredStorage = (totalBytes * 1.5).toLong() + 1024L * 1024L
+        // Download staging (1x) + atomic generation copy (1x) + prior generation during switch (1x).
+        val requiredStorage = (totalBytes * 3L) + 1024L * 1024L
         val available = repository.getAvailableStorageBytes()
         if (available < requiredStorage) {
             inFlight.remove(packId)
@@ -157,6 +168,9 @@ class OcrPackDownloadManager(
                 )
                 if (pausedFlags[packId] == true) {
                     return@withContext OcrPackOperationResult.Failed("Download paused")
+                }
+                if (cancelledFlags[packId] == true) {
+                    throw CancellationException("Download cancelled")
                 }
                 if (!part.renameTo(stagedFile)) {
                     part.copyTo(stagedFile, overwrite = true)
@@ -192,7 +206,16 @@ class OcrPackDownloadManager(
                 emit(OcrPackTransferStatus(packId, OcrPackState.PAUSED, completedBytes, totalBytes, 0L), onProgress)
             } else {
                 runCatching { packStage.deleteRecursively() }
-                emit(OcrPackTransferStatus(packId, OcrPackState.NOT_INSTALLED, 0L, totalBytes, 0L), onProgress)
+                emit(
+                    OcrPackTransferStatus(
+                        packId,
+                        repository.inspectPackState(packId, verifyHashes = false),
+                        0L,
+                        totalBytes,
+                        0L,
+                    ),
+                    onProgress,
+                )
             }
             throw cancelled
         } catch (e: Exception) {
@@ -244,88 +267,131 @@ class OcrPackDownloadManager(
         totalPackBytes: Long,
         onProgress: ((OcrPackTransferStatus) -> Unit)?,
     ) {
+        // Fast path: if a prior run already finished writing exact bytes, verify and reuse without Range 416.
+        if (partFile.isFile && partFile.length() == artifact.exactBytes) {
+            if (ModelDownloadVerifier.verify(partFile, artifact.sha256)) return
+            partFile.delete()
+        } else if (partFile.isFile && partFile.length() > artifact.exactBytes) {
+            partFile.delete()
+        }
         var existingBytes = if (partFile.exists()) partFile.length() else 0L
         var currentUrl = initialUrl
         var redirects = 0
-        val conn: HttpURLConnection
-        while (true) {
-            coroutineContext.ensureActive()
-            if (!ModelDownloadManager.isAllowedModelUrl(currentUrl)) {
-                throw SecurityException("Blocked unapproved redirect URL: $currentUrl")
-            }
-            val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", userAgent)
-                if (existingBytes > 0L) setRequestProperty("Range", "bytes=$existingBytes-")
-            }
-            activeConnections[packId] = c
-            val code = c.responseCode
-            if (code in setOf(301, 302, 303, 307, 308)) {
-                val loc = c.getHeaderField("Location") ?: throw IllegalStateException("Redirect missing Location")
-                val next = URL(URL(currentUrl), loc).toString()
-                c.disconnect()
-                activeConnections.remove(packId)
-                if (!ModelDownloadManager.isAllowedModelUrl(next)) {
-                    throw SecurityException("Blocked redirect to unapproved host")
+        var conn: HttpURLConnection? = null
+        try {
+            while (true) {
+                coroutineContext.ensureActive()
+                if (pausedFlags[packId] == true || cancelledFlags[packId] == true) return
+                if (!ModelDownloadManager.isAllowedModelUrl(currentUrl)) {
+                    throw SecurityException("Blocked unapproved redirect URL: $currentUrl")
                 }
-                currentUrl = next
-                if (++redirects > 6) throw IllegalStateException("Too many redirects")
-                continue
-            }
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
-                c.disconnect()
-                activeConnections.remove(packId)
-                if (existingBytes > 0L && (code == 416 || code == 400)) {
-                    partFile.delete()
-                    existingBytes = 0L
+                val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = CONNECT_TIMEOUT_MS
+                    readTimeout = READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", userAgent)
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (existingBytes > 0L) setRequestProperty("Range", "bytes=$existingBytes-")
+                }
+                if (pausedFlags[packId] == true || cancelledFlags[packId] == true) {
+                    runCatching { c.disconnect() }
+                    return
+                }
+                activeConnections[packId] = c
+                val code = c.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    val loc = c.getHeaderField("Location")
+                    c.disconnect()
+                    activeConnections.remove(packId, c)
+                    if (loc.isNullOrBlank()) throw IllegalStateException("Redirect missing Location")
+                    val next = URL(URL(currentUrl), loc).toString()
+                    if (!ModelDownloadManager.isAllowedModelUrl(next)) {
+                        throw SecurityException("Blocked redirect to unapproved host")
+                    }
+                    currentUrl = next
+                    if (++redirects > 6) throw IllegalStateException("Too many redirects")
                     continue
                 }
-                throw IllegalStateException("HTTP $code: ${c.responseMessage}")
-            }
-            conn = c
-            break
-        }
-
-        val resumeAppend = conn.responseCode == HttpURLConnection.HTTP_PARTIAL
-        val maxAllowed = artifact.exactBytes
-        var totalForFile = if (resumeAppend) existingBytes else 0L
-        var lastReportMs = System.currentTimeMillis()
-        var sinceLast = 0L
-        conn.inputStream.use { input ->
-            FileOutputStream(partFile, resumeAppend).use { out ->
-                val buf = ByteArray(32 * 1024)
-                while (true) {
-                    coroutineContext.ensureActive()
-                    if (pausedFlags[packId] == true) return
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    totalForFile += n
-                    if (totalForFile > maxAllowed) {
+                if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    val msg = runCatching { c.responseMessage }.getOrNull().orEmpty()
+                    c.disconnect()
+                    activeConnections.remove(packId, c)
+                    if (existingBytes > 0L && (code == 416 || code == 400)) {
                         partFile.delete()
-                        throw SecurityException("${artifact.fileName} exceeded exact manifest size ($maxAllowed B)")
+                        existingBytes = 0L
+                        currentUrl = initialUrl
+                        redirects = 0
+                        continue
                     }
-                    out.write(buf, 0, n)
-                    sinceLast += n
-                    val now = System.currentTimeMillis()
-                    if (now - lastReportMs >= 250L) {
-                        val speed = (sinceLast * 1000L) / (now - lastReportMs).coerceAtLeast(1L)
-                        emit(
-                            OcrPackTransferStatus(
-                                packId = packId,
-                                state = OcrPackState.DOWNLOADING,
-                                bytesDownloaded = baseOffset + totalForFile,
-                                totalBytes = totalPackBytes,
-                                speedBytesPerSec = speed,
-                            ),
-                            onProgress,
-                        )
-                        lastReportMs = now
-                        sinceLast = 0L
-                    }
+                    throw IllegalStateException("HTTP $code: $msg")
                 }
-                out.flush()
+                conn = c
+                break
+            }
+
+            val activeConn = conn
+            val resumeAppend = activeConn.responseCode == HttpURLConnection.HTTP_PARTIAL
+            if (resumeAppend) {
+                val cr = activeConn.getHeaderField("Content-Range").orEmpty()
+                val match = CONTENT_RANGE_REGEX.matchEntire(cr.trim())
+                    ?: throw SecurityException("Missing or invalid Content-Range header on HTTP 206 resume")
+                val rangeStart = match.groupValues[1].toLongOrNull() ?: -1L
+                val rangeEnd = match.groupValues[2].toLongOrNull() ?: -1L
+                val rangeTotal = match.groupValues[3].toLongOrNull() ?: -1L
+                if (rangeStart != existingBytes || rangeTotal != artifact.exactBytes || rangeEnd != rangeTotal - 1L) {
+                    throw SecurityException(
+                        "Content-Range mismatch for ${artifact.fileName}: $cr (expected bytes $existingBytes-${artifact.exactBytes - 1}/${artifact.exactBytes})",
+                    )
+                }
+            }
+            val maxAllowed = artifact.exactBytes
+            var totalForFile = if (resumeAppend) existingBytes else 0L
+            var lastReportMs = System.currentTimeMillis()
+            var sinceLast = 0L
+            activeConn.inputStream.use { input ->
+                FileOutputStream(partFile, resumeAppend).use { out ->
+                    val buf = ByteArray(32 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        if (pausedFlags[packId] == true || cancelledFlags[packId] == true) {
+                            out.flush()
+                            out.fd.sync()
+                            return
+                        }
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        totalForFile += n
+                        if (totalForFile > maxAllowed) {
+                            partFile.delete()
+                            throw SecurityException("${artifact.fileName} exceeded exact manifest size ($maxAllowed B)")
+                        }
+                        out.write(buf, 0, n)
+                        sinceLast += n
+                        val now = System.currentTimeMillis()
+                        if (now - lastReportMs >= 250L) {
+                            val speed = (sinceLast * 1000L) / (now - lastReportMs).coerceAtLeast(1L)
+                            emit(
+                                OcrPackTransferStatus(
+                                    packId = packId,
+                                    state = OcrPackState.DOWNLOADING,
+                                    bytesDownloaded = baseOffset + totalForFile,
+                                    totalBytes = totalPackBytes,
+                                    speedBytesPerSec = speed,
+                                ),
+                                onProgress,
+                            )
+                            lastReportMs = now
+                            sinceLast = 0L
+                        }
+                    }
+                    out.flush()
+                    out.fd.sync()
+                }
+            }
+        } finally {
+            if (conn != null) {
+                activeConnections.remove(packId, conn)
+                runCatching { conn.disconnect() }
             }
         }
         if (partFile.length() != artifact.exactBytes) {
@@ -361,14 +427,18 @@ class OcrPackDownloadManager(
     }
 
     private fun updateStatus(status: OcrPackTransferStatus) {
-        val next = LinkedHashMap(_statuses.value)
-        next[status.packId] = status
-        _statuses.value = next
+        while (true) {
+            val cur = _statuses.value
+            val next = LinkedHashMap(cur)
+            next[status.packId] = status
+            if (_statuses.compareAndSet(cur, next)) return
+        }
     }
 
     companion object {
         private const val TAG = "VeilFrame.OcrPackDl"
         private const val CONNECT_TIMEOUT_MS = 20_000
         private const val READ_TIMEOUT_MS = 60_000
+        private val CONTENT_RANGE_REGEX = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+)$", RegexOption.IGNORE_CASE)
     }
 }
