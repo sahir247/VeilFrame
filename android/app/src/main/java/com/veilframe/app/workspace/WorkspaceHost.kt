@@ -182,7 +182,7 @@ class WorkspaceHost(
             val view = if (stub.parent != null) {
                 stub.inflate()
             } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.scrollImageUpscaler)
+                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutImageUpscalerRoot)
             }
             if (view != null) {
                 view.visibility = View.GONE
