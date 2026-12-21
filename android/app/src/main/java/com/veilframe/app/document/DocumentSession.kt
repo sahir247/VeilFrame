@@ -18,7 +18,43 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 
 /** Keep replaced files readable if writing/encoding fails or the process dies. */
+private val isWindowsHost: Boolean =
+    System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
 private inline fun writeSessionFileAtomically(file: File, writer: (FileOutputStream) -> Unit) {
+    if (isWindowsHost) {
+        // AtomicFile.finishWrite relies on POSIX rename(2); on Windows NTFS File.renameTo refuses
+        // to replace an existing manifest.json. Use fsync + Files.move(ATOMIC_MOVE) on Windows JVM
+        // while keeping AtomicFile (.bak crash recovery + fsync) untouched on Android and Linux.
+        val parent = file.parentFile ?: File(".")
+        val temp = File.createTempFile("${file.name}.", ".tmp", parent)
+        try {
+            FileOutputStream(temp).use { stream ->
+                writer(stream)
+                stream.flush()
+                stream.fd.sync()
+            }
+            val target = file.toPath()
+            try {
+                java.nio.file.Files.move(
+                    temp.toPath(),
+                    target,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temp.toPath(),
+                    target,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+        } catch (failure: Throwable) {
+            temp.delete()
+            throw failure
+        }
+        return
+    }
     val atomic = AtomicFile(file)
     val stream = atomic.startWrite()
     try {
