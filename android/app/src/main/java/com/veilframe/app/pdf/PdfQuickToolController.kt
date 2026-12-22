@@ -82,6 +82,7 @@ class PdfQuickToolController(
     val currentMode: QuickMode get() = activeMode
 
     private val selectedUris = mutableListOf<Uri>()
+    private val fileNames = mutableMapOf<Uri, String>()
     private var primaryDocName: String = "document.pdf"
     private var primaryDocPages: Int = 1
     private var primarySourceHash: String? = null
@@ -219,6 +220,7 @@ class PdfQuickToolController(
         cancelTransientJobs()
         invalidateMergePagePlan()
         selectedUris.clear()
+        fileNames.clear()
         primaryDocName = "document.pdf"
         primaryDocPages = 1
         primarySourceHash = null
@@ -544,17 +546,29 @@ class PdfQuickToolController(
                 isSourceReady = isSourceReady,
                 restoreReviewWarning = false,
                 mergeFiles = buildMergeFileUiList(),
+                fileNamesReady = false,
                 executeLabel = activeMode.buttonText,
             )
             if (activeMode == QuickMode.MERGE) refreshMergePageItems(draft)
+            else {
+                val missing = selectedUris.distinct().filterNot(fileNames::containsKey)
+                launchTransient {
+                    val names = missing.associateWith(::queryDocumentName)
+                    withContext(Dispatchers.Main) {
+                        if (generation != selectionGeneration) return@withContext
+                        fileNames.putAll(names.filterKeys { it in selectedUris })
+                        uiState = uiState.copy(mergeFiles = buildMergeFileUiList(), fileNamesReady = true)
+                    }
+                }
+            }
         } else {
             selectedUris.clear()
             selectedUris.add(uris.first())
             val uri = uris.first()
-            primaryDocName = queryDocumentName(uri)
+            primaryDocName = "document.pdf"
             uiState = uiState.copy(
                 hasSources = true,
-                primaryDocName = primaryDocName,
+                primaryDocName = "Reading name…",
                 primaryDocMeta = "Reading document…",
                 primaryPdfUri = uri,
                 isExecuting = false,
@@ -568,6 +582,7 @@ class PdfQuickToolController(
             } else {
                 launchTransient {
                     try {
+                        val name = queryDocumentName(uri)
                         val (pageCount, sourceHash) = loadMergePdf(activity, uri).use { source ->
                             val count = source.document.numberOfPages
                             require(count in 1..10_000) { "Unsupported PDF page count" }
@@ -580,11 +595,13 @@ class PdfQuickToolController(
                         } else null
                         withContext(Dispatchers.Main) {
                             if (generation != selectionGeneration || selectedUris.firstOrNull() != uri) return@withContext
+                            primaryDocName = name
                             primaryDocPages = pageCount
                             primarySourceHash = sourceHash
                             isSourceReady = pageCount > 0
                             val defaultOrder = (1..pageCount).toList()
                             uiState = uiState.copy(
+                                primaryDocName = name,
                                 totalPages = pageCount,
                                 primaryDocMeta = "$pageCount pages total",
                                 isSourceReady = isSourceReady,
@@ -658,7 +675,7 @@ class PdfQuickToolController(
         PdfQuickToolMergeFileUi(
             id = "file_${idx}_${uri.hashCode()}",
             uri = uri,
-            displayName = queryDocumentName(uri),
+            displayName = fileNames[uri] ?: "File #" + (idx + 1),
             isImage = activeMode == QuickMode.IMAGE_TO_PDF,
         )
     }
@@ -692,7 +709,8 @@ class PdfQuickToolController(
     }
 
     private fun sortMergeFilesByName() {
-        selectedUris.sortBy { queryDocumentName(it).lowercase() }
+        if (!uiState.fileNamesReady) return
+        selectedUris.sortBy { fileNames[it].orEmpty().lowercase() }
         if (pendingRestoredDraft != null) rejectRestoredDraft()
         invalidateMergePagePlan()
         uiState = uiState.copy(mergeFiles = buildMergeFileUiList())
@@ -700,13 +718,15 @@ class PdfQuickToolController(
     }
 
     private fun clearMergeFiles() {
-        invalidateMergePagePlan()
-        mergeInspectedSources = emptyList()
-        pendingRestoredDraft = null
-        restoreReviewRequired = false
-        selectedUris.clear()
-        isSourceReady = false
-        uiState = PdfQuickToolUiState(mode = activeMode, executeLabel = activeMode.buttonText)
+        if (isExecuting || selectedUris.isEmpty()) return
+        val selected = selectedUris.toList()
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Clear the file list?")
+            .setMessage("Your selection and page order will be cleared. Original files will stay on your device.")
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton("Clear list") { _, _ ->
+                if (!isExecuting && selected == selectedUris) discardAndReleaseAllResources()
+            }.show()
     }
 
     private fun moveMergePage(from: Int, to: Int) {
@@ -811,11 +831,14 @@ class PdfQuickToolController(
                             rejectRestoredDraft()
                             return@withContext
                         }
+                        inspected.forEach { fileNames[it.uri] = it.name }
                         mergeInspectedSources = inspected
                         mergePageReadySources = if (pageMode) sourceUris else null
                         pendingRestoredDraft = null
                         isSourceReady = !restoreReviewRequired
                         uiState = uiState.copy(
+                            mergeFiles = buildMergeFileUiList(),
+                            fileNamesReady = true,
                             mergePageItems = restoredItems,
                             isMergePagesReady = pageMode,
                             customMergeOrderText = restoredItems.joinToString(", ") { it.overallPageNumber.toString() },
@@ -852,23 +875,25 @@ class PdfQuickToolController(
     }
 
     private fun inspectAndPreviewOfficeDoc(uri: Uri, generation: Long) {
-        val selectedName = primaryDocName
         uiState = uiState.copy(isOfficeLoading = true)
         launchTransient {
             var preview: OfficePreviewEngine.Preview? = null
             var adopted = false
             try {
+                val selectedName = queryDocumentName(uri)
                 val result = OfficePreviewEngine.inspect(activity, uri, selectedName)
                 preview = result
                 withContext(Dispatchers.Main) {
                     if (generation != selectionGeneration || selectedUris.firstOrNull() != uri || activeMode != QuickMode.DOC_TO_PDF) return@withContext
                     isSourceReady = true
+                    primaryDocName = selectedName
                     val old = officePreviewBitmap
                     officePreviewBitmap = result.bitmap
                     officePreviewIdentity = result.sourceIdentity
                     adopted = true
                     uiState = uiState.copy(
                         isSourceReady = true,
+                        primaryDocName = selectedName,
                         primaryDocMeta = "${result.format.label} • content inspected",
                         officeSummary = "${result.summary} — content sample, not PDF layout",
                         officePreviewText = result.text.ifBlank { "No text in this sample; conversion may contain graphical content." },
@@ -1287,7 +1312,7 @@ class PdfQuickToolController(
     private fun queryDocumentName(uri: Uri): String {
         var name = "document.pdf"
         try {
-            activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (idx != -1 && cursor.moveToFirst()) name = cursor.getString(idx) ?: name
             }

@@ -8,6 +8,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,12 +118,14 @@ internal fun PdfQuickMergePanel(
                     FilterChip(
                         selected = false,
                         onClick = cb.onSortFilesByName,
+                        enabled = state.fileNamesReady && !state.isExecuting,
                         label = { Text("Sort A–Z") },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = false,
                         onClick = cb.onClearFiles,
+                        enabled = !state.isExecuting,
                         label = { Text("Clear all") },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
@@ -224,67 +229,64 @@ private fun MergePageGrid(
     onMove: (Int, Int) -> Unit,
     onPreview: (Uri, Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.chunked(2).forEachIndexed { rowIdx, rowItems ->
-            Row(
+    // Bounded inside the scrolling workspace. Only visible pages launch thumbnail work.
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(124.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(items, key = { _, page -> page.overallPageNumber }) { globalIdx, item ->
+            var thumb by remember(item.sourceItem.uri, item.sourcePageIndex) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(item.sourceItem.uri, item.sourcePageIndex) {
+                thumb = thumbnailLoader.loadPageThumbnail(item.sourceItem.uri, item.sourcePageIndex, 200, useCache = true)
+            }
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                rowItems.forEachIndexed { colIdx, item ->
-                    val globalIdx = rowIdx * 2 + colIdx
-                    var thumb by remember(item.sourceItem.uri, item.sourcePageIndex) { mutableStateOf<Bitmap?>(null) }
-                    LaunchedEffect(item.sourceItem.uri, item.sourcePageIndex) {
-                        thumb = thumbnailLoader.loadPageThumbnail(item.sourceItem.uri, item.sourcePageIndex, 200, useCache = true)
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f),
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.8f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .clickable { onPreview(item.sourceItem.uri, item.sourcePageIndex) },
                     ) {
-                        Column(
-                            modifier = Modifier.padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(0.8f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                    .clickable { onPreview(item.sourceItem.uri, item.sourcePageIndex) },
-                            ) {
-                                if (thumb != null && !thumb!!.isRecycled) {
-                                    Image(
-                                        bitmap = thumb!!.asImageBitmap(),
-                                        contentDescription = "Page ${item.overallPageNumber}",
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    Icon(painterResource(R.drawable.ic_pdf_file), null, Modifier.size(24.dp))
-                                }
-                            }
-                            Text(
-                                text = "#${item.overallPageNumber} · p${item.sourcePageIndex + 1}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
+                        if (thumb != null && !thumb!!.isRecycled) {
+                            Image(
+                                bitmap = thumb!!.asImageBitmap(),
+                                contentDescription = "Page ${item.overallPageNumber}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            Row {
-                                IconButton(
-                                    onClick = { onMove(globalIdx, globalIdx - 1) },
-                                    enabled = globalIdx > 0,
-                                ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move earlier", Modifier.size(18.dp)) }
-                                IconButton(
-                                    onClick = { onMove(globalIdx, globalIdx + 1) },
-                                    enabled = globalIdx < items.lastIndex,
-                                ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move later", Modifier.size(18.dp)) }
-                            }
+                        } else {
+                            Icon(painterResource(R.drawable.ic_pdf_file), null, Modifier.size(24.dp))
                         }
                     }
+                    Text(
+                        text = "#${item.overallPageNumber} · p${item.sourcePageIndex + 1}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                    Row {
+                        IconButton(
+                            onClick = { onMove(globalIdx, globalIdx - 1) },
+                            enabled = globalIdx > 0,
+                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move earlier", Modifier.size(18.dp)) }
+                        IconButton(
+                            onClick = { onMove(globalIdx, globalIdx + 1) },
+                            enabled = globalIdx < items.lastIndex,
+                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move later", Modifier.size(18.dp)) }
+                    }
                 }
-                if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }
@@ -305,106 +307,103 @@ internal fun PdfPageSelectionGrid(
     onMove: ((Int, Int) -> Unit)? = null,
     onPreview: (Uri, Int) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        pages.chunked(3).forEachIndexed { rowIdx, row ->
-            Row(
+    // Bounded inside the scrolling workspace. Only visible pages launch thumbnail work.
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(108.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(pages, key = { _, page -> page }) { globalIdx, pageNumber ->
+            val marked = pageNumber in selectedPages
+            var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(uri, pageNumber) {
+                thumb = if (uri != null) {
+                    thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 200, useCache = true)
+                } else null
+            }
+            val borderColor = when {
+                marked && isDeleteMode -> MaterialTheme.colorScheme.error
+                marked -> MaterialTheme.colorScheme.primary
+                else -> MaterialTheme.colorScheme.outlineVariant
+            }
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                row.forEachIndexed { colIdx, pageNumber ->
-                    val globalIdx = rowIdx * 3 + colIdx
-                    val marked = pageNumber in selectedPages
-                    var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
-                    LaunchedEffect(uri, pageNumber) {
-                        thumb = if (uri != null) {
-                            thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 200, useCache = true)
-                        } else null
-                    }
-                    val borderColor = when {
-                        marked && isDeleteMode -> MaterialTheme.colorScheme.error
-                        marked -> MaterialTheme.colorScheme.primary
-                        else -> MaterialTheme.colorScheme.outlineVariant
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(0.76f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                                .border(if (marked) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
-                                .clickable {
-                                    if (isReorderMode) {
-                                        if (uri != null) onPreview(uri, pageNumber - 1)
-                                    } else {
-                                        onToggle(pageNumber)
-                                    }
-                                },
-                        ) {
-                            if (thumb != null && !thumb!!.isRecycled) {
-                                Image(
-                                    bitmap = thumb!!.asImageBitmap(),
-                                    contentDescription = "Page $pageNumber${if (marked) if (isDeleteMode) ", marked for deletion" else ", selected" else ""}",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.76f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                        .border(if (marked) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                        .clickable {
+                            if (isReorderMode) {
+                                if (uri != null) onPreview(uri, pageNumber - 1)
                             } else {
-                                Icon(painterResource(R.drawable.ic_pdf_file), "Page $pageNumber", Modifier.size(22.dp))
+                                onToggle(pageNumber)
                             }
-                            Surface(
-                                color = when {
-                                    marked && isDeleteMode -> MaterialTheme.colorScheme.error
-                                    marked -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                },
-                                contentColor = when {
-                                    marked && isDeleteMode -> MaterialTheme.colorScheme.onError
-                                    marked -> MaterialTheme.colorScheme.onPrimary
-                                    else -> MaterialTheme.colorScheme.onSurface
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp),
-                            ) {
-                                Text(
-                                    text = "$pageNumber",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
-                        if (isReorderMode && onMove != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                IconButton(
-                                    onClick = { onMove(globalIdx, globalIdx - 1) },
-                                    enabled = globalIdx > 0,
-                                    modifier = Modifier.size(48.dp),
-                                ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move page $pageNumber earlier", Modifier.size(16.dp)) }
-                                IconButton(
-                                    onClick = { onMove(globalIdx, globalIdx + 1) },
-                                    enabled = globalIdx < pages.lastIndex,
-                                    modifier = Modifier.size(48.dp),
-                                ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move page $pageNumber later", Modifier.size(16.dp)) }
-                            }
-                        } else if (uri != null) {
-                            TextButton(
-                                onClick = { onPreview(uri, pageNumber - 1) },
-                                contentPadding = PaddingValues(horizontal = 4.dp),
-                                modifier = Modifier.heightIn(min = 48.dp),
-                            ) {
-                                Text("Preview", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
+                        },
+                ) {
+                    if (thumb != null && !thumb!!.isRecycled) {
+                        Image(
+                            bitmap = thumb!!.asImageBitmap(),
+                            contentDescription = "Page $pageNumber${if (marked) if (isDeleteMode) ", marked for deletion" else ", selected" else ""}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(painterResource(R.drawable.ic_pdf_file), "Page $pageNumber", Modifier.size(22.dp))
+                    }
+                    Surface(
+                        color = when {
+                            marked && isDeleteMode -> MaterialTheme.colorScheme.error
+                            marked -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        contentColor = when {
+                            marked && isDeleteMode -> MaterialTheme.colorScheme.onError
+                            marked -> MaterialTheme.colorScheme.onPrimary
+                            else -> MaterialTheme.colorScheme.onSurface
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(4.dp),
+                    ) {
+                        Text(
+                            text = "$pageNumber",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                        )
                     }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                if (isReorderMode && onMove != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        IconButton(
+                            onClick = { onMove(globalIdx, globalIdx - 1) },
+                            enabled = globalIdx > 0,
+                            modifier = Modifier.size(48.dp),
+                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move page $pageNumber earlier", Modifier.size(16.dp)) }
+                        IconButton(
+                            onClick = { onMove(globalIdx, globalIdx + 1) },
+                            enabled = globalIdx < pages.lastIndex,
+                            modifier = Modifier.size(48.dp),
+                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move page $pageNumber later", Modifier.size(16.dp)) }
+                    }
+                } else if (uri != null) {
+                    TextButton(
+                        onClick = { onPreview(uri, pageNumber - 1) },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Preview", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
     }

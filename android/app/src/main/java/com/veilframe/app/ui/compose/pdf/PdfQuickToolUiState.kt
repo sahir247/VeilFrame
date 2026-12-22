@@ -33,6 +33,7 @@ data class PdfQuickToolUiState(
 
     // Merge / Image-to-PDF
     val mergeMode: MergeArrangementMode = MergeArrangementMode.FILES,
+    val fileNamesReady: Boolean = false,
     val mergeFiles: List<PdfQuickToolMergeFileUi> = emptyList(),
     val mergePageItems: List<MergePageItem> = emptyList(),
     val customMergeOrderText: String = "",
