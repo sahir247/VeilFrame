@@ -60,7 +60,7 @@ fun PdfFlattenComposeScreen(
         title = "Flatten PDF",
         subtitle = "Bake forms and annotations permanently",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isFlattening && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
         if (!state.hasDocument) {

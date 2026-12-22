@@ -84,7 +84,7 @@ fun PdfSignatureComposeScreen(
         title = "Verify PDF",
         subtitle = "Cryptographic signatures & certificate chain",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isLoading && state.hasDocument,
         onReset = onReset,
         actions = {
             IconButton(onClick = onOpenTrustStore) {

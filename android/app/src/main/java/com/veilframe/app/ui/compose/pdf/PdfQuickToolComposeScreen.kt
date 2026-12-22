@@ -29,6 +29,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.veilframe.app.pdf.PdfPageSequenceParser
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -54,7 +56,8 @@ fun PdfQuickToolComposeScreen(
             title = state.mode.title,
             subtitle = state.mode.subtitle,
             onBack = cb.onBack,
-            showReset = state.hasSources || (state.mode == QuickMode.HTML_TO_PDF && state.htmlInput.isNotBlank()),
+            showReset = !state.isExecuting && (state.hasSources ||
+                (state.mode == QuickMode.HTML_TO_PDF && state.htmlInput.isNotBlank())),
             onReset = cb.onReset,
             bottomBar = {
                 if (!needsPicker) {
@@ -298,7 +301,12 @@ private fun DeletePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
 
 @Composable
 private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnailLoader, cb: PdfQuickToolCallbacks) {
-    val order = if (state.pageOrder.isNotEmpty()) state.pageOrder else (1..state.totalPages).toList()
+    val order = remember(state.reorderMode, state.pageOrder, state.totalPages, state.manualOrderText) {
+        PdfPageSequenceParser.resolveOrder(
+            state.totalPages, state.pageOrder,
+            state.manualOrderText.takeIf { state.reorderMode == ReorderMode.MANUAL },
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(
@@ -319,6 +327,11 @@ private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbna
                 value = state.manualOrderText,
                 onValueChange = cb.onManualOrderTextChange,
                 label = { Text("Page sequence (e.g. 3, 1, 2)") },
+                isError = order.isEmpty(),
+                supportingText = {
+                    if (order.isEmpty()) Text("Use unique page numbers within this document.")
+                    else Text("Exporting " + order.size + " of " + state.totalPages + " pages")
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

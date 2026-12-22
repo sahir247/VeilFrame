@@ -18,10 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -373,25 +372,26 @@ internal fun PdfSignCanvasOverlayScreen(
     cb: PdfQuickToolCallbacks,
 ) {
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
+                windowInsets = WindowInsets(0),
                 title = { Text("Place signature", style = MaterialTheme.typography.titleMediumEmphasized) },
                 navigationIcon = {
-                    IconButton(onClick = cb.onCloseSignCanvasOverlay) {
+                    IconButton(onClick = cb.onCloseSignCanvasOverlay, enabled = !isExecuting) {
                         Icon(painterResource(R.drawable.ic_close), contentDescription = "Close placement canvas")
                     }
                 },
                 actions = {
-                    IconButton(onClick = cb.onSignCanvasPen) {
+                    IconButton(onClick = cb.onSignCanvasPen, enabled = !isExecuting) {
                         Icon(painterResource(R.drawable.ic_sign_pdf), contentDescription = "Draw signature")
                     }
-                    IconButton(onClick = cb.onSignCanvasCopy) {
+                    IconButton(onClick = cb.onSignCanvasCopy, enabled = !isExecuting) {
                         Icon(painterResource(R.drawable.ic_action_copy), contentDescription = "Duplicate selected signature")
                     }
-                    IconButton(onClick = cb.onSignCanvasReuseSaved) {
+                    IconButton(onClick = cb.onSignCanvasReuseSaved, enabled = !isExecuting) {
                         Icon(painterResource(R.drawable.ic_folder_open), contentDescription = "Saved signatures")
                     }
-                    IconButton(onClick = cb.onSignCanvasManageSaved) {
+                    IconButton(onClick = cb.onSignCanvasManageSaved, enabled = !isExecuting) {
                         Icon(painterResource(R.drawable.ic_settings), contentDescription = "Manage saved signatures")
                     }
                 },

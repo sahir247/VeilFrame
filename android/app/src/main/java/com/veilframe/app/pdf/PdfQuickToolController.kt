@@ -93,6 +93,8 @@ class PdfQuickToolController(
     private var activeJob: Job? = null
     private var selectionGeneration: Long = 0L
     private var pendingSaveGeneration: Long? = null
+    private var pendingHtml: String? = null
+    private var savedHtml: String? = null
     private var officePreviewBitmap: Bitmap? = null
     private var officePreviewIdentity: OfficeSourceSnapshot.Identity? = null
     private var mergePageRequest = 0L
@@ -152,7 +154,7 @@ class PdfQuickToolController(
         if (!isSourceReady || primaryDocPages !in 1..10_000) return null
         val pages = when (activeMode) {
             QuickMode.SPLIT -> uiState.splitSelectedPages.sorted()
-            QuickMode.REORDER -> uiState.pageOrder.ifEmpty { (1..primaryDocPages).toList() }
+            QuickMode.REORDER -> currentPageOrder()
             QuickMode.DELETE -> uiState.deletedPages.sorted()
             QuickMode.ROTATE -> uiState.rotateSelectedPages.sorted()
             else -> null
@@ -184,17 +186,24 @@ class PdfQuickToolController(
     internal fun restoreSources(uris: List<Uri>, draft: PdfPageDraft?) = handleFilesSelectedInternal(uris, draft)
 
     fun onSaveResult(success: Boolean) {
-        if (pendingSaveGeneration == selectionGeneration && success) isSaved = true
+        if (pendingSaveGeneration == selectionGeneration && success) {
+            isSaved = true
+            savedHtml = pendingHtml
+        }
+        pendingHtml = null
         pendingSaveGeneration = null
     }
 
-    private fun markExportPending() {
+    private fun markExportPending(html: String? = null) {
         pendingSaveGeneration = selectionGeneration
+        pendingHtml = html
         isSaved = false
     }
 
     override fun hasPickedMedia(): Boolean = selectedUris.isNotEmpty()
-    override fun hasUnsavedWork(): Boolean = selectedUris.isNotEmpty() && !isSaved
+    override fun hasUnsavedWork(): Boolean = if (activeMode == QuickMode.HTML_TO_PDF) {
+        uiState.htmlInput.isNotBlank() && uiState.htmlInput.trim() != savedHtml
+    } else selectedUris.isNotEmpty() && !isSaved
     override val isProcessing: Boolean get() = isExecuting
 
     override fun discardAndReleaseAllResources() {
@@ -203,6 +212,8 @@ class PdfQuickToolController(
         signatureDialogs.invalidate()
         selectionGeneration++
         pendingSaveGeneration = null
+        savedHtml = null
+        pendingHtml = null
         activeJob?.cancel()
         activeJob = null
         cancelTransientJobs()
@@ -247,7 +258,7 @@ class PdfQuickToolController(
             onClearFiles = ::clearMergeFiles,
             onMoveMergePage = ::moveMergePage,
             onCustomMergeOrderTextChange = { uiState = uiState.copy(customMergeOrderText = it) },
-            onApplyCustomMergeOrder = ::applyCustomMergeOrderText,
+            onApplyCustomMergeOrder = { applyCustomMergeOrderText() },
             onResetMergeOrder = { refreshMergePageItems() },
             onSplitModeChange = { mode ->
                 uiState = uiState.copy(splitMode = mode)
@@ -267,7 +278,8 @@ class PdfQuickToolController(
             onRotateSelectPreset = { uiState = uiState.copy(rotateSelectedPages = it) },
             onDeleteTogglePage = { p -> toggleInSet(uiState.deletedPages, p) { uiState = uiState.copy(deletedPages = it) } },
             onDeleteSelectPreset = { uiState = uiState.copy(deletedPages = it) },
-            onReorderModeChange = { mode ->
+            onReorderModeChange = change@{ mode ->
+                if (uiState.reorderMode == ReorderMode.MANUAL && !applyManualPageOrder()) return@change
                 uiState = uiState.copy(
                     reorderMode = mode,
                     manualOrderText = if (mode == ReorderMode.MANUAL && uiState.manualOrderText.isBlank()) {
@@ -277,9 +289,9 @@ class PdfQuickToolController(
             },
             onMovePageOrder = ::movePageOrder,
             onManualOrderTextChange = { uiState = uiState.copy(manualOrderText = it) },
-            onApplyManualOrder = ::applyManualPageOrder,
+            onApplyManualOrder = { applyManualPageOrder() },
             onReversePageOrder = {
-                val rev = uiState.pageOrder.reversed()
+                val rev = currentPageOrder().reversed()
                 uiState = uiState.copy(pageOrder = rev, manualOrderText = rev.joinToString(" > "))
             },
             onResetPageOrder = {
@@ -341,11 +353,7 @@ class PdfQuickToolController(
             },
             onSaveSignatureToLibrary = ::saveCurrentSignatureToLibrary,
             onOpenSignCanvasOverlay = ::openSignCanvasOverlay,
-            onCloseSignCanvasOverlay = {
-                signatureDialogs.invalidate()
-                attachedSignCanvas?.reset()
-                uiState = uiState.copy(showSignCanvasOverlay = false)
-            },
+            onCloseSignCanvasOverlay = { handlePlacementBack() },
             onSignCanvasPen = ::showDrawSignatureDialog,
             onSignCanvasCopy = {
                 if (attachedSignCanvas?.copySelectedBox() != true) {
@@ -419,6 +427,32 @@ class PdfQuickToolController(
         pad.getSignatureBitmap(uiState.signColor, (uiState.signOpacity / 100f).coerceIn(0.1f, 1f))?.let {
             signatureDialogs.save(it)
         }
+    }
+
+    val placingSignatures: Boolean get() = uiState.showSignCanvasOverlay
+
+    fun handlePlacementBack(): Boolean {
+        if (!placingSignatures) return false
+        if (isExecuting) {
+            Toast.makeText(activity, "Wait for the signed PDF to finish exporting", Toast.LENGTH_SHORT).show()
+            return true
+        }
+        val canvas = attachedSignCanvas
+        fun close() {
+            if (!placingSignatures || isExecuting || canvas !== attachedSignCanvas) return
+            signatureDialogs.invalidate()
+            canvas?.reset()
+            attachedSignCanvas = null
+            uiState = uiState.copy(showSignCanvasOverlay = false)
+        }
+        if (canvas?.getAllPlacements().isNullOrEmpty()) close()
+        else MaterialAlertDialogBuilder(activity)
+            .setTitle("Discard signature placements?")
+            .setMessage("This removes the signatures placed on these pages. Saved signatures stay in your collection.")
+            .setNegativeButton("Keep editing", null)
+            .setPositiveButton("Discard") { _, _ -> close() }
+            .show()
+        return true
     }
 
     private fun openSignCanvasOverlay() {
@@ -687,20 +721,28 @@ class PdfQuickToolController(
     }
 
     private fun movePageOrder(from: Int, to: Int) {
-        val list = uiState.pageOrder.toMutableList()
+        val list = currentPageOrder().toMutableList()
         if (from !in list.indices || to !in list.indices || from == to) return
         val item = list.removeAt(from)
         list.add(to, item)
         uiState = uiState.copy(pageOrder = list, manualOrderText = list.joinToString(" > "))
     }
 
-    private fun applyManualPageOrder() {
+    private fun currentPageOrder(): List<Int> = PdfPageSequenceParser.resolveOrder(
+        totalPages = primaryDocPages,
+        visualOrder = uiState.pageOrder,
+        manualInput = uiState.manualOrderText.takeIf { uiState.reorderMode == ReorderMode.MANUAL },
+    )
+
+    private fun applyManualPageOrder(): Boolean {
         val order = parsePageSequence(uiState.manualOrderText, primaryDocPages)
         if (order.isNotEmpty()) {
-            uiState = uiState.copy(pageOrder = order)
+            uiState = uiState.copy(pageOrder = order, manualOrderText = order.joinToString(" > "))
+            return true
         } else {
             Toast.makeText(activity, "Use valid, unique page numbers or ranges (max 10,000 entries)", Toast.LENGTH_SHORT).show()
         }
+        return false
     }
 
     private fun invalidateMergePagePlan() {
@@ -793,19 +835,20 @@ class PdfQuickToolController(
         }
     }
 
-    private fun applyCustomMergeOrderText() {
+    private fun applyCustomMergeOrderText(): Boolean {
         if (mergePageReadySources != selectedUris.toList()) {
             Toast.makeText(activity, "Wait for the complete page list", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         val currentItems = uiState.mergePageItems
         val requested = parsePageSequence(uiState.customMergeOrderText, currentItems.size)
         val reordered = PdfPageSequenceParser.reorderPrefix(currentItems, requested) { it.overallPageNumber }
         if (requested.isEmpty() || reordered.isEmpty()) {
             Toast.makeText(activity, "Use valid, unique page numbers or ranges (max 10,000 entries)", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         uiState = uiState.copy(mergePageItems = reordered)
+        return true
     }
 
     private fun inspectAndPreviewOfficeDoc(uri: Uri, generation: Long) {
@@ -967,6 +1010,9 @@ class PdfQuickToolController(
             Toast.makeText(activity, "Complete page list required for page-by-page merge", Toast.LENGTH_SHORT).show()
             return
         }
+        if (activeMode == QuickMode.MERGE && uiState.mergeMode == MergeArrangementMode.PAGES &&
+            !applyCustomMergeOrderText()
+        ) return
         if (activeMode == QuickMode.DOC_TO_PDF && OfficeSourceFormat.fromName(primaryDocName) == OfficeSourceFormat.XLSX && xlsxPrintLayout == null) {
             val generation = selectionGeneration
             val source = selectedUris.firstOrNull()
@@ -1039,7 +1085,12 @@ class PdfQuickToolController(
                     QuickPdfRequest.Delete(selectedUris.first(), uiState.deletedPages.toSet())
                 }
                 QuickMode.ROTATE -> QuickPdfRequest.Rotate(selectedUris.first(), uiState.rotateSelectedPages.toSet(), uiState.rotateAngle)
-                QuickMode.REORDER -> QuickPdfRequest.Reorder(selectedUris.first(), uiState.pageOrder.ifEmpty { (1..primaryDocPages).toList() })
+                QuickMode.REORDER -> {
+                    val order = currentPageOrder()
+                    require(order.isNotEmpty()) { "Enter valid, unique page numbers or ranges before exporting" }
+                    uiState = uiState.copy(pageOrder = order)
+                    QuickPdfRequest.Reorder(selectedUris.first(), order)
+                }
                 QuickMode.IMAGE_TO_PDF -> QuickPdfRequest.Images(selectedUris.toList())
                 QuickMode.COMPRESS -> QuickPdfRequest.Compress(selectedUris.first(), uiState.compressQuality.toInt(), uiState.compressImageOnly && rasterConfirmed)
                 QuickMode.LOCK -> {
@@ -1105,7 +1156,7 @@ class PdfQuickToolController(
         activeJob = launchTransient(ExecutionGeneration(generation)) {
             try {
                 quickExecutor.execute(request, operationBase, expectedSourceHash) { success, file, name, handoff ->
-                    finishDiskExecution(success, file, name, handoff)
+                    finishDiskExecution(success, file, name, handoff, (request as? QuickPdfRequest.Html)?.input)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -1213,6 +1264,7 @@ class PdfQuickToolController(
         file: File,
         fileName: String,
         handoff: PdfQuickExportStage.Handoff,
+        html: String? = null,
     ) {
         val owner = requireNotNull(kotlin.coroutines.coroutineContext[ExecutionGeneration])
         val complete = success && file.isFile && file.length() > 0L
@@ -1227,7 +1279,7 @@ class PdfQuickToolController(
                 val diskSave = onSaveFileFromDiskRequest
                 if (diskSave != null) { diskSave(file, fileName); handoff.claim() }
                 else onSaveFileRequest(requireNotNull(legacyBytes), fileName)
-                markExportPending()
+                markExportPending(html)
             }
         }
     }

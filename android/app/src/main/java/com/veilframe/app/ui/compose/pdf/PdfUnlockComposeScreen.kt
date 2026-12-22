@@ -69,7 +69,7 @@ fun PdfUnlockComposeScreen(
         title = "Unlock PDF",
         subtitle = "Remove password & permission locks offline",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isLoading && state.hasDocument,
         onReset = onReset,
         actions = {
             if (onOpenHub != null) {

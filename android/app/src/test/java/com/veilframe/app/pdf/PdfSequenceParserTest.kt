@@ -11,6 +11,16 @@ import org.junit.Test
 class PdfSequenceParserTest {
 
     @Test
+    fun exportUsesTheEditedSequenceEvenBeforeApply() {
+        val visual = listOf(1, 2, 3)
+        assertEquals(listOf(3, 1, 2), PdfPageSequenceParser.resolveOrder(3, visual, "3, 1, 2"))
+        assertEquals(visual, PdfPageSequenceParser.resolveOrder(3, visual, null))
+        for (invalid in listOf("", "1 > ", "1,1", "4,2")) {
+            assertTrue(PdfPageSequenceParser.resolveOrder(3, visual, invalid).isEmpty())
+        }
+    }
+
+    @Test
     fun parsePageSequence_arrowNotation_returnsOrderedList() {
         val result = PdfQuickToolController.parsePageSequence("3>4>2>1>5")
         assertEquals(listOf(3, 4, 2, 1, 5), result)

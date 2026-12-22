@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -40,7 +42,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +75,26 @@ internal fun PdfWorkspaceScaffold(
     bottomBar: @Composable () -> Unit = {},
     content: @Composable (isWide: Boolean) -> Unit,
 ) {
+    var confirmReset by remember(title, showReset) { mutableStateOf(false) }
+    if (confirmReset && showReset && onReset != null) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("Reset workspace?") },
+            text = { Text("Your current selection and unsaved changes will be cleared. Original files will stay on your device.") },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    onReset()
+                }) { Text("Reset") }
+            },
+        )
+    }
     Scaffold(
+        // WorkspaceHost already pads the ComposeView for system bars and the IME.
+        modifier = Modifier.consumeWindowInsets(WindowInsets.safeDrawing),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {
@@ -101,7 +127,7 @@ internal fun PdfWorkspaceScaffold(
                 actions = {
                     actions()
                     if (showReset && onReset != null) {
-                        IconButton(onClick = onReset) {
+                        IconButton(onClick = { confirmReset = true }) {
                             Icon(painterResource(R.drawable.ic_reset), contentDescription = "Reset workspace")
                         }
                     }

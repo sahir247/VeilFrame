@@ -78,7 +78,7 @@ fun PdfImpositionComposeScreen(
         title = "Print Studio",
         subtitle = "Booklets, N-Up grids & mini-zines",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isGenerating && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
         if (!state.hasDocument) {

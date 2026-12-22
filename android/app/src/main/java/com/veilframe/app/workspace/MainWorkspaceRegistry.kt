@@ -598,6 +598,8 @@ class MainWorkspaceRegistry(
     fun handleToolBackPressed(screen: ScreenState? = currentScreenOrNull()): Boolean {
         return when (screen) {
             ScreenState.BACKGROUND_REMOVER -> isBackgroundRemoverControllerInitialized && backgroundRemoverController.handleBackPressed()
+            ScreenState.PDF_QUICK_TOOL -> (getActiveToolWorkContract(screen) as? PdfQuickToolController)
+                ?.handlePlacementBack() == true
             ScreenState.QR_STUDIO -> isQrStudioControllerInitialized && qrStudioController.handleBackPressed()
             else -> false
         }
@@ -607,6 +609,9 @@ class MainWorkspaceRegistry(
         val current = currentScreenOrNull() ?: return false
         if (current == ScreenState.BACKGROUND_REMOVER && isBackgroundRemoverControllerInitialized && backgroundRemoverController.isRefineMode) {
             return true
+        }
+        if (current == ScreenState.PDF_QUICK_TOOL) {
+            return (getActiveToolWorkContract(current) as? PdfQuickToolController)?.placingSignatures == true
         }
         if (current == ScreenState.QR_STUDIO && isQrStudioControllerInitialized && qrStudioController.canHandleInnerBack()) {
             return true

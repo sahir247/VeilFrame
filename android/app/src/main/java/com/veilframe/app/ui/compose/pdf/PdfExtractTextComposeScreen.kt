@@ -86,7 +86,7 @@ fun PdfExtractTextComposeScreen(
         title = state.title,
         subtitle = state.subtitle,
         onBack = onBack,
-        showReset = state.hasSource,
+        showReset = !state.isLoading && state.hasSource,
         onReset = onReset,
     ) { _ ->
         if (!state.hasSource) {

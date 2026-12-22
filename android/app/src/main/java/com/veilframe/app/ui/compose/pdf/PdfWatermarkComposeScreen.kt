@@ -72,7 +72,7 @@ fun PdfWatermarkComposeScreen(
         title = "Watermark Studio",
         subtitle = "Live preview & multi-angle security mesh",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isApplying && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
         if (!state.hasDocument) {

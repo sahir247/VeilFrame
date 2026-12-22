@@ -94,7 +94,7 @@ fun PdfExtractPagesComposeScreen(
         title = "Extract Pages",
         subtitle = "Save selected sheets as PDF or images",
         onBack = onBack,
-        showReset = state.hasDocument,
+        showReset = !state.isExtracting && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
         if (!state.hasDocument) {
