@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -191,35 +193,14 @@ fun SettingsScreen(
                     ThemeSettingsManager.ThemeMode.DARK to "Dark",
                     ThemeSettingsManager.ThemeMode.AMOLED to "OLED",
                 )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    modes.forEachIndexed { index, (mode, label) ->
-                        ToggleButton(
-                            checked = state.themeMode == mode,
-                            onCheckedChange = { if (it) onSelectTheme(mode) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            shapes = when (index) {
-                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                            },
-                            colors = ToggleButtonDefaults.colors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                                checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics { role = Role.RadioButton },
-                        ) {
-                            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                        }
-                    }
-                }
+                ResponsiveConnectedToggleGroup(
+                    options = modes,
+                    selected = state.themeMode,
+                    minFullWidthDp = 280.dp,
+                    onSelect = onSelectTheme,
+                    labelTextStyle = MaterialTheme.typography.labelLarge,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
 
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     SegmentedListItem(
@@ -335,43 +316,16 @@ fun SettingsScreen(
                                 ThemeSettingsManager.TypographyStyle.MONOSPACE to "Mono",
                                 ThemeSettingsManager.TypographyStyle.SERIF to "Serif",
                             )
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                fonts.forEachIndexed { index, (style, label) ->
-                                    ToggleButton(
-                                        checked = state.typographyStyle == style,
-                                        onCheckedChange = { if (it) onSelectTypography(style) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        shapes = when (index) {
-                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                            fonts.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                        },
-                                        colors = ToggleButtonDefaults.colors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            contentColor = MaterialTheme.colorScheme.onSurface,
-                                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                        ),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .semantics { role = Role.RadioButton },
-                                    ) {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = veilFrameFontFamily(style),
-                                            ),
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            }
+                            ResponsiveConnectedToggleGroup(
+                                options = fonts,
+                                selected = state.typographyStyle,
+                                minFullWidthDp = 260.dp,
+                                modifier = Modifier.padding(top = 8.dp),
+                                onSelect = onSelectTypography,
+                                labelTextStyle = MaterialTheme.typography.labelMedium,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                fontFamilyOf = ::veilFrameFontFamily,
+                            )
                         },
                     ) {
                         Text("Font", style = MaterialTheme.typography.bodyLarge)
@@ -403,37 +357,16 @@ fun SettingsScreen(
                                 StorageGovernor.LIMIT_8_GB to "8 GB",
                                 StorageGovernor.LIMIT_UNLIMITED to "Unlimited",
                             )
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                quotas.forEachIndexed { index, (gb, label) ->
-                                    ToggleButton(
-                                        checked = state.storageLimitGb == gb,
-                                        onCheckedChange = { if (it) onSelectStorageLimit(gb) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        shapes = when (index) {
-                                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                            quotas.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                        },
-                                        colors = ToggleButtonDefaults.colors(
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            contentColor = MaterialTheme.colorScheme.onSurface,
-                                            checkedContainerColor = MaterialTheme.colorScheme.primary,
-                                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                                        ),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .semantics { role = Role.RadioButton },
-                                    ) {
-                                        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                                    }
-                                }
-                            }
+                            ResponsiveConnectedToggleGroup(
+                                options = quotas,
+                                selected = state.storageLimitGb,
+                                minFullWidthDp = 310.dp,
+                                modifier = Modifier.padding(top = 8.dp),
+                                onSelect = onSelectStorageLimit,
+                                labelTextStyle = MaterialTheme.typography.labelSmall,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                weightOf = { (_, label) -> if (label.length >= 8) 1.45f else 1f },
+                            )
                         },
                     ) {
                         Text("Cache limit", style = MaterialTheme.typography.bodyLarge)
@@ -679,6 +612,94 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> ResponsiveConnectedToggleGroup(
+    options: List<Pair<T, String>>,
+    selected: T,
+    minFullWidthDp: androidx.compose.ui.unit.Dp,
+    onSelect: (T) -> Unit,
+    labelTextStyle: androidx.compose.ui.text.TextStyle,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    fontFamilyOf: ((T) -> androidx.compose.ui.text.font.FontFamily)? = null,
+    weightOf: ((Pair<T, String>) -> Float)? = null,
+) {
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val fillRow = maxWidth >= minFullWidthDp && fontScale < 1.25f
+        val buttonColors = ToggleButtonDefaults.colors(
+            containerColor = containerColor,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            checkedContainerColor = MaterialTheme.colorScheme.primary,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+        )
+        if (fillRow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                options.forEachIndexed { index, pair ->
+                    val (value, label) = pair
+                    val w = weightOf?.invoke(pair) ?: 1f
+                    ToggleButton(
+                        checked = selected == value,
+                        onCheckedChange = { if (it) onSelect(value) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        colors = buttonColors,
+                        modifier = Modifier
+                            .weight(w)
+                            .heightIn(min = 48.dp)
+                            .semantics { role = Role.RadioButton },
+                    ) {
+                        Text(
+                            text = label,
+                            style = if (fontFamilyOf != null) labelTextStyle.copy(fontFamily = fontFamilyOf(value)) else labelTextStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        } else {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                options.forEachIndexed { index, (value, label) ->
+                    ToggleButton(
+                        checked = selected == value,
+                        onCheckedChange = { if (it) onSelect(value) },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        shapes = when (index) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        colors = buttonColors,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics { role = Role.RadioButton },
+                    ) {
+                        Text(
+                            text = label,
+                            style = if (fontFamilyOf != null) labelTextStyle.copy(fontFamily = fontFamilyOf(value)) else labelTextStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
