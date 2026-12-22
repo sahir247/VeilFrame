@@ -112,6 +112,7 @@ class OcrModelManagerDialog(
         dlg = MaterialAlertDialogBuilder(activity)
             .setView(composeView)
             .create()
+        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
         dlg.setOnDismissListener {
             jobs.values.forEach { it.cancel() }
             jobs.clear()
@@ -199,7 +200,6 @@ private fun OcrModelManagerContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 620.dp)
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -228,7 +228,12 @@ private fun OcrModelManagerContent(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
                 packs.forEachIndexed { index, manifest ->
                     val status = statusFor(manifest.packId)
                     val state = status.state
@@ -256,7 +261,7 @@ private fun OcrModelManagerContent(
                             append("\nScripts: ").append(manifest.supportedScripts.joinToString(", "))
                         }
                         if (!manifest.licenseDistributionCleared && !manifest.isFuturePack) {
-                            append("\nDistribution: pending license clearance (local staging verified).")
+                            append("\nDistribution: pending license clearance.")
                         }
                         if (status.errorMessage != null) {
                             append("\nLast error: ").append(status.errorMessage)
@@ -275,7 +280,10 @@ private fun OcrModelManagerContent(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
                         supportingContent = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(meta, style = MaterialTheme.typography.bodySmall)
                                 if (verifying) {
                                     Row(
@@ -304,7 +312,17 @@ private fun OcrModelManagerContent(
                                 }
                             }
                         },
-                        trailingContent = {
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = manifest.displayName,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                modifier = Modifier.weight(1f),
+                            )
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmallEmphasized,
@@ -312,12 +330,7 @@ private fun OcrModelManagerContent(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        },
-                    ) {
-                        Text(
-                            text = manifest.displayName,
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                        )
+                        }
                     }
                 }
             }
