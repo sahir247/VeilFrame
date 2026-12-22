@@ -25,10 +25,10 @@
 
 | Area | Total | Done | In Progress | Not Started |
 |---|---:|---:|---:|---:|
-| Audit findings (`#01`–`#19`) | 19 | 7 (`#02`, `#03`, `#05`, `#06`, `#09`, `#12`, `#17`) | 9 (`#01`, `#04`, `#07`, `#08`, `#10`, `#13`, `#14`, `#18`, `#19`) | 3 |
-| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 3 (`W0`, `W1`, `W2`) | 5 |
-| XML layouts remaining (`res/layout/*.xml`) | 77 | 10 deleted (`W0`: 3 QR, `W2`: 7 Home/Tools/Library/Settings) | 0 | 67 |
-| Existing Compose UI files | 14 | — | — | — |
+| Audit findings (`#01`–`#19`) | 19 | 7 (`#02`, `#03`, `#05`, `#06`, `#09`, `#12`, `#17`) | 11 (`#01`, `#04`, `#07`, `#08`, `#10`, `#11`, `#13`, `#14`, `#16`, `#18`, `#19`) | 1 (`#15`) |
+| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 4 (`W0`, `W1`, `W2`, `W3`) | 4 |
+| XML layouts remaining (`res/layout/*.xml`) | 77 | 12 deleted (`W0`: 3 QR, `W2`: 7 Home/Tools/Library/Settings, `W3`: 2 QR) | 0 | 65 |
+| Existing Compose UI files | 15 | — | — | — |
 
 ### Verified Toolchain Baseline (`d0354a89`)
 
@@ -82,12 +82,12 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 | `#08` | P1 | Card overload across Home, Tools, PDF Studio, Library, Image/Video Studios, and Cleaners | W2–W6 | All Compose screens (`SegmentedListItem`, aligned rows, headings, spacing) | `[~]` | `DEVICE VERIFIED` (Home, Tools, Library, Settings migrated to `SegmentedListItem` / clean grid on `CPH2767`; W3–W6 pending) |
 | `#09` | P1 | Library export row tap immediately shares without preview; 40dp touch targets (regressed from 48dp); ambiguous `X` delete icon; `PDF` chip includes non-PDFs | W2 | `LibraryComposeScreen.kt`, `LibraryExportIndex.kt` | `[x]` | `UNIT TEST VERIFIED` (`LibraryItemTest`, `LibraryUndoAndFilterTest`) + `DEVICE VERIFIED` (48dp Share + Trash icons, `Documents`/`Scans` chips, `SoftBurst` inspection sheet verified on `CPH2767`) |
 | `#10` | P1 | Misleading action labels/wiring: Cleaner `Run again` only resets UI; Folder `Change` opens file picker; Quality Inspector ignores `Photos` vs `Files`; Video preview Reset likely unwired; Image Reset resets quality/format too | W1 / W5 / W6 | `MediaCleanerComposeScreen.kt`, `ToolExecutionController.kt`, `SharedSourcePickerSheet` (Compose), `ImageQualityComposeScreen.kt`, `VideoStudioComposeScreen.kt`, `ImageStudioComposeScreen.kt` | `[~]` | `CODE VERIFIED` (Cleaner done; Quality/Video/Image pending W5/W6) |
-| `#11` | P1 | QR Studio cramped at `320dp`, short landscape & IME; `Export` buried as 5th tab; shared scroll jumps to top on tab switch | W3 | `QrStudioComposeScreen.kt`, `QrStudioConfigTabs.kt`, `QrStudioStyleTab.kt` | `[ ]` | `NOT VERIFIED` |
+| `#11` | P1 | QR Studio cramped at `320dp`, short landscape & IME; `Export` buried as 5th tab; shared scroll jumps to top on tab switch | W3 | `QrStudioComposeScreen.kt`, `QrStudioConfigTabs.kt`, `QrStudioStyleTab.kt` | `[~]` | `CODE VERIFIED` (adaptive `>=840dp`/`<340dp`/short-landscape/IME hero, visible quick `Export` pill, `remember(sessionEpoch)` per-tab `ScrollState`; live device matrix pending unlock) |
 | `#12` | P1 | QR status badge contrast fails Light mode (`Scannable` 2.72:1, `Needs fix` 2.64:1) | W0 / W3 | `VeilFrameExpressiveTheme.kt`, `VfExpressivePrimitives.kt`, `QrStudioComposeScreen.kt`, `VeilFrameContrastTest.kt` | `[x]` | `UNIT TEST VERIFIED` (all semantic + 5×2×6 palette pairs `>= 4.5:1`) |
-| `#13` | P2 | Static 400-weight `font_sans.ttf` / `font_mono.ttf` mapped as Medium/SemiBold/Bold; cramped single-row Settings choices (`Max` → `Unlimited`); inline English Compose strings (no i18n) | W0 / W2 / W7 | `res/font/`, `VeilFrameExpressiveTheme.kt`, `SettingsComposeScreen.kt`, `res/values/strings.xml` | `[~]` | `DEVICE VERIFIED` (Settings `FlowRow`, `Unlimited`, `48dp` swatches verified on `CPH2767`; font weight files & string externalization pending W0.4/W7.3) |
+| `#13` | P2 | Static 400-weight `font_sans.ttf` / `font_mono.ttf` mapped as Medium/SemiBold/Bold; cramped single-row Settings choices (`Max` → `Unlimited`); inline English Compose strings (no i18n) | W0 / W2 / W7 | `res/font/`, `VeilFrameExpressiveTheme.kt`, `SettingsComposeScreen.kt`, `res/values/strings.xml` | `[~]` | `CODE VERIFIED` (`ResponsiveConnectedToggleGroup` full-width `Row` w/ centered `FlowRow` fallback at narrow/large font scale; prior `Unlimited`/`48dp` swatches `DEVICE VERIFIED`; live capture pending unlock; font weight files & string externalization pending W0.4/W7.3) |
 | `#14` | P1 | Coarse dirty/saved/running Back contract; QR consumes `saveResult` message to infer dirty state; draft vs valid payload confused | W1 | `BackActionResolver.kt`, `ToolWorkStateContract`, `QrStudioViewModel.kt`, `QrStudioController.kt`, `ImageStudioController.kt`, `VideoStudioController.kt` | `[~]` | `UNIT TEST VERIFIED` (QR `draftRevision`/`exportedRevision` done; other studios pending) |
 | `#15` | P2 | Touch-only editors lack keyboard & TalkBack adjustable controls (`BeforeAfterSplitView`, `InteractiveDocumentCropView`, `RefineBrushCanvasView`) | W5 / W6 | Compose wrapper chrome + custom view `AccessibilityNodeInfo` / key handlers | `[ ]` | `NOT VERIFIED` |
-| `#16` | P2 | QR animated preview coroutine loop has no visibility/lifecycle/reduced-motion guard | W3 | `QrStudioComposeScreen.kt`, `QrStudioController.kt` | `[ ]` | `NOT VERIFIED` |
+| `#16` | P2 | QR animated preview coroutine loop has no visibility/lifecycle/reduced-motion guard | W3 | `QrStudioComposeScreen.kt`, `QrStudioController.kt` | `[~]` | `CODE VERIFIED` (`LocalLifecycleOwner` + `isVisible` + `ANIMATOR_DURATION_SCALE` guard + Play/Pause badge toggle; live off-screen tick check pending unlock) |
 | `#17` | P2 | Provider-backed file intake queries MIME/name/size synchronously on main thread before updating UI; stale async result race | W2 | `HomeFileIntakeCoordinator.kt`, `HomeIntakeStateHelpers.kt`, `MainActivityLaunchers.kt`, `HomeComposeScreen.kt` | `[x]` | `UNIT TEST VERIFIED` (`HomeIntakeStateTest` monotonic token gate + `Dispatchers.IO` metadata query) |
 | `#18` | P2 | Interior editor/library screens don't adapt at medium (`600–839dp`) / expanded (`>=840dp`) widths; API 33–34 vs 35–37 edge-to-edge parity needs verification | W2–W7 | All Compose screens + `MainShellUiBinder.kt` / Compose shell | `[~]` | `CODE VERIFIED` (Home `680dp`, Tools `840dp`, Library dual-pane `840dp`, Settings `640dp`; tablet/API matrix pending W7.5) |
 | `#19` | P1 | Generic/overstated status copy (Home `"No uploads • SHA-256 verified"`, planned vs completed claims, preview vs export QR check) | W0 / W2 / W5 | `strings.xml`, `HomeComposeScreen.kt`, `ProvenanceComposeScreen.kt`, `MediaCleanerComposeScreen.kt`, `QrStudioComposeScreen.kt` | `[~]` | `DEVICE VERIFIED` (Home footer removed on `CPH2767`; Cleaner/QR copy `CODE VERIFIED`; Provenance pending W5) |
@@ -185,21 +185,21 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 
 **Goal:** Resolve all remaining QR UX/a11y/lifecycle findings and retire the last QR XML layouts.
 
-- [ ] **W3.1 — Adaptive QR layout & per-tab scroll state (`#11`, `#18`)**
+- [~] **W3.1 — Adaptive QR layout & per-tab scroll state (`#11`, `#18`)** *(implemented; live `320dp`/landscape/IME/`840dp` verification pending phone unlock)*
   - Portrait (`>= 360dp`): compact tappable preview + semantic status pill + primary action + visible **`Export`** action in header or compact action area (not hidden as 5th tab!).
   - Narrow (`320dp`), short landscape, or IME open: collapse preview row into sleek thumbnail + single status line (expand on tap); move diagnostic text inside scrollable body; stack action buttons when narrow so nothing clips.
   - Expanded (`>= 840dp`): persistent two-pane layout (preview + scan status + Export on left, tabbed controls on right).
   - Independent `ScrollState` per `QrStudioTab` keyed on `sessionEpoch` (switching `Style → Colors → Style` preserves scroll position; reopening QR Studio in a fresh session resets all tabs to 0).
-- [ ] **W3.2 — Semantic contrast badges & wording (`#12`, `#19`)**
+- [x] **W3.2 — Semantic contrast badges & wording (`#12`, `#19`)** *(`UNIT TEST VERIFIED` — `QrColorPickerContrastAndAdaptiveTest` + `VeilFrameContrastTest`)*
   - Switch `Scannable` / `Needs fix` badges in `QrStudioComposeScreen.kt` to W0.3 semantic theme tokens (`>= 4.5:1` Light/Dark/OLED/Dynamic).
   - Distinguish **`Preview scanned successfully`** from full-resolution export verification.
-- [ ] **W3.3 — Lifecycle- and visibility-aware animated preview (`#16`)**
+- [~] **W3.3 — Lifecycle- and visibility-aware animated preview (`#16`)** *(`CODE VERIFIED`; live Scanner/background/reduced-motion check pending unlock)*
   - Guard the `animIdx` `LaunchedEffect` loop on: `isDesignVisible`, `Lifecycle.State.RESUMED`, and `!isReducedMotion` (under reduced motion show still frame + manual Play/Pause toggle). Export timing stays independent.
   - Verify zero ticks when switched to Scanner, behind Settings, or backgrounded.
-- [ ] **W3.4 — Migrate QR color picker dialog & Scanner chrome**
+- [~] **W3.4 — Migrate QR color picker dialog & Scanner chrome** *(`UNIT TEST VERIFIED` / `CODE VERIFIED`; live dialog & CameraX visual check pending unlock)*
   - `dialog_qr_color_picker.xml` (408 lines) → `QrColorPickerComposeDialog.kt` (real sliders, hex input, contrast readout using WCAG ratio, alpha slider, transparent preset).
   - `layout_qr_scan_content.xml` (366 lines) → `QrScannerComposeScreen.kt` (CameraX `PreviewView` in `AndroidView`, Compose reticle/torch/gallery/result sheet with masked Wi-Fi password summary!).
-  - Delete `layout_qr_studio.xml`, `layout_qr_scan_content.xml`, `dialog_qr_color_picker.xml`.
+  - Delete `layout_qr_scan_content.xml`, `dialog_qr_color_picker.xml` (`[x]`); `layout_qr_studio.xml` kept as minimal 3-`ComposeView` host for `WorkspaceHost`'s `ViewStub` until Wave 7.
 
 **Exit gate:** `320dp`, short landscape + IME, `200%` font, and `>= 840dp` tested on device; contrast test green; zero QR XML layouts remain.
 
@@ -331,8 +331,8 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `layout_library.xml` | 13 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
 | `layout_library_header.xml` | 132 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
 | `layout_settings_panel.xml` | 938 | Verify unused (`SettingsComposeScreen.kt` live) → Delete | W2 | `[x]` |
-| `layout_qr_studio.xml` | 46 | Migrate → `QrStudioComposeScreen.kt` host | W3 | `[ ]` |
-| `layout_qr_scan_content.xml` | 366 | Migrate → `QrScannerComposeScreen.kt` (`PreviewView` in `AndroidView`) | W3 | `[ ]` |
+| `layout_qr_studio.xml` | 45 | Minimal 3-`ComposeView` host retained for `WorkspaceHost` `ViewStub` until W7 | W3 / W7 | `[~]` |
+| `layout_qr_scan_content.xml` | 366 | Migrate → `QrScannerComposeScreen.kt` (`PreviewView` in `AndroidView`) | W3 | `[x]` |
 | `layout_qr_generate_content.xml` | 4,628 | **Delete (dead)** after extracting any remaining `R.id.chip_preset_*` IDs | W0 | `[x]` |
 | `layout_pdf_studio.xml` | 719 | Migrate → `PdfStudioComposeScreen.kt` | W4 | `[ ]` |
 | `layout_pdf_quick_tool.xml` | 1,768 | Migrate → split `PdfQuickToolComposeScreen.kt` + merge/reorder subfiles | W4 | `[ ]` |
@@ -357,7 +357,7 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 ### Dialogs (32)
 | XML File | Lines | Disposition | Wave | Status |
 |---|---:|---|---|---|
-| `dialog_qr_color_picker.xml` | 408 | Migrate → `QrColorPickerComposeDialog.kt` | W3 | `[ ]` |
+| `dialog_qr_color_picker.xml` | 408 | Migrate → `QrColorPickerComposeDialog.kt` | W3 | `[x]` |
 | `dialog_pdf_cert_details.xml` | 190 | Migrate → Compose dialog/sheet | W4 | `[ ]` |
 | `dialog_pdf_page_preview.xml` | 82 | Migrate → Compose dialog | W4 | `[ ]` |
 | `dialog_pdf_password.xml` | 139 | Migrate → Compose dialog (masked password) | W4 | `[ ]` |
@@ -420,3 +420,4 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | 2026-12-22 | Tracker created (`d0354a89`) | Full M3 Expressive Compose migration & audit remediation tracker created from `scratch/VeilFrame-PR47-UI-UX-Audit-d0354a89.md` | `SOURCE VERIFIED` (77 XML layouts, 9 Compose files, `material3:1.5.0-beta02`, Gradle/font inventory verified in repo) |
 | 2026-12-22 | Wave 0 + Wave 1 batch | CI `pluginManagement` mirror + `gradle-config-check`; Compose UI test deps; semantic status tokens + `VeilFrameContrastTest`; `VfExpressivePrimitives.kt`; `ToolOperationRegistry.kt` + `ToolOperationRegistryTest`; deleted 3 dead QR XMLs (`77 → 74` layouts, `4,660` lines); revision-bound Cleaner/Bundle pipeline + honest labels/planned vs applied copy; QR masked Wi-Fi password + credential notice; safe QR `Reset appearance` vs `Clear draft` dialog; QR `draftRevision`/`exportedRevision` | `UNIT TEST VERIFIED` (`274/274` targeted tests green across `ui.*`, `navigation.*`, `tools.*`, `qr.ui.*`, `qr.validation.*`); `:app:assembleDebug` green & installed on `CPH2767` (screen locked/dozing — live UI inspection pending unlock; remote CI pending push) |
 | 2026-12-22 | Wave 2 batch | Migrated Home (`HomeComposeScreen` + `HomeIntakeStateHelpers` async IO token gate + persistent intake + `Remove location data` + rounded-rect tiles + `Cookie9Sided` icon badge + Medium 56dp primary CTA), Tools (`ToolsComposeScreen` + `ToolOperationDispatcher` + state-based `SearchBar` with `ic_close` clear + `SegmentedListItem` results + tonal icon grid), Library (`LibraryComposeScreen` + `LibraryStateHelpers` durable 6s Undo decoupled from Snackbar + `Scans`/`Documents` chips + `LoadingIndicator` preventing bottom-spacer scroll jump + `SoftBurst` inspection `ModalBottomSheet` / 340dp side pane + 48dp Share/Delete), and Settings polish (`FlowRow`, `Unlimited`, 48dp swatches/buttons). Retired 7 XMLs (`layout_home_dashboard`, `layout_tools_catalogue`, `layout_library`, `layout_library_header`, `item_library_heading`, `item_library_row`, `layout_settings_panel`) + `ToolsCatalogueCoordinator` + `LibraryRowsAdapter` (`74 → 67` layouts; `view_catalogue_*` retained for `layout_pdf_studio.xml` until W4). Device inspection caught & fixed `appbar_scrolling_view_behavior` overlap, oval Home buttons, 2-line Tools search placeholder, truncated Library dates, trash-can `ic_action_clear` in SearchBar, and initial Library `bottom_spacer` scroll jump. | `UNIT TEST VERIFIED` (`788/789` then `76/76` re-run after `CatalogueCardContentTest` title fix, 0 failures/errors/skipped) + `DEVICE VERIFIED` on `CPH2767` OLED (`w2c_home`, `w2d_tools_word`, `w2d_library_sheet`, `w2f_library_fresh`, `w2b_settings`, 0 fatal/AndroidRuntime errors; `320dp`/landscape/200% font/tablet/API matrix & remote CI pending) |
+| 2026-12-22 | Settings dynamic groups + Wave 3 QR batch | Added `ResponsiveConnectedToggleGroup` in `SettingsComposeScreen.kt` (full-width weighted `Row` when space allows & `fontScale < 1.25f`, centered `FlowRow` fallback otherwise; `"Unlimited"` weighted `1.45f`). Completed Wave 3 QR Compose code: `QrStudioComposeScreen.kt` adaptive layout (`>=840dp` 2-pane, `<340dp` narrow, short landscape/IME ultra-compact hero, visible quick `Export` pill, `remember(sessionEpoch)` per-tab `ScrollState` map, `LocalLifecycleOwner` + `isVisible` + `ANIMATOR_DURATION_SCALE` animated loop guard w/ Play/Pause toggle); `QrColorPickerComposeDialog.kt` (`SliderState(..., trackRange = ...)`, 48dp slider height & preset swatches, alpha checkerboard, hex field, pure-ARGB `calculateWcagContrast` + `formatHex`, `PdfQuickToolController` direct overrides); `QrScannerComposeScreen.kt` (`PreviewView` + `QrScanOverlayView` in `AndroidView`, 48dp torch/zoom/gallery, permission/error states, masked Wi-Fi password toggle). Fixed `QrStudioUiState` → `QrStudioViewModel.UiState` and JVM `Color` stub in `calculateWcagContrast`. Deleted `dialog_qr_color_picker.xml` and `layout_qr_scan_content.xml` (`67 → 65` layouts; `layout_qr_studio.xml` stays minimal 3-`ComposeView` host until W7). Zero stale XML refs, zero compiler warnings in edited files. | `UNIT TEST VERIFIED` (`31` suites, `177` tests, `0` failures, `0` errors, `0` skipped across `ui.*`, `qr.ui.*`, `qr.validation.*`); `:app:assembleDebug` built & installed cleanly on `CPH2767` with zero `AndroidRuntime:E`/fatal launch errors. Live visual/CameraX/adaptive inspection **NOT VERIFIED** — device screen locked (`mDreamingLockscreen=true`) before capture; full suite/CI pending. |
