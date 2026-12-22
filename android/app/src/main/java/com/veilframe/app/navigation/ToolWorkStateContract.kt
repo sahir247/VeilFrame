@@ -12,6 +12,9 @@ interface ToolWorkStateContract {
     /** True if there are unexported or unsaved modifications */
     fun hasUnsavedWork(): Boolean
 
+    /** Tools with revision-aware drafts can distinguish an exported file from unsaved edits. */
+    fun needsDiscardPrompt(): Boolean = hasPickedMedia() || hasUnsavedWork()
+
     /** True if actively running inference, encoding, or export */
     val isProcessing: Boolean
 

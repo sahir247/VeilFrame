@@ -191,7 +191,7 @@ class MainNavigationController(
         val mainAct = activity as? MainActivity ?: return false
         if (BackActionResolver.isRootDestination(screen)) return false
         val contract = mainAct.getActiveToolWorkContract(screen) ?: return false
-        return contract.isProcessing || contract.hasPickedMedia() || contract.hasUnsavedWork()
+        return contract.isProcessing || contract.needsDiscardPrompt()
     }
 
     internal fun currentBackResolutionInput(): BackResolutionInput {
@@ -431,7 +431,7 @@ class MainNavigationController(
                     )
                     return
                 }
-                contract.hasPickedMedia() || contract.hasUnsavedWork() -> {
+                contract.needsDiscardPrompt() -> {
                     showExitConfirmationDialog(
                         title = "Unsaved Work",
                         message = "You have unsaved changes or media loaded in this tool. Are you sure you want to leave?",

@@ -526,20 +526,9 @@ class QrStudioController(
             s.logoAnimatedFrames.isNotEmpty()
     }
 
-    override fun hasUnsavedWork(): Boolean {
-        val s = vm.state.value
-        val hasDraft = s.content.isNotBlank() ||
-            hasPickedMedia() ||
-            s.wifiSsid.isNotBlank() ||
-            s.wifiPassword.isNotBlank() ||
-            s.vcardFirst.isNotBlank() ||
-            s.vcardLast.isNotBlank() ||
-            s.emailRecipient.isNotBlank() ||
-            s.smsPhone.isNotBlank() ||
-            s.upiVpa.isNotBlank()
-        // Never infer dirty state from the transient saveResult toast (Audit #14).
-        return hasDraft && s.exportedRevision != s.draftRevision
-    }
+    override fun hasUnsavedWork(): Boolean = vm.state.value.hasUnsavedDraft(hasPickedMedia())
+
+    override fun needsDiscardPrompt(): Boolean = hasUnsavedWork()
 
     override val isProcessing: Boolean
         get() = vm.state.value.isExporting || mediaRequests.hasPending

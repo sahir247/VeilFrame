@@ -48,6 +48,31 @@ class QrStudioViewModelExportValidationTest {
     }
 
     @Test
+    fun editsAfterExportRemainDirtyEvenIfTheEarlierExportCompletesLate() {
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        try {
+            vm.updateEmailForm("", "Draft only", "")
+            assertTrue(vm.state.value.hasUnsavedDraft(false))
+            val requested = vm.state.value
+            vm.updateForeground(0xFF123456.toInt())
+            val changed = vm.state.value
+            assertTrue(changed.draftRevision > requested.draftRevision)
+            vm.updateForeground(changed.foreground)
+            assertEquals(changed.draftRevision, vm.state.value.draftRevision)
+            vm.updateOutputSize(if (changed.outputSize == 512) 1024 else 512)
+            assertTrue(vm.state.value.draftRevision > changed.draftRevision)
+            val late = vm.state.value.copy(exportedRevision = requested.draftRevision)
+            assertTrue(late.hasUnsavedDraft(false))
+            assertFalse(late.copy(exportedRevision = late.draftRevision).hasUnsavedDraft(true))
+            val beforeUiChange = vm.state.value.draftRevision
+            vm.clearSaveResult()
+            assertEquals(beforeUiChange, vm.state.value.draftRevision)
+        } finally {
+            vm.terminateSession()
+        }
+    }
+
+    @Test
     fun testExportRejectedWhenContentIsBlank() {
         val app: Application = RuntimeEnvironment.getApplication()
         val vm = QrStudioViewModel(app)
