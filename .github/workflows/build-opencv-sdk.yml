@@ -34,8 +34,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gradle-config-check:
+    name: Verify Gradle Plugin & Project Configuration
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Verify Gradle configuration & plugin resolution
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:help --no-daemon
+
   build-opencv:
     name: Build OpenCV 5.1.0 Android SDK (ARM64 + x86_64)
+    needs: gradle-config-check
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Repository

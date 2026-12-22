@@ -1,6 +1,11 @@
 pluginManagement {
     repositories {
         google()
+        // Mirror Maven Central via Google's public cache in CI so Gradle plugin markers
+        // (e.g. org.jetbrains.kotlin.plugin.compose:2.4.21) do not fail under shared-runner 429s.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
