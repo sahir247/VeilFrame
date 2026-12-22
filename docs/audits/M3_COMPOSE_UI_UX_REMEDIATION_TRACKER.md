@@ -26,9 +26,9 @@
 | Area | Total | Done | In Progress | Not Started |
 |---|---:|---:|---:|---:|
 | Audit findings (`#01`–`#19`) | 19 | 7 (`#02`, `#03`, `#05`, `#06`, `#09`, `#12`, `#17`) | 11 (`#01`, `#04`, `#07`, `#08`, `#10`, `#11`, `#13`, `#14`, `#16`, `#18`, `#19`) | 1 (`#15`) |
-| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 4 (`W0`, `W1`, `W2`, `W3`) | 4 |
-| XML layouts remaining (`res/layout/*.xml`) | 77 | 12 deleted (`W0`: 3 QR, `W2`: 7 Home/Tools/Library/Settings, `W3`: 2 QR) | 0 | 65 |
-| Existing Compose UI files | 15 | — | — | — |
+| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 5 (`W0`, `W1`, `W2`, `W3`, `W4`) | 3 |
+| XML layouts remaining (`res/layout/*.xml`) | 77 | 32 deleted (`W0`: 3 QR, `W2`: 7 shell/tabs, `W3`: 2 QR, `W4`: 20 PDF/catalogue/sheet) | 0 | 45 |
+| Existing Compose UI files | 30 | — | — | — |
 
 ### Verified Toolchain Baseline (`d0354a89`)
 
@@ -209,22 +209,18 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 
 **Goal:** Migrate PDF Studio hub, all 8 PDF tool screens, 6 PDF item rows, and 6 PDF dialogs/sheet to Compose (preserving all PDF rendering/crypto/OCR engines untouched).
 
-- [ ] **W4.1 — `PdfStudioComposeScreen.kt` (`layout_pdf_studio.xml`, 719 lines) (`#07`, `#08`)**
-  - Consume `ToolOperationRegistry` (same source as Tools!).
-  - Group ordinary page operations into clean `SegmentedListItem` rows; keep previews/visual tiles only where appearance matters.
-  - Non-deprecated `SearchBar` + genuine empty search state with **`Clear filters`**.
-- [ ] **W4.2 — PDF Quick Tool & Page Operations**
-  - `layout_pdf_quick_tool.xml` (1,768 lines!) → split cleanly into focused Compose files (`< 600` lines each): `PdfQuickToolComposeScreen.kt`, merge/reorder grid (`item_pdf_merge_file.xml`, `item_pdf_merge_page.xml`, `item_pdf_page_thumbnail.xml`), and `PdfQuickToolPickerSheet.kt` (`dialog_pdf_quick_tool_picker.xml`, `item_pdf_quick_tool_option.xml`).
-  - `layout_pdf_extract_pages.xml` (437 lines) → `PdfExtractPagesComposeScreen.kt`.
-  - `layout_pdf_extract_text.xml` (529 lines) → `PdfExtractTextComposeScreen.kt`.
-  - `layout_pdf_flatten.xml` (289 lines) → `PdfFlattenComposeScreen.kt`.
-  - `layout_pdf_imposition.xml` (430 lines) → `PdfImpositionComposeScreen.kt`.
-  - `layout_pdf_watermark.xml` (456 lines) → `PdfWatermarkComposeScreen.kt`.
-  - `layout_pdf_unlock.xml` (368 lines) → `PdfUnlockComposeScreen.kt` (masked password field!).
-- [ ] **W4.3 — PDF Signature, Certificates & Shared PDF Dialogs**
-  - `layout_pdf_signature.xml` (432 lines) + `item_pdf_signature_card.xml` → `PdfSignatureComposeScreen.kt` (clear distinction between drawing a visual signature vs cryptographic verification!).
-  - `dialog_pdf_cert_details.xml`, `dialog_pdf_page_preview.xml`, `dialog_pdf_password.xml`, `dialog_pdf_trust_manager.xml` + `item_pdf_trust_entry.xml` → Compose dialogs/sheets.
-  - `sheet_document_export.xml` (489 lines) → `DocumentExportComposeSheet.kt` (`ModalBottomSheet`).
+- [x] **W4.1 — `PdfStudioComposeScreen.kt` (`layout_pdf_studio.xml`, 719 lines) (`#07`, `#08`)** *(`UNIT TEST VERIFIED` — `CatalogueCardContentTest` + `ArchitectureModularizationTest`; live OLED visual check pending unlock)*
+  - Consumes `ToolOperationRegistry.pdfOperations` directly (1:1 single source of truth with `ToolsComposeScreen`).
+  - Clean `SegmentedListItem` groups (Organize, Convert & OCR, Security & Verify, Print & Forms), featured `Verify PDF`, state-based `SearchBar` + `VfEmptyState` with **`Clear filters`**, `>= 840dp` two-column section grid.
+  - Deleted `layout_pdf_studio.xml`, `view_catalogue_card_content.xml`, `view_catalogue_featured_content.xml`, `CatalogueCardContent.kt`, `catalogue_content_attrs.xml`.
+- [~] **W4.2 — PDF Quick Tool & Page Operations** *(`UNIT TEST VERIFIED`; live device inspection pending unlock)*
+  - `layout_pdf_quick_tool.xml` (1,768 lines) deleted; split into `PdfQuickToolUiState.kt`, `PdfQuickToolGrids.kt`, `PdfQuickToolOptions.kt`, `PdfQuickToolComposeScreen.kt` (all 14 modes, `>= 48dp` Up/Down/Move/Remove/Preview controls; `SignaturePadView` & `PdfSignCanvasView` in `AndroidView`). `PdfQuickToolController.kt` dropped `2,022 → 1,258` lines.
+  - `item_pdf_merge_file.xml`, `item_pdf_merge_page.xml`, `item_pdf_page_thumbnail.xml` have **zero runtime callers**; retained solely for legacy adapter unit tests (`PdfStudioEnhancementsTest`, `PdfReorderAdapterTest`) until W7.
+  - Deleted & migrated `layout_pdf_extract_pages.xml` → `PdfExtractPagesComposeScreen.kt`, `layout_pdf_extract_text.xml` → `PdfExtractTextComposeScreen.kt`, `layout_pdf_flatten.xml` → `PdfFlattenComposeScreen.kt`, `layout_pdf_imposition.xml` → `PdfImpositionComposeScreen.kt`, `layout_pdf_watermark.xml` → `PdfWatermarkComposeScreen.kt`, `layout_pdf_unlock.xml` → `PdfUnlockComposeScreen.kt`.
+- [~] **W4.3 — PDF Signature, Certificates & Shared PDF Dialogs** *(`UNIT TEST VERIFIED`; live device inspection pending unlock)*
+  - Deleted & migrated `layout_pdf_signature.xml` + `item_pdf_signature_card.xml` → `PdfSignatureComposeScreen.kt`.
+  - Deleted & migrated `dialog_pdf_cert_details.xml`, `dialog_pdf_page_preview.xml`, `dialog_pdf_password.xml` (masked w/ show/hide toggle), `dialog_pdf_quick_tool_picker.xml` + `item_pdf_quick_tool_option.xml`, `dialog_pdf_trust_manager.xml` + `item_pdf_trust_entry.xml` → `PdfComposeDialogs.kt`.
+  - Deleted & migrated `sheet_document_export.xml` (489 lines) → `DocumentExportComposeSheet.kt` (`ModalBottomSheet`).
 
 **Exit gate:** Zero PDF XML layouts remain; every operation from `ToolOperationRegistry` navigates cleanly and returns with preserved predictive Back; PDF OCR/extraction/signing/export flows verified on device.
 
@@ -334,15 +330,15 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `layout_qr_studio.xml` | 45 | Minimal 3-`ComposeView` host retained for `WorkspaceHost` `ViewStub` until W7 | W3 / W7 | `[~]` |
 | `layout_qr_scan_content.xml` | 366 | Migrate → `QrScannerComposeScreen.kt` (`PreviewView` in `AndroidView`) | W3 | `[x]` |
 | `layout_qr_generate_content.xml` | 4,628 | **Delete (dead)** after extracting any remaining `R.id.chip_preset_*` IDs | W0 | `[x]` |
-| `layout_pdf_studio.xml` | 719 | Migrate → `PdfStudioComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_quick_tool.xml` | 1,768 | Migrate → split `PdfQuickToolComposeScreen.kt` + merge/reorder subfiles | W4 | `[ ]` |
-| `layout_pdf_extract_pages.xml` | 437 | Migrate → `PdfExtractPagesComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_extract_text.xml` | 529 | Migrate → `PdfExtractTextComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_flatten.xml` | 289 | Migrate → `PdfFlattenComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_imposition.xml` | 430 | Migrate → `PdfImpositionComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_signature.xml` | 432 | Migrate → `PdfSignatureComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_unlock.xml` | 368 | Migrate → `PdfUnlockComposeScreen.kt` | W4 | `[ ]` |
-| `layout_pdf_watermark.xml` | 456 | Migrate → `PdfWatermarkComposeScreen.kt` | W4 | `[ ]` |
+| `layout_pdf_studio.xml` | 719 | Migrate → `PdfStudioComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_quick_tool.xml` | 1,768 | Migrate → split `PdfQuickToolComposeScreen.kt` + merge/reorder subfiles | W4 | `[x]` |
+| `layout_pdf_extract_pages.xml` | 437 | Migrate → `PdfExtractPagesComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_extract_text.xml` | 529 | Migrate → `PdfExtractTextComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_flatten.xml` | 289 | Migrate → `PdfFlattenComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_imposition.xml` | 430 | Migrate → `PdfImpositionComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_signature.xml` | 432 | Migrate → `PdfSignatureComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_unlock.xml` | 368 | Migrate → `PdfUnlockComposeScreen.kt` | W4 | `[x]` |
+| `layout_pdf_watermark.xml` | 456 | Migrate → `PdfWatermarkComposeScreen.kt` | W4 | `[x]` |
 | `layout_document_scanner.xml` | 930 | Migrate → `DocumentScannerComposeScreen.kt` (`PreviewView` / crop in `AndroidView`) | W5 | `[ ]` |
 | `layout_image_quality.xml` | 260 | Migrate → `ImageQualityComposeScreen.kt` | W5 | `[ ]` |
 | `layout_provenance.xml` | 15 | Migrate → `ProvenanceComposeScreen.kt` | W5 | `[ ]` |
@@ -358,11 +354,11 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | XML File | Lines | Disposition | Wave | Status |
 |---|---:|---|---|---|
 | `dialog_qr_color_picker.xml` | 408 | Migrate → `QrColorPickerComposeDialog.kt` | W3 | `[x]` |
-| `dialog_pdf_cert_details.xml` | 190 | Migrate → Compose dialog/sheet | W4 | `[ ]` |
-| `dialog_pdf_page_preview.xml` | 82 | Migrate → Compose dialog | W4 | `[ ]` |
-| `dialog_pdf_password.xml` | 139 | Migrate → Compose dialog (masked password) | W4 | `[ ]` |
-| `dialog_pdf_quick_tool_picker.xml` | 77 | Migrate → `PdfQuickToolPickerSheet.kt` | W4 | `[ ]` |
-| `dialog_pdf_trust_manager.xml` | 143 | Migrate → Compose dialog/sheet | W4 | `[ ]` |
+| `dialog_pdf_cert_details.xml` | 190 | Migrate → `PdfComposeDialogs.kt` | W4 | `[x]` |
+| `dialog_pdf_page_preview.xml` | 82 | Migrate → `PdfComposeDialogs.kt` | W4 | `[x]` |
+| `dialog_pdf_password.xml` | 139 | Migrate → `PdfComposeDialogs.kt` (masked password) | W4 | `[x]` |
+| `dialog_pdf_quick_tool_picker.xml` | 77 | Migrate → `PdfComposeDialogs.kt` (`ModalBottomSheet`) | W4 | `[x]` |
+| `dialog_pdf_trust_manager.xml` | 143 | Migrate → `PdfComposeDialogs.kt` | W4 | `[x]` |
 | `dialog_document_crop_editor.xml` | 100 | Migrate → Compose chrome (`InteractiveDocumentCropView` in `AndroidView` + nudge) | W5 | `[ ]` |
 | `dialog_markdown_toc.xml` | 61 | Migrate → Compose `ModalBottomSheet` | W5 | `[ ]` |
 | `dialog_crop.xml` | 222 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
@@ -397,15 +393,15 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `item_qr_spinner_selected.xml` | 15 | **Delete (dead)** | W0 | `[x]` |
 | `item_library_heading.xml` | 13 | Replace by Compose `LazyColumn` sticky/section header | W2 | `[x]` |
 | `item_library_row.xml` | 75 | Replace by Compose `SegmentedListItem` row | W2 | `[x]` |
-| `view_catalogue_card_content.xml` | 54 | Retained for `layout_pdf_studio.xml` (`CatalogueCardContent`) until W4 | W4 | `[ ]` |
-| `view_catalogue_featured_content.xml` | 41 | Retained for `layout_pdf_studio.xml` (`CatalogueCardContent`) until W4 | W4 | `[ ]` |
-| `item_pdf_merge_file.xml` | 151 | Replace by Compose row | W4 | `[ ]` |
-| `item_pdf_merge_page.xml` | 90 | Replace by Compose grid cell | W4 | `[ ]` |
-| `item_pdf_page_thumbnail.xml` | 162 | Replace by Compose thumbnail cell | W4 | `[ ]` |
-| `item_pdf_quick_tool_option.xml` | 69 | Replace by Compose `SegmentedListItem` | W4 | `[ ]` |
-| `item_pdf_signature_card.xml` | 109 | Replace by Compose card | W4 | `[ ]` |
-| `item_pdf_trust_entry.xml` | 58 | Replace by Compose `ListItem` | W4 | `[ ]` |
-| `sheet_document_export.xml` | 489 | Migrate → `DocumentExportComposeSheet.kt` | W4 | `[ ]` |
+| `view_catalogue_card_content.xml` | 54 | Deleted with `layout_pdf_studio.xml` (`CatalogueCardContent.kt` removed) | W4 | `[x]` |
+| `view_catalogue_featured_content.xml` | 41 | Deleted with `layout_pdf_studio.xml` (`CatalogueCardContent.kt` removed) | W4 | `[x]` |
+| `item_pdf_merge_file.xml` | 151 | Zero runtime callers; retained only for `PdfReorderAdapterTest` until W7 | W4 / W7 | `[~]` |
+| `item_pdf_merge_page.xml` | 90 | Zero runtime callers; retained only for legacy adapter until W7 | W4 / W7 | `[~]` |
+| `item_pdf_page_thumbnail.xml` | 162 | Zero runtime callers; retained only for `PdfStudioEnhancementsTest` & `PdfReorderAdapterTest` until W7 | W4 / W7 | `[~]` |
+| `item_pdf_quick_tool_option.xml` | 69 | Replaced by `SegmentedListItem` in `PdfComposeDialogs.kt` | W4 | `[x]` |
+| `item_pdf_signature_card.xml` | 109 | Replaced by `SegmentedListItem` in `PdfSignatureComposeScreen.kt` | W4 | `[x]` |
+| `item_pdf_trust_entry.xml` | 58 | Replaced by `SegmentedListItem` in `PdfComposeDialogs.kt` | W4 | `[x]` |
+| `sheet_document_export.xml` | 489 | Migrate → `DocumentExportComposeSheet.kt` | W4 | `[x]` |
 | `item_markdown_toc.xml` | 20 | Replace by Compose `ListItem` | W5 | `[ ]` |
 | `sheet_shared_source_picker.xml` | 167 | Migrate → `SharedSourcePickerComposeSheet.kt` | W5 | `[ ]` |
 | `item_upscale_model_card.xml` | 95 | Replace by Compose model card/row | W6 | `[ ]` |
@@ -421,3 +417,4 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | 2026-12-22 | Wave 0 + Wave 1 batch | CI `pluginManagement` mirror + `gradle-config-check`; Compose UI test deps; semantic status tokens + `VeilFrameContrastTest`; `VfExpressivePrimitives.kt`; `ToolOperationRegistry.kt` + `ToolOperationRegistryTest`; deleted 3 dead QR XMLs (`77 → 74` layouts, `4,660` lines); revision-bound Cleaner/Bundle pipeline + honest labels/planned vs applied copy; QR masked Wi-Fi password + credential notice; safe QR `Reset appearance` vs `Clear draft` dialog; QR `draftRevision`/`exportedRevision` | `UNIT TEST VERIFIED` (`274/274` targeted tests green across `ui.*`, `navigation.*`, `tools.*`, `qr.ui.*`, `qr.validation.*`); `:app:assembleDebug` green & installed on `CPH2767` (screen locked/dozing — live UI inspection pending unlock; remote CI pending push) |
 | 2026-12-22 | Wave 2 batch | Migrated Home (`HomeComposeScreen` + `HomeIntakeStateHelpers` async IO token gate + persistent intake + `Remove location data` + rounded-rect tiles + `Cookie9Sided` icon badge + Medium 56dp primary CTA), Tools (`ToolsComposeScreen` + `ToolOperationDispatcher` + state-based `SearchBar` with `ic_close` clear + `SegmentedListItem` results + tonal icon grid), Library (`LibraryComposeScreen` + `LibraryStateHelpers` durable 6s Undo decoupled from Snackbar + `Scans`/`Documents` chips + `LoadingIndicator` preventing bottom-spacer scroll jump + `SoftBurst` inspection `ModalBottomSheet` / 340dp side pane + 48dp Share/Delete), and Settings polish (`FlowRow`, `Unlimited`, 48dp swatches/buttons). Retired 7 XMLs (`layout_home_dashboard`, `layout_tools_catalogue`, `layout_library`, `layout_library_header`, `item_library_heading`, `item_library_row`, `layout_settings_panel`) + `ToolsCatalogueCoordinator` + `LibraryRowsAdapter` (`74 → 67` layouts; `view_catalogue_*` retained for `layout_pdf_studio.xml` until W4). Device inspection caught & fixed `appbar_scrolling_view_behavior` overlap, oval Home buttons, 2-line Tools search placeholder, truncated Library dates, trash-can `ic_action_clear` in SearchBar, and initial Library `bottom_spacer` scroll jump. | `UNIT TEST VERIFIED` (`788/789` then `76/76` re-run after `CatalogueCardContentTest` title fix, 0 failures/errors/skipped) + `DEVICE VERIFIED` on `CPH2767` OLED (`w2c_home`, `w2d_tools_word`, `w2d_library_sheet`, `w2f_library_fresh`, `w2b_settings`, 0 fatal/AndroidRuntime errors; `320dp`/landscape/200% font/tablet/API matrix & remote CI pending) |
 | 2026-12-22 | Settings dynamic groups + Wave 3 QR batch | Added `ResponsiveConnectedToggleGroup` in `SettingsComposeScreen.kt` (full-width weighted `Row` when space allows & `fontScale < 1.25f`, centered `FlowRow` fallback otherwise; `"Unlimited"` weighted `1.45f`). Completed Wave 3 QR Compose code: `QrStudioComposeScreen.kt` adaptive layout (`>=840dp` 2-pane, `<340dp` narrow, short landscape/IME ultra-compact hero, visible quick `Export` pill, `remember(sessionEpoch)` per-tab `ScrollState` map, `LocalLifecycleOwner` + `isVisible` + `ANIMATOR_DURATION_SCALE` animated loop guard w/ Play/Pause toggle); `QrColorPickerComposeDialog.kt` (`SliderState(..., trackRange = ...)`, 48dp slider height & preset swatches, alpha checkerboard, hex field, pure-ARGB `calculateWcagContrast` + `formatHex`, `PdfQuickToolController` direct overrides); `QrScannerComposeScreen.kt` (`PreviewView` + `QrScanOverlayView` in `AndroidView`, 48dp torch/zoom/gallery, permission/error states, masked Wi-Fi password toggle). Fixed `QrStudioUiState` → `QrStudioViewModel.UiState` and JVM `Color` stub in `calculateWcagContrast`. Deleted `dialog_qr_color_picker.xml` and `layout_qr_scan_content.xml` (`67 → 65` layouts; `layout_qr_studio.xml` stays minimal 3-`ComposeView` host until W7). Zero stale XML refs, zero compiler warnings in edited files. | `UNIT TEST VERIFIED` (`31` suites, `177` tests, `0` failures, `0` errors, `0` skipped across `ui.*`, `qr.ui.*`, `qr.validation.*`); `:app:assembleDebug` built & installed cleanly on `CPH2767` with zero `AndroidRuntime:E`/fatal launch errors. Live visual/CameraX/adaptive inspection **NOT VERIFIED** — device screen locked (`mDreamingLockscreen=true`) before capture; full suite/CI pending. |
+| 2026-12-22 | Wave 4 PDF Suite batch | Migrated PDF Studio Hub (`PdfStudioComposeScreen.kt`, consuming `ToolOperationRegistry.pdfOperations` 1:1), 5 shared PDF dialogs (`PdfComposeDialogs.kt`: masked password, 16-tool `ModalBottomSheet` picker, page preview, X.509 cert details, live-refresh trust store), Document Scanner export sheet (`DocumentExportComposeSheet.kt`), shared `PdfWorkspaceChrome.kt`, all 7 dedicated PDF screens (`PdfUnlock`, `PdfFlatten`, `PdfWatermark`, `PdfSignature`, `PdfExtractPages`, `PdfImposition`, `PdfExtractText`), and all 14 PDF Quick Tool modes (`PdfQuickToolUiState.kt`, `PdfQuickToolGrids.kt`, `PdfQuickToolOptions.kt`, `PdfQuickToolComposeScreen.kt`, `>= 48dp` Up/Down/Move/Remove/Preview controls; `SignaturePadView` & `PdfSignCanvasView` in `AndroidView`). Replaced all 9 `stubPdf*` ViewStubs in `activity_main.xml` with direct `<ComposeView>` hosts in `WorkspaceHost.kt`; `PdfQuickToolController.kt` reduced `2,022 → 1,258` lines. Deleted 20 XML layouts (`65 → 45`; 3 `item_pdf_*` adapter XMLs have zero runtime callers, kept only for legacy adapter tests until W7) plus `CatalogueCardContent.kt` and `catalogue_content_attrs.xml`. Updated `ArchitectureModularizationTest.kt`, `CatalogueCardContentTest.kt`, and `QuickFileIntakeTest.kt`. Compose files now `30` (all `< 711` lines). | `UNIT TEST VERIFIED` (`112` suites, `752` tests, `0` failures, `0` errors, `0` skipped across `ui.*`, `pdf.*`, `navigation.*`); `:app:assembleDebug` built (`BUILD SUCCESSFUL in 10m 6s`, zero Compose deprecation warnings; 1 pre-existing `Bitmap.CompressFormat.WEBP` warning in `PdfExtractPagesController.kt:187`) and installed cleanly on `CPH2767` with zero `AndroidRuntime:E`/fatal launch errors. Live visual/interactive PDF inspection **NOT VERIFIED** (`mWakefulness=Dozing`, `mDreamingLockscreen=true`); full suite/CI pending. |
