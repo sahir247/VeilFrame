@@ -1,6 +1,7 @@
 package com.veilframe.app.document
 
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.widget.ImageView
 import com.veilframe.app.media.MediaDecoder
 import kotlinx.coroutines.CoroutineScope
@@ -22,11 +23,92 @@ internal class ScannerPagePreviewLoader(
     )
     private var active: Source? = null
     private var job: Job? = null
+    private var beforeJob: Job? = null
+    private var showingBefore = false
+    private var savedCurrentDrawable: Drawable? = null
+    private var savedOriginalPageId: String? = null
+    private var savedOriginalBitmap: Bitmap? = null
     private var status = ""
     private var statusChanged: ((String) -> Unit)? = null
     private val requests = ScannerPreviewEpoch()
 
+    /**
+     * Press-and-hold compare: displays the page's original uncropped/unfiltered image while held,
+     * and restores the exact current drawable on release without touching edit/crop state.
+     */
+    fun showBefore(page: ScannedPage?, show: Boolean, onBeforeVisible: (Boolean) -> Unit) {
+        if (!show || page == null) {
+            beforeJob?.cancel()
+            beforeJob = null
+            if (showingBefore) {
+                showingBefore = false
+                savedCurrentDrawable?.let { image.setImageDrawable(it) }
+                savedCurrentDrawable = null
+            }
+            onBeforeVisible(false)
+            return
+        }
+        if (showingBefore) return
+        val hasOriginal = page.originalBitmapCache?.takeUnless { it.isRecycled } != null ||
+            page.originalImagePath.isNotBlank()
+        if (!hasOriginal) return
+
+        savedCurrentDrawable = image.drawable
+        showingBefore = true
+
+        val cachedOriginal = savedOriginalBitmap?.takeIf {
+            savedOriginalPageId == page.id && !it.isRecycled
+        } ?: page.originalBitmapCache?.takeUnless { it.isRecycled }?.let { orig ->
+            val pixels = orig.width.toLong() * orig.height
+            if (pixels <= MediaDecoder.PREVIEW_PIXEL_CAP) orig else null
+        }
+
+        if (cachedOriginal != null) {
+            image.setImageBitmap(cachedOriginal)
+            onBeforeVisible(true)
+            return
+        }
+
+        beforeJob?.cancel()
+        val targetPageId = page.id
+        val path = page.originalImagePath
+        val memCache = page.originalBitmapCache?.takeUnless { it.isRecycled }
+        beforeJob = scope.launch(Dispatchers.IO) {
+            val loaded = try {
+                if (memCache != null) {
+                    val pixels = memCache.width.toLong() * memCache.height
+                    val scale = sqrt(MediaDecoder.PREVIEW_PIXEL_CAP.toDouble() / pixels.coerceAtLeast(1L))
+                    Bitmap.createScaledBitmap(
+                        memCache,
+                        (memCache.width * scale).toInt().coerceAtLeast(1),
+                        (memCache.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                } else if (path.isNotBlank()) {
+                    MediaDecoder.decodeSampledFile(File(path))
+                } else null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            withContext(Dispatchers.Main) {
+                if (!showingBefore || active?.page != targetPageId || loaded == null) return@withContext
+                savedOriginalPageId = targetPageId
+                savedOriginalBitmap = loaded
+                image.setImageBitmap(loaded)
+                onBeforeVisible(true)
+            }
+        }
+    }
+
     fun show(session: String, page: ScannedPage, onStatus: (String) -> Unit) {
+        if (active?.session != session || active?.page != page.id) {
+            beforeJob?.cancel()
+            beforeJob = null
+            showingBefore = false
+            savedCurrentDrawable = null
+        }
         val exactProcessed = page.processedBitmapCache?.takeUnless { it.isRecycled || page.renderedVersion != page.editVersion }
         val exactProcessedPath = page.processedImagePath?.takeIf { page.persistedRenderVersion == page.editVersion }
         val exactRender = exactProcessed != null || exactProcessedPath != null
@@ -127,6 +209,12 @@ internal class ScannerPagePreviewLoader(
         requests.advance()
         job?.cancel()
         job = null
+        beforeJob?.cancel()
+        beforeJob = null
+        showingBefore = false
+        savedCurrentDrawable = null
+        savedOriginalPageId = null
+        savedOriginalBitmap = null
         active = null
         statusChanged = null
         status = ""

@@ -343,7 +343,7 @@ internal fun QrGeometryTab(
                     selected = state.generationMode,
                     labelOf = {
                         when (it) {
-                            GenerationMode.PARITY_EF -> "EF Parity"
+                            GenerationMode.PARITY_EF -> "Default"
                             GenerationMode.SAFE -> "Safe"
                             GenerationMode.ARTISTIC_ENGINE -> "Artistic"
                         }
@@ -351,7 +351,7 @@ internal fun QrGeometryTab(
                     onSelect = { vm.updateGenerationMode(it) },
                 )
                 Text(
-                    text = "EF Parity mainly applies to Basic geometry and default quiet zone.",
+                    text = "Default applies standard Basic geometry and 1-module quiet zone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

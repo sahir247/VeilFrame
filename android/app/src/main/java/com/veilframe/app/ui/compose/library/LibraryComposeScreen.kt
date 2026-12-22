@@ -2,8 +2,11 @@
 
 package com.veilframe.app.ui.compose.library
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,10 +55,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -67,6 +77,7 @@ import com.veilframe.app.ui.compose.components.VfConfirmDialog
 import com.veilframe.app.ui.compose.components.VfEmptyState
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.library.LibraryThumbnailLoader
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -86,6 +97,7 @@ data class LibraryScanRow(
     val title: String,
     val subtitle: String,
     val updatedAt: Long,
+    val thumbnailPath: String? = null,
 )
 
 data class LibraryExportRow(
@@ -298,10 +310,9 @@ fun LibraryComposeScreen(
                                     ),
                                     contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                     leadingContent = {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_pdf_file),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
+                                        LibraryScanThumbnail(
+                                            thumbnailPath = scan.thumbnailPath,
+                                            fallbackIconRes = R.drawable.ic_pdf_file,
                                         )
                                     },
                                     supportingContent = {
@@ -375,10 +386,9 @@ fun LibraryComposeScreen(
                                     ),
                                     contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                     leadingContent = {
-                                        Icon(
-                                            painter = painterResource(exportIconFor(item)),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(22.dp),
+                                        LibraryExportThumbnail(
+                                            item = item,
+                                            fallbackIconRes = exportIconFor(item),
                                         )
                                     },
                                     supportingContent = {
@@ -483,7 +493,9 @@ fun LibraryComposeScreen(
                         inspectedExport = null
                         confirmDeleteExport = selected
                     },
-                    modifier = Modifier.padding(bottom = 24.dp),
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
                 )
             }
         }
@@ -512,24 +524,54 @@ private fun ExportInspectionPanel(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val preview by produceState<Bitmap?>(initialValue = null, key1 = item.identity) {
+        value = LibraryThumbnailLoader.loadForExport(
+            context = context,
+            identity = item.identity,
+            file = item.file,
+            contentUri = item.contentUri,
+            mimeType = item.mimeType,
+            maxEdgePx = 480,
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = MaterialShapes.SoftBurst.toShape(),
-            modifier = Modifier.size(56.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(exportIconFor(item)),
-                    contentDescription = null,
-                    modifier = Modifier.size(26.dp),
+        val loaded = preview
+        if (loaded != null && !loaded.isRecycled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(160.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = loaded.asImageBitmap(),
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            }
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = MaterialShapes.SoftBurst.toShape(),
+                modifier = Modifier.size(56.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(exportIconFor(item)),
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
             }
         }
         Text(
@@ -570,6 +612,66 @@ private fun ExportInspectionPanel(
                 Spacer(Modifier.width(6.dp))
                 Text("Delete")
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryScanThumbnail(
+    thumbnailPath: String?,
+    fallbackIconRes: Int,
+) {
+    val bmp by produceState<Bitmap?>(initialValue = null, key1 = thumbnailPath) {
+        value = LibraryThumbnailLoader.loadForPath(thumbnailPath, maxEdgePx = 160)
+    }
+    LibraryThumbBox(bitmap = bmp, fallbackIconRes = fallbackIconRes)
+}
+
+@Composable
+private fun LibraryExportThumbnail(
+    item: LibraryExportRow,
+    fallbackIconRes: Int,
+) {
+    val context = LocalContext.current
+    val bmp by produceState<Bitmap?>(initialValue = null, key1 = item.identity) {
+        value = LibraryThumbnailLoader.loadForExport(
+            context = context,
+            identity = item.identity,
+            file = item.file,
+            contentUri = item.contentUri,
+            mimeType = item.mimeType,
+            maxEdgePx = 160,
+        )
+    }
+    LibraryThumbBox(bitmap = bmp, fallbackIconRes = fallbackIconRes)
+}
+
+@Composable
+private fun LibraryThumbBox(
+    bitmap: Bitmap?,
+    fallbackIconRes: Int,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null && !bitmap.isRecycled) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                painter = painterResource(fallbackIconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }

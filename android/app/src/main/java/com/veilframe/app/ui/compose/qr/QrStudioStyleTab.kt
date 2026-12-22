@@ -152,7 +152,7 @@ internal fun QrStyleTab(
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                                 ) {
-                                    Text("EF Defaults", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("Default", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 

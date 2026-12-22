@@ -247,8 +247,27 @@ class DocumentScannerController(
             showCropEditorDialog()
         }
 
-        binding.ivDocPagePreview.setOnClickListener {
-            showCropEditorDialog()
+        binding.ivDocPagePreview.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                    previewLoader.showBefore(session.currentPage, show = true) { visible ->
+                        binding.tvDocBeforeBadge.visibility = if (visible) View.VISIBLE else View.GONE
+                    }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    previewLoader.showBefore(null, show = false) {
+                        binding.tvDocBeforeBadge.visibility = View.GONE
+                    }
+                    view.parent?.requestDisallowInterceptTouchEvent(false)
+                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        view.performClick()
+                    }
+                    true
+                }
+                else -> true
+            }
         }
 
         binding.btnDocPageDuplicate.setOnClickListener {

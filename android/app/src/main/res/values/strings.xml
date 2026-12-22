@@ -450,7 +450,7 @@
     <string name="ui_capture_with_live_camera_edge_detection_or">Scan pages or import photos.</string>
     <string name="ui_camera">Camera</string>
     <string name="ui_import">Import</string>
-    <string name="ui_scanned_page_preview_tap_to_edit_crop">Scanned Page Preview - Tap to edit crop</string>
+    <string name="ui_scanned_page_preview_tap_to_edit_crop">Scanned page preview. Press and hold to view original</string>
     <string name="ui_page_1_of_1">Page 1 of 1</string>
     <string name="ui_move_left">Move Left</string>
     <string name="ui_move_right">Move Right</string>

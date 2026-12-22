@@ -238,6 +238,7 @@ class LibraryCoordinator(
                             DateUtils.getRelativeTimeSpanString(meta.lastModifiedAt),
                         ),
                         updatedAt = meta.lastModifiedAt,
+                        thumbnailPath = meta.thumbnailPath,
                     )
                 }
                 val exports = indexed.items.map { item ->
