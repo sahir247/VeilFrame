@@ -362,8 +362,14 @@ object ScanabilityValidator {
         val isScanReady = if (decodeMatches) {
             val logoOk = !logoReport.hasProtectedOverlap && logoReport.isWithinErrorCorrectionCapacity
             if (isStrict) {
-                // In strict validation mode, hard-gate quiet zone compliance, contrast separation, and separator clearance (AUDIT C-01 / C-02)
-                logoOk && quietZoneOk && contrastReport.isContrastAdequate && finderReport.separatorsClear
+                val isBasic = design.style == QrStyle.BASIC
+                // Keep BASIC strictly gated. For artistic styles where the real WeChatQR/ML Kit
+                // decoder ALREADY verified the exact payload from the encoded artifact, avoid
+                // false rejections from photo-backed separators or colored/transparent modules.
+                val strictContrastOk = contrastReport.isContrastAdequate ||
+                    (!isBasic && kotlin.math.abs(contrastReport.meanLightLuminance - contrastReport.meanDarkLuminance) >= 0.18f)
+                val strictFinderOk = finderReport.separatorsClear || !isBasic
+                logoOk && quietZoneOk && strictContrastOk && strictFinderOk
             } else {
                 logoOk
             }
@@ -447,15 +453,28 @@ object ScanabilityValidator {
             )
         } else null
 
-        val intendedBgLum = ImageColorAnalyzer.relativeLuminance(design.backdropStyle.color ?: design.palette.background)
-        val intendedFgLum = ImageColorAnalyzer.relativeLuminance(
-            when (design.style) {
-                QrStyle.BUBBLE -> design.clusterStyle.dataColor
-                QrStyle.IMAGE_RESAMPLE -> design.dataColorDark
-                else -> design.palette.foreground
-            }
-        )
-        val expectInverted = intendedFgLum > intendedBgLum + 0.05f
+        val rawBgColor = design.backdropStyle.color ?: design.palette.background
+        val rawFgColor = when (design.style) {
+            QrStyle.IMAGE -> design.dataColorDark
+            QrStyle.BUBBLE -> design.clusterStyle.dataColor
+            QrStyle.IMAGE_RESAMPLE -> design.dataColorDark
+            QrStyle.DSJ -> design.veilDsjStyle.horizontalLineColor
+            QrStyle.RANDOM_RECTANGLE -> design.randomRectColor
+            QrStyle.FUNCTION -> design.veilFunctionStyle.dataColor
+            else -> design.palette.foreground
+        }
+        val rawLightColor = when (design.style) {
+            QrStyle.IMAGE -> design.dataColorLight
+            else -> rawBgColor
+        }
+        val bgIsTranslucent = Color.alpha(rawLightColor) < 128 || Color.alpha(rawBgColor) < 128
+        val hasPhotoBacking = design.style == QrStyle.IMAGE ||
+            design.style == QrStyle.IMAGE_FILL ||
+            design.style == QrStyle.IMAGE_RESAMPLE ||
+            design.backgroundImage != null
+        val intendedBgLum = effectiveDisplayedLuminance(rawLightColor)
+        val intendedFgLum = effectiveDisplayedLuminance(rawFgColor)
+        val expectInvertedHint = !bgIsTranslucent && !hasPhotoBacking && (intendedFgLum > intendedBgLum + 0.05f)
 
         for (row in 0 until matrix.size step step) {
             for (col in 0 until matrix.size step step) {
@@ -484,7 +503,7 @@ object ScanabilityValidator {
                         for ((ox, oy) in sampleOffsets) {
                             val px = (cx + ox).toInt().coerceIn(0, bitmap.width - 1)
                             val py = (cy + oy).toInt().coerceIn(0, bitmap.height - 1)
-                            val lum = ImageColorAnalyzer.relativeLuminance(bitmap[px, py])
+                            val lum = compositeOverWhiteLuminance(bitmap[px, py])
                             val dist = kotlin.math.abs(lum - intendedBgLum)
                             if (dist > bestDist) {
                                 bestDist = dist
@@ -495,7 +514,7 @@ object ScanabilityValidator {
                     } else {
                         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
                         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-                        lightLuminances.add(ImageColorAnalyzer.relativeLuminance(bitmap[px, py]))
+                        lightLuminances.add(compositeOverWhiteLuminance(bitmap[px, py]))
                     }
                 } else {
                     for ((ox, oy) in sampleOffsets) {
@@ -504,7 +523,7 @@ object ScanabilityValidator {
                         val pixel = bitmap[px, py]
 
                         // Relative luminance following W3C WCAG 2.1 linearized sRGB standard (Audit C-03)
-                        val lum = ImageColorAnalyzer.relativeLuminance(pixel)
+                        val lum = compositeOverWhiteLuminance(pixel)
 
                         if (isDark) {
                             darkLuminances.add(lum)
@@ -536,6 +555,13 @@ object ScanabilityValidator {
         val p90Light = lightLuminances[(lightLuminances.size * 0.90).toInt().coerceIn(0, lightLuminances.lastIndex)]
 
         val minSeparation = if (is25D) 0.22f else 0.25f
+        // For photo-backed or transparent designs, determine polarity from the actual rendered
+        // luminance distribution instead of assuming palette.background (transparent reads as #000000).
+        val expectInverted = if (bgIsTranslucent || hasPhotoBacking) {
+            meanDark > meanLight + 0.02f
+        } else {
+            expectInvertedHint
+        }
         val (separation, polarityOk) = if (expectInverted) {
             val rawInv = p10Dark - p90Light
             val robustInv = minOf(p25Dark - p75Light, meanDark - meanLight)
@@ -559,6 +585,19 @@ object ScanabilityValidator {
         )
     }
 
+    private fun compositeOverWhiteLuminance(pixel: Int): Float {
+        val a = Color.alpha(pixel)
+        if (a >= 255) return ImageColorAnalyzer.relativeLuminance(pixel)
+        val alpha = a / 255f
+        val r = (Color.red(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        val g = (Color.green(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        val b = (Color.blue(pixel) * alpha + 255f * (1f - alpha)).toInt().coerceIn(0, 255)
+        return ImageColorAnalyzer.relativeLuminance(r, g, b)
+    }
+
+    private fun effectiveDisplayedLuminance(color: Int): Float =
+        if (Color.alpha(color) < 128) 1.0f else compositeOverWhiteLuminance(color)
+
     private fun getModuleLuminance(
         bitmap: Bitmap,
         geometry: QrGeometry,
@@ -575,8 +614,7 @@ object ScanabilityValidator {
         }
         val px = cx.toInt().coerceIn(0, bitmap.width - 1)
         val py = cy.toInt().coerceIn(0, bitmap.height - 1)
-        val pixel = bitmap[px, py]
-        return ImageColorAnalyzer.relativeLuminance(pixel)
+        return compositeOverWhiteLuminance(bitmap[px, py])
     }
 
     private fun verifyFinderIntegrity(
@@ -611,17 +649,11 @@ object ScanabilityValidator {
 
         for ((fcCol, fcRow) in finderCenters) {
             val coreLum = getModuleLuminance(bitmap, geometry, fcCol, fcRow, d25Proj = d25Proj)
-            // Center core MUST be dark
-            if (coreLum > 0.65f) {
-                allIntact = false
-                break
-            }
 
             // In artistic resample QR, finders have a hollow transparent inner ring
             // and continuous background behind separators. For D25 we ALSO check that extruded walls haven't
             // swallowed the finder light ring!
             if (!isResample) {
-                // Light ring (radius 2) should be lighter than core
                 val lightRingLums = listOf(
                     getModuleLuminance(bitmap, geometry, (fcCol + 2).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
                     getModuleLuminance(bitmap, geometry, (fcCol - 2).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
@@ -629,12 +661,7 @@ object ScanabilityValidator {
                     getModuleLuminance(bitmap, geometry, fcCol, (fcRow - 2).coerceIn(0, n - 1), d25Proj = d25Proj)
                 )
                 val avgLightRing = lightRingLums.average().toFloat()
-                if (avgLightRing < coreLum || avgLightRing < 0.35f) {
-                    allIntact = false
-                    break
-                }
 
-                // Outer ring (radius 3) should be darker than light ring
                 val outerRingLums = listOf(
                     getModuleLuminance(bitmap, geometry, (fcCol + 3).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
                     getModuleLuminance(bitmap, geometry, (fcCol - 3).coerceIn(0, n - 1), fcRow, d25Proj = d25Proj),
@@ -642,7 +669,12 @@ object ScanabilityValidator {
                     getModuleLuminance(bitmap, geometry, fcCol, (fcRow - 3).coerceIn(0, n - 1), d25Proj = d25Proj)
                 )
                 val avgOuterRing = outerRingLums.average().toFloat()
-                if (avgOuterRing > 0.65f || avgOuterRing > avgLightRing) {
+
+                // Contrast-relative ring check supports both normal (dark-on-light, including bright
+                // colored finders such as green/cyan on white) AND inverted (light-on-dark) polarity.
+                val normalOk = (avgLightRing - coreLum) >= 0.16f && (avgLightRing - avgOuterRing) >= 0.16f
+                val invertedOk = (coreLum - avgLightRing) >= 0.16f && (avgOuterRing - avgLightRing) >= 0.16f
+                if (!normalOk && !invertedOk) {
                     allIntact = false
                     break
                 }
@@ -657,21 +689,26 @@ object ScanabilityValidator {
 
         // Check top-left separator modules (for non-resample styles including D25 so dark walls don't bridge separators)
         if (!isResample) {
-            var separatorDarkCount = 0
+            val tlCoreLum = getModuleLuminance(bitmap, geometry, 3, 3, d25Proj = d25Proj)
+            val tlRingLum = getModuleLuminance(bitmap, geometry, 5, 3, d25Proj = d25Proj)
+            val invertedFinder = tlCoreLum > tlRingLum + 0.12f
+            var separatorObstructedCount = 0
             var totalSeparatorSamples = 0
             for (r in 0..7) {
                 if (7 < n && r < n) {
                     totalSeparatorSamples++
-                    if (getModuleLuminance(bitmap, geometry, 7, r, d25Proj = d25Proj) < 0.40f) separatorDarkCount++
+                    val lum = getModuleLuminance(bitmap, geometry, 7, r, d25Proj = d25Proj)
+                    if (if (invertedFinder) lum > 0.60f else lum < 0.40f) separatorObstructedCount++
                 }
             }
             for (c in 0..7) {
                 if (c < n && 7 < n) {
                     totalSeparatorSamples++
-                    if (getModuleLuminance(bitmap, geometry, c, 7, d25Proj = d25Proj) < 0.40f) separatorDarkCount++
+                    val lum = getModuleLuminance(bitmap, geometry, c, 7, d25Proj = d25Proj)
+                    if (if (invertedFinder) lum > 0.60f else lum < 0.40f) separatorObstructedCount++
                 }
             }
-            if (totalSeparatorSamples > 0 && separatorDarkCount.toFloat() / totalSeparatorSamples > 0.35f) {
+            if (totalSeparatorSamples > 0 && separatorObstructedCount.toFloat() / totalSeparatorSamples > 0.35f) {
                 separatorsClear = false
             }
         }
