@@ -9,7 +9,7 @@
   <a href="https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2"><img src="https://img.shields.io/badge/version-2.3.2-blue.svg" alt="Version 2.3.2" /></a>
   <a href="https://github.com/sahir247/VeilFrame"><img src="https://img.shields.io/badge/platform-Android%2013%2B%20%7C%20Windows%20%7C%20Linux%20%7C%20macOS-blue.svg" alt="Platform Support" /></a>
   <a href="https://kotlinlang.org/"><img src="https://img.shields.io/badge/kotlin-Android%20SDK%2035-purple.svg" alt="Kotlin Android SDK 35" /></a>
-  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.10%2B-green.svg" alt="Python 3.10+" /></a>
+  <a href="https://python.org/"><img src="https://img.shields.io/badge/python-3.11%2B-green.svg" alt="Python 3.11+" /></a>
   <a href="https://github.com/Tencent/ncnn"><img src="https://img.shields.io/badge/inference-Tencent%20NCNN%20Native%20C%2B%2B-orange.svg" alt="Tencent NCNN C++" /></a>
   <a href="https://www.vulkan.org/"><img src="https://img.shields.io/badge/compute-Vulkan%20GPU%20Accelerated-red.svg" alt="Vulkan Compute" /></a>
   <a href="https://ed25519.cr.yp.to/"><img src="https://img.shields.io/badge/provenance-update--manifest%20verification-purple.svg" alt="Ed25519 Signatures" /></a>

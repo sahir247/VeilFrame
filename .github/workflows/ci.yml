@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   # ------------------------------------------------------------------ #
-  # 1. Multi-Platform Test Matrix: Linux, Windows, macOS x Python 3.10-12
+  # 1. Multi-Platform Test Matrix: Linux, Windows, macOS x Python 3.11-12
   # ------------------------------------------------------------------ #
   test:
     name: Test Suite (${{ matrix.os }}, Python ${{ matrix.python-version }})
@@ -43,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ ubuntu-24.04, windows-latest, macos-latest ]
-        python-version: [ "3.10", "3.11", "3.12" ]
+        python-version: [ "3.11", "3.12" ]
 
     steps:
       - name: Checkout Code
@@ -145,7 +145,7 @@ jobs:
         if: matrix.python-version == '3.12'
         run: pytest -v
 
-      - name: Run compatibility test suite (Python 3.10 and 3.11)
+      - name: Run compatibility test suite (Python 3.11)
         if: matrix.python-version != '3.12'
         shell: bash
         run: |
