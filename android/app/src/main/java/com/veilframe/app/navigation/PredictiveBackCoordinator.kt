@@ -532,6 +532,8 @@ internal class PredictiveBackCoordinator(
             session.outgoingSurface.visibility = View.GONE
             session.chrome.slidingOutgoingChrome.forEach { it.visibility = View.GONE }
         } else {
+            // Hide Settings immediately so the commit callback does not replay close from x=0.
+            session.outgoingSurface.visibility = View.GONE
             binding.scrimSettings.visibility = View.GONE
         }
 

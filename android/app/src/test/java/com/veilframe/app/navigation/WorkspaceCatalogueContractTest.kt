@@ -178,7 +178,7 @@ class WorkspaceCatalogueContractTest {
         val content = targetFile.readText()
         assertTrue(
             "MainNavigationController must invoke closeSettingsOverlay() on back when settings are visible",
-            content.contains("closeSettingsOverlay()")
+            content.contains("closeSettingsOverlay(")
         )
     }
 

@@ -272,8 +272,7 @@ class MainNavigationController(
                 stackVersion = stackVersion,
                 commitOnFinish = {
                     if (action is BackAction.CloseSettings) {
-                        binding.containerSettings.translationX = binding.rootCoordinator.width.toFloat().coerceAtLeast(1f)
-                        (activity as? MainActivity)?.closeSettingsOverlay()
+                        (activity as? MainActivity)?.closeSettingsOverlay(animate = false)
                             ?: NavigationMotionController.closeSettings(
                                 binding.containerSettings,
                                 binding.scrimSettings
@@ -306,10 +305,7 @@ class MainNavigationController(
                     BackActionResolver.resolve(currentBackResolutionInput()) is BackAction.RequestExitConfirmation
                 },
                 onExecuteSettingsClose = {
-                    if (binding.containerSettings.translationX != 0f) {
-                        binding.containerSettings.translationX = binding.rootCoordinator.width.toFloat().coerceAtLeast(1f)
-                    }
-                    mainAct?.closeSettingsOverlay() ?: NavigationMotionController.closeSettings(
+                    mainAct?.closeSettingsOverlay(animate = false) ?: NavigationMotionController.closeSettings(
                         binding.containerSettings,
                         binding.scrimSettings
                     )
