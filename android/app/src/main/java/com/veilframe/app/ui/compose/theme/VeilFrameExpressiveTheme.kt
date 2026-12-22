@@ -11,15 +11,53 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import com.google.android.material.color.DynamicColors
+import com.veilframe.app.R
 import com.veilframe.app.settings.ThemeSettingsManager
+
+/** Reactive Compose state bridge so font switches recompose live across all Compose surfaces. */
+object VeilFrameTypographyBus {
+    var overrideStyle by mutableStateOf<ThemeSettingsManager.TypographyStyle?>(null)
+        private set
+
+    fun notifyChanged(style: ThemeSettingsManager.TypographyStyle) {
+        overrideStyle = style
+    }
+}
+
+fun veilFrameFontFamily(style: ThemeSettingsManager.TypographyStyle): FontFamily = when (style) {
+    ThemeSettingsManager.TypographyStyle.SYSTEM -> FontFamily.Default
+    ThemeSettingsManager.TypographyStyle.DEFAULT -> FontFamily(
+        Font(R.font.font_sans, weight = FontWeight.Normal),
+        Font(R.font.font_sans, weight = FontWeight.Medium),
+        Font(R.font.font_sans, weight = FontWeight.SemiBold),
+        Font(R.font.font_sans, weight = FontWeight.Bold),
+    )
+    ThemeSettingsManager.TypographyStyle.MONOSPACE -> FontFamily(
+        Font(R.font.font_mono, weight = FontWeight.Normal),
+        Font(R.font.font_mono, weight = FontWeight.Medium),
+        Font(R.font.font_mono, weight = FontWeight.SemiBold),
+        Font(R.font.font_mono, weight = FontWeight.Bold),
+    )
+    ThemeSettingsManager.TypographyStyle.SERIF -> FontFamily(
+        Font(R.font.font_serif, weight = FontWeight.Normal),
+        Font(R.font.font_serif, weight = FontWeight.Medium),
+        Font(R.font.font_serif, weight = FontWeight.SemiBold),
+        Font(R.font.font_serif, weight = FontWeight.Bold),
+    )
+}
 
 /**
  * VeilFrame Material 3 Expressive root theme (`androidx.compose.material3:1.5.0-beta02`).
@@ -40,8 +78,9 @@ fun VeilFrameExpressiveTheme(
     ) {
         resolveVeilFrameColorScheme(context, uiMode)
     }
-    val typography = remember(ThemeSettingsManager.getTypographyStyle(context)) {
-        resolveVeilFrameTypography(context)
+    val activeTypo = VeilFrameTypographyBus.overrideStyle ?: ThemeSettingsManager.getTypographyStyle(context)
+    val typography = remember(activeTypo) {
+        resolveVeilFrameTypography(activeTypo)
     }
 
     MaterialExpressiveTheme(
@@ -300,46 +339,46 @@ private fun paletteColorScheme(
     }
 }
 
-private fun resolveVeilFrameTypography(context: Context): Typography {
+private fun resolveVeilFrameTypography(style: ThemeSettingsManager.TypographyStyle): Typography {
     val base = Typography()
-    val family = when (ThemeSettingsManager.getTypographyStyle(context)) {
-        ThemeSettingsManager.TypographyStyle.MONOSPACE -> FontFamily.Monospace
-        ThemeSettingsManager.TypographyStyle.SERIF -> FontFamily.Serif
-        ThemeSettingsManager.TypographyStyle.SYSTEM,
-        ThemeSettingsManager.TypographyStyle.DEFAULT,
-        -> FontFamily.SansSerif
-    }
-    if (family == FontFamily.SansSerif) return base
+    val family = veilFrameFontFamily(style)
+    if (style == ThemeSettingsManager.TypographyStyle.SYSTEM) return base
+    val scale = if (style == ThemeSettingsManager.TypographyStyle.MONOSPACE) 1.08f else 1.0f
+    fun androidx.compose.ui.text.TextStyle.adapted() = copy(
+        fontFamily = family,
+        fontSize = fontSize * scale,
+        lineHeight = lineHeight * scale,
+    )
     return Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = family),
-        displayMedium = base.displayMedium.copy(fontFamily = family),
-        displaySmall = base.displaySmall.copy(fontFamily = family),
-        headlineLarge = base.headlineLarge.copy(fontFamily = family),
-        headlineMedium = base.headlineMedium.copy(fontFamily = family),
-        headlineSmall = base.headlineSmall.copy(fontFamily = family),
-        titleLarge = base.titleLarge.copy(fontFamily = family),
-        titleMedium = base.titleMedium.copy(fontFamily = family),
-        titleSmall = base.titleSmall.copy(fontFamily = family),
-        bodyLarge = base.bodyLarge.copy(fontFamily = family),
-        bodyMedium = base.bodyMedium.copy(fontFamily = family),
-        bodySmall = base.bodySmall.copy(fontFamily = family),
-        labelLarge = base.labelLarge.copy(fontFamily = family),
-        labelMedium = base.labelMedium.copy(fontFamily = family),
-        labelSmall = base.labelSmall.copy(fontFamily = family),
-        displayLargeEmphasized = base.displayLargeEmphasized.copy(fontFamily = family),
-        displayMediumEmphasized = base.displayMediumEmphasized.copy(fontFamily = family),
-        displaySmallEmphasized = base.displaySmallEmphasized.copy(fontFamily = family),
-        headlineLargeEmphasized = base.headlineLargeEmphasized.copy(fontFamily = family),
-        headlineMediumEmphasized = base.headlineMediumEmphasized.copy(fontFamily = family),
-        headlineSmallEmphasized = base.headlineSmallEmphasized.copy(fontFamily = family),
-        titleLargeEmphasized = base.titleLargeEmphasized.copy(fontFamily = family),
-        titleMediumEmphasized = base.titleMediumEmphasized.copy(fontFamily = family),
-        titleSmallEmphasized = base.titleSmallEmphasized.copy(fontFamily = family),
-        bodyLargeEmphasized = base.bodyLargeEmphasized.copy(fontFamily = family),
-        bodyMediumEmphasized = base.bodyMediumEmphasized.copy(fontFamily = family),
-        bodySmallEmphasized = base.bodySmallEmphasized.copy(fontFamily = family),
-        labelLargeEmphasized = base.labelLargeEmphasized.copy(fontFamily = family),
-        labelMediumEmphasized = base.labelMediumEmphasized.copy(fontFamily = family),
-        labelSmallEmphasized = base.labelSmallEmphasized.copy(fontFamily = family),
+        displayLarge = base.displayLarge.adapted(),
+        displayMedium = base.displayMedium.adapted(),
+        displaySmall = base.displaySmall.adapted(),
+        headlineLarge = base.headlineLarge.adapted(),
+        headlineMedium = base.headlineMedium.adapted(),
+        headlineSmall = base.headlineSmall.adapted(),
+        titleLarge = base.titleLarge.adapted(),
+        titleMedium = base.titleMedium.adapted(),
+        titleSmall = base.titleSmall.adapted(),
+        bodyLarge = base.bodyLarge.adapted(),
+        bodyMedium = base.bodyMedium.adapted(),
+        bodySmall = base.bodySmall.adapted(),
+        labelLarge = base.labelLarge.adapted(),
+        labelMedium = base.labelMedium.adapted(),
+        labelSmall = base.labelSmall.adapted(),
+        displayLargeEmphasized = base.displayLargeEmphasized.adapted(),
+        displayMediumEmphasized = base.displayMediumEmphasized.adapted(),
+        displaySmallEmphasized = base.displaySmallEmphasized.adapted(),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.adapted(),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.adapted(),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.adapted(),
+        titleLargeEmphasized = base.titleLargeEmphasized.adapted(),
+        titleMediumEmphasized = base.titleMediumEmphasized.adapted(),
+        titleSmallEmphasized = base.titleSmallEmphasized.adapted(),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.adapted(),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.adapted(),
+        bodySmallEmphasized = base.bodySmallEmphasized.adapted(),
+        labelLargeEmphasized = base.labelLargeEmphasized.adapted(),
+        labelMediumEmphasized = base.labelMediumEmphasized.adapted(),
+        labelSmallEmphasized = base.labelSmallEmphasized.adapted(),
     )
 }

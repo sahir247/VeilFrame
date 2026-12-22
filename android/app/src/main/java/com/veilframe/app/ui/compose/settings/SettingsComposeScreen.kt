@@ -60,12 +60,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.storage.StorageGovernor
+import com.veilframe.app.ui.compose.theme.veilFrameFontFamily
 
 data class SettingsUiState(
     val themeMode: ThemeSettingsManager.ThemeMode = ThemeSettingsManager.ThemeMode.SYSTEM,
@@ -129,8 +129,10 @@ fun SettingsScreen(
             scrollState.scrollTo(state.scrollRestoreY)
         }
     }
-    androidx.compose.runtime.LaunchedEffect(scrollState.value) {
-        onScrollPositionChanged(scrollState.value)
+    androidx.compose.runtime.LaunchedEffect(scrollState) {
+        androidx.compose.runtime.snapshotFlow { scrollState.value }.collect {
+            onScrollPositionChanged(it)
+        }
     }
 
     Scaffold(
@@ -216,6 +218,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 3),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         trailingContent = {
@@ -229,6 +238,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 1, count = 3),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
@@ -286,14 +302,21 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 2, count = 3),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
                             val fonts = listOf(
-                                Triple(ThemeSettingsManager.TypographyStyle.SYSTEM, "System", FontFamily.SansSerif),
-                                Triple(ThemeSettingsManager.TypographyStyle.DEFAULT, "Sans", FontFamily.SansSerif),
-                                Triple(ThemeSettingsManager.TypographyStyle.MONOSPACE, "Mono", FontFamily.Monospace),
-                                Triple(ThemeSettingsManager.TypographyStyle.SERIF, "Serif", FontFamily.Serif),
+                                ThemeSettingsManager.TypographyStyle.SYSTEM to "System",
+                                ThemeSettingsManager.TypographyStyle.DEFAULT to "Sans",
+                                ThemeSettingsManager.TypographyStyle.MONOSPACE to "Mono",
+                                ThemeSettingsManager.TypographyStyle.SERIF to "Serif",
                             )
                             Row(
                                 modifier = Modifier
@@ -301,7 +324,7 @@ fun SettingsScreen(
                                     .padding(top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                             ) {
-                                fonts.forEachIndexed { index, (style, label, family) ->
+                                fonts.forEachIndexed { index, (style, label) ->
                                     ToggleButton(
                                         checked = state.typographyStyle == style,
                                         onCheckedChange = { if (it) onSelectTypography(style) },
@@ -324,7 +347,9 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = family),
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = veilFrameFontFamily(style),
+                                            ),
                                             maxLines = 1,
                                         )
                                     }
@@ -344,6 +369,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
@@ -396,6 +428,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         leadingContent = {
@@ -427,6 +466,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         leadingContent = {
@@ -454,6 +500,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                         leadingContent = {
@@ -485,6 +538,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
@@ -545,6 +605,13 @@ fun SettingsScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = 1, count = 2),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         trailingContent = {
@@ -606,7 +673,7 @@ private fun SettingsSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.labelLargeEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )

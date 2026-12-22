@@ -99,8 +99,8 @@ class SettingsOverlayCoordinator(
                             if (style != ThemeSettingsManager.getTypographyStyle(activity)) {
                                 ThemeSettingsManager.setTypographyStyle(activity, style)
                                 ThemeSettingsManager.applyTypography(activity)
+                                com.veilframe.app.ui.compose.theme.VeilFrameTypographyBus.notifyChanged(style)
                                 uiState = uiState.copy(typographyStyle = style)
-                                onRecreateNeeded(currentScrollY)
                             }
                         },
                         onSelectStorageLimit = { limitGb ->
@@ -176,11 +176,13 @@ class SettingsOverlayCoordinator(
         val whatsNewBody = cachedChangelog?.takeIf { it.isNotBlank() }
             ?: uiState.whatsNewBody.ifBlank { panelBinding.tvSettingsWhatsNewContent.text.toString() }
 
+        val activeTypo = ThemeSettingsManager.getTypographyStyle(activity)
+        com.veilframe.app.ui.compose.theme.VeilFrameTypographyBus.notifyChanged(activeTypo)
         uiState = uiState.copy(
             themeMode = ThemeSettingsManager.getThemeMode(activity),
             dynamicColor = ThemeSettingsManager.isDynamicColorEnabled(activity),
             accentPalette = ThemeSettingsManager.getAccentPalette(activity),
-            typographyStyle = ThemeSettingsManager.getTypographyStyle(activity),
+            typographyStyle = activeTypo,
             storageLimitGb = StorageGovernor.getMaxStorageGb(activity),
             versionLabel = "VeilFrame $version",
             whatsNewHeader = whatsNewHeader,
