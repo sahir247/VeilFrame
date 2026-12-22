@@ -3,6 +3,8 @@ package com.veilframe.app.pdf
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.veilframe.app.pdf.operations.MergeItem
+import com.veilframe.app.ui.compose.pdf.PdfQuickToolUiState
+import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
 import com.veilframe.app.pdf.operations.MergeItemType
 import com.veilframe.app.pdf.operations.MergePageItem
 import com.veilframe.app.pdf.operations.PdfOrganizer
@@ -167,81 +169,42 @@ class PdfStudioEnhancementsTest {
     }
 
     @Test
-    fun testPdfPageThumbnailAdapter_batchSelectionAndDeletion() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val loader = com.veilframe.app.pdf.ui.PdfThumbnailLoader(context)
-        var lastSelection: Set<Int> = emptySet()
-        val adapter = com.veilframe.app.pdf.ui.PdfPageThumbnailAdapter(
-            context = context,
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
-            thumbnailLoader = loader,
-            onPageSelectionChanged = { lastSelection = it }
-        )
-
-        adapter.setDocument(android.net.Uri.EMPTY, 7)
-        assertEquals(7, adapter.itemCount)
-
-        // Test selectOdd: 1, 3, 5, 7
-        adapter.selectOdd()
-        assertEquals(setOf(1, 3, 5, 7), adapter.getSelectedPages())
-        assertEquals(setOf(1, 3, 5, 7), lastSelection)
-
-        // Test selectEven: 2, 4, 6
-        adapter.selectEven()
-        assertEquals(setOf(2, 4, 6), adapter.getSelectedPages())
-        assertEquals(setOf(2, 4, 6), lastSelection)
-
-        // Test markOddForDeletion
-        adapter.markOddForDeletion()
-        assertEquals(setOf(1, 3, 5, 7), adapter.getDeletedPages())
-        assertEquals(setOf(1, 3, 5, 7), lastSelection)
-
-        // Test markEvenForDeletion
-        adapter.markEvenForDeletion()
-        assertEquals(setOf(2, 4, 6), adapter.getDeletedPages())
-        assertEquals(setOf(2, 4, 6), lastSelection)
-
-        // Test markAllForDeletion
-        adapter.markAllForDeletion()
-        assertEquals((1..7).toSet(), adapter.getDeletedPages())
-        assertEquals((1..7).toSet(), lastSelection)
-
-        // Test clearDeletionMarks
-        adapter.clearDeletionMarks()
-        assertTrue(adapter.getDeletedPages().isEmpty())
-        assertTrue(lastSelection.isEmpty())
+    fun pagePresetsDriveComposeSelectionAndDeletion() {
+        val state = PdfQuickToolUiState(mode = QuickMode.DELETE, totalPages = 7)
+        val odd = PdfPagePreset.ODD.pages(7)
+        val even = PdfPagePreset.EVEN.pages(7)
+        assertEquals(setOf(1, 3, 5, 7), odd)
+        assertEquals(setOf(2, 4, 6), even)
+        assertEquals((1..7).toSet(), PdfPagePreset.ALL.pages(7))
+        assertTrue(state.copy(deletedPages = odd).validDeletion)
+        assertTrue(state.copy(deletedPages = even).validDeletion)
+        assertTrue(!state.copy(deletedPages = PdfPagePreset.ALL.pages(7)).validDeletion)
+        assertTrue(!state.copy(deletedPages = PdfPagePreset.CLEAR.pages(7)).validDeletion)
     }
 
     @Test
-    fun testPageThumbnailAdapter_replacingSourceClearsPreviousPageState() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val loader = com.veilframe.app.pdf.ui.PdfThumbnailLoader(context)
-        val adapter = com.veilframe.app.pdf.ui.PdfPageThumbnailAdapter(
-            context = context,
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
-            thumbnailLoader = loader,
-            onPageSelectionChanged = {}
+    fun replacingSourceClearsPreviousPageStateBeforeInspection() {
+        val first = PdfQuickToolUiState(
+            mode = QuickMode.REORDER,
+            primaryPdfUri = android.net.Uri.parse("content://test.documents/first.pdf"),
+            totalPages = 5,
+            pageOrder = (1..5).toList().movePdfItem(0, 3),
+            splitSelectedPages = setOf(2, 4),
+            deletedPages = setOf(3),
+            rotateSelectedPages = setOf(1, 2),
+            manualOrderText = "2 > 3 > 4 > 1 > 5",
+            lockPassword = "draft",
+            isSourceReady = true,
         )
-
-        val splitUri = android.net.Uri.parse("content://test.documents/split.pdf")
-        val reorderUri = android.net.Uri.parse("content://test.documents/reorder.pdf")
-
-        adapter.setDocument(splitUri, 5, setOf(2, 4))
-        adapter.moveItem(0, 3)
-        assertEquals(listOf(2, 3, 4, 1, 5), adapter.getPageOrder())
-        assertEquals(setOf(2, 4), adapter.getSelectedPages())
-
-        // A new source must start from its own page order and selection, not inherit Split state.
-        adapter.setDocument(reorderUri, 3, setOf(1))
-        assertEquals(3, adapter.itemCount)
-        assertEquals(listOf(1, 2, 3), adapter.getPageOrder())
-        assertEquals(setOf(1), adapter.getSelectedPages())
-        assertTrue(adapter.getDeletedPages().isEmpty())
-
-        adapter.clear()
-        assertEquals(0, adapter.itemCount)
-        assertTrue(adapter.getPageOrder().isEmpty())
-        assertTrue(adapter.getSelectedPages().isEmpty())
+        assertEquals(listOf(2, 3, 4, 1, 5), first.pageOrder)
+        val nextUri = android.net.Uri.parse("content://test.documents/second.pdf")
+        val next = first.loadingDocument(nextUri)
+        assertEquals(nextUri, next.primaryPdfUri)
+        assertEquals(QuickMode.REORDER, next.mode)
+        assertTrue(!next.isSourceReady)
+        assertTrue(next.pageOrder.isEmpty() && next.manualOrderText.isEmpty())
+        assertTrue(next.splitSelectedPages.isEmpty() && next.deletedPages.isEmpty())
+        assertTrue(next.rotateSelectedPages.isEmpty() && next.lockPassword.isEmpty())
     }
 
     @Test
@@ -380,31 +343,22 @@ class PdfStudioEnhancementsTest {
     }
 
     @Test
-    fun testPageThumbnailAdapter_reorderStressPreservesEveryPageExactlyOnce() {
-        val context = org.robolectric.RuntimeEnvironment.getApplication()
-        val adapter = com.veilframe.app.pdf.ui.PdfPageThumbnailAdapter(
-            context = context,
-            scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main),
-            thumbnailLoader = com.veilframe.app.pdf.ui.PdfThumbnailLoader(context),
-            onPageSelectionChanged = {}
-        )
+    fun composeReorderStressPreservesEveryPageExactlyOnce() {
         val pageCount = 500
-        adapter.setDocument(android.net.Uri.parse("content://test.documents/stress.pdf"), pageCount)
-
+        var order = (1..pageCount).toList()
         repeat(1_000) { iteration ->
             val from = (iteration * 37) % pageCount
             val to = (iteration * 91 + 17) % pageCount
-            adapter.moveItem(from, to)
+            order = order.movePdfItem(from, to)
         }
 
-        val finalOrder = adapter.getPageOrder()
+        val finalOrder = order
         assertEquals(pageCount, finalOrder.size)
         assertEquals("Reordering must not duplicate or lose pages", pageCount, finalOrder.toSet().size)
         assertEquals((1..pageCount).toSet(), finalOrder.toSet())
 
         // Invalid drag coordinates must be ignored without corrupting the sequence.
-        adapter.moveItem(-1, 0)
-        adapter.moveItem(0, pageCount)
-        assertEquals(finalOrder, adapter.getPageOrder())
+        assertEquals(finalOrder, order.movePdfItem(-1, 0))
+        assertEquals(finalOrder, order.movePdfItem(0, pageCount))
     }
 }

@@ -301,11 +301,11 @@ class PdfQuickToolController(
                 uiState = uiState.copy(pageOrder = base, manualOrderText = base.joinToString(" > "))
             },
             onReorderPresetOdd = {
-                val odd = (1..primaryDocPages step 2).toList()
+                val odd = PdfPagePreset.ODD.first(primaryDocPages)
                 uiState = uiState.copy(pageOrder = odd, manualOrderText = odd.joinToString(" > "))
             },
             onReorderPresetEven = {
-                val even = (2..primaryDocPages step 2).toList()
+                val even = PdfPagePreset.EVEN.first(primaryDocPages)
                 uiState = uiState.copy(pageOrder = even, manualOrderText = even.joinToString(" > "))
             },
             onLockPasswordChange = { uiState = uiState.copy(lockPassword = it) },
@@ -566,16 +566,10 @@ class PdfQuickToolController(
             selectedUris.add(uris.first())
             val uri = uris.first()
             primaryDocName = "document.pdf"
-            uiState = uiState.copy(
-                hasSources = true,
-                primaryDocName = "Reading name…",
-                primaryDocMeta = "Reading document…",
-                primaryPdfUri = uri,
-                isExecuting = false,
-                isSourceReady = false,
-                restoreReviewWarning = false,
-                executeLabel = activeMode.buttonText,
-            )
+            attachedSignPad?.clear()
+            attachedSignPad?.isDrawingEnabled = false
+            officePreviewIdentity = null
+            uiState = uiState.loadingDocument(uri)
 
             if (activeMode == QuickMode.DOC_TO_PDF) {
                 inspectAndPreviewOfficeDoc(uri, generation)
@@ -681,9 +675,10 @@ class PdfQuickToolController(
     }
 
     private fun moveMergeFile(from: Int, to: Int) {
-        if (from !in selectedUris.indices || to !in selectedUris.indices || from == to) return
-        val item = selectedUris.removeAt(from)
-        selectedUris.add(to, item)
+        val moved = selectedUris.movePdfItem(from, to)
+        if (moved === selectedUris) return
+        selectedUris.clear()
+        selectedUris.addAll(moved)
         if (pendingRestoredDraft != null) rejectRestoredDraft()
         invalidateMergePagePlan()
         uiState = uiState.copy(mergeFiles = buildMergeFileUiList())
@@ -730,10 +725,9 @@ class PdfQuickToolController(
     }
 
     private fun moveMergePage(from: Int, to: Int) {
-        val list = uiState.mergePageItems.toMutableList()
-        if (from !in list.indices || to !in list.indices || from == to) return
-        val item = list.removeAt(from)
-        list.add(to, item)
+        val before = uiState.mergePageItems
+        val list = before.movePdfItem(from, to)
+        if (list === before) return
         uiState = uiState.copy(
             mergePageItems = list,
             customMergeOrderText = list.joinToString(", ") { it.overallPageNumber.toString() },
@@ -741,10 +735,9 @@ class PdfQuickToolController(
     }
 
     private fun movePageOrder(from: Int, to: Int) {
-        val list = currentPageOrder().toMutableList()
-        if (from !in list.indices || to !in list.indices || from == to) return
-        val item = list.removeAt(from)
-        list.add(to, item)
+        val before = currentPageOrder()
+        val list = before.movePdfItem(from, to)
+        if (list === before) return
         uiState = uiState.copy(pageOrder = list, manualOrderText = list.joinToString(" > "))
     }
 
@@ -755,7 +748,7 @@ class PdfQuickToolController(
     )
 
     private fun applyManualPageOrder(): Boolean {
-        val order = parsePageSequence(uiState.manualOrderText, primaryDocPages)
+        val order = currentPageOrder()
         if (order.isNotEmpty()) {
             uiState = uiState.copy(pageOrder = order, manualOrderText = order.joinToString(" > "))
             return true
@@ -1106,7 +1099,7 @@ class PdfQuickToolController(
                     }
                 }
                 QuickMode.DELETE -> {
-                    require(uiState.deletedPages.isNotEmpty()) { "Select at least one page to delete" }
+                    require(uiState.validDeletion) { "Select pages to delete and keep at least one page" }
                     QuickPdfRequest.Delete(selectedUris.first(), uiState.deletedPages.toSet())
                 }
                 QuickMode.ROTATE -> QuickPdfRequest.Rotate(selectedUris.first(), uiState.rotateSelectedPages.toSet(), uiState.rotateAngle)

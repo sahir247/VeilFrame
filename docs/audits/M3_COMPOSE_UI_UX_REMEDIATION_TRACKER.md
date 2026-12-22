@@ -215,7 +215,7 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
   - Deleted `layout_pdf_studio.xml`, `view_catalogue_card_content.xml`, `view_catalogue_featured_content.xml`, `CatalogueCardContent.kt`, `catalogue_content_attrs.xml`.
 - [~] **W4.2 — PDF Quick Tool & Page Operations** *(`UNIT TEST VERIFIED`; live device inspection pending unlock)*
   - `layout_pdf_quick_tool.xml` (1,768 lines) deleted; split into `PdfQuickToolUiState.kt`, `PdfQuickToolGrids.kt`, `PdfQuickToolOptions.kt`, `PdfQuickToolComposeScreen.kt` (all 14 modes, `>= 48dp` Up/Down/Move/Remove/Preview controls; `SignaturePadView` & `PdfSignCanvasView` in `AndroidView`). `PdfQuickToolController.kt` dropped `2,022 → 1,258` lines.
-  - `item_pdf_merge_file.xml`, `item_pdf_merge_page.xml`, `item_pdf_page_thumbnail.xml` have **zero runtime callers**; retained solely for legacy adapter unit tests (`PdfStudioEnhancementsTest`, `PdfReorderAdapterTest`) until W7.
+  - Removed the three legacy PDF row layouts and their RecyclerView adapters. The selection, replacement, and reorder tests now exercise the state and list transformations used by Compose.
   - Deleted & migrated `layout_pdf_extract_pages.xml` → `PdfExtractPagesComposeScreen.kt`, `layout_pdf_extract_text.xml` → `PdfExtractTextComposeScreen.kt`, `layout_pdf_flatten.xml` → `PdfFlattenComposeScreen.kt`, `layout_pdf_imposition.xml` → `PdfImpositionComposeScreen.kt`, `layout_pdf_watermark.xml` → `PdfWatermarkComposeScreen.kt`, `layout_pdf_unlock.xml` → `PdfUnlockComposeScreen.kt`.
 - [~] **W4.3 — PDF Signature, Certificates & Shared PDF Dialogs** *(`UNIT TEST VERIFIED`; live device inspection pending unlock)*
   - Deleted & migrated `layout_pdf_signature.xml` + `item_pdf_signature_card.xml` → `PdfSignatureComposeScreen.kt`.
@@ -395,9 +395,9 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `item_library_row.xml` | 75 | Replace by Compose `SegmentedListItem` row | W2 | `[x]` |
 | `view_catalogue_card_content.xml` | 54 | Deleted with `layout_pdf_studio.xml` (`CatalogueCardContent.kt` removed) | W4 | `[x]` |
 | `view_catalogue_featured_content.xml` | 41 | Deleted with `layout_pdf_studio.xml` (`CatalogueCardContent.kt` removed) | W4 | `[x]` |
-| `item_pdf_merge_file.xml` | 151 | Zero runtime callers; retained only for `PdfReorderAdapterTest` until W7 | W4 / W7 | `[~]` |
-| `item_pdf_merge_page.xml` | 90 | Zero runtime callers; retained only for legacy adapter until W7 | W4 / W7 | `[~]` |
-| `item_pdf_page_thumbnail.xml` | 162 | Zero runtime callers; retained only for `PdfStudioEnhancementsTest` & `PdfReorderAdapterTest` until W7 | W4 / W7 | `[~]` |
+| `item_pdf_merge_file.xml` | 151 | Replaced by Compose rows and bounded lazy grids in `PdfQuickToolGrids.kt` | W4 / W7 | `[x]` |
+| `item_pdf_merge_page.xml` | 90 | Replaced by Compose rows and bounded lazy grids in `PdfQuickToolGrids.kt` | W4 / W7 | `[x]` |
+| `item_pdf_page_thumbnail.xml` | 162 | Replaced by Compose rows and bounded lazy grids in `PdfQuickToolGrids.kt` | W4 / W7 | `[x]` |
 | `item_pdf_quick_tool_option.xml` | 69 | Replaced by `SegmentedListItem` in `PdfComposeDialogs.kt` | W4 | `[x]` |
 | `item_pdf_signature_card.xml` | 109 | Replaced by `SegmentedListItem` in `PdfSignatureComposeScreen.kt` | W4 | `[x]` |
 | `item_pdf_trust_entry.xml` | 58 | Replaced by `SegmentedListItem` in `PdfComposeDialogs.kt` | W4 | `[x]` |

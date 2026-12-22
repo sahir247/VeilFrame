@@ -88,7 +88,21 @@ data class PdfQuickToolUiState(
     val signMiniPreview: Bitmap? = null,
     val isSignPreviewLoading: Boolean = false,
     val showSignCanvasOverlay: Boolean = false,
-)
+) {
+    /** Drop source-specific edits before asynchronous inspection, even for a same-size replacement. */
+    internal fun loadingDocument(uri: Uri) = PdfQuickToolUiState(
+        mode = mode,
+        hasSources = true,
+        primaryDocName = "Reading name…",
+        primaryDocMeta = "Reading document…",
+        primaryPdfUri = uri,
+        executeLabel = mode.buttonText,
+    )
+
+    internal val validDeletion: Boolean
+        get() = deletedPages.isNotEmpty() && deletedPages.size < totalPages &&
+            deletedPages.all { it in 1..totalPages }
+}
 
 class PdfQuickToolCallbacks(
     val onBack: () -> Unit,

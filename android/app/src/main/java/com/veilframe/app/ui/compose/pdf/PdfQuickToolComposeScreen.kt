@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.veilframe.app.pdf.PdfPageSequenceParser
+import com.veilframe.app.pdf.PdfPagePreset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -74,7 +75,9 @@ fun PdfQuickToolComposeScreen(
                         ) {
                             Button(
                                 onClick = cb.onExecute,
-                                enabled = !state.isExecuting && (state.mode == QuickMode.HTML_TO_PDF || state.isSourceReady),
+                                enabled = !state.isExecuting &&
+                                    (state.mode == QuickMode.HTML_TO_PDF || state.isSourceReady) &&
+                                    (state.mode != QuickMode.DELETE || state.validDeletion),
                                 shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                             ) {
@@ -180,7 +183,7 @@ fun PdfQuickToolComposeScreen(
 
 @Composable
 private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnailLoader, cb: PdfQuickToolCallbacks) {
-    val pages = (1..state.totalPages).toList()
+    val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
@@ -207,11 +210,11 @@ private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumb
             SplitMode.SELECTED -> {
                 Text("${state.splitSelectedPages.size} of ${state.totalPages} selected", style = MaterialTheme.typography.labelLargeEmphasized)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { cb.onSplitSelectPreset(pages.toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-                    TextButton(onClick = { cb.onSplitSelectPreset((1..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-                    TextButton(onClick = { cb.onSplitSelectPreset((2..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
                     TextButton(onClick = cb.onSplitInvert, modifier = Modifier.heightIn(min = 48.dp)) { Text("Invert") }
-                    TextButton(onClick = { cb.onSplitSelectPreset(emptySet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
                 }
             }
             SplitMode.ALL -> Text(
@@ -235,7 +238,7 @@ private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumb
 
 @Composable
 private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnailLoader, cb: PdfQuickToolCallbacks) {
-    val pages = (1..state.totalPages).toList()
+    val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Rotation angle", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -253,10 +256,10 @@ private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { cb.onRotateSelectPreset(pages.toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-            TextButton(onClick = { cb.onRotateSelectPreset((1..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-            TextButton(onClick = { cb.onRotateSelectPreset((2..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
-            TextButton(onClick = { cb.onRotateSelectPreset(emptySet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
         }
         PdfPageSelectionGrid(
             uri = state.primaryPdfUri,
@@ -273,18 +276,19 @@ private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
 
 @Composable
 private fun DeletePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnailLoader, cb: PdfQuickToolCallbacks) {
-    val pages = (1..state.totalPages).toList()
+    val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Tap pages to mark for removal (${state.deletedPages.size} marked).",
+            if (state.deletedPages.size == state.totalPages) "Keep at least one page in this document."
+            else "Tap pages to mark for removal (${state.deletedPages.size} marked).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { cb.onDeleteSelectPreset((1..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-            TextButton(onClick = { cb.onDeleteSelectPreset((2..state.totalPages step 2).toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
-            TextButton(onClick = { cb.onDeleteSelectPreset(pages.toSet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-            TextButton(onClick = { cb.onDeleteSelectPreset(emptySet()) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
         }
         PdfPageSelectionGrid(
             uri = state.primaryPdfUri,
@@ -330,7 +334,7 @@ private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbna
                 isError = order.isEmpty(),
                 supportingText = {
                     if (order.isEmpty()) Text("Use unique page numbers within this document.")
-                    else Text("Exporting " + order.size + " of " + state.totalPages + " pages")
+                    else Text("All " + order.size + " pages will be kept. Unlisted pages follow in their current order.")
                 },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -339,15 +343,15 @@ private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbna
                 TextButton(onClick = cb.onApplyManualOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apply") }
                 TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reverse") }
                 TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
-                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
+                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd first") }
+                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even first") }
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reverse") }
                 TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
-                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd only") }
-                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even only") }
+                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd first") }
+                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even first") }
             }
         }
         PdfPageSelectionGrid(

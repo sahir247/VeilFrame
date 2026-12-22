@@ -7,10 +7,19 @@ internal object PdfPageSequenceParser {
     private val page = Regex("""([0-9]+)(?:\s*(?:-|–|\.\.)\s*([0-9]+))?""")
     private val separator = Regex("""(?:\s*(?:->|[,;>|])\s*|\s+)""")
 
-    /** An empty or invalid manual edit must never fall back to a previous visual order. */
-    fun resolveOrder(totalPages: Int, visualOrder: List<Int>, manualInput: String?): List<Int> =
-        if (manualInput != null) parse(manualInput, totalPages)
-        else visualOrder.ifEmpty { (1..totalPages).toList() }
+    /** Reordering is a permutation. A typed prefix moves those pages to the front. */
+    fun resolveOrder(totalPages: Int, visualOrder: List<Int>, manualInput: String?): List<Int> {
+        if (totalPages !in 1..MAX_PAGES) return emptyList()
+        val base = visualOrder.ifEmpty { (1..totalPages).toList() }
+        if (base.size != totalPages || base.any { it !in 1..totalPages } ||
+            base.toSet().size != totalPages
+        ) return emptyList()
+        if (manualInput == null) return base
+        val requested = parse(manualInput, totalPages)
+        if (requested.isEmpty()) return emptyList()
+        if (requested.size == totalPages) return requested
+        return reorderPrefix(base, requested) { it }
+    }
 
     fun parse(input: String, totalPages: Int = 0): List<Int> {
         if (input.length > MAX_INPUT || totalPages < 0) return emptyList()
