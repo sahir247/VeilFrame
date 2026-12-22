@@ -627,7 +627,11 @@ class PdfQuickToolController(
                         withContext(Dispatchers.Main) {
                             if (generation == selectionGeneration && selectedUris.firstOrNull() == uri) {
                                 isSourceReady = false
-                                uiState = uiState.copy(isSourceReady = false, primaryDocMeta = "Unable to read page count")
+                                uiState = uiState.copy(
+                                    isSourceReady = false,
+                                    primaryDocName = "Selected PDF",
+                                    primaryDocMeta = "Cannot read this PDF. Change the file to try again.",
+                                )
                             }
                         }
                     }
@@ -905,6 +909,7 @@ class PdfQuickToolController(
                     isSourceReady = false
                     uiState = uiState.copy(
                         isSourceReady = false,
+                        primaryDocName = "Selected document",
                         primaryDocMeta = "Document inspection failed",
                         officeSummary = "Cannot convert this selection",
                         officePreviewText = failure.message ?: "Unreadable or unsupported document.",

@@ -141,6 +141,11 @@ fun PdfQuickToolComposeScreen(
                         )
                     }
 
+                    // No placeholder pages or previous document controls during inspection.
+                    if (!state.isSourceReady && state.primaryPdfUri != null &&
+                        state.mode != QuickMode.DOC_TO_PDF
+                    ) return@Column
+
                     when (state.mode) {
                         QuickMode.MERGE -> PdfQuickMergePanel(state, isMergeMode = true, thumbnailLoader, cb)
                         QuickMode.IMAGE_TO_PDF -> PdfQuickMergePanel(state, isMergeMode = false, thumbnailLoader, cb)

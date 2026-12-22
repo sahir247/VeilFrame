@@ -50,7 +50,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -158,13 +163,13 @@ internal fun PdfQuickMergePanel(
                                     onClick = { cb.onMoveFile(idx, idx - 1) },
                                     enabled = idx > 0,
                                 ) {
-                                    Icon(painterResource(R.drawable.ic_expand_less), "Move up")
+                                    Icon(painterResource(R.drawable.ic_expand_less), "Move " + file.displayName + " up")
                                 }
                                 IconButton(
                                     onClick = { cb.onMoveFile(idx, idx + 1) },
                                     enabled = idx < state.mergeFiles.lastIndex,
                                 ) {
-                                    Icon(painterResource(R.drawable.ic_expand_more), "Move down")
+                                    Icon(painterResource(R.drawable.ic_expand_more), "Move " + file.displayName + " down")
                                 }
                                 IconButton(onClick = { cb.onRemoveFile(idx) }) {
                                     Icon(
@@ -193,7 +198,7 @@ internal fun PdfQuickMergePanel(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
                     onClick = cb.onApplyCustomMergeOrder,
                     enabled = state.isMergePagesReady,
@@ -258,12 +263,13 @@ private fun MergePageGrid(
                             .aspectRatio(0.8f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                            .semantics { contentDescription = "Preview page " + item.overallPageNumber }
                             .clickable { onPreview(item.sourceItem.uri, item.sourcePageIndex) },
                     ) {
                         if (thumb != null && !thumb!!.isRecycled) {
                             Image(
                                 bitmap = thumb!!.asImageBitmap(),
-                                contentDescription = "Page ${item.overallPageNumber}",
+                                contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -280,11 +286,11 @@ private fun MergePageGrid(
                         IconButton(
                             onClick = { onMove(globalIdx, globalIdx - 1) },
                             enabled = globalIdx > 0,
-                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move earlier", Modifier.size(18.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move page " + item.overallPageNumber + " earlier", Modifier.size(18.dp)) }
                         IconButton(
                             onClick = { onMove(globalIdx, globalIdx + 1) },
                             enabled = globalIdx < items.lastIndex,
-                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move later", Modifier.size(18.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move page " + item.overallPageNumber + " later", Modifier.size(18.dp)) }
                     }
                 }
             }
@@ -310,7 +316,7 @@ internal fun PdfPageSelectionGrid(
     // Bounded inside the scrolling workspace. Only visible pages launch thumbnail work.
     LazyVerticalGrid(
         columns = GridCells.Adaptive(108.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).testTag("pdf_page_grid"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -340,6 +346,12 @@ internal fun PdfPageSelectionGrid(
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                         .border(if (marked) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
+                        .testTag("pdf_page_$pageNumber")
+                        .semantics {
+                            contentDescription = "Page $pageNumber"
+                            if (!isReorderMode) selected = marked
+                            if (isDeleteMode && marked) stateDescription = "Marked for deletion"
+                        }
                         .clickable {
                             if (isReorderMode) {
                                 if (uri != null) onPreview(uri, pageNumber - 1)
@@ -351,12 +363,12 @@ internal fun PdfPageSelectionGrid(
                     if (thumb != null && !thumb!!.isRecycled) {
                         Image(
                             bitmap = thumb!!.asImageBitmap(),
-                            contentDescription = "Page $pageNumber${if (marked) if (isDeleteMode) ", marked for deletion" else ", selected" else ""}",
+                            contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Icon(painterResource(R.drawable.ic_pdf_file), "Page $pageNumber", Modifier.size(22.dp))
+                        Icon(painterResource(R.drawable.ic_pdf_file), null, Modifier.size(22.dp))
                     }
                     Surface(
                         color = when {
