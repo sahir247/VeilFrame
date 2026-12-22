@@ -33,6 +33,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.runtime.collectAsState
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -335,14 +336,20 @@ class QrStudioController(
         binding.composeQrHeader.apply {
             setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
+                val qrUiState = vm.state.collectAsState().value
                 com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = activity) {
                     com.veilframe.app.ui.compose.qr.QrStudioHeader(
                         isScannerMode = isScannerModeState.value,
                         onBack = { onNavigateBack() },
-                        onReset = {
-                            discardAndReleaseAllResources()
-                            Toast.makeText(activity, "Reset QR settings to default", Toast.LENGTH_SHORT).show()
+                        onResetAppearance = {
+                            vm.resetAppearance()
+                            Toast.makeText(activity, "Appearance reset; content and media kept", Toast.LENGTH_SHORT).show()
                         },
+                        onClearDraft = {
+                            discardAndReleaseAllResources()
+                            Toast.makeText(activity, "Draft cleared", Toast.LENGTH_SHORT).show()
+                        },
+                        isExporting = qrUiState.isExporting,
                         onSelectScanner = { scanner -> switchMode(if (scanner) Mode.SCAN else Mode.GENERATE) },
                     )
                 }
@@ -514,8 +521,17 @@ class QrStudioController(
 
     override fun hasUnsavedWork(): Boolean {
         val s = vm.state.value
-        val hasCustom = s.content.isNotBlank() || hasPickedMedia()
-        return hasCustom && s.saveResult == null
+        val hasDraft = s.content.isNotBlank() ||
+            hasPickedMedia() ||
+            s.wifiSsid.isNotBlank() ||
+            s.wifiPassword.isNotBlank() ||
+            s.vcardFirst.isNotBlank() ||
+            s.vcardLast.isNotBlank() ||
+            s.emailRecipient.isNotBlank() ||
+            s.smsPhone.isNotBlank() ||
+            s.upiVpa.isNotBlank()
+        // Never infer dirty state from the transient saveResult toast (Audit #14).
+        return hasDraft && s.exportedRevision != s.draftRevision
     }
 
     override val isProcessing: Boolean

@@ -44,6 +44,11 @@ class BundleReviewDialogCoordinator(
     }
 
     fun launchExportCurrentArtifact() {
+        val state = toolSessionManager.currentState
+        if (state.isOutputStale(toolSessionManager.currentToolMode)) {
+            Toast.makeText(activity, "Settings changed. Apply them before saving.", Toast.LENGTH_LONG).show()
+            return
+        }
         val file = getLastGeneratedFile()
         if (file != null && file.exists()) {
             reviewBundleBeforeTransfer(file, "Save") { reviewed, owned ->
@@ -55,6 +60,11 @@ class BundleReviewDialogCoordinator(
     }
 
     fun launchShareCurrentArtifact() {
+        val state = toolSessionManager.currentState
+        if (state.isOutputStale(toolSessionManager.currentToolMode)) {
+            Toast.makeText(activity, "Settings changed. Apply them before sharing.", Toast.LENGTH_LONG).show()
+            return
+        }
         val file = getLastGeneratedFile()
         if (file == null || !file.isFile) {
             Toast.makeText(activity, "No output artifact to share", Toast.LENGTH_SHORT).show()

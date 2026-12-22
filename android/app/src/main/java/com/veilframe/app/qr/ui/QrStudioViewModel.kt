@@ -64,6 +64,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val exportProgress: Float? = null,
         val saveResult: String? = null,
         val lastSavedUri: Uri? = null,
+        // Tracks draft edits independently from transient saveResult toast messages (Audit #14).
+        val draftRevision: Long = 0L,
+        val exportedRevision: Long? = null,
         val errorMessage: String? = null,
         val repairNotice: String? = null,
 
@@ -359,8 +362,12 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateContent(text: String) {
         val current = _state.value
-        _state.value = current.copy(content = text, repairNotice = null,
-            plainTextDraft = if (current.activePresetId == com.veilframe.app.R.id.chip_preset_text) text else current.plainTextDraft)
+        _state.value = current.copy(
+            content = text,
+            repairNotice = null,
+            plainTextDraft = if (current.activePresetId == com.veilframe.app.R.id.chip_preset_text) text else current.plainTextDraft,
+            draftRevision = if (text != current.content) current.draftRevision + 1L else current.draftRevision,
+        )
         regenerate(debounceMs = 250)
     }
 
@@ -405,7 +412,9 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 repairNotice = null
             )
         }
-        _state.value = updatedState
+        _state.value = updatedState.copy(
+            draftRevision = if (style != cur.style) cur.draftRevision + 1L else cur.draftRevision,
+        )
         regenerate(debounceMs = 0)
     }
 
@@ -1201,12 +1210,60 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(activePresetId = presetId)
     }
 
+    /**
+     * Resets style, colors, and geometry back to defaults while keeping user content,
+     * structured form fields, and picked media/animation frames (Audit #04).
+     */
+    fun resetAppearance() {
+        val cur = _state.value
+        val fresh = UiState(
+            content = cur.content,
+            activePresetId = cur.activePresetId,
+            plainTextDraft = cur.plainTextDraft,
+            wifiSsid = cur.wifiSsid,
+            wifiPassword = cur.wifiPassword,
+            wifiSecurityPos = cur.wifiSecurityPos,
+            wifiHidden = cur.wifiHidden,
+            vcardFirst = cur.vcardFirst,
+            vcardLast = cur.vcardLast,
+            vcardPhone = cur.vcardPhone,
+            vcardEmail = cur.vcardEmail,
+            vcardOrg = cur.vcardOrg,
+            vcardUrl = cur.vcardUrl,
+            emailRecipient = cur.emailRecipient,
+            emailSubject = cur.emailSubject,
+            emailBody = cur.emailBody,
+            smsPhone = cur.smsPhone,
+            smsBody = cur.smsBody,
+            upiVpa = cur.upiVpa,
+            upiAmount = cur.upiAmount,
+            upiPayeeName = cur.upiPayeeName,
+            upiNote = cur.upiNote,
+            logo = cur.logo,
+            sourceImage = cur.sourceImage,
+            backgroundImage = cur.backgroundImage,
+            backdropImage = cur.backdropImage,
+            resampleBackdropImage = cur.resampleBackdropImage,
+            animatedFrames = cur.animatedFrames,
+            logoAnimatedFrames = cur.logoAnimatedFrames,
+            logoFrameDelaysMs = cur.logoFrameDelaysMs,
+            maxAnimationFrames = cur.maxAnimationFrames,
+            draftRevision = cur.draftRevision + 1L,
+            exportedRevision = null,
+        )
+        _state.value = fresh
+        preRepairSnapshot = null
+        regenerate(debounceMs = 0)
+    }
+
     fun updateWifiForm(ssid: String, pass: String, secPos: Int, hidden: Boolean) {
-        _state.value = _state.value.copy(
+        val cur = _state.value
+        _state.value = cur.copy(
             wifiSsid = ssid,
             wifiPassword = pass,
             wifiSecurityPos = secPos,
-            wifiHidden = hidden
+            wifiHidden = hidden,
+            draftRevision = cur.draftRevision + 1L,
         )
     }
 
@@ -1537,7 +1594,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     is QrOutputResult.Success -> {
                         _state.value = _state.value.copy(
                             saveResult = "JPEG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value
+                            lastSavedUri = exportResult.value,
+                            exportedRevision = _state.value.draftRevision,
                         )
                     }
                     is QrOutputResult.Failure -> {
@@ -1910,7 +1968,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     is QrOutputResult.Success -> {
                         _state.value = _state.value.copy(
                             saveResult = "PNG saved to Gallery (${exportDesign.outputSize}x${exportDesign.outputSize})",
-                            lastSavedUri = exportResult.value
+                            lastSavedUri = exportResult.value,
+                            exportedRevision = _state.value.draftRevision,
                         )
                     }
                     is QrOutputResult.Failure -> {
@@ -1954,7 +2013,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     "SVG export rejected: ${exportResult.errorOrNull()?.description}"
                 },
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) _state.value.draftRevision else _state.value.exportedRevision,
             )
         }
     }
@@ -2007,7 +2067,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                     is QrOutputResult.Success -> {
                         _state.value = _state.value.copy(
                             saveResult = "Printable PDF saved to Downloads",
-                            lastSavedUri = exportResult.value
+                            lastSavedUri = exportResult.value,
+                            exportedRevision = _state.value.draftRevision,
                         )
                     }
                     is QrOutputResult.Failure -> {
@@ -2070,7 +2131,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "Animated GIF saved to Gallery (${frames.size} frames)" else "GIF export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) _state.value.draftRevision else _state.value.exportedRevision,
             )
         }
     }
@@ -2125,7 +2187,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "MP4 Video saved to Movies" else "Video export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) _state.value.draftRevision else _state.value.exportedRevision,
             )
         }
     }
@@ -2175,7 +2238,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(
                 saveResult = if (exportResult.isSuccess) "Animated SVG saved to Downloads" else "Animated SVG export failed: ${exportResult.errorOrNull()?.description}",
-                lastSavedUri = exportResult.getOrNull()
+                lastSavedUri = exportResult.getOrNull(),
+                exportedRevision = if (exportResult.isSuccess) _state.value.draftRevision else _state.value.exportedRevision,
             )
         }
     }

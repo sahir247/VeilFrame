@@ -100,10 +100,14 @@ private enum class QrStudioTab(val label: String) {
 fun QrStudioHeader(
     isScannerMode: Boolean,
     onBack: () -> Unit,
-    onReset: () -> Unit,
+    onReset: () -> Unit = {},
+    onResetAppearance: (() -> Unit)? = null,
+    onClearDraft: (() -> Unit)? = null,
+    isExporting: Boolean = false,
     onSelectScanner: (Boolean) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
+    var showResetDialog by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -133,10 +137,17 @@ fun QrStudioHeader(
                     enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
                     exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
                 ) {
-                    IconButton(onClick = onReset, shapes = IconButtonDefaults.shapes()) {
+                    IconButton(
+                        onClick = {
+                            if (onResetAppearance != null || onClearDraft != null) showResetDialog = true
+                            else onReset()
+                        },
+                        enabled = !isExporting,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_reset),
-                            contentDescription = "Reset",
+                            contentDescription = "Reset options",
                         )
                     }
                 }
@@ -188,6 +199,46 @@ fun QrStudioHeader(
                 }
             }
         }
+    }
+
+    if (showResetDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset QR draft?", style = MaterialTheme.typography.titleLargeEmphasized) },
+            text = {
+                Text(
+                    text = "Reset appearance restores default style and colors while keeping your content and media. Clear draft removes everything.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            showResetDialog = false
+                            (onClearDraft ?: onReset).invoke()
+                        },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                    ) {
+                        Text("Clear draft")
+                    }
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            showResetDialog = false
+                            (onResetAppearance ?: onReset).invoke()
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                    ) {
+                        Text("Reset appearance")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -332,35 +383,33 @@ fun QrStudioDesignScreen(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val (statusLabel, badgeBg, badgeFg, statusIcon) = when {
-                        state.isExporting -> StatusQuad("Exporting…", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, R.drawable.ic_action_save)
-                        state.errorMessage != null -> StatusQuad("Render error", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, R.drawable.ic_info_outline)
-                        !hasContent -> StatusQuad("Enter content", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, R.drawable.ic_tool_qr)
-                        report == null || state.isRenderingPreview -> StatusQuad("Checking…", MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurfaceVariant, R.drawable.ic_visibility)
-                        isScanValid -> StatusQuad("Scannable", Color(0x2216A34A), Color(0xFF16A34A), R.drawable.ic_check_circle)
-                        else -> StatusQuad("Needs fix", Color(0x22D97706), Color(0xFFD97706), R.drawable.ic_info_outline)
+                    val statusTone = when {
+                        state.isExporting -> com.veilframe.app.ui.compose.components.VfStatusTone.INFO
+                        state.errorMessage != null -> com.veilframe.app.ui.compose.components.VfStatusTone.ERROR
+                        !hasContent -> com.veilframe.app.ui.compose.components.VfStatusTone.NEUTRAL
+                        report == null || state.isRenderingPreview -> com.veilframe.app.ui.compose.components.VfStatusTone.NEUTRAL
+                        isScanValid -> com.veilframe.app.ui.compose.components.VfStatusTone.SUCCESS
+                        else -> com.veilframe.app.ui.compose.components.VfStatusTone.WARNING
                     }
-                    Surface(
-                        color = badgeBg,
-                        contentColor = badgeFg,
-                        shape = CircleShape,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .semantics { liveRegion = LiveRegionMode.Polite },
-                        ) {
-                            Icon(painterResource(statusIcon), null, Modifier.size(14.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(statusLabel, style = MaterialTheme.typography.labelMediumEmphasized, maxLines = 1)
-                        }
+                    val (statusLabel, statusIcon) = when {
+                        state.isExporting -> "Exporting…" to R.drawable.ic_action_save
+                        state.errorMessage != null -> "Render error" to R.drawable.ic_info_outline
+                        !hasContent -> "Enter content" to R.drawable.ic_tool_qr
+                        report == null || state.isRenderingPreview -> "Checking…" to R.drawable.ic_visibility
+                        isScanValid -> "Preview scanned" to R.drawable.ic_check_circle
+                        else -> "Needs fix" to R.drawable.ic_info_outline
                     }
+                    com.veilframe.app.ui.compose.components.VfStatusBadge(
+                        label = statusLabel,
+                        tone = statusTone,
+                        iconRes = statusIcon,
+                        announceChanges = true,
+                    )
 
                     Text(
                         text = when {
                             state.errorMessage != null -> state.errorMessage.orEmpty()
-                            report != null && isScanValid -> "≤512px verified · ${state.outputSize}px export"
+                            report != null && isScanValid -> "Preview ≤512px OK · export verifies at ${state.outputSize}px"
                             report != null && !isScanValid -> report.warnings.firstOrNull() ?: "Adjust contrast or tap Auto-Repair"
                             hasContent -> "${state.outputSize}px · ${state.ecChoice.name}"
                             else -> "Tap any tab to customize"
@@ -536,10 +585,3 @@ fun QrStudioDesignScreen(
         }
     }
 }
-
-private data class StatusQuad(
-    val label: String,
-    val bg: Color,
-    val fg: Color,
-    val icon: Int,
-)

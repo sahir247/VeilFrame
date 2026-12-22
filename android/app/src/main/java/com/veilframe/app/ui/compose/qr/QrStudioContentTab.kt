@@ -49,6 +49,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -224,6 +226,8 @@ internal fun QrContentTab(
                 ) {
                     when (preset) {
                         R.id.chip_preset_wifi -> {
+                            var passwordVisible by remember { mutableStateOf(false) }
+                            val isOpenNetwork = state.wifiSecurityPos.coerceIn(0, 2) == 2
                             OutlinedTextField(
                                 value = state.wifiSsid,
                                 onValueChange = {
@@ -235,12 +239,44 @@ internal fun QrContentTab(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             OutlinedTextField(
-                                value = state.wifiPassword,
+                                value = if (isOpenNetwork) "" else state.wifiPassword,
                                 onValueChange = {
-                                    vm.updateWifiForm(state.wifiSsid, it, state.wifiSecurityPos, state.wifiHidden)
-                                    compilePreset(preset)
+                                    if (!isOpenNetwork) {
+                                        vm.updateWifiForm(state.wifiSsid, it, state.wifiSecurityPos, state.wifiHidden)
+                                        compilePreset(preset)
+                                    }
                                 },
+                                enabled = !isOpenNetwork,
                                 label = { Text("Password") },
+                                supportingText = if (isOpenNetwork) {
+                                    { Text("Open networks do not include a password") }
+                                } else null,
+                                visualTransformation = if (passwordVisible || isOpenNetwork) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    autoCorrectEnabled = false,
+                                ),
+                                trailingIcon = if (!isOpenNetwork) {
+                                    {
+                                        TextButton(
+                                            onClick = { passwordVisible = !passwordVisible },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .semantics {
+                                                    role = Role.Button
+                                                },
+                                        ) {
+                                            Text(
+                                                text = if (passwordVisible) "Hide" else "Show",
+                                                style = MaterialTheme.typography.labelMedium,
+                                            )
+                                        }
+                                    }
+                                } else null,
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -250,7 +286,11 @@ internal fun QrContentTab(
                                 selected = state.wifiSecurityPos.coerceIn(0, 2),
                                 labelOf = { secLabels[it] },
                                 onSelect = {
-                                    vm.updateWifiForm(state.wifiSsid, state.wifiPassword, it, state.wifiHidden)
+                                    val nextPass = if (it == 2) {
+                                        passwordVisible = false
+                                        ""
+                                    } else state.wifiPassword
+                                    vm.updateWifiForm(state.wifiSsid, nextPass, it, state.wifiHidden)
                                     compilePreset(preset)
                                 },
                             )

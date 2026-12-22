@@ -481,6 +481,15 @@ internal fun QrExportTab(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val containsCredentials = (state.content.startsWith("WIFI:") && state.content.contains(";P:")) ||
+                    state.content.startsWith("otpauth://")
+                if (containsCredentials) {
+                    com.veilframe.app.ui.compose.components.VfStatusBadge(
+                        label = "Credentials encoded — readable by any scanner",
+                        tone = com.veilframe.app.ui.compose.components.VfStatusTone.WARNING,
+                        iconRes = R.drawable.ic_info_outline,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = actions.onSavePng,

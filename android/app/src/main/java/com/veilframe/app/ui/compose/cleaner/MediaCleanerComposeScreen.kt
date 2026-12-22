@@ -80,6 +80,7 @@ data class MediaCleanerUiState(
     val folderPickLabel: String = "Folder",
     val filePickLabel: String = "File",
     val targetSelected: Boolean = false,
+    val targetIsFolder: Boolean = false,
     val targetPath: String = "No target selected",
     val targetDetails: String = "",
     val showSlider: Boolean = true,
@@ -120,6 +121,7 @@ data class MediaCleanerUiState(
     val resultName: String? = null,
     val resultDetails: String? = null,
     val resultCanPreviewMarkdown: Boolean = false,
+    val outputStale: Boolean = false,
     val consoleLogs: String = "",
     val executeLabel: String = "Select target",
 )
@@ -156,6 +158,7 @@ fun MediaCleanerScreen(
         JobState.FINALIZING,
     )
     val isComplete = state.jobState == JobState.COMPLETE && state.resultName != null
+    val hasFreshResult = isComplete && !state.outputStale
     var consoleExpanded by remember(state.mode) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     LaunchedEffect(state.mode) {
@@ -246,62 +249,79 @@ fun MediaCleanerScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Button(
-                        onClick = onExecute,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        colors = if (isBusy) {
-                            ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            )
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp),
-                    ) {
-                        Icon(
-                            painter = painterResource(
-                                when {
-                                    isBusy -> R.drawable.ic_action_clear
-                                    !state.targetSelected -> R.drawable.ic_folder_pick
-                                    else -> R.drawable.ic_action_play
-                                },
-                            ),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = state.executeLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (isComplete) {
-                        FilledTonalIconButton(
+                    if (hasFreshResult) {
+                        Button(
                             onClick = onSaveResult,
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(44.dp),
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_action_save),
-                                contentDescription = "Save",
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Save", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
-                        FilledTonalIconButton(
+                        FilledTonalButton(
                             onClick = onShareResult,
-                            shapes = IconButtonDefaults.shapes(),
-                            modifier = Modifier.size(44.dp),
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_action_share),
-                                contentDescription = "Share",
+                                contentDescription = null,
                                 modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onExecute,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text("Adjust", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                        }
+                    } else {
+                        Button(
+                            onClick = onExecute,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            colors = if (isBusy) {
+                                ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    when {
+                                        isBusy -> R.drawable.ic_action_clear
+                                        !state.targetSelected -> R.drawable.ic_folder_pick
+                                        else -> R.drawable.ic_action_play
+                                    },
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = state.executeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -396,11 +416,15 @@ fun MediaCleanerScreen(
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(
-                                onClick = onPickFile,
+                                onClick = if (state.targetIsFolder) onPickFolder else onPickFile,
                                 enabled = !isBusy,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text("Change", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = if (state.targetIsFolder) "Change folder" else "Change",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                             TextButton(
                                 onClick = onClearTarget,
@@ -409,6 +433,7 @@ fun MediaCleanerScreen(
                                 colors = ButtonDefaults.textButtonColors(
                                     contentColor = MaterialTheme.colorScheme.error,
                                 ),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text("Clear", style = MaterialTheme.typography.labelMedium)
                             }
@@ -662,18 +687,6 @@ fun MediaCleanerScreen(
             }
 
             // 6. Concise Privacy / Mode Summary
-            val badgeBg = when (state.privacyBadgeTone) {
-                CleanerBadgeTone.PASS -> MaterialTheme.colorScheme.primaryContainer
-                CleanerBadgeTone.WARN -> MaterialTheme.colorScheme.tertiaryContainer
-                CleanerBadgeTone.FAIL -> MaterialTheme.colorScheme.errorContainer
-                CleanerBadgeTone.NEUTRAL -> MaterialTheme.colorScheme.surfaceContainerHigh
-            }
-            val badgeFg = when (state.privacyBadgeTone) {
-                CleanerBadgeTone.PASS -> MaterialTheme.colorScheme.onPrimaryContainer
-                CleanerBadgeTone.WARN -> MaterialTheme.colorScheme.onTertiaryContainer
-                CleanerBadgeTone.FAIL -> MaterialTheme.colorScheme.onErrorContainer
-                CleanerBadgeTone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = MaterialTheme.shapes.large,
@@ -688,22 +701,20 @@ fun MediaCleanerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Summary",
+                            text = if (hasFreshResult) "Applied summary" else "Planned changes",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
-                        Surface(
-                            color = badgeBg,
-                            contentColor = badgeFg,
-                            shape = MaterialTheme.shapes.extraLarge,
-                        ) {
-                            Text(
-                                text = state.privacyBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
-                        }
+                        com.veilframe.app.ui.compose.components.VfStatusBadge(
+                            label = state.privacyBadge,
+                            tone = when (state.privacyBadgeTone) {
+                                CleanerBadgeTone.PASS -> com.veilframe.app.ui.compose.components.VfStatusTone.SUCCESS
+                                CleanerBadgeTone.WARN -> com.veilframe.app.ui.compose.components.VfStatusTone.WARNING
+                                CleanerBadgeTone.FAIL -> com.veilframe.app.ui.compose.components.VfStatusTone.ERROR
+                                CleanerBadgeTone.NEUTRAL -> com.veilframe.app.ui.compose.components.VfStatusTone.NEUTRAL
+                            },
+                        )
                     }
                     listOf(state.privacyImpact1, state.privacyImpact2, state.privacyImpact3)
                         .filter { it.isNotBlank() }
@@ -769,8 +780,31 @@ fun MediaCleanerScreen(
                 }
             }
 
-            // 8. Result Summary Card
-            AnimatedVisibility(visible = isComplete) {
+            // 8. Result Summary Card (or Stale-Output Warning when settings changed post-run)
+            AnimatedVisibility(visible = isComplete && state.outputStale) {
+                Surface(
+                    color = com.veilframe.app.ui.compose.theme.VeilFrameTheme.semantic.warningContainer,
+                    contentColor = com.veilframe.app.ui.compose.theme.VeilFrameTheme.semantic.onWarningContainer,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Settings changed. Apply them before sharing.",
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                        Text(
+                            text = "Previous output (${state.resultName.orEmpty()}) does not match your current options. Save and Share are paused until you re-run.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            AnimatedVisibility(visible = hasFreshResult) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

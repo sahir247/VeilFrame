@@ -206,15 +206,26 @@ class ToolSessionManager(
             JobState.FINALIZING,
         )
         val hasResult = s.jobState == JobState.COMPLETE && s.lastGeneratedFile?.exists() == true
+        val outputStale = hasResult && s.isOutputStale(currentToolMode)
+        val hasFreshResult = hasResult && !outputStale
         val showSlider = isVideo || isImage
         val sliderMin = if (isVideo) 18f else 50f
         val sliderMax = if (isVideo) 36f else 100f
         val sliderSteps = if (isVideo) 17 else 9
         val sliderVal = s.sliderValue.coerceIn(sliderMin, sliderMax)
 
+        // Completed summaries MUST describe the exact options stored on outputRevision, never live switches.
+        val summaryOpts = if (hasFreshResult) s.outputRevision?.options else null
+        val sumPrimary = summaryOpts?.primaryOptionIndex ?: s.primaryOptionIndex
+        val sumSw1 = summaryOpts?.switch1Checked ?: s.switch1Checked
+        val sumSw2 = summaryOpts?.switch2Checked ?: s.switch2Checked
+        val sumSw3 = summaryOpts?.switch3Checked ?: s.switch3Checked
+        val sumFullDepth = summaryOpts?.bundleFullDepth ?: s.bundleFullDepth
+        val sumCustomDepth = summaryOpts?.bundleCustomDepth ?: s.bundleCustomDepth
+
         val impact = when (currentToolMode) {
             ToolMode.VIDEO_CLEANER -> {
-                val noiseLevel = when (s.primaryOptionIndex) {
+                val noiseLevel = when (sumPrimary) {
                     0 -> "Standard"
                     1 -> "High"
                     2 -> "Stealth"
@@ -224,52 +235,100 @@ class ToolSessionManager(
                 CleanerImpactSnapshot(
                     badge = if (enabled) "$noiseLevel noise" else "No noise",
                     tone = if (enabled) CleanerBadgeTone.PASS else CleanerBadgeTone.NEUTRAL,
-                    i1 = if (s.switch1Checked) "• Camera EXIF, GPS & serials purged" else "• EXIF & GPS retained",
-                    i2 = if (s.switch2Checked) "• Audio stream stripped" else "• Audio preserved (tags scrubbed)",
-                    i3 = if (s.switch3Checked) "• Bitstream repacked with dithering" else "• Remuxed without pixel change",
+                    i1 = if (sumSw1) {
+                        if (hasFreshResult) "• Camera EXIF, GPS & serials purged" else "• Will purge camera EXIF, GPS & serials"
+                    } else {
+                        if (hasFreshResult) "• EXIF & GPS retained" else "• Will retain EXIF & GPS"
+                    },
+                    i2 = if (sumSw2) {
+                        if (hasFreshResult) "• Audio stream stripped" else "• Will strip audio stream"
+                    } else {
+                        if (hasFreshResult) "• Audio preserved (tags scrubbed)" else "• Will keep audio (tags scrubbed)"
+                    },
+                    i3 = if (sumSw3) {
+                        if (hasFreshResult) "• Bitstream repacked with dithering" else "• Will repack bitstream with dithering"
+                    } else {
+                        if (hasFreshResult) "• Remuxed without pixel change" else "• Will remux without pixel change"
+                    },
                 )
             }
 
             ToolMode.IMAGE_CLEANER -> {
-                val modeLabel = when (s.primaryOptionIndex) {
+                val modeLabel = when (sumPrimary) {
                     0 -> "Stealth"
                     1 -> "Remap"
                     2 -> "High"
                     else -> "Metadata only"
                 }
-                val metaOnly = s.primaryOptionIndex == 3
+                val metaOnly = sumPrimary == 3
                 CleanerImpactSnapshot(
                     badge = modeLabel,
                     tone = if (metaOnly) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
-                    i1 = if (s.switch1Checked) "• EXIF, GPS & maker notes scrubbed" else "• EXIF retained",
-                    i2 = if (s.switch2Checked) "• VeilNet-Nano + remap (PRNU not independently verified)" else "• Perturbation skipped",
-                    i3 = if (s.switch3Checked) "• Clean IJG re-encode" else "• Container re-encode skipped",
+                    i1 = if (sumSw1) {
+                        if (hasFreshResult) "• EXIF, GPS & maker notes scrubbed" else "• Will scrub EXIF, GPS & maker notes"
+                    } else {
+                        if (hasFreshResult) "• EXIF retained" else "• Will retain EXIF"
+                    },
+                    i2 = if (sumSw2) {
+                        if (hasFreshResult) "• VeilNet-Nano + remap (PRNU not independently verified)" else "• Will apply VeilNet-Nano + remap (PRNU not verified)"
+                    } else {
+                        if (hasFreshResult) "• Perturbation skipped" else "• Will skip perturbation"
+                    },
+                    i3 = if (sumSw3) {
+                        if (hasFreshResult) "• Clean IJG re-encode" else "• Will run clean IJG re-encode"
+                    } else {
+                        if (hasFreshResult) "• Container re-encode skipped" else "• Will skip container re-encode"
+                    },
                 )
             }
 
             ToolMode.AI_BUNDLE -> {
-                val masked = s.switch1Checked
+                val masked = sumSw1
                 CleanerImpactSnapshot(
                     badge = if (masked) "Masked" else "Unmasked",
                     tone = if (masked) CleanerBadgeTone.PASS else CleanerBadgeTone.WARN,
-                    i1 = if (masked) "• Heuristic secret masking enabled" else "• Raw credentials unmasked",
-                    i2 = if (s.switch2Checked) "• Tests, mocks & fixtures excluded" else "• Full directory included",
-                    i3 = if (s.bundleFullDepth) "• Full recursion depth" else "• Max depth ${s.bundleCustomDepth}",
+                    i1 = if (masked) {
+                        if (hasFreshResult) "• Heuristic secret masking applied" else "• Will apply heuristic secret masking"
+                    } else {
+                        if (hasFreshResult) "• Raw credentials unmasked" else "• Will leave raw credentials unmasked"
+                    },
+                    i2 = if (sumSw2) {
+                        if (hasFreshResult) "• Tests, mocks & fixtures excluded" else "• Will exclude tests, mocks & fixtures"
+                    } else {
+                        if (hasFreshResult) "• Full directory included" else "• Will include full directory"
+                    },
+                    i3 = if (sumFullDepth) {
+                        if (hasFreshResult) "• Full recursion depth used" else "• Will scan full recursion depth"
+                    } else {
+                        if (hasFreshResult) "• Max depth $sumCustomDepth used" else "• Will cap recursion at depth $sumCustomDepth"
+                    },
                 )
             }
 
             ToolMode.FOLDER_SCANNER -> {
-                val modeLabel = when (s.primaryOptionIndex) {
+                val modeLabel = when (sumPrimary) {
                     0 -> "Quick Audit"
                     1 -> "Deep Audit"
                     else -> "Duplicates"
                 }
                 CleanerImpactSnapshot(
                     badge = modeLabel,
-                    tone = if (s.primaryOptionIndex == 0) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
-                    i1 = if (s.switch1Checked) "• Recursive traversal" else "• Top-level only",
-                    i2 = if (s.switch2Checked || s.primaryOptionIndex == 2) "• SHA-256 hashing enabled" else "• Hashing skipped",
-                    i3 = if (s.switch3Checked) "• Heuristic secret scan enabled" else "• Secret scan off",
+                    tone = if (sumPrimary == 0) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
+                    i1 = if (sumSw1) {
+                        if (hasFreshResult) "• Recursive traversal completed" else "• Will traverse subfolders recursively"
+                    } else {
+                        if (hasFreshResult) "• Top-level only" else "• Will scan top-level only"
+                    },
+                    i2 = if (sumSw2 || sumPrimary == 2) {
+                        if (hasFreshResult) "• SHA-256 hashing applied" else "• Will compute SHA-256 hashes"
+                    } else {
+                        if (hasFreshResult) "• Hashing skipped" else "• Will skip SHA-256 hashing"
+                    },
+                    i3 = if (sumSw3) {
+                        if (hasFreshResult) "• Heuristic secret scan applied" else "• Will run heuristic secret scan"
+                    } else {
+                        if (hasFreshResult) "• Secret scan skipped" else "• Will skip secret scan"
+                    },
                 )
             }
 
@@ -284,12 +343,13 @@ class ToolSessionManager(
         }
         val execLabel = when {
             isBusy -> "Cancel"
-            s.jobState == JobState.COMPLETE -> "Run again"
+            outputStale -> "Apply changes"
+            s.jobState == JobState.COMPLETE -> "Adjust settings"
             s.selectedUri == null -> "Select target"
             else -> getToolExecuteText(currentToolMode)
         }
         val resultFile = s.lastGeneratedFile?.takeIf { hasResult }
-        val resultCanPreviewMarkdown = resultFile != null && (
+        val resultCanPreviewMarkdown = resultFile != null && !outputStale && (
                 resultFile.extension.equals("md", ignoreCase = true) ||
                         resultFile.extension.equals("markdown", ignoreCase = true)
                 )
@@ -317,6 +377,7 @@ class ToolSessionManager(
                 else -> "File"
             },
             targetSelected = s.selectedUri != null,
+            targetIsFolder = s.isFolderSelected,
             targetPath = s.selectedPathDisplay,
             targetDetails = targetDetails,
             showSlider = showSlider,
@@ -415,6 +476,7 @@ class ToolSessionManager(
             resultName = resultFile?.name,
             resultDetails = resultDetails,
             resultCanPreviewMarkdown = resultCanPreviewMarkdown,
+            outputStale = outputStale,
             consoleLogs = if (s.jobState == JobState.IDLE && s.consoleLogs.trim() == "[SYS] Ready for execution.") "" else s.consoleLogs,
             executeLabel = execLabel,
         )
@@ -860,6 +922,7 @@ class ToolSessionManager(
         state.targetFileCount = 0
         state.targetTotalBytes = 0L
         state.lastGeneratedFile = null
+        state.outputRevision = null
         state.resultDetailsOverride = null
 
         updateTargetCardUI(state)

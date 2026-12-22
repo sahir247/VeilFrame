@@ -69,8 +69,10 @@ class ToolExecutionController(
         )
 
     override fun hasPickedMedia(): Boolean = sessionManager.currentState.selectedUri != null
-    override fun hasUnsavedWork(): Boolean =
-        sessionManager.currentState.selectedUri != null || sessionManager.currentState.jobState == JobState.COMPLETE
+    override fun hasUnsavedWork(): Boolean {
+        val s = sessionManager.currentState
+        return s.selectedUri != null || (s.jobState == JobState.COMPLETE && s.lastGeneratedFile?.exists() == true)
+    }
 
     override val isProcessing: Boolean
         get() = isExecuting
@@ -102,9 +104,16 @@ class ToolExecutionController(
         }
 
         if (state.jobState == JobState.COMPLETE) {
-            sessionManager.updateJobState(JobState.IDLE, "Ready for execution.")
-            sessionManager.updatePrimaryActionDock(state)
-            return
+            if (state.isOutputStale(sessionManager.currentToolMode)) {
+                state.outputRevision = null
+                state.lastGeneratedFile = null
+                state.resultDetailsOverride = null
+                sessionManager.updateJobState(JobState.IDLE, "Applying updated settings…")
+            } else {
+                sessionManager.updateJobState(JobState.IDLE, "Ready for execution.")
+                sessionManager.updatePrimaryActionDock(state)
+                return
+            }
         }
 
         val uri = state.selectedUri
@@ -136,16 +145,18 @@ class ToolExecutionController(
 
         val mode = sessionManager.currentToolMode
         val owner = ToolTargetOwner(state)
+        val runOptions = state.snapshotOptions(mode)
+        val runId = ++state.lastRunId
         state.resultDetailsOverride = null
         val generation = ++executionGeneration
         if (mode == ToolMode.AI_BUNDLE) sessionManager.updateJobState(JobState.PREPARING, "Preparing AI bundle…")
         executionJob = scope.launch {
-            if (!ownsExecution(generation, mode, owner)) return@launch
+            if (!ownsExecution(generation, mode, owner) || state.lastRunId != runId) return@launch
             when (mode) {
                 ToolMode.AI_BUNDLE -> {
                     try {
-                        runAiBundle(uri, state, excludedPaths.orEmpty(), inventoryFingerprint) {
-                            ownsExecution(generation, mode, owner)
+                        runAiBundle(uri, state, runId, runOptions, excludedPaths.orEmpty(), inventoryFingerprint) {
+                            ownsExecution(generation, mode, owner) && state.lastRunId == runId
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
@@ -161,23 +172,17 @@ class ToolExecutionController(
                 ToolMode.VIDEO_CLEANER, ToolMode.IMAGE_CLEANER, ToolMode.FOLDER_SCANNER -> {
                     try {
                         when (mode) {
-                            ToolMode.VIDEO_CLEANER -> runVideoSanitization(uri, state) {
-                                ownsExecution(
-                                    generation,
-                                    mode,
-                                    owner
-                                )
+                            ToolMode.VIDEO_CLEANER -> runVideoSanitization(uri, state, runId, runOptions) {
+                                ownsExecution(generation, mode, owner) && state.lastRunId == runId
                             }
 
-                            ToolMode.IMAGE_CLEANER -> runImageSanitization(uri, state) {
-                                ownsExecution(
-                                    generation,
-                                    mode,
-                                    owner
-                                )
+                            ToolMode.IMAGE_CLEANER -> runImageSanitization(uri, state, runId, runOptions) {
+                                ownsExecution(generation, mode, owner) && state.lastRunId == runId
                             }
 
-                            else -> runFolderScan(uri, state) { ownsExecution(generation, mode, owner) }
+                            else -> runFolderScan(uri, state, runId, runOptions) {
+                                ownsExecution(generation, mode, owner) && state.lastRunId == runId
+                            }
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
@@ -241,6 +246,8 @@ class ToolExecutionController(
     private suspend fun runAiBundle(
         uri: Uri,
         state: ToolSessionState,
+        runId: Long,
+        runOptions: CleanerOptionsSnapshot,
         excludedPaths: Set<String>,
         inventoryFingerprint: String?,
         owns: () -> Boolean
@@ -315,6 +322,8 @@ class ToolExecutionController(
                 val detailsLine =
                     "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • ${bundleResult.includedFiles}/${bundleResult.totalFiles} files • ${bundleResult.omittedEntries} omitted • $tokenLabel"
                 state.resultDetailsOverride = detailsLine
+                state.outputRevision =
+                    CleanerOutputRevision(runId, uri, state.targetRevision, runOptions, outputFile, detailsLine)
                 sessionManager.updateJobState(
                     JobState.COMPLETE,
                     "Bundle ready: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})"
@@ -346,7 +355,13 @@ class ToolExecutionController(
         }
     }
 
-    private suspend fun runVideoSanitization(uri: Uri, state: ToolSessionState, owns: () -> Boolean) {
+    private suspend fun runVideoSanitization(
+        uri: Uri,
+        state: ToolSessionState,
+        runId: Long,
+        runOptions: CleanerOptionsSnapshot,
+        owns: () -> Boolean
+    ) {
         if (!owns()) return
         val noiseIndex = sessionManager.getSelectedOptionIndex()
         val noiseLevel = when (noiseIndex) {
@@ -492,6 +507,11 @@ class ToolExecutionController(
                     state.lastGeneratedFile = finalFile
                     state.progressPercent = 100
                     state.progressDetailsText = "100% complete"
+                    val batchVidDetails =
+                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount videos processed; $metadataOnlyFallbackCount metadata-only fallback(s)"
+                    state.resultDetailsOverride = batchVidDetails
+                    state.outputRevision =
+                        CleanerOutputRevision(runId, uri, state.targetRevision, runOptions, finalFile, batchVidDetails)
                     published = true
                     sessionManager.updateJobState(
                         JobState.COMPLETE,
@@ -503,8 +523,7 @@ class ToolExecutionController(
 
                     binding.cardResultSummary.visibility = View.VISIBLE
                     binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text =
-                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount videos processed; $metadataOnlyFallbackCount metadata-only fallback(s)"
+                    binding.tvResultDetails.text = batchVidDetails
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} videos processed; $metadataOnlyFallbackCount used metadata-only fallback (no temporal noise filter).")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
@@ -582,6 +601,23 @@ class ToolExecutionController(
                         state.lastGeneratedFile = outputFile
                         state.progressPercent = 100
                         state.progressDetailsText = "100% complete"
+                        val singleVidDetails =
+                            if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "${
+                                safStorageManager.formatBytes(outputFile.length())
+                            } • ${outputFile.extension.uppercase()} • Metadata-only fallback; temporal noise filter not applied" else "${
+                                safStorageManager.formatBytes(
+                                    outputFile.length()
+                                )
+                            } • ${outputFile.extension.uppercase()} • Video transcoded; camera PRNU removal not independently verified"
+                        state.resultDetailsOverride = singleVidDetails
+                        state.outputRevision = CleanerOutputRevision(
+                            runId,
+                            uri,
+                            state.targetRevision,
+                            runOptions,
+                            outputFile,
+                            singleVidDetails
+                        )
                         published = true
                         sessionManager.updateJobState(
                             JobState.COMPLETE,
@@ -629,7 +665,13 @@ class ToolExecutionController(
         }
     }
 
-    private suspend fun runImageSanitization(uri: Uri, state: ToolSessionState, owns: () -> Boolean) {
+    private suspend fun runImageSanitization(
+        uri: Uri,
+        state: ToolSessionState,
+        runId: Long,
+        runOptions: CleanerOptionsSnapshot,
+        owns: () -> Boolean
+    ) {
         if (!owns()) return
         val formatIndex = sessionManager.getSelectedFormatIndex()
         val optionIndex = sessionManager.getSelectedOptionIndex()
@@ -801,6 +843,11 @@ class ToolExecutionController(
                     state.lastGeneratedFile = finalFile
                     state.progressPercent = 100
                     state.progressDetailsText = "100% complete"
+                    val batchImgDetails =
+                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount images scrubbed"
+                    state.resultDetailsOverride = batchImgDetails
+                    state.outputRevision =
+                        CleanerOutputRevision(runId, uri, state.targetRevision, runOptions, finalFile, batchImgDetails)
                     published = true
                     sessionManager.updateJobState(
                         JobState.COMPLETE,
@@ -812,8 +859,7 @@ class ToolExecutionController(
 
                     binding.cardResultSummary.visibility = View.VISIBLE
                     binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text =
-                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount images scrubbed"
+                    binding.tvResultDetails.text = batchImgDetails
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} images scrubbed successfully.")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
@@ -920,6 +966,17 @@ class ToolExecutionController(
                         state.lastGeneratedFile = outputFile
                         state.progressPercent = 100
                         state.progressDetailsText = "100% complete"
+                        val singleImgDetails =
+                            "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Image processed; camera PRNU not independently verified"
+                        state.resultDetailsOverride = singleImgDetails
+                        state.outputRevision = CleanerOutputRevision(
+                            runId,
+                            uri,
+                            state.targetRevision,
+                            runOptions,
+                            outputFile,
+                            singleImgDetails
+                        )
                         published = true
                         sessionManager.updateJobState(
                             JobState.COMPLETE,
@@ -966,7 +1023,13 @@ class ToolExecutionController(
         }
     }
 
-    private suspend fun runFolderScan(uri: Uri, state: ToolSessionState, owns: () -> Boolean) {
+    private suspend fun runFolderScan(
+        uri: Uri,
+        state: ToolSessionState,
+        runId: Long,
+        runOptions: CleanerOptionsSnapshot,
+        owns: () -> Boolean
+    ) {
         if (!owns()) return
         val formatIndex = sessionManager.getSelectedFormatIndex()
         val formatExt = when (formatIndex) {
@@ -1048,6 +1111,8 @@ class ToolExecutionController(
                 val detailsLine =
                     "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • $scanSummary"
                 state.resultDetailsOverride = detailsLine
+                state.outputRevision =
+                    CleanerOutputRevision(runId, uri, state.targetRevision, runOptions, outputFile, detailsLine)
                 sessionManager.updateJobState(
                     JobState.COMPLETE,
                     "${if (partial) "Partial audit report" else "Audit ready"}: ${outputFile.name} (${
@@ -1086,6 +1151,10 @@ class ToolExecutionController(
     }
 
     fun shareLastResult(file: File? = sessionManager.currentState.lastGeneratedFile): Boolean {
+        if (sessionManager.currentState.isOutputStale(sessionManager.currentToolMode)) {
+            Toast.makeText(activity, "Settings changed. Apply them before sharing.", Toast.LENGTH_LONG).show()
+            return false
+        }
         if (file == null || !file.isFile) {
             Toast.makeText(activity, "No output artifact to share", Toast.LENGTH_SHORT).show()
             return false
