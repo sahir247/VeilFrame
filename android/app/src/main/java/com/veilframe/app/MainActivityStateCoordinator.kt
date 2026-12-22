@@ -120,7 +120,7 @@ object MainActivityStateCoordinator {
         binding: ActivityMainBinding,
         restoreScrollY: Int? = null
     ) {
-        val scrollY = restoreScrollY ?: binding.layoutSettingsPanel.scrollSettings.scrollY
+        val scrollY = restoreScrollY ?: (activity as? MainActivity)?.settingsOverlayCoordinator?.currentScrollY ?: 0
         pendingSeamlessSettingsRestore = true
         pendingSeamlessSettingsScrollY = scrollY
         val selectedMode = ThemeSettingsManager.getThemeMode(activity)
@@ -169,7 +169,7 @@ object MainActivityStateCoordinator {
         outState.putInt(
             KEY_SETTINGS_SCROLL_Y,
             if (pendingSeamlessSettingsRestore) pendingSeamlessSettingsScrollY
-            else binding.layoutSettingsPanel.scrollSettings.scrollY
+            else activity.settingsOverlayCoordinator.currentScrollY
         )
         val activeScreen = activity.navigationController.currentScreen
         androidx.lifecycle.ViewModelProvider(activity)[com.veilframe.app.markdown.MarkdownDraftStore::class.java]

@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var appUpdateManager: AppUpdateManager
     private lateinit var libraryCoordinator: LibraryCoordinator
     private lateinit var toolsCatalogueCoordinator: ToolsCatalogueCoordinator
-    private lateinit var settingsOverlayCoordinator: SettingsOverlayCoordinator
+    internal lateinit var settingsOverlayCoordinator: SettingsOverlayCoordinator
     private lateinit var workspaceRegistry: MainWorkspaceRegistry
     private lateinit var bundleReviewCoordinator: BundleReviewDialogCoordinator
     private lateinit var targetSelectionCoordinator: ToolTargetSelectionCoordinator
@@ -355,6 +355,7 @@ class MainActivity : AppCompatActivity() {
         settingsOverlayCoordinator = SettingsOverlayCoordinator(
             activity = this,
             panelBinding = binding.layoutSettingsPanel,
+            composeSettingsView = binding.composeSettings,
             settingsContainer = binding.containerSettings,
             scrimSettings = binding.scrimSettings,
             rootCoordinator = binding.rootCoordinator,
@@ -462,10 +463,16 @@ class MainActivity : AppCompatActivity() {
                         onSelectPreset = { toolSessionManager.selectPrimaryOption(it) },
                         onSelectFormat = { toolSessionManager.selectFormatOption(it) },
                         onSliderChange = { toolSessionManager.setCleanerSliderValue(it) },
+                        onToggleBundleFullDepth = { toolSessionManager.setBundleFullDepth(it) },
+                        onStepBundleDepth = { toolSessionManager.stepBundleDepth(it) },
                         onToggleSwitch = { slot, checked -> toolSessionManager.setSwitchOption(slot, checked) },
                         onExecute = { toolExecutionController.executeSelectedMode() },
                         onSaveResult = { bundleReviewCoordinator.launchExportCurrentArtifact() },
                         onShareResult = { bundleReviewCoordinator.launchShareCurrentArtifact() },
+                        onPreviewResult = {
+                            val file = toolSessionManager.currentState.lastGeneratedFile
+                            if (file != null && file.exists()) openMarkdownViewer(file)
+                        },
                     )
                 }
             }

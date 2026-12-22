@@ -76,7 +76,12 @@ class ToolSessionManager(
     var currentToolMode: ToolMode = ToolMode.AI_BUNDLE
 
     val isComposeCleanerMode: Boolean
-        get() = currentToolMode == ToolMode.VIDEO_CLEANER || currentToolMode == ToolMode.IMAGE_CLEANER
+        get() = currentToolMode in setOf(
+            ToolMode.VIDEO_CLEANER,
+            ToolMode.IMAGE_CLEANER,
+            ToolMode.AI_BUNDLE,
+            ToolMode.FOLDER_SCANNER,
+        )
 
     /** Declarative state backing the Compose M3 Expressive Video & Image Cleaner workspace. */
     var cleanerComposeState: MediaCleanerUiState by mutableStateOf(MediaCleanerUiState())
@@ -89,7 +94,47 @@ class ToolSessionManager(
 
     fun selectPrimaryOption(index: Int) {
         currentState.primaryOptionIndex = index.coerceAtLeast(0)
+        if (currentToolMode == ToolMode.FOLDER_SCANNER) {
+            when (currentState.primaryOptionIndex) {
+                0 -> {
+                    currentState.switch1Checked = true
+                    currentState.switch2Checked = false
+                    currentState.switch3Checked = false
+                }
+
+                1 -> {
+                    currentState.switch1Checked = true
+                    currentState.switch2Checked = true
+                    currentState.switch3Checked = true
+                }
+
+                2 -> {
+                    currentState.switch1Checked = true
+                    currentState.switch2Checked = true
+                    currentState.switch3Checked = false
+                }
+            }
+        }
         if (!isComposeCleanerMode) selectChipByIndex(binding.chipGroupPrimaryOptions, index)
+        updatePrivacySummaryUI()
+        syncCleanerComposeState()
+    }
+
+    fun setBundleFullDepth(checked: Boolean) {
+        currentState.bundleFullDepth = checked
+        if (!isComposeCleanerMode) {
+            binding.switchBundleFullDepth.isChecked = checked
+        }
+        updatePrivacySummaryUI()
+        syncCleanerComposeState()
+    }
+
+    fun stepBundleDepth(delta: Int) {
+        val next = (currentState.bundleCustomDepth + delta).coerceIn(1, 100)
+        currentState.bundleCustomDepth = next
+        if (!isComposeCleanerMode) {
+            binding.etBundleCustomDepth.setText(next.toString())
+        }
         updatePrivacySummaryUI()
         syncCleanerComposeState()
     }
@@ -152,6 +197,8 @@ class ToolSessionManager(
         if (!isComposeCleanerMode) return
         val s = currentState
         val isVideo = currentToolMode == ToolMode.VIDEO_CLEANER
+        val isImage = currentToolMode == ToolMode.IMAGE_CLEANER
+        val isBundle = currentToolMode == ToolMode.AI_BUNDLE
         val isBusy = s.jobState in setOf(
             JobState.PREPARING,
             JobState.SCANNING,
@@ -159,126 +206,207 @@ class ToolSessionManager(
             JobState.FINALIZING,
         )
         val hasResult = s.jobState == JobState.COMPLETE && s.lastGeneratedFile?.exists() == true
+        val showSlider = isVideo || isImage
         val sliderMin = if (isVideo) 18f else 50f
         val sliderMax = if (isVideo) 36f else 100f
         val sliderSteps = if (isVideo) 17 else 9
         val sliderVal = s.sliderValue.coerceIn(sliderMin, sliderMax)
 
-        val (badgeText, badgeTone, imp1, imp2, imp3) = if (isVideo) {
-            val noiseLevel = when (s.primaryOptionIndex) {
-                0 -> "Standard"
-                1 -> "High"
-                2 -> "Stealth"
-                else -> "None"
+        val impact = when (currentToolMode) {
+            ToolMode.VIDEO_CLEANER -> {
+                val noiseLevel = when (s.primaryOptionIndex) {
+                    0 -> "Standard"
+                    1 -> "High"
+                    2 -> "Stealth"
+                    else -> "None"
+                }
+                val enabled = noiseLevel != "None"
+                CleanerImpactSnapshot(
+                    badge = if (enabled) "$noiseLevel noise" else "No noise",
+                    tone = if (enabled) CleanerBadgeTone.PASS else CleanerBadgeTone.NEUTRAL,
+                    i1 = if (s.switch1Checked) "• Camera EXIF, GPS & serials purged" else "• EXIF & GPS retained",
+                    i2 = if (s.switch2Checked) "• Audio stream stripped" else "• Audio preserved (tags scrubbed)",
+                    i3 = if (s.switch3Checked) "• Bitstream repacked with dithering" else "• Remuxed without pixel change",
+                )
             }
-            val enabled = noiseLevel != "None"
-            CleanerImpactSnapshot(
-                badge = if (enabled) "$noiseLevel noise" else "No noise",
-                tone = if (enabled) CleanerBadgeTone.PASS else CleanerBadgeTone.NEUTRAL,
-                i1 = if (s.switch1Checked) "• Camera EXIF, GPS coordinates & device serials purged" else "• EXIF & GPS retained",
-                i2 = if (s.switch2Checked) "• Audio stream stripped completely" else "• Audio stream preserved (metadata tags scrubbed)",
-                i3 = if (s.switch3Checked) "• Bitstream repacked with temporal dithering & asymmetric scaling" else "• Stream remuxed without pixel alteration",
-            )
-        } else {
-            val modeLabel = when (s.primaryOptionIndex) {
-                0 -> "Stealth 2-Stage"
-                1 -> "Fused Remap"
-                2 -> "High Suppression"
-                else -> "Metadata only"
+
+            ToolMode.IMAGE_CLEANER -> {
+                val modeLabel = when (s.primaryOptionIndex) {
+                    0 -> "Stealth"
+                    1 -> "Remap"
+                    2 -> "High"
+                    else -> "Metadata only"
+                }
+                val metaOnly = s.primaryOptionIndex == 3
+                CleanerImpactSnapshot(
+                    badge = modeLabel,
+                    tone = if (metaOnly) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
+                    i1 = if (s.switch1Checked) "• EXIF, GPS & maker notes scrubbed" else "• EXIF retained",
+                    i2 = if (s.switch2Checked) "• VeilNet-Nano + remap (PRNU not independently verified)" else "• Perturbation skipped",
+                    i3 = if (s.switch3Checked) "• Clean IJG re-encode" else "• Container re-encode skipped",
+                )
             }
-            val metaOnly = s.primaryOptionIndex == 3
-            CleanerImpactSnapshot(
-                badge = modeLabel,
-                tone = if (metaOnly) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
-                i1 = if (s.switch1Checked) "• EXIF, GPS location & camera maker notes scrubbed" else "• EXIF retained",
-                i2 = if (s.switch2Checked) "• Neural/geometric perturbation applied; camera PRNU not independently verified" else "• Neural/geometric perturbation skipped",
-                i3 = if (s.switch3Checked) "• Clean IJG quantization re-encoding applied" else "• Container re-encode skipped",
-            )
+
+            ToolMode.AI_BUNDLE -> {
+                val masked = s.switch1Checked
+                CleanerImpactSnapshot(
+                    badge = if (masked) "Masked" else "Unmasked",
+                    tone = if (masked) CleanerBadgeTone.PASS else CleanerBadgeTone.WARN,
+                    i1 = if (masked) "• Heuristic secret masking enabled" else "• Raw credentials unmasked",
+                    i2 = if (s.switch2Checked) "• Tests, mocks & fixtures excluded" else "• Full directory included",
+                    i3 = if (s.bundleFullDepth) "• Full recursion depth" else "• Max depth ${s.bundleCustomDepth}",
+                )
+            }
+
+            ToolMode.FOLDER_SCANNER -> {
+                val modeLabel = when (s.primaryOptionIndex) {
+                    0 -> "Quick Audit"
+                    1 -> "Deep Audit"
+                    else -> "Duplicates"
+                }
+                CleanerImpactSnapshot(
+                    badge = modeLabel,
+                    tone = if (s.primaryOptionIndex == 0) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
+                    i1 = if (s.switch1Checked) "• Recursive traversal" else "• Top-level only",
+                    i2 = if (s.switch2Checked || s.primaryOptionIndex == 2) "• SHA-256 hashing enabled" else "• Hashing skipped",
+                    i3 = if (s.switch3Checked) "• Heuristic secret scan enabled" else "• Secret scan off",
+                )
+            }
+
+            else -> CleanerImpactSnapshot("", CleanerBadgeTone.NEUTRAL, "", "", "")
         }
 
         val targetDetails = if (s.selectedUri != null) {
-            if (s.isFolderSelected) "${s.targetFileCount} files • ${safStorageManager.formatBytes(s.targetTotalBytes)} • Ready"
-            else "${safStorageManager.formatBytes(s.targetTotalBytes)} • Ready"
+            if (s.isFolderSelected) "${s.targetFileCount} files • ${safStorageManager.formatBytes(s.targetTotalBytes)}"
+            else safStorageManager.formatBytes(s.targetTotalBytes)
         } else {
             ""
         }
         val execLabel = when {
-            isBusy -> "Cancel processing"
-            s.jobState == JobState.COMPLETE -> "Run another task"
-            s.selectedUri == null -> "Select target to begin"
+            isBusy -> "Cancel"
+            s.jobState == JobState.COMPLETE -> "Run again"
+            s.selectedUri == null -> "Select target"
             else -> getToolExecuteText(currentToolMode)
         }
         val resultFile = s.lastGeneratedFile?.takeIf { hasResult }
+        val resultCanPreviewMarkdown = resultFile != null && (
+                resultFile.extension.equals("md", ignoreCase = true) ||
+                        resultFile.extension.equals("markdown", ignoreCase = true)
+                )
         val resultDetails = if (resultFile != null) {
-            "${safStorageManager.formatBytes(resultFile.length())} • ${resultFile.extension.uppercase()} • Output ready in local cache"
+            s.resultDetailsOverride
+                ?: "${safStorageManager.formatBytes(resultFile.length())} • ${resultFile.extension.uppercase()}"
         } else {
             null
         }
 
         cleanerComposeState = MediaCleanerUiState(
             mode = currentToolMode,
-            title = if (isVideo) "Video Cleaner" else "Image Cleaner",
-            subtitle = if (isVideo) "Metadata & noise control" else "EXIF & pixel sanitization",
-            folderPickLabel = "Batch Folder",
-            filePickLabel = if (isVideo) "Single Video" else "Single Image",
+            title = getToolTitle(currentToolMode),
+            subtitle = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Metadata & noise control"
+                ToolMode.IMAGE_CLEANER -> "EXIF & pixel sanitization"
+                ToolMode.AI_BUNDLE -> "Local LLM context bundles"
+                ToolMode.FOLDER_SCANNER -> "Structure & duplicate audit"
+                else -> ""
+            },
+            folderPickLabel = if (isBundle) "Project" else "Folder",
+            filePickLabel = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Video"
+                ToolMode.IMAGE_CLEANER -> "Image"
+                else -> "File"
+            },
             targetSelected = s.selectedUri != null,
             targetPath = s.selectedPathDisplay,
             targetDetails = targetDetails,
-            sliderLabel = if (isVideo) "CRF compression factor (lower = higher quality)" else "Image fidelity & quality",
+            showSlider = showSlider,
+            sliderLabel = if (isVideo) "CRF (lower = sharper)" else "Quality",
             sliderValue = sliderVal,
             sliderMin = sliderMin,
             sliderMax = sliderMax,
             sliderSteps = sliderSteps,
             sliderReadout = if (isVideo) "CRF ${sliderVal.toInt()}" else "${sliderVal.toInt()}%",
-            presetHeader = if (isVideo) "Video Noise Treatment" else "Suppression Preset",
-            presetDesc = if (isVideo) {
-                "Select temporal noise processing (not validated camera anonymity)"
-            } else {
-                "Image transformation and metadata privacy options"
+            showDepthControl = isBundle,
+            bundleFullDepth = s.bundleFullDepth,
+            bundleCustomDepth = s.bundleCustomDepth,
+            presetHeader = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Noise treatment"
+                ToolMode.IMAGE_CLEANER -> "Preset"
+                ToolMode.AI_BUNDLE -> "Token budget"
+                ToolMode.FOLDER_SCANNER -> "Scan mode"
+                else -> "Preset"
             },
-            presetOptions = if (isVideo) {
-                listOf("Standard", "High", "Stealth", "None")
-            } else {
-                listOf("Stealth (2-Stage)", "Standard (Remap)", "High Suppression", "Metadata Only")
+            presetOptions = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> listOf("Standard", "High", "Stealth", "None")
+                ToolMode.IMAGE_CLEANER -> listOf("Stealth", "Remap", "High", "Metadata")
+                ToolMode.AI_BUNDLE -> BundleBudgetOptions.choices.map { it.label }
+                ToolMode.FOLDER_SCANNER -> listOf("Quick", "Deep", "Duplicates")
+                else -> emptyList()
             },
             selectedPresetIndex = s.primaryOptionIndex,
-            formatHeader = if (isVideo) "Container Format" else "Image Format",
-            formatDesc = if (isVideo) "Output video container encoding" else "Output image encoding container",
-            formatOptions = if (isVideo) {
-                listOf("Original / Auto", "MP4 (.mp4)", "MKV (.mkv)", "WebM (.webm)")
-            } else {
-                listOf(
-                    "Original / Auto", "JPEG (.jpg)", "PNG (.png)", "WebP (.webp)",
-                    "BMP (.bmp)", "TIFF (.tiff)", "GIF (.gif)", "HEIF (.heif)",
-                )
+            formatHeader = when (currentToolMode) {
+                ToolMode.AI_BUNDLE -> "Bundle format"
+                ToolMode.FOLDER_SCANNER -> "Report format"
+                else -> "Format"
+            },
+            formatOptions = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> listOf("Auto", "MP4", "MKV", "WebM")
+                ToolMode.IMAGE_CLEANER -> listOf("Auto", "JPEG", "PNG", "WebP", "BMP", "TIFF", "GIF", "HEIF")
+                ToolMode.AI_BUNDLE -> listOf(".aibundle", "Markdown", "JSON")
+                ToolMode.FOLDER_SCANNER -> listOf("HTML", "JSON", "Markdown", "CSV", "TXT", "ZIP")
+                else -> emptyList()
             },
             selectedFormatIndex = s.formatOptionIndex,
-            switch1Title = if (isVideo) "Strip Location & Camera EXIF" else "Strip EXIF, GPS & Camera Maker Notes",
-            switch1Desc = if (isVideo) {
-                "Removes GPS coordinates, device serials, and timestamps"
-            } else {
-                "Eliminates location, aperture, camera serials, and timestamps"
+            switch1Title = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Strip EXIF & GPS"
+                ToolMode.IMAGE_CLEANER -> "Strip EXIF & maker notes"
+                ToolMode.AI_BUNDLE -> "Mask secrets & API keys"
+                ToolMode.FOLDER_SCANNER -> "Recursive scan"
+                else -> ""
+            },
+            switch1Desc = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "GPS, device serials, timestamps"
+                ToolMode.IMAGE_CLEANER -> "Location, camera info, timestamps"
+                ToolMode.AI_BUNDLE -> "Heuristic redaction; review before sharing"
+                ToolMode.FOLDER_SCANNER -> "Include nested folders"
+                else -> ""
             },
             switch1Checked = s.switch1Checked,
-            switch2Title = if (isVideo) "Sanitize Audio Metadata & Tags" else "Neural & Geometric Image Perturbation",
-            switch2Desc = if (isVideo) {
-                "Audio stripping OFF by default (preserves original audio)"
-            } else {
-                "VeilNet-Nano NCNN + fused remap; camera PRNU removal is not independently verified"
+            switch2Title = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Strip audio track"
+                ToolMode.IMAGE_CLEANER -> "Neural & geometric perturbation"
+                ToolMode.AI_BUNDLE -> "Exclude tests & fixtures"
+                ToolMode.FOLDER_SCANNER -> "SHA-256 hashing"
+                else -> ""
+            },
+            switch2Desc = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Off keeps audio (tags scrubbed)"
+                ToolMode.IMAGE_CLEANER -> "VeilNet-Nano + remap"
+                ToolMode.AI_BUNDLE -> "Skip test suites and mocks"
+                ToolMode.FOLDER_SCANNER -> "For duplicate detection"
+                else -> ""
             },
             switch2Checked = s.switch2Checked,
-            switch3Title = if (isVideo) "Re-encode Bitstream (Watermark Defense)" else "Clean IJG Re-Encode",
-            switch3Desc = if (isVideo) {
-                "Repacks video bitstream while preserving source original"
-            } else {
-                "Randomized IJG quantization tables (86-91 / 82-88), purges vendor matrices"
+            switch3Title = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Re-encode bitstream"
+                ToolMode.IMAGE_CLEANER -> "Clean IJG re-encode"
+                ToolMode.AI_BUNDLE -> "Compress lockfiles"
+                ToolMode.FOLDER_SCANNER -> "Detect secrets"
+                else -> ""
+            },
+            switch3Desc = when (currentToolMode) {
+                ToolMode.VIDEO_CLEANER -> "Temporal dither & asymmetric scale"
+                ToolMode.IMAGE_CLEANER -> "Purges vendor quant tables"
+                ToolMode.AI_BUNDLE -> "Condense package/cargo/poetry locks"
+                ToolMode.FOLDER_SCANNER -> "Heuristic token scan"
+                else -> ""
             },
             switch3Checked = s.switch3Checked,
-            privacyBadge = badgeText,
-            privacyBadgeTone = badgeTone,
-            privacyImpact1 = imp1,
-            privacyImpact2 = imp2,
-            privacyImpact3 = imp3,
+            privacyBadge = impact.badge,
+            privacyBadgeTone = impact.tone,
+            privacyImpact1 = impact.i1,
+            privacyImpact2 = impact.i2,
+            privacyImpact3 = impact.i3,
             jobState = s.jobState,
             statusMessage = s.statusMessage,
             progressPercent = s.progressPercent,
@@ -286,7 +414,8 @@ class ToolSessionManager(
             progressDetails = s.progressDetailsText,
             resultName = resultFile?.name,
             resultDetails = resultDetails,
-            consoleLogs = s.consoleLogs,
+            resultCanPreviewMarkdown = resultCanPreviewMarkdown,
+            consoleLogs = if (s.jobState == JobState.IDLE && s.consoleLogs.trim() == "[SYS] Ready for execution.") "" else s.consoleLogs,
             executeLabel = execLabel,
         )
     }
@@ -381,7 +510,7 @@ class ToolSessionManager(
             state.sliderValue = binding.sliderToolIntensity.value
             state.consoleLogs = binding.tvConsoleLog.text.toString()
         }
-        if (currentToolMode == ToolMode.AI_BUNDLE) {
+        if (currentToolMode == ToolMode.AI_BUNDLE && !isComposeCleanerMode) {
             state.bundleFullDepth = binding.switchBundleFullDepth.isChecked
             state.bundleCustomDepth = binding.etBundleCustomDepth.text.toString().toIntOrNull() ?: 3
         }
@@ -414,12 +543,12 @@ class ToolSessionManager(
         if (currentToolMode == ToolMode.AI_BUNDLE) {
             state.bundleFullDepth = prefs.getBoolean("AI_BUNDLE_full_depth", state.bundleFullDepth)
             state.bundleCustomDepth = prefs.getInt("AI_BUNDLE_custom_depth", state.bundleCustomDepth)
-            binding.switchBundleFullDepth.isChecked = state.bundleFullDepth
-            binding.etBundleCustomDepth.setText(state.bundleCustomDepth.toString())
-            binding.btnBundleDepthDecrement.isEnabled = !state.bundleFullDepth
-            binding.btnBundleDepthIncrement.isEnabled = !state.bundleFullDepth
-            binding.etBundleCustomDepth.isEnabled = !state.bundleFullDepth
-            binding.layoutBundleCustomDepthRow.alpha = if (state.bundleFullDepth) 0.5f else 1.0f
+            syncCleanerComposeState()
+            return
+        }
+        if (currentToolMode == ToolMode.FOLDER_SCANNER) {
+            syncCleanerComposeState()
+            return
         }
 
         if (currentToolMode == ToolMode.VIDEO_CLEANER) {
@@ -519,103 +648,25 @@ class ToolSessionManager(
         binding.layoutBundleDepthControl.visibility = if (mode == ToolMode.AI_BUNDLE) View.VISIBLE else View.GONE
         when (mode) {
             ToolMode.AI_BUNDLE -> {
-                binding.layoutToolSlider.visibility = View.GONE
-                binding.tvToolTitle.text = "Code Bundler"
-                binding.tvToolSubtitle.text = "Local LLM context bundles"
-                binding.btnPickFolder.text = "Project Folder"
-                binding.btnPickFile.text = "Single File"
-
-                configureOptions(
-                    paramHeader = "AI bundle options",
-                    primaryLabel = "Token Budget",
-                    primaryDesc = "Choose o200k_base or cl100k_base artifact tokens (2 MiB cap); chat overhead differs. Byte-only: 32 MiB.",
-                    primaryChips = BundleBudgetOptions.choices.map { it.label },
-                    primaryDefaultIndex = 1,
-                    formatLabel = "Bundle Format",
-                    formatDesc = "Output archive extension and structured packaging",
-                    formatChips = listOf(".aibundle", "Markdown (.md)", "JSON (.json)"),
-                    formatDefaultIndex = 0,
-                    switch1Title = "Mask Leaked Secrets & API Keys",
-                    switch1Desc = "Redact passwords, AWS/OpenAI keys, and sensitive tokens",
-                    switch1Checked = true,
-                    switch2Title = "Exclude Test Suites & Fixtures",
-                    switch2Desc = "Omit test suites, mocks, and heavy fixtures from context",
-                    switch2Checked = true,
-                    switch3Title = "Compress Dependency Manifests",
-                    switch3Desc = "Condense package-lock, poetry.lock, and cargo.lock files",
-                    switch3Checked = true,
-                    executeText = "Generate AI bundle"
-                )
+                syncCleanerComposeState()
             }
 
             ToolMode.VIDEO_CLEANER -> {
                 val clamped = currentState.sliderValue.coerceIn(18f, 36f)
-                currentState.sliderValue = if (currentState.sliderValue < 18f || currentState.sliderValue > 36f) 23f else clamped
+                currentState.sliderValue =
+                    if (currentState.sliderValue < 18f || currentState.sliderValue > 36f) 23f else clamped
                 syncCleanerComposeState()
             }
 
             ToolMode.IMAGE_CLEANER -> {
                 val clamped = currentState.sliderValue.coerceIn(50f, 100f)
-                currentState.sliderValue = if (currentState.sliderValue < 50f || currentState.sliderValue > 100f) 90f else clamped
+                currentState.sliderValue =
+                    if (currentState.sliderValue < 50f || currentState.sliderValue > 100f) 90f else clamped
                 syncCleanerComposeState()
             }
 
             ToolMode.FOLDER_SCANNER -> {
-                binding.layoutToolSlider.visibility = View.GONE
-                binding.tvToolTitle.text = "Folder Scanner"
-                binding.tvToolSubtitle.text = "Structure & duplicate audit"
-                binding.btnPickFolder.text = "Select Folder"
-                binding.btnPickFile.text = "Select File"
-
-                configureOptions(
-                    paramHeader = "Folder audit options",
-                    primaryLabel = "Scan Mode",
-                    primaryDesc = "Task-driven forensic inspection and analysis mode",
-                    primaryChips = listOf("Quick Audit", "Deep Forensic", "Duplicate Hunt"),
-                    primaryDefaultIndex = 0,
-                    formatLabel = "Report Format",
-                    formatDesc = "Multi-format report export for forensic audit findings",
-                    formatChips = listOf(
-                        "HTML (.html)",
-                        "JSON (.json)",
-                        "Markdown (.md)",
-                        "CSV (.csv)",
-                        "TXT (.txt)",
-                        "ZIP (.zip)"
-                    ),
-                    formatDefaultIndex = 0,
-                    switch1Title = "Scan Recursive Subdirectories",
-                    switch1Desc = "Traverse all nested folders and subprojects",
-                    switch1Checked = true,
-                    switch2Title = "Calculate SHA-256 Hashing",
-                    switch2Desc = "OFF by default (saves CPU & battery on large projects)",
-                    switch2Checked = false,
-                    switch3Title = "Detect Leaked Secrets & API Keys",
-                    switch3Desc = "Scan bitstreams for high-entropy tokens and credentials",
-                    switch3Checked = false,
-                    executeText = "Start forensic audit",
-                    onPrimaryChipSelected = { selectedIndex ->
-                        when (selectedIndex) {
-                            0 -> { // Quick Audit
-                                binding.switchOption1.isChecked = true
-                                binding.switchOption2.isChecked = false
-                                binding.switchOption3.isChecked = false
-                            }
-
-                            1 -> { // Deep Forensic
-                                binding.switchOption1.isChecked = true
-                                binding.switchOption2.isChecked = true
-                                binding.switchOption3.isChecked = true
-                            }
-
-                            2 -> { // Duplicate Hunt
-                                binding.switchOption1.isChecked = true
-                                binding.switchOption2.isChecked = true
-                                binding.switchOption3.isChecked = false
-                            }
-                        }
-                    }
-                )
+                syncCleanerComposeState()
             }
 
             ToolMode.IMAGE_COMPRESSOR,
@@ -809,6 +860,7 @@ class ToolSessionManager(
         state.targetFileCount = 0
         state.targetTotalBytes = 0L
         state.lastGeneratedFile = null
+        state.resultDetailsOverride = null
 
         updateTargetCardUI(state)
         updatePrivacySummaryUI()

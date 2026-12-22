@@ -53,6 +53,7 @@ data class ToolSessionState(
     var sliderValue: Float = 95f,
     var bundleFullDepth: Boolean = true,
     var bundleCustomDepth: Int = 3,
+    var resultDetailsOverride: String? = null,
     var targetRevision: Long = 0L
 )
 

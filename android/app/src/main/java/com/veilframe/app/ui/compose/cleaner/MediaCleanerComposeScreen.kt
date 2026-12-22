@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +27,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -54,8 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -75,23 +77,25 @@ data class MediaCleanerUiState(
     val mode: ToolMode = ToolMode.VIDEO_CLEANER,
     val title: String = "Video Cleaner",
     val subtitle: String = "Metadata & noise control",
-    val folderPickLabel: String = "Batch Folder",
-    val filePickLabel: String = "Single Video",
+    val folderPickLabel: String = "Folder",
+    val filePickLabel: String = "File",
     val targetSelected: Boolean = false,
-    val targetPath: String = "No file or folder selected",
+    val targetPath: String = "No target selected",
     val targetDetails: String = "",
-    val sliderLabel: String = "CRF compression factor",
+    val showSlider: Boolean = true,
+    val sliderLabel: String = "CRF",
     val sliderValue: Float = 23f,
     val sliderMin: Float = 18f,
     val sliderMax: Float = 36f,
     val sliderSteps: Int = 17,
-    val sliderReadout: String = "CRF 23",
-    val presetHeader: String = "Video Noise Treatment",
-    val presetDesc: String = "Select temporal noise processing (not validated camera anonymity)",
+    val sliderReadout: String = "23",
+    val showDepthControl: Boolean = false,
+    val bundleFullDepth: Boolean = true,
+    val bundleCustomDepth: Int = 3,
+    val presetHeader: String = "Preset",
     val presetOptions: List<String> = emptyList(),
     val selectedPresetIndex: Int = 0,
-    val formatHeader: String = "Container Format",
-    val formatDesc: String = "Output video container encoding",
+    val formatHeader: String = "Format",
     val formatOptions: List<String> = emptyList(),
     val selectedFormatIndex: Int = 0,
     val switch1Title: String = "",
@@ -103,26 +107,27 @@ data class MediaCleanerUiState(
     val switch3Title: String = "",
     val switch3Desc: String = "",
     val switch3Checked: Boolean = true,
-    val privacyBadge: String = "Standard noise",
+    val privacyBadge: String = "Standard",
     val privacyBadgeTone: CleanerBadgeTone = CleanerBadgeTone.PASS,
     val privacyImpact1: String = "",
     val privacyImpact2: String = "",
     val privacyImpact3: String = "",
     val jobState: JobState = JobState.IDLE,
-    val statusMessage: String = "Ready for execution.",
+    val statusMessage: String = "Ready.",
     val progressPercent: Int = 0,
     val progressIndeterminate: Boolean = false,
     val progressDetails: String = "",
     val resultName: String? = null,
     val resultDetails: String? = null,
+    val resultCanPreviewMarkdown: Boolean = false,
     val consoleLogs: String = "",
-    val executeLabel: String = "Select target to begin",
+    val executeLabel: String = "Select target",
 )
 
 /**
- * Unified Compose + Material 3 Expressive (`1.5.0-beta02`) screen for Video Cleaner & Image Cleaner.
- * Rendered as one opaque single-sheet surface (no dual XML header/dock layout sync, no dynamic
- * chip View creation or ValueAnimator jitter on open).
+ * Compact universal Compose + Material 3 Expressive (`1.5.0-beta02`) workspace shared by all four
+ * utility tools: Video Cleaner, Image Cleaner, Code Bundler, and Folder Scanner.
+ * Consistent compact density, one opaque surface, zero XML header/dock sync or chip-morph jitter.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,10 +141,13 @@ fun MediaCleanerScreen(
     onSelectPreset: (Int) -> Unit,
     onSelectFormat: (Int) -> Unit,
     onSliderChange: (Float) -> Unit,
+    onToggleBundleFullDepth: (Boolean) -> Unit = {},
+    onStepBundleDepth: (Int) -> Unit = {},
     onToggleSwitch: (index: Int, checked: Boolean) -> Unit,
     onExecute: () -> Unit,
     onSaveResult: () -> Unit,
     onShareResult: () -> Unit,
+    onPreviewResult: () -> Unit = {},
 ) {
     val isBusy = state.jobState in setOf(
         JobState.PREPARING,
@@ -160,7 +168,6 @@ fun MediaCleanerScreen(
         JobState.FAILED, JobState.CANCELLED -> MaterialTheme.colorScheme.errorContainer
         JobState.PREPARING, JobState.SCANNING, JobState.PROCESSING, JobState.FINALIZING ->
             MaterialTheme.colorScheme.tertiaryContainer
-
         JobState.IDLE -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val statusBadgeTextColor = when (state.jobState) {
@@ -168,7 +175,6 @@ fun MediaCleanerScreen(
         JobState.FAILED, JobState.CANCELLED -> MaterialTheme.colorScheme.onErrorContainer
         JobState.PREPARING, JobState.SCANNING, JobState.PROCESSING, JobState.FINALIZING ->
             MaterialTheme.colorScheme.onTertiaryContainer
-
         JobState.IDLE -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -183,7 +189,7 @@ fun MediaCleanerScreen(
                     Column {
                         Text(
                             text = state.title,
-                            style = MaterialTheme.typography.titleLargeEmphasized,
+                            style = MaterialTheme.typography.titleMediumEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -212,9 +218,9 @@ fun MediaCleanerScreen(
                     ) {
                         Text(
                             text = state.jobState.name.lowercase().replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.labelSmallEmphasized,
+                            style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
-                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
                                 .semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
@@ -236,17 +242,14 @@ fun MediaCleanerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
                         onClick = onExecute,
-                        shapes = ButtonDefaults.shapesFor(ButtonDefaults.MediumContainerHeight),
-                        contentPadding = ButtonDefaults.contentPaddingFor(
-                            ButtonDefaults.MediumContainerHeight,
-                            hasStartIcon = true,
-                        ),
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         colors = if (isBusy) {
                             ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -257,7 +260,7 @@ fun MediaCleanerScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = ButtonDefaults.MediumContainerHeight),
+                            .heightIn(min = 44.dp),
                     ) {
                         Icon(
                             painter = painterResource(
@@ -268,21 +271,21 @@ fun MediaCleanerScreen(
                                 },
                             ),
                             contentDescription = null,
-                            modifier = Modifier.size(ButtonDefaults.iconSizeFor(ButtonDefaults.MediumContainerHeight)),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.size(ButtonDefaults.iconSpacingFor(ButtonDefaults.MediumContainerHeight)))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = state.executeLabel,
-                            style = ButtonDefaults.textStyleFor(ButtonDefaults.MediumContainerHeight),
+                            style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     if (isComplete) {
-                        FilledTonalButton(
+                        FilledTonalIconButton(
                             onClick = onSaveResult,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_action_save),
@@ -290,10 +293,10 @@ fun MediaCleanerScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
-                        FilledTonalButton(
+                        FilledTonalIconButton(
                             onClick = onShareResult,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            shapes = IconButtonDefaults.shapes(),
+                            modifier = Modifier.size(44.dp),
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_action_share),
@@ -311,136 +314,120 @@ fun MediaCleanerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 1. Target Selection
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Target",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.largeIncreased,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (!state.targetSelected) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+            // 1. Target Picker (compact)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (!state.targetSelected) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilledTonalButton(
+                            onClick = onPickFolder,
+                            enabled = !isBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp),
                         ) {
-                            Text(
-                                text = if (state.mode == ToolMode.VIDEO_CLEANER) {
-                                    "Pick a video or batch folder to strip metadata and optionally re-encode."
-                                } else {
-                                    "Pick an image or batch folder to strip EXIF metadata and apply optional processing."
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Icon(
+                                painter = painterResource(R.drawable.ic_folder_pick),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    onClick = onPickFolder,
-                                    enabled = !isBusy,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_folder_pick),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(state.folderPickLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Button(
-                                    onClick = onPickFile,
-                                    enabled = !isBusy,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_file_pick),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(state.filePickLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = state.folderPickLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                    } else {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        Button(
+                            onClick = onPickFile,
+                            enabled = !isBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp),
                         ) {
-                            Text(
-                                text = state.targetPath,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.MiddleEllipsis,
+                            Icon(
+                                painter = painterResource(R.drawable.ic_file_pick),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
                             )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = state.filePickLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = state.targetPath,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.MiddleEllipsis,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 text = state.targetDetails,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f),
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = onPickFile,
-                                    enabled = !isBusy,
-                                    shapes = ButtonDefaults.shapes(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Text("Change")
-                                }
-                                TextButton(
-                                    onClick = onClearTarget,
-                                    enabled = !isBusy,
-                                    shapes = ButtonDefaults.shapes(),
-                                    colors = ButtonDefaults.textButtonColors(
-                                        contentColor = MaterialTheme.colorScheme.error,
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp),
-                                ) {
-                                    Text("Clear")
-                                }
+                            TextButton(
+                                onClick = onPickFile,
+                                enabled = !isBusy,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("Change", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = onClearTarget,
+                                enabled = !isBusy,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                            ) {
+                                Text("Clear", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
                 }
             }
 
-            // 2. Preset Selector (Connected M3 Expressive ToggleButtons)
+            // 2. Preset Selector (Compact Connected ToggleButtons)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = state.presetHeader,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                Text(
-                    text = state.presetDesc,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
-                Spacer(Modifier.height(2.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     state.presetOptions.forEachIndexed { index, label ->
                         val checked = state.selectedPresetIndex == index
@@ -453,6 +440,7 @@ fun MediaCleanerScreen(
                                 }
                             },
                             enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                             shapes = when (index) {
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 state.presetOptions.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -464,103 +452,176 @@ fun MediaCleanerScreen(
                                 checkedContainerColor = MaterialTheme.colorScheme.primary,
                                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                            modifier = Modifier.semantics { role = Role.RadioButton },
+                            modifier = Modifier
+                                .heightIn(min = 36.dp)
+                                .semantics { role = Role.RadioButton },
                         ) {
-                            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
             }
 
-            // 3. Intensity Slider (non-deprecated SliderState overload)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = state.sliderLabel,
-                        style = MaterialTheme.typography.titleSmallEmphasized,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = MaterialTheme.shapes.small,
+            // 3. Slider (Video / Image Cleaner only)
+            if (state.showSlider) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = state.sliderReadout,
-                            style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            text = state.sliderLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = state.sliderReadout,
+                                style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    val sliderState = remember(state.mode, state.sliderMin, state.sliderMax, state.sliderSteps) {
+                        SliderState(
+                            value = state.sliderValue.coerceIn(state.sliderMin, state.sliderMax),
+                            steps = state.sliderSteps,
+                            trackRange = state.sliderMin..state.sliderMax,
                         )
                     }
-                }
-                val sliderState = remember(state.mode, state.sliderMin, state.sliderMax, state.sliderSteps) {
-                    SliderState(
-                        value = state.sliderValue.coerceIn(state.sliderMin, state.sliderMax),
-                        steps = state.sliderSteps,
-                        trackRange = state.sliderMin..state.sliderMax,
+                    LaunchedEffect(state.sliderValue) {
+                        val clamped = state.sliderValue.coerceIn(state.sliderMin, state.sliderMax)
+                        if (kotlin.math.abs(sliderState.value - clamped) > 0.01f) {
+                            sliderState.value = clamped
+                        }
+                    }
+                    Slider(
+                        state = sliderState,
+                        onValueChange = { newValue ->
+                            val clamped = newValue.coerceIn(state.sliderMin, state.sliderMax)
+                            sliderState.value = clamped
+                            if (kotlin.math.abs(clamped - state.sliderValue) > 0.01f) {
+                                onSliderChange(clamped)
+                            }
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                LaunchedEffect(state.sliderValue) {
-                    val clamped = state.sliderValue.coerceIn(state.sliderMin, state.sliderMax)
-                    if (kotlin.math.abs(sliderState.value - clamped) > 0.01f) {
-                        sliderState.value = clamped
-                    }
-                }
-                Slider(
-                    state = sliderState,
-                    onValueChange = { newValue ->
-                        val clamped = newValue.coerceIn(state.sliderMin, state.sliderMax)
-                        sliderState.value = clamped
-                        if (kotlin.math.abs(clamped - state.sliderValue) > 0.01f) {
-                            onSliderChange(clamped)
-                        }
-                    },
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
 
-            // 4. Output Format Strip
+            // 3b. Directory Depth Stepper (Code Bundler only)
+            if (state.showDepthControl) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Directory depth",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (state.bundleFullDepth) "Full" else "Max ${state.bundleCustomDepth}",
+                                style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 8.dp),
+                            )
+                            Switch(
+                                checked = state.bundleFullDepth,
+                                onCheckedChange = { if (!isBusy) onToggleBundleFullDepth(it) },
+                                enabled = !isBusy,
+                            )
+                        }
+                        AnimatedVisibility(visible = !state.bundleFullDepth) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onStepBundleDepth(-1) },
+                                    enabled = !isBusy && state.bundleCustomDepth > 1,
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 36.dp),
+                                ) { Text("−") }
+                                Text(
+                                    text = "${state.bundleCustomDepth}",
+                                    style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
+                                OutlinedButton(
+                                    onClick = { onStepBundleDepth(1) },
+                                    enabled = !isBusy && state.bundleCustomDepth < 100,
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 36.dp),
+                                ) { Text("+") }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Format Strip (compact)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = state.formatHeader,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 2.dp),
                 )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     state.formatOptions.forEachIndexed { index, label ->
                         ToggleButton(
                             checked = state.selectedFormatIndex == index,
-                            onCheckedChange = {
-                                if (!isBusy && it) onSelectFormat(index)
-                            },
+                            onCheckedChange = { if (!isBusy && it) onSelectFormat(index) },
                             enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 5.dp),
                             colors = ToggleButtonDefaults.colors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 contentColor = MaterialTheme.colorScheme.onSurface,
                                 checkedContainerColor = MaterialTheme.colorScheme.primary,
                                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
-                            modifier = Modifier.semantics { role = Role.RadioButton },
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .semantics { role = Role.RadioButton },
                         ) {
-                            Text(label, maxLines = 1)
+                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     }
                 }
             }
 
-            // 5. Privacy Switches (SegmentedListItem)
+            // 5. Options (Compact SegmentedListItem)
             val switches = listOf(
                 Triple(state.switch1Title, state.switch1Desc, state.switch1Checked),
                 Triple(state.switch2Title, state.switch2Desc, state.switch2Checked),
@@ -576,9 +637,10 @@ fun MediaCleanerScreen(
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         ),
-                        supportingContent = {
-                            Text(desc, style = MaterialTheme.typography.bodySmall)
-                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        supportingContent = if (desc.isNotBlank()) {
+                            { Text(desc, style = MaterialTheme.typography.bodySmall) }
+                        } else null,
                         trailingContent = {
                             Switch(
                                 checked = checked,
@@ -587,12 +649,12 @@ fun MediaCleanerScreen(
                             )
                         },
                     ) {
-                        Text(title, style = MaterialTheme.typography.bodyLarge)
+                        Text(title, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
 
-            // 6. Honest Privacy Impact Summary
+            // 6. Concise Privacy / Mode Summary
             val badgeBg = when (state.privacyBadgeTone) {
                 CleanerBadgeTone.PASS -> MaterialTheme.colorScheme.primaryContainer
                 CleanerBadgeTone.WARN -> MaterialTheme.colorScheme.tertiaryContainer
@@ -607,20 +669,20 @@ fun MediaCleanerScreen(
             }
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.largeIncreased,
+                shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Privacy Impact Summary",
-                            style = MaterialTheme.typography.titleSmallEmphasized,
+                            text = "Summary",
+                            style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
@@ -631,8 +693,8 @@ fun MediaCleanerScreen(
                         ) {
                             Text(
                                 text = state.privacyBadge,
-                                style = MaterialTheme.typography.labelSmallEmphasized,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -652,29 +714,29 @@ fun MediaCleanerScreen(
             AnimatedVisibility(visible = isBusy || state.jobState == JobState.FAILED || state.jobState == JobState.CANCELLED || state.progressPercent > 0) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.largeIncreased,
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (state.progressIndeterminate && isBusy) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                LoadingIndicator(modifier = Modifier.size(28.dp))
+                                LoadingIndicator(modifier = Modifier.size(22.dp))
                                 Text(
                                     text = state.statusMessage,
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 )
                             }
                         } else {
                             Text(
                                 text = state.statusMessage,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = if (state.jobState == JobState.FAILED) {
                                     MaterialTheme.colorScheme.error
                                 } else {
@@ -692,7 +754,7 @@ fun MediaCleanerScreen(
                         if (state.progressDetails.isNotBlank()) {
                             Text(
                                 text = state.progressDetails,
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -705,16 +767,16 @@ fun MediaCleanerScreen(
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = MaterialTheme.shapes.extraLarge,
+                    shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
                             text = state.resultName.orEmpty(),
-                            style = MaterialTheme.typography.titleMediumEmphasized,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
                         )
                         Text(
                             text = state.resultDetails.orEmpty(),
@@ -722,22 +784,40 @@ fun MediaCleanerScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
                         )
                         Row(
-                            modifier = Modifier.padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(top = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (state.resultCanPreviewMarkdown) {
+                                OutlinedButton(
+                                    onClick = onPreviewResult,
+                                    shapes = ButtonDefaults.shapes(),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 38.dp),
+                                ) {
+                                    Text("Preview", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                             Button(
                                 onClick = onSaveResult,
                                 shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 38.dp),
                             ) {
-                                Text("Save Output")
+                                Text("Save", style = MaterialTheme.typography.labelMedium)
                             }
                             FilledTonalButton(
                                 onClick = onShareResult,
                                 shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 38.dp),
                             ) {
-                                Text("Share")
+                                Text("Share", style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -751,19 +831,25 @@ fun MediaCleanerScreen(
                     shape = MaterialTheme.shapes.large,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Processing Log",
+                                text = "Log",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
                             )
-                            TextButton(onClick = { consoleExpanded = !consoleExpanded }) {
-                                Text(if (consoleExpanded) "Hide" else "Show")
+                            TextButton(
+                                onClick = { consoleExpanded = !consoleExpanded },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = if (consoleExpanded) "Hide" else "Show",
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                         }
                         AnimatedVisibility(visible = consoleExpanded) {
@@ -771,14 +857,14 @@ fun MediaCleanerScreen(
                                 text = state.consoleLogs.takeLast(3000),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
+                                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
                             )
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
         }
     }
 }

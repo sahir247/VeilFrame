@@ -39,9 +39,9 @@
 
                     <ImageView
                         android:id="@+id/imgBrandLogo"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginEnd="12dp"
+                        android:layout_width="30dp"
+                        android:layout_height="30dp"
+                        android:layout_marginEnd="10dp"
                         android:src="@drawable/ic_veilframe_brand"
                         android:contentDescription="@string/ui_veilframe_brand_logo" />
 
@@ -54,8 +54,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:letterSpacing="-0.02"
                             android:text="@string/app_name"
-                            android:textAppearance="?attr/textAppearanceTitleMediumEmphasized"
+                            android:textAppearance="?attr/textAppearanceTitleLargeEmphasized"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
@@ -505,12 +506,20 @@
         android:id="@+id/containerSettings"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="true"
         android:visibility="gone"
         android:elevation="21dp">
 
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/composeSettings"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+
         <include
             android:id="@+id/layoutSettingsPanel"
-            layout="@layout/layout_settings_panel" />
+            layout="@layout/layout_settings_panel"
+            android:visibility="gone" />
     </FrameLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

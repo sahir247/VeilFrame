@@ -58,7 +58,7 @@ class ToolExecutionController(
 
     private fun ownsExecution(generation: Long, mode: ToolMode, owner: ToolTargetOwner): Boolean =
         generation == executionGeneration && !activity.isFinishing && !activity.isDestroyed &&
-            sessionManager.currentToolMode == mode && owner.owns(sessionManager.currentState)
+                sessionManager.currentToolMode == mode && owner.owns(sessionManager.currentState)
 
     val isExecuting: Boolean
         get() = executionJob?.isActive == true || sessionManager.currentState.jobState in listOf(
@@ -69,7 +69,9 @@ class ToolExecutionController(
         )
 
     override fun hasPickedMedia(): Boolean = sessionManager.currentState.selectedUri != null
-    override fun hasUnsavedWork(): Boolean = sessionManager.currentState.selectedUri != null || sessionManager.currentState.jobState == JobState.COMPLETE
+    override fun hasUnsavedWork(): Boolean =
+        sessionManager.currentState.selectedUri != null || sessionManager.currentState.jobState == JobState.COMPLETE
+
     override val isProcessing: Boolean
         get() = isExecuting
     override val supportsBackgroundExecution: Boolean
@@ -134,6 +136,7 @@ class ToolExecutionController(
 
         val mode = sessionManager.currentToolMode
         val owner = ToolTargetOwner(state)
+        state.resultDetailsOverride = null
         val generation = ++executionGeneration
         if (mode == ToolMode.AI_BUNDLE) sessionManager.updateJobState(JobState.PREPARING, "Preparing AI bundle…")
         executionJob = scope.launch {
@@ -150,14 +153,30 @@ class ToolExecutionController(
                         if (!ownsExecution(generation, mode, owner)) return@launch
                         sessionManager.updateJobState(JobState.FAILED, "Bundle failed: ${failure.message}")
                         binding.progressIndicator.isIndeterminate = false
-                        Toast.makeText(activity, "Bundle generation failed: ${failure.message}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(activity, "Bundle generation failed: ${failure.message}", Toast.LENGTH_LONG)
+                            .show()
                     }
                 }
+
                 ToolMode.VIDEO_CLEANER, ToolMode.IMAGE_CLEANER, ToolMode.FOLDER_SCANNER -> {
                     try {
                         when (mode) {
-                            ToolMode.VIDEO_CLEANER -> runVideoSanitization(uri, state) { ownsExecution(generation, mode, owner) }
-                            ToolMode.IMAGE_CLEANER -> runImageSanitization(uri, state) { ownsExecution(generation, mode, owner) }
+                            ToolMode.VIDEO_CLEANER -> runVideoSanitization(uri, state) {
+                                ownsExecution(
+                                    generation,
+                                    mode,
+                                    owner
+                                )
+                            }
+
+                            ToolMode.IMAGE_CLEANER -> runImageSanitization(uri, state) {
+                                ownsExecution(
+                                    generation,
+                                    mode,
+                                    owner
+                                )
+                            }
+
                             else -> runFolderScan(uri, state) { ownsExecution(generation, mode, owner) }
                         }
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -169,16 +188,18 @@ class ToolExecutionController(
                         Toast.makeText(activity, "Processing failed: ${failure.message}", Toast.LENGTH_LONG).show()
                     }
                 }
+
                 ToolMode.IMAGE_COMPRESSOR -> getImageStudioController()?.execute()
                 ToolMode.VIDEO_COMPRESSOR -> getVideoStudioController()?.execute()
-                ToolMode.IMAGE_UPSCALER -> { /* Handled within ImageUpscalerController */ }
+                ToolMode.IMAGE_UPSCALER -> { /* Handled within ImageUpscalerController */
+                }
             }
             if (ownsExecution(generation, mode, owner)) sessionManager.updatePrimaryActionDock(state)
         }
     }
 
-    private fun selectedBundleDepth(): Int? = if (binding.switchBundleFullDepth.isChecked) null
-        else binding.etBundleCustomDepth.text.toString().toIntOrNull() ?: 3
+    private fun selectedBundleDepth(): Int? = if (sessionManager.currentState.bundleFullDepth) null
+    else sessionManager.currentState.bundleCustomDepth.coerceIn(1, 100)
 
     private fun showBundleExclusions(state: ToolSessionState, uri: Uri) {
         val owner = ToolTargetOwner(state)
@@ -197,7 +218,11 @@ class ToolExecutionController(
                 sessionManager.updatePrimaryActionDock(state)
                 val dialog = BundleFileSelectionDialog.show(activity, inventory.files) { excluded ->
                     if (!ownsExecution(generation, mode, owner) || selectedBundleDepth() != depth) {
-                        Toast.makeText(activity, "Target or folder depth changed; review files again.", Toast.LENGTH_LONG).show()
+                        Toast.makeText(
+                            activity,
+                            "Target or folder depth changed; review files again.",
+                            Toast.LENGTH_LONG
+                        ).show()
                     } else executeSelectedModeInternal(excluded, inventory.fingerprint)
                 }
                 selectionDialog = dialog
@@ -213,7 +238,13 @@ class ToolExecutionController(
         }
     }
 
-    private suspend fun runAiBundle(uri: Uri, state: ToolSessionState, excludedPaths: Set<String>, inventoryFingerprint: String?, owns: () -> Boolean) {
+    private suspend fun runAiBundle(
+        uri: Uri,
+        state: ToolSessionState,
+        excludedPaths: Set<String>,
+        inventoryFingerprint: String?,
+        owns: () -> Boolean
+    ) {
         if (!owns()) return
         val folder = state.isFolderSelected
         val sourceName = state.selectedPathDisplay
@@ -238,9 +269,9 @@ class ToolExecutionController(
         val bundleConfig = AiBundleEngine.BundleConfig(
             tokenBudget = tokenBudget,
             outputFormat = formatKey,
-            maskSecrets = binding.switchOption1.isChecked,
-            excludeTests = binding.switchOption2.isChecked,
-            compressManifests = binding.switchOption3.isChecked,
+            maskSecrets = state.switch1Checked,
+            excludeTests = state.switch2Checked,
+            compressManifests = state.switch3Checked,
             maxDepth = maxDepth,
             excludedRelativePaths = excludedPaths,
             expectedInventoryFingerprint = inventoryFingerprint,
@@ -249,56 +280,66 @@ class ToolExecutionController(
 
         var published = false
         try {
-        val bundleResult = withContext(Dispatchers.IO) {
-            if (folder) {
-                AiBundleEngine.buildBundleFromSaf(
-                    context = activity,
-                    treeUri = uri,
-                    outputFile = outputFile,
-                    config = bundleConfig,
-                    onProgress = { currentFile, included ->
-                        activity.runOnUiThread {
-                            if (owns() && state.jobState == JobState.PROCESSING) {
-                                binding.tvStatusText.text = "Bundled $included files ($currentFile)..."
+            val bundleResult = withContext(Dispatchers.IO) {
+                if (folder) {
+                    AiBundleEngine.buildBundleFromSaf(
+                        context = activity,
+                        treeUri = uri,
+                        outputFile = outputFile,
+                        config = bundleConfig,
+                        onProgress = { currentFile, included ->
+                            activity.runOnUiThread {
+                                if (owns() && state.jobState == JobState.PROCESSING) {
+                                    state.statusMessage = "Bundled $included files ($currentFile)..."
+                                    binding.tvStatusText.text = state.statusMessage
+                                    sessionManager.syncCleanerComposeState()
+                                }
                             }
                         }
-                    }
-                )
-            } else {
-                AiBundleEngine.buildSingleFileBundle(
-                    activity, uri, sourceName, outputFile, bundleConfig
-                )
+                    )
+                } else {
+                    AiBundleEngine.buildSingleFileBundle(
+                        activity, uri, sourceName, outputFile, bundleConfig
+                    )
+                }
             }
-        }
 
-        withContext(Dispatchers.Main) {
-            if (!owns()) return@withContext
-            state.lastGeneratedFile = outputFile
-            state.progressPercent = 100
-            state.progressDetailsText = "100% complete"
-            published = true
-            sessionManager.updateJobState(JobState.COMPLETE, "Bundle ready: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
-            binding.progressIndicator.isIndeterminate = false
-            binding.progressIndicator.progress = 100
-            binding.tvProgressDetails.text = "100% complete"
+            withContext(Dispatchers.Main) {
+                if (!owns()) return@withContext
+                state.lastGeneratedFile = outputFile
+                state.progressPercent = 100
+                state.progressDetailsText = "100% complete"
+                published = true
+                val tokenLabel = bundleResult.tokenEncoding?.let { "${bundleResult.totalTokens} $it tokens" }
+                    ?: "~${bundleResult.totalTokens} estimated tokens (byte-cap mode)"
+                val detailsLine =
+                    "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • ${bundleResult.includedFiles}/${bundleResult.totalFiles} files • ${bundleResult.omittedEntries} omitted • $tokenLabel"
+                state.resultDetailsOverride = detailsLine
+                sessionManager.updateJobState(
+                    JobState.COMPLETE,
+                    "Bundle ready: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})"
+                )
+                binding.progressIndicator.isIndeterminate = false
+                binding.progressIndicator.progress = 100
+                binding.tvProgressDetails.text = "100% complete"
 
-            binding.cardResultSummary.visibility = View.VISIBLE
-            binding.tvResultTitle.text = outputFile.name
-            binding.tvResultDetails.text = "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • ${bundleResult.includedFiles}/${bundleResult.totalFiles} evaluated files included • ${bundleResult.omittedEntries} omitted entries (see report)"
-            val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals("markdown", ignoreCase = true)
-            binding.btnResultPreview.visibility = if (isMd) View.VISIBLE else View.GONE
+                binding.cardResultSummary.visibility = View.VISIBLE
+                binding.tvResultTitle.text = outputFile.name
+                binding.tvResultDetails.text = detailsLine
+                val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals(
+                    "markdown",
+                    ignoreCase = true
+                )
+                binding.btnResultPreview.visibility = if (isMd) View.VISIBLE else View.GONE
 
-            onLog("[OK] Package generated: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
-            val tokenLabel = bundleResult.tokenEncoding?.let { "${bundleResult.totalTokens} $it tokens" }
-                ?: "~${bundleResult.totalTokens} estimated tokens (byte-cap mode)"
-            binding.tvResultDetails.text = binding.tvResultDetails.text.toString() + " • " + tokenLabel
-            onLog("[AI] $tokenLabel | Included files: ${bundleResult.includedFiles} | Format: $formatKey")
-            onLog(if (bundleConfig.maskSecrets) "[PRIVACY] Heuristic masking applied; review for missed credentials before sharing." else "[PRIVACY] Secret masking disabled; review all content before sharing.")
-            onLog("[EXPORT] Output ready for saving or sharing.")
-            binding.btnExecute.isEnabled = true
-            binding.btnExportResult.isEnabled = true
-            binding.btnShareResult.isEnabled = true
-        }
+                onLog("[OK] Package generated: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
+                onLog("[AI] $tokenLabel | Included files: ${bundleResult.includedFiles} | Format: $formatKey")
+                onLog(if (bundleConfig.maskSecrets) "[PRIVACY] Heuristic masking applied; review for missed credentials before sharing." else "[PRIVACY] Secret masking disabled; review all content before sharing.")
+                onLog("[EXPORT] Output ready for saving or sharing.")
+                binding.btnExecute.isEnabled = true
+                binding.btnExportResult.isEnabled = true
+                binding.btnShareResult.isEnabled = true
+            }
         } finally {
             // withContext can cancel after IO has atomically published the file, before Main sees it.
             if (!published) outputFile.delete()
@@ -345,7 +386,9 @@ class ToolExecutionController(
 
                 val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "m4v", "wmv", "3gp")
                 val candidateFiles = withContext(Dispatchers.IO) {
-                    stagingDir.walkTopDown().filter { it.isFile && it.extension.lowercase(Locale.ROOT) in videoExtensions }.toList().sortedBy { it.relativeTo(stagingDir).invariantSeparatorsPath }
+                    stagingDir.walkTopDown()
+                        .filter { it.isFile && it.extension.lowercase(Locale.ROOT) in videoExtensions }.toList()
+                        .sortedBy { it.relativeTo(stagingDir).invariantSeparatorsPath }
                 }
                 withContext(Dispatchers.IO) { BatchOutputPaths.prepare(stagingDir, outputBatchDir, candidateFiles) }
 
@@ -359,7 +402,10 @@ class ToolExecutionController(
                 }
 
                 withContext(Dispatchers.Main) {
-                    sessionManager.updateJobState(JobState.PROCESSING, "Sanitizing ${candidateFiles.size} videos (noise: $noiseLevel)...")
+                    sessionManager.updateJobState(
+                        JobState.PROCESSING,
+                        "Sanitizing ${candidateFiles.size} videos (noise: $noiseLevel)..."
+                    )
                     onLog("[BATCH] Found ${candidateFiles.size} videos with mixed formats. Beginning sanitization...")
                 }
 
@@ -373,7 +419,8 @@ class ToolExecutionController(
                         3 -> "webm"
                         else -> inputFile.extension.lowercase(Locale.ROOT).ifEmpty { "mp4" }
                     }
-                    val outputFile = BatchOutputPaths.outputFor(stagingDir, outputBatchDir, inputFile, idx, "sanitized", targetExt)
+                    val outputFile =
+                        BatchOutputPaths.outputFor(stagingDir, outputBatchDir, inputFile, idx, "sanitized", targetExt)
 
                     withContext(Dispatchers.Main) {
                         val percent = ((idx * 100) / candidateFiles.size)
@@ -417,27 +464,27 @@ class ToolExecutionController(
                 }
 
                 val finalFile = withContext(Dispatchers.IO) {
-                val cc = kotlin.coroutines.coroutineContext
-                val actualOutputs = outputBatchDir.walkTopDown().filter { it.isFile }.toList()
-                check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
-                val completedFile = if (actualOutputs.size == 1) {
-                    val singleFile = actualOutputs.single()
-                    File.createTempFile("VeilFrame_Videos_", ".${singleFile.extension}", activity.cacheDir).also {
-                        finalArtifact = it
-                        singleFile.inputStream().buffered().use { input ->
-                            it.outputStream().buffered().use { output ->
-                                SafStorageManager.copyChecked(input, output) { cc.ensureActive() }
+                    val cc = kotlin.coroutines.coroutineContext
+                    val actualOutputs = outputBatchDir.walkTopDown().filter { it.isFile }.toList()
+                    check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
+                    val completedFile = if (actualOutputs.size == 1) {
+                        val singleFile = actualOutputs.single()
+                        File.createTempFile("VeilFrame_Videos_", ".${singleFile.extension}", activity.cacheDir).also {
+                            finalArtifact = it
+                            singleFile.inputStream().buffered().use { input ->
+                                it.outputStream().buffered().use { output ->
+                                    SafStorageManager.copyChecked(input, output) { cc.ensureActive() }
+                                }
                             }
                         }
+                    } else {
+                        File.createTempFile("VeilFrame_Batch_Videos_", ".zip", activity.cacheDir).also {
+                            finalArtifact = it
+                            safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
+                        }
                     }
-                } else {
-                    File.createTempFile("VeilFrame_Batch_Videos_", ".zip", activity.cacheDir).also {
-                        finalArtifact = it
-                        safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
-                    }
-                }
-                check(completedFile.isFile && completedFile.length() > 0) { "Batch artifact was not created" }
-                completedFile
+                    check(completedFile.isFile && completedFile.length() > 0) { "Batch artifact was not created" }
+                    completedFile
                 }
 
                 withContext(Dispatchers.Main) {
@@ -446,14 +493,18 @@ class ToolExecutionController(
                     state.progressPercent = 100
                     state.progressDetailsText = "100% complete"
                     published = true
-                    sessionManager.updateJobState(JobState.COMPLETE, "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})")
+                    sessionManager.updateJobState(
+                        JobState.COMPLETE,
+                        "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})"
+                    )
                     binding.progressIndicator.isIndeterminate = false
                     binding.progressIndicator.progress = 100
                     binding.tvProgressDetails.text = "100% complete"
 
                     binding.cardResultSummary.visibility = View.VISIBLE
                     binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text = "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount videos processed; $metadataOnlyFallbackCount metadata-only fallback(s)"
+                    binding.tvResultDetails.text =
+                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount videos processed; $metadataOnlyFallbackCount metadata-only fallback(s)"
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} videos processed; $metadataOnlyFallbackCount used metadata-only fallback (no temporal noise filter).")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
@@ -506,7 +557,10 @@ class ToolExecutionController(
                 }
 
                 withContext(Dispatchers.Main) {
-                    sessionManager.updateJobState(JobState.PROCESSING, "Sanitizing video stream (noise: $noiseLevel)...")
+                    sessionManager.updateJobState(
+                        JobState.PROCESSING,
+                        "Sanitizing video stream (noise: $noiseLevel)..."
+                    )
                     onLog("[RUN] Applying requested video processing ($noiseLevel) and metadata stripping...")
                 }
 
@@ -529,14 +583,26 @@ class ToolExecutionController(
                         state.progressPercent = 100
                         state.progressDetailsText = "100% complete"
                         published = true
-                        sessionManager.updateJobState(JobState.COMPLETE, if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "Metadata-only fallback: ${outputFile.name}" else "Video processed: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
+                        sessionManager.updateJobState(
+                            JobState.COMPLETE,
+                            if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "Metadata-only fallback: ${outputFile.name}" else "Video processed: ${outputFile.name} (${
+                                safStorageManager.formatBytes(outputFile.length())
+                            })"
+                        )
                         binding.progressIndicator.isIndeterminate = false
                         binding.progressIndicator.progress = 100
                         binding.tvProgressDetails.text = "100% complete"
 
                         binding.cardResultSummary.visibility = View.VISIBLE
                         binding.tvResultTitle.text = outputFile.name
-                        binding.tvResultDetails.text = if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Metadata-only fallback; temporal noise filter not applied" else "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Video transcoded; camera PRNU removal not independently verified"
+                        binding.tvResultDetails.text =
+                            if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "${
+                                safStorageManager.formatBytes(outputFile.length())
+                            } • ${outputFile.extension.uppercase()} • Metadata-only fallback; temporal noise filter not applied" else "${
+                                safStorageManager.formatBytes(
+                                    outputFile.length()
+                                )
+                            } • ${outputFile.extension.uppercase()} • Video transcoded; camera PRNU removal not independently verified"
 
                         onLog(if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "[WARN] Metadata-only fallback completed; requested temporal noise filter was not applied." else "[OK] Video transcode completed; camera PRNU removal was not independently verified.")
                         onLog("[EXPORT] Output ready for saving or sharing.")
@@ -596,9 +662,12 @@ class ToolExecutionController(
                 safStorageManager.materializeTargetIntoDir(uri, true, stagingDir)
                 val inspectedCount = withContext(Dispatchers.IO) { stagingDir.walkTopDown().count { it.isFile } }
 
-                val imageExtensions = setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif", "avif", "tiff", "tif", "gif")
+                val imageExtensions =
+                    setOf("jpg", "jpeg", "png", "webp", "bmp", "heic", "heif", "avif", "tiff", "tif", "gif")
                 val candidateFiles = withContext(Dispatchers.IO) {
-                    stagingDir.walkTopDown().filter { it.isFile && it.extension.lowercase(Locale.ROOT) in imageExtensions }.toList().sortedBy { it.relativeTo(stagingDir).invariantSeparatorsPath }
+                    stagingDir.walkTopDown()
+                        .filter { it.isFile && it.extension.lowercase(Locale.ROOT) in imageExtensions }.toList()
+                        .sortedBy { it.relativeTo(stagingDir).invariantSeparatorsPath }
                 }
                 withContext(Dispatchers.IO) { BatchOutputPaths.prepare(stagingDir, outputBatchDir, candidateFiles) }
 
@@ -612,7 +681,10 @@ class ToolExecutionController(
                 }
 
                 withContext(Dispatchers.Main) {
-                    sessionManager.updateJobState(JobState.PROCESSING, "Purifying ${candidateFiles.size} images (Mode: ${effectiveDefense.uppercase()}, Quality: $quality%)...")
+                    sessionManager.updateJobState(
+                        JobState.PROCESSING,
+                        "Purifying ${candidateFiles.size} images (Mode: ${effectiveDefense.uppercase()}, Quality: $quality%)..."
+                    )
                     onLog("[BATCH] Found ${candidateFiles.size} images. Beginning forensic purification (Defense: ${effectiveDefense.uppercase()})...")
                 }
 
@@ -629,7 +701,8 @@ class ToolExecutionController(
                         7 -> "heif"
                         else -> inputFile.extension.lowercase(Locale.ROOT).ifEmpty { "jpg" }
                     }
-                    val outputFile = BatchOutputPaths.outputFor(stagingDir, outputBatchDir, inputFile, idx, "cleaned", targetExt)
+                    val outputFile =
+                        BatchOutputPaths.outputFor(stagingDir, outputBatchDir, inputFile, idx, "cleaned", targetExt)
 
                     withContext(Dispatchers.Main) {
                         val percent = ((idx * 100) / candidateFiles.size)
@@ -664,8 +737,8 @@ class ToolExecutionController(
                                     }
                                     onLog(
                                         "[PRNU] Output file was created, but camera PRNU removal was NOT verified: no independent multi-image camera reference is used." +
-                                            heuristic +
-                                            " Residual sPCE=${res.measuredPce}; max strip=${res.measuredMaxStrip}."
+                                                heuristic +
+                                                " Residual sPCE=${res.measuredPce}; max strip=${res.measuredMaxStrip}."
                                     )
                                 }
                             }
@@ -700,27 +773,27 @@ class ToolExecutionController(
                 }
 
                 val finalFile = withContext(Dispatchers.IO) {
-                val cc = kotlin.coroutines.coroutineContext
-                val actualOutputs = outputBatchDir.walkTopDown().filter { it.isFile }.toList()
-                check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
-                val completedFile = if (actualOutputs.size == 1) {
-                    val singleFile = actualOutputs.single()
-                    File.createTempFile("VeilFrame_Images_", ".${singleFile.extension}", activity.cacheDir).also {
-                        finalArtifact = it
-                        singleFile.inputStream().buffered().use { input ->
-                            it.outputStream().buffered().use { output ->
-                                SafStorageManager.copyChecked(input, output) { cc.ensureActive() }
+                    val cc = kotlin.coroutines.coroutineContext
+                    val actualOutputs = outputBatchDir.walkTopDown().filter { it.isFile }.toList()
+                    check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
+                    val completedFile = if (actualOutputs.size == 1) {
+                        val singleFile = actualOutputs.single()
+                        File.createTempFile("VeilFrame_Images_", ".${singleFile.extension}", activity.cacheDir).also {
+                            finalArtifact = it
+                            singleFile.inputStream().buffered().use { input ->
+                                it.outputStream().buffered().use { output ->
+                                    SafStorageManager.copyChecked(input, output) { cc.ensureActive() }
+                                }
                             }
                         }
+                    } else {
+                        File.createTempFile("VeilFrame_Batch_Images_", ".zip", activity.cacheDir).also {
+                            finalArtifact = it
+                            safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
+                        }
                     }
-                } else {
-                    File.createTempFile("VeilFrame_Batch_Images_", ".zip", activity.cacheDir).also {
-                        finalArtifact = it
-                        safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
-                    }
-                }
-                check(completedFile.isFile && completedFile.length() > 0) { "Batch artifact was not created" }
-                completedFile
+                    check(completedFile.isFile && completedFile.length() > 0) { "Batch artifact was not created" }
+                    completedFile
                 }
 
                 withContext(Dispatchers.Main) {
@@ -729,14 +802,18 @@ class ToolExecutionController(
                     state.progressPercent = 100
                     state.progressDetailsText = "100% complete"
                     published = true
-                    sessionManager.updateJobState(JobState.COMPLETE, "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})")
+                    sessionManager.updateJobState(
+                        JobState.COMPLETE,
+                        "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})"
+                    )
                     binding.progressIndicator.isIndeterminate = false
                     binding.progressIndicator.progress = 100
                     binding.tvProgressDetails.text = "100% complete"
 
                     binding.cardResultSummary.visibility = View.VISIBLE
                     binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text = "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount images scrubbed"
+                    binding.tvResultDetails.text =
+                        "${safStorageManager.formatBytes(finalFile.length())} • ${finalFile.extension.uppercase()} • $successCount images scrubbed"
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} images scrubbed successfully.")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
@@ -793,7 +870,10 @@ class ToolExecutionController(
                 }
 
                 withContext(Dispatchers.Main) {
-                    sessionManager.updateJobState(JobState.PROCESSING, "Purifying image forensic traces (Mode: ${effectiveDefense.uppercase()}, Quality: $quality%)...")
+                    sessionManager.updateJobState(
+                        JobState.PROCESSING,
+                        "Purifying image forensic traces (Mode: ${effectiveDefense.uppercase()}, Quality: $quality%)..."
+                    )
                     onLog("[RUN] Initiating forensic purification (Defense: ${effectiveDefense.uppercase()})...")
                 }
 
@@ -841,16 +921,26 @@ class ToolExecutionController(
                         state.progressPercent = 100
                         state.progressDetailsText = "100% complete"
                         published = true
-                        sessionManager.updateJobState(JobState.COMPLETE, "Image purified: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
+                        sessionManager.updateJobState(
+                            JobState.COMPLETE,
+                            "Image purified: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})"
+                        )
                         binding.progressIndicator.isIndeterminate = false
                         binding.progressIndicator.progress = 100
                         binding.tvProgressDetails.text = "100% complete"
 
                         binding.cardResultSummary.visibility = View.VISIBLE
                         binding.tvResultTitle.text = outputFile.name
-                        binding.tvResultDetails.text = "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Image processed; camera PRNU not independently verified"
+                        binding.tvResultDetails.text =
+                            "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Image processed; camera PRNU not independently verified"
 
-                        onLog("[OK] Image processing completed: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
+                        onLog(
+                            "[OK] Image processing completed: ${outputFile.name} (${
+                                safStorageManager.formatBytes(
+                                    outputFile.length()
+                                )
+                            })"
+                        )
                         onLog("[PRNU] Camera sensor fingerprint removal was not independently verified.")
                         onLog("[EXPORT] Output ready for saving or sharing.")
                         sessionManager.updatePrimaryActionDock(state)
@@ -896,9 +986,9 @@ class ToolExecutionController(
             else -> "Duplicate Hunt"
         }
 
-        val recursive = binding.switchOption1.isChecked
-        val computeHashes = binding.switchOption2.isChecked || profileIndex == 2
-        val detectSecrets = binding.switchOption3.isChecked
+        val recursive = state.switch1Checked
+        val computeHashes = state.switch2Checked || profileIndex == 2
+        val detectSecrets = state.switch3Checked
 
         withContext(Dispatchers.Main) {
             sessionManager.updateJobState(JobState.SCANNING, "Auditing directory stream...")
@@ -926,8 +1016,11 @@ class ToolExecutionController(
                         config = scanConfig,
                         onProgress = { currentFile, count ->
                             activity.runOnUiThread {
-                                if (owns() && state.jobState == JobState.SCANNING)
-                                    binding.tvStatusText.text = "Scanned $count files ($currentFile)..."
+                                if (owns() && state.jobState == JobState.SCANNING) {
+                                    state.statusMessage = "Scanned $count files ($currentFile)..."
+                                    binding.tvStatusText.text = state.statusMessage
+                                    sessionManager.syncCleanerComposeState()
+                                }
                             }
                         }
                     )
@@ -944,22 +1037,34 @@ class ToolExecutionController(
                 throw java.io.IOException(scanResult.statusReason ?: "Folder audit failed")
             }
             val partial = scanResult.status == FolderScannerEngine.ScanStatus.PARTIAL
-            val scanSummary = "${scanResult.totalFiles} files analyzed • " + if (partial) "PARTIAL audit" else "Complete audit"
+            val scanSummary =
+                "${scanResult.totalFiles} files analyzed • " + if (partial) "PARTIAL audit" else "Complete audit"
             withContext(Dispatchers.Main) {
                 if (!owns()) return@withContext
                 state.lastGeneratedFile = outputFile
                 state.progressPercent = 100
                 state.progressDetailsText = if (partial) "Partial audit; see report limitations" else "100% complete"
                 published = true
-                sessionManager.updateJobState(JobState.COMPLETE, "${if (partial) "Partial audit report" else "Audit ready"}: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
+                val detailsLine =
+                    "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • $scanSummary"
+                state.resultDetailsOverride = detailsLine
+                sessionManager.updateJobState(
+                    JobState.COMPLETE,
+                    "${if (partial) "Partial audit report" else "Audit ready"}: ${outputFile.name} (${
+                        safStorageManager.formatBytes(outputFile.length())
+                    })"
+                )
                 binding.progressIndicator.isIndeterminate = false
                 binding.progressIndicator.progress = 100
                 binding.tvProgressDetails.text = state.progressDetailsText
 
                 binding.cardResultSummary.visibility = View.VISIBLE
                 binding.tvResultTitle.text = outputFile.name
-                binding.tvResultDetails.text = "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • $scanSummary"
-                val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals("markdown", ignoreCase = true)
+                binding.tvResultDetails.text = detailsLine
+                val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals(
+                    "markdown",
+                    ignoreCase = true
+                )
                 binding.btnResultPreview.visibility = if (isMd) View.VISIBLE else View.GONE
 
                 onLog("[${if (partial) "WARN" else "OK"}] Audit report created: ${outputFile.name} ($scanSummary)")
