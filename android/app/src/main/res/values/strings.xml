@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VeilFrame</string>
+    <string name="preview_fit_image">Fit image</string>
+    <string name="preview_return_to_start">Go to start</string>
+    <string name="confirm_reset_image_edits">Reset edits and output settings for this image?</string>
+    <string name="confirm_reset_video_edits">Reset edits, trim and output settings for this video?</string>
+    <string name="comparison_slider">Compare original and result</string>
+    <string name="comparison_original_visible">%1$d%% original</string>
     <string name="ui_veilframe_brand_logo">VeilFrame Brand Logo</string>
     <string name="ui_privacy_forensics_ai_bundler">Privacy Forensics &amp; AI Bundler</string>
     <string name="ui_appearance_and_customization_settings">Appearance and Customization Settings</string>

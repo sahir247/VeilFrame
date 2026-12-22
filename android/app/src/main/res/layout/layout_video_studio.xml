@@ -371,7 +371,7 @@
                         style="@style/Widget.VeilFrame.Button.Quiet"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="@string/ui_reset"
+                        android:text="@string/preview_return_to_start"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:maxLines="1"
                         android:singleLine="true"

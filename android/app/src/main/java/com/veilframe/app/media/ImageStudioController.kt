@@ -165,8 +165,20 @@ class ImageStudioController(
         binding.btnImgChangeDestination.setOnClickListener { onPickFolderRequest() }
 
         // Reset all edits button in edit summary card
-        binding.btnImgResetAllEdits.setOnClickListener { resetEdits() }
-        binding.btnImgResetPreview.setOnClickListener { resetEdits() }
+        binding.btnImgResetAllEdits.setOnClickListener {
+            val selected = currentItem ?: return@setOnClickListener
+            if (isProcessing) return@setOnClickListener
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.confirm_reset_image_edits)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.ui_reset) { _, _ ->
+                    if (currentItem === selected && !isProcessing) resetEdits()
+                }.show()
+        }
+        binding.btnImgResetPreview.setOnClickListener {
+            binding.imgAfterPreview.scaleX = 1f
+            binding.imgAfterPreview.scaleY = 1f
+        }
 
         // In-place Format chips (JPG, PNG, WebP, HEIF, HEIC, AVIF, BMP, TIFF, GIF)
         binding.chipGroupImgFormat.setOnCheckedStateChangeListener { _, checkedIds ->

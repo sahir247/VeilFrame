@@ -14,7 +14,12 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.GestureDetector
+import com.veilframe.app.R
+import kotlin.math.roundToInt
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -58,13 +63,20 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     // Split position fraction: 0.0f (all after) to 1.0f (all before)
     var splitFraction: Float = 0.5f
         set(value) {
+            if (!value.isFinite()) return
             val clamped = value.coerceIn(0f, 1f)
             if (field != clamped) {
                 field = clamped
                 postInvalidateOnAnimation()
-                contentDescription = "Comparison slider at ${(clamped * 100).toInt()}%"
+                val percent = (clamped * 100).roundToInt()
+                if (percent != announcedPercent) {
+                    announcedPercent = percent
+                    stateDescription = context.getString(R.string.comparison_original_visible, percent)
+                }
             }
         }
+
+    private var announcedPercent = 50
 
     // Transform parameters (shared pan & zoom)
     private var scaleFactor = 1.0f
@@ -163,7 +175,71 @@ class BeforeAfterSplitView @JvmOverloads constructor(
     })
 
     init {
-        contentDescription = "Before and After comparison slider"
+        isFocusable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = context.getString(R.string.comparison_slider)
+        stateDescription = context.getString(R.string.comparison_original_visible, announcedPercent)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (afterBitmap == null) return
+        info.className = android.widget.SeekBar::class.java.name
+        info.rangeInfo = AccessibilityNodeInfo.RangeInfo(
+            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0f, 100f, splitFraction * 100f,
+        )
+        if (!isEnabled) return
+        info.isScrollable = true
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+        if (splitFraction < 1f) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        if (splitFraction > 0f) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+            AccessibilityNodeInfo.ACTION_CLICK, context.getString(R.string.ui_reset_view),
+        ))
+        info.isClickable = true
+    }
+
+    private fun adjustSplit(value: Float): Boolean {
+        if (!value.isFinite()) return false
+        resetAnimator?.cancel()
+        splitFraction = value
+        return true
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (isEnabled && afterBitmap != null) {
+            when (action) {
+                AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
+                    val percent = arguments?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, Float.NaN)
+                        ?: return false
+                    return adjustSplit(percent / 100f)
+                }
+                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> return adjustSplit(splitFraction + 0.1f)
+                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> return adjustSplit(splitFraction - 0.1f)
+                AccessibilityNodeInfo.ACTION_CLICK -> return performClick()
+            }
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
+    override fun performClick(): Boolean {
+        if (!isEnabled || afterBitmap == null) return super.performClick()
+        super.performClick()
+        resetViewAnimated()
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isEnabled && afterBitmap != null) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> return adjustSplit(splitFraction - 0.1f)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> return adjustSplit(splitFraction + 0.1f)
+                KeyEvent.KEYCODE_MOVE_HOME -> return adjustSplit(0f)
+                KeyEvent.KEYCODE_MOVE_END -> return adjustSplit(1f)
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_CENTER -> return performClick()
+            }
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     fun setBitmaps(before: Bitmap?, after: Bitmap?) {
@@ -177,6 +253,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             afterSource = after
             afterBitmap = displayPreview(after)
         }
+        resetAnimator?.cancel()
         resetTransform()
         splitFraction = 0.5f
         postInvalidateOnAnimation()

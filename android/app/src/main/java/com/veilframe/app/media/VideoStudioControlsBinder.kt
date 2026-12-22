@@ -71,7 +71,21 @@ internal fun VideoStudioController.bindWorkspaceControls() {
     binding.btnVidChangeDestination.setOnClickListener { onPickFolderRequest() }
 
     // Reset all edits button
-    binding.btnVidResetAllEdits.setOnClickListener { resetEdits() }
+    binding.btnVidResetAllEdits.setOnClickListener {
+        val selected = currentItem ?: return@setOnClickListener
+        if (isProcessing) return@setOnClickListener
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.confirm_reset_video_edits)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.ui_reset) { _, _ ->
+                if (currentItem === selected && !isProcessing) resetEdits()
+            }.show()
+    }
+    binding.btnVidResetPreview.setOnClickListener {
+        playerController.pause()
+        // The player clamps this to the beginning of the active trim.
+        playerController.seekTo(0L)
+    }
 
     // Player transport controls
     binding.btnPlayerPlayPause.setOnClickListener { playerController.togglePlayPause() }
@@ -487,6 +501,7 @@ internal fun VideoStudioController.bindWorkspaceControls() {
         binding.btnVidSaveResult,
         binding.btnVidShareResult,
         binding.btnVidResetAllEdits,
+        binding.btnVidResetPreview,
         binding.btnSelectVideo,
         binding.btnVidAddMore,
         binding.btnVidClearAll,
