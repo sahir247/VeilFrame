@@ -19,6 +19,8 @@ object OcrCandidateManifest28Mb {
     const val REC_WORLD_QDQ_BYTES = 11_030_166L
     const val TABLENET_E_ATTN_FFN_INT8_BYTES = 10_485_831L
     const val AXIAL_TNMX_E_BYTES = 496_944L
+    const val REC_CJK_QDQ_BYTES = 5_533_963L
+    const val REC_RTL_QDQ_BYTES = 4_709_843L
     const val AUX_METADATA_BYTES = 16_797L
 
     val CORE_MODEL_BYTES: Long =
@@ -37,6 +39,8 @@ enum class OcrModelSlot(val approxDiskBytes: Long, val lazyOnlyForLayout: Boolea
     ROUTER(OcrCandidateManifest28Mb.ROUTER_FP32_BYTES, false),
     REC_LATIN(OcrCandidateManifest28Mb.REC_LATIN_QDQ_BYTES, false),
     REC_WORLD(OcrCandidateManifest28Mb.REC_WORLD_QDQ_BYTES, false),
+    REC_CJK(OcrCandidateManifest28Mb.REC_CJK_QDQ_BYTES, false),
+    REC_RTL(OcrCandidateManifest28Mb.REC_RTL_QDQ_BYTES, false),
     TABLENET(OcrCandidateManifest28Mb.TABLENET_E_ATTN_FFN_INT8_BYTES, true),
     AXIAL_TNMX(OcrCandidateManifest28Mb.AXIAL_TNMX_E_BYTES, true),
 }

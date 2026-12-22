@@ -407,6 +407,8 @@ data class OcrPageDiagnostics(
 enum class OcrRouteTarget {
     RECOGNIZE_LATIN,
     RECOGNIZE_WORLD,
+    RECOGNIZE_CJK,
+    RECOGNIZE_RTL,
     MISSING_WORLD_PACK,
     UNSUPPORTED_CJK,
     UNSUPPORTED_RTL,
@@ -419,11 +421,16 @@ object OcrStrictScriptRouter {
     const val GROUP_RTL = 2
     const val GROUP_WORLD = 3
 
-    fun route(scriptGroup: Int, hasWorldRecognizer: Boolean): OcrRouteTarget = when (scriptGroup) {
+    fun route(
+        scriptGroup: Int,
+        hasWorldRecognizer: Boolean,
+        hasCjkRecognizer: Boolean = false,
+        hasRtlRecognizer: Boolean = false,
+    ): OcrRouteTarget = when (scriptGroup) {
         GROUP_LATIN -> OcrRouteTarget.RECOGNIZE_LATIN
         GROUP_WORLD -> if (hasWorldRecognizer) OcrRouteTarget.RECOGNIZE_WORLD else OcrRouteTarget.MISSING_WORLD_PACK
-        GROUP_CJK -> OcrRouteTarget.UNSUPPORTED_CJK
-        GROUP_RTL -> OcrRouteTarget.UNSUPPORTED_RTL
+        GROUP_CJK -> if (hasCjkRecognizer) OcrRouteTarget.RECOGNIZE_CJK else OcrRouteTarget.UNSUPPORTED_CJK
+        GROUP_RTL -> if (hasRtlRecognizer) OcrRouteTarget.RECOGNIZE_RTL else OcrRouteTarget.UNSUPPORTED_RTL
         else -> OcrRouteTarget.UNREADABLE_INVALID_GROUP
     }
 

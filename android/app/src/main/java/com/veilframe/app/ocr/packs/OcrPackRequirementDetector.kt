@@ -41,6 +41,8 @@ data class OcrAggregatedScriptEvidence(
     val requiresWorldPack: Boolean,
     val futureUnsupportedScriptsDetected: List<String>,
     val isMixedLanguage: Boolean,
+    val requiresCjkPack: Boolean = false,
+    val requiresRtlPack: Boolean = false,
 )
 
 data class OcrPackRequirement(
@@ -136,15 +138,20 @@ object OcrPackRequirementDetector {
                 (wWrd >= 0.28f && worldLines >= 1) ||
                 strongWorldSingle
 
-        val unsupported = mutableListOf<String>()
-        if (cjkLines >= 2 || wCjk >= UNSUPPORTED_FUTURE_SHARE_THRESHOLD) unsupported += "CJK (Chinese/Japanese/Korean)"
-        if (rtlLines >= 2 || wRtl >= UNSUPPORTED_FUTURE_SHARE_THRESHOLD) unsupported += "RTL (Arabic/Hebrew/Persian)"
+        val requiresCjk = cjkLines >= 2 || wCjk >= UNSUPPORTED_FUTURE_SHARE_THRESHOLD
+        val requiresRtl = rtlLines >= 2 || wRtl >= UNSUPPORTED_FUTURE_SHARE_THRESHOLD
 
-        val mixed = (latinLines >= 1 && worldLines >= 1) || (wLat >= 0.20f && wWrd >= 0.14f)
+        val detectedNonLatin = buildList {
+            if (requiresWorld) add("Indian / World scripts")
+            if (requiresCjk) add("CJK (Chinese/Japanese/Korean)")
+            if (requiresRtl) add("RTL (Arabic/Hebrew/Persian)")
+        }
+        val mixed = (latinLines >= 1 && (worldLines >= 1 || cjkLines >= 1 || rtlLines >= 1)) ||
+            (wLat >= 0.20f && (wWrd >= 0.14f || wCjk >= 0.20f || wRtl >= 0.20f))
         val summary = when {
-            requiresWorld && mixed -> "Mixed Latin + Indian/World scripts"
-            requiresWorld -> "Indian / World script text"
-            unsupported.isNotEmpty() -> unsupported.joinToString(" + ")
+            detectedNonLatin.isNotEmpty() && mixed -> "Mixed Latin + ${detectedNonLatin.joinToString(" + ")}"
+            requiresWorld && detectedNonLatin.size == 1 -> "Indian / World script text"
+            detectedNonLatin.isNotEmpty() -> detectedNonLatin.joinToString(" + ")
             else -> "Latin script"
         }
         return OcrAggregatedScriptEvidence(
@@ -155,8 +162,10 @@ object OcrPackRequirementDetector {
             qualifiedLineCount = qualified.size,
             detectedScriptFamilySummary = summary,
             requiresWorldPack = requiresWorld,
-            futureUnsupportedScriptsDetected = unsupported,
+            futureUnsupportedScriptsDetected = emptyList(),
             isMixedLanguage = mixed,
+            requiresCjkPack = requiresCjk,
+            requiresRtlPack = requiresRtl,
         )
     }
 
@@ -197,6 +206,22 @@ object OcrPackRequirementDetector {
             } else {
                 "Indian or World script detected; World pack provides offline recognition for Bengali, Hindi, Assamese, Gujarati, Punjabi, Odia, Tamil, Telugu, Kannada, Malayalam, and Thai."
             }
+        }
+        val scriptHintNeedsCjk = explicitRequestedScripts.any {
+            it.trim().lowercase() in setOf("zh", "ja", "ko", "cjk", "chinese", "japanese", "korean", "han", "hangul")
+        }
+        if (evidence.requiresCjkPack || scriptHintNeedsCjk) {
+            required += OcrPackId.LANG_CJK
+            reasons[OcrPackId.LANG_CJK] =
+                "CJK script detected; CJK Language Pack adds offline recognition for Chinese, Japanese, and Korean."
+        }
+        val scriptHintNeedsRtl = explicitRequestedScripts.any {
+            it.trim().lowercase() in setOf("ar", "he", "fa", "rtl", "arabic", "hebrew", "persian", "farsi")
+        }
+        if (evidence.requiresRtlPack || scriptHintNeedsRtl) {
+            required += OcrPackId.LANG_RTL
+            reasons[OcrPackId.LANG_RTL] =
+                "RTL script detected; RTL Language Pack adds offline recognition for Arabic, Hebrew, and Persian (Persian 'ی' may decode as Arabic 'ي')."
         }
 
         val wantsDocIntel = feature.requiresDocIntelligenceDirectly ||

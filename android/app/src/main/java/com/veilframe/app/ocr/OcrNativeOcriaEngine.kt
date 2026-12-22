@@ -77,6 +77,8 @@ object OcrV152BundleFiles {
     const val ROUTER = "router.onnx"
     const val REC_LATIN = "rec_latin.onnx"
     const val REC_WORLD = "rec_world.onnx"
+    const val REC_CJK = "rec_cjk.onnx"
+    const val REC_RTL = "rec_rtl.onnx"
     const val TABLENET = "tablenet_E_attn_ffn_int8_v152.onnx"
     const val AXIAL_TNMX = "tablenet_axial_E_keep_heads_proj_v152.tnmx"
 
@@ -85,6 +87,8 @@ object OcrV152BundleFiles {
         OcrModelSlot.ROUTER -> File(dir, ROUTER)
         OcrModelSlot.REC_LATIN -> File(dir, REC_LATIN)
         OcrModelSlot.REC_WORLD -> File(dir, REC_WORLD)
+        OcrModelSlot.REC_CJK -> File(dir, REC_CJK)
+        OcrModelSlot.REC_RTL -> File(dir, REC_RTL)
         OcrModelSlot.TABLENET -> File(dir, TABLENET)
         OcrModelSlot.AXIAL_TNMX -> File(dir, AXIAL_TNMX)
     }

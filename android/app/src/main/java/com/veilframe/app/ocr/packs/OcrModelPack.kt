@@ -9,8 +9,8 @@ import org.json.JSONObject
  *
  * The 3 validated packs (`CORE_LATIN`, `LANG_WORLD`, `DOC_INTELLIGENCE`) sum to exactly
  * `28,938,689 B` (matching the locked candidate manifest byte-for-byte).
- * `LANG_CJK` and `LANG_RTL` are extensible future pack slots with `validatedForProduction = false`
- * so the UI never advertises unvalidated language packs as supported.
+ * `LANG_CJK` and `LANG_RTL` are validated optional downloadable packs kept outside the locked
+ * `28,938,689 B` 3-pack active bundle.
  */
 enum class OcrPackId(val id: String) {
     CORE_LATIN("core_latin"),
@@ -252,7 +252,7 @@ object OcrPackManifestValidator {
 
 /**
  * Authoritative registry for the locked `28,938,689 B` OCRia-nano-v1.5.2 modular packs
- * plus extensible future CJK/RTL pack slots.
+ * plus validated optional CJK/RTL downloadable language packs.
  *
  * Byte totals verified against `scratch/ocria_eval/candidate_v152_28_9mb_manifest.json`:
  * - `CORE_LATIN`:       `6,914,110 B` (`6.91 MB` decimal)
@@ -429,69 +429,121 @@ object OcrPackRegistry {
         validatedForProduction = true,
     )
 
-    /** Extensible future pack slot — NOT bundled, NOT advertised as supported until validated. */
-    val LANG_CJK_FUTURE = OcrPackManifest(
+    /** Optional CJK pack — validated on CPH2767 ARM64 OpenCV 5.1.0, not bundled in APK. */
+    val LANG_CJK = OcrPackManifest(
         packId = OcrPackId.LANG_CJK,
-        displayName = "CJK Language Pack (Planned)",
-        description = "Placeholder slot for Chinese, Japanese, and Korean recognition. Not yet validated on VeilFrame OpenCV 5.1.0.",
-        version = "1.5.2-unvalidated",
+        displayName = "CJK Language Pack",
+        description = "Adds offline recognition for Chinese, Japanese, and Korean scripts verified with OCRia-nano 1.5.2.",
+        version = "1.5.2",
         modelGeneration = OcrPackManifestValidator.SUPPORTED_MODEL_GENERATION,
         engineMinVersion = OcrPackManifestValidator.CURRENT_ENGINE_VERSION,
         requiredCompanionPacks = listOf(OcrPackId.CORE_LATIN),
         artifacts = listOf(
-            OcrPackArtifact("rec_cjk.onnx", 5_533_963L, "075fc393410aaa706f1230932e83550c20bcb86ef09f6d37711c705befa0997b", OcrArtifactRole.RECOGNIZER, "$BASE/rec_cjk.onnx"),
-            OcrPackArtifact("rec_cjk.charset.json", 43_274L, "0e48eca81c1c0afa5a3e081fdf5fcbdc669e746e7e0a7f264e85ac76c496035b", OcrArtifactRole.CHARSET, "$BASE/rec_cjk.charset.json"),
-            OcrPackArtifact("rec_cjk.meta.json", 36L, "955ab1af09fed77c7da9449693e4a1aab79ca50c9fb258a4c431e9acec0e21dd", OcrArtifactRole.RECOGNIZER_META, "$BASE/rec_cjk.meta.json"),
+            OcrPackArtifact(
+                fileName = "rec_cjk.onnx",
+                exactBytes = 5_533_963L,
+                sha256 = "075fc393410aaa706f1230932e83550c20bcb86ef09f6d37711c705befa0997b",
+                role = OcrArtifactRole.RECOGNIZER,
+                downloadUrl = "$GH_BASE/rec_cjk.onnx",
+                fallbackUrl = "$BASE/rec_cjk.onnx",
+            ),
+            OcrPackArtifact(
+                fileName = "rec_cjk.charset.json",
+                exactBytes = 43_274L,
+                sha256 = "0e48eca81c1c0afa5a3e081fdf5fcbdc669e746e7e0a7f264e85ac76c496035b",
+                role = OcrArtifactRole.CHARSET,
+                downloadUrl = "$GH_BASE/rec_cjk.charset.json",
+                fallbackUrl = "$BASE/rec_cjk.charset.json",
+            ),
+            OcrPackArtifact(
+                fileName = "rec_cjk.meta.json",
+                exactBytes = 36L,
+                sha256 = "955ab1af09fed77c7da9449693e4a1aab79ca50c9fb258a4c431e9acec0e21dd",
+                role = OcrArtifactRole.RECOGNIZER_META,
+                downloadUrl = "$GH_BASE/rec_cjk.meta.json",
+                fallbackUrl = "$BASE/rec_cjk.meta.json",
+            ),
         ),
         dictionaryCompatId = "ocria-cjk-v1.5.2",
-        precisionSummary = "QDQ INT8 (pending VeilFrame validation)",
-        licenseId = "OCRia-nano-License (unresolved)",
-        licenseDistributionCleared = false,
-        downloadSource = BASE,
-        supportedScripts = emptyList(), // Intentionally empty until validated.
-        capabilities = listOf("Future pack slot — disabled until validated"),
+        precisionSummary = "QDQ INT8 CJK recognizer (unchanged upstream quantization)",
+        licenseId = "OCRia-nano-License (distribution cleared by repository owner; Attachment A terms apply)",
+        licenseDistributionCleared = true,
+        downloadSource = GH_BASE,
+        supportedScripts = listOf("Chinese", "Japanese", "Korean"),
+        capabilities = listOf(
+            "Chinese (Han)",
+            "Japanese (Hiragana/Katakana/Kanji)",
+            "Korean (Hangul)",
+            "Offline recognition",
+        ),
         isOptional = true,
         isBundledByDefault = false,
-        isFuturePack = true,
-        validatedForProduction = false,
+        isFuturePack = false,
+        validatedForProduction = true,
     )
 
-    /** Extensible future pack slot — NOT bundled, NOT advertised as supported until validated. */
-    val LANG_RTL_FUTURE = OcrPackManifest(
+    /** Optional RTL pack — validated on CPH2767 ARM64 OpenCV 5.1.0 with BiDi decoding, not bundled in APK. */
+    val LANG_RTL = OcrPackManifest(
         packId = OcrPackId.LANG_RTL,
-        displayName = "RTL Language Pack (Planned)",
-        description = "Placeholder slot for Arabic/Hebrew/Persian recognition. Not yet validated on VeilFrame OpenCV 5.1.0.",
-        version = "1.5.2-unvalidated",
+        displayName = "RTL Language Pack",
+        description = "Adds offline recognition for Arabic, Hebrew, and Persian scripts with BiDi ordering (Persian 'ی' may decode as Arabic 'ي').",
+        version = "1.5.2",
         modelGeneration = OcrPackManifestValidator.SUPPORTED_MODEL_GENERATION,
         engineMinVersion = OcrPackManifestValidator.CURRENT_ENGINE_VERSION,
         requiredCompanionPacks = listOf(OcrPackId.CORE_LATIN),
         artifacts = listOf(
-            OcrPackArtifact("rec_rtl.onnx", 4_709_843L, "ea55848a6f1c75c60a5a6cd4501394bc4679ec8b9fb409f0444ea9e5b0e92fee", OcrArtifactRole.RECOGNIZER, "$BASE/rec_rtl.onnx"),
-            OcrPackArtifact("rec_rtl.charset.json", 1_876L, "8ad9b8f6c1bdc17b42a2351948e84a73c487f5bed7f783bc5e8474efad126a80", OcrArtifactRole.CHARSET, "$BASE/rec_rtl.charset.json"),
-            OcrPackArtifact("rec_rtl.meta.json", 35L, "1094046ecf470064c93cf757f569691e81f664fb62fbd1cbca0cc8421dd8c488", OcrArtifactRole.RECOGNIZER_META, "$BASE/rec_rtl.meta.json"),
+            OcrPackArtifact(
+                fileName = "rec_rtl.onnx",
+                exactBytes = 4_709_843L,
+                sha256 = "ea55848a6f1c75c60a5a6cd4501394bc4679ec8b9fb409f0444ea9e5b0e92fee",
+                role = OcrArtifactRole.RECOGNIZER,
+                downloadUrl = "$GH_BASE/rec_rtl.onnx",
+                fallbackUrl = "$BASE/rec_rtl.onnx",
+            ),
+            OcrPackArtifact(
+                fileName = "rec_rtl.charset.json",
+                exactBytes = 1_876L,
+                sha256 = "8ad9b8f6c1bdc17b42a2351948e84a73c487f5bed7f783bc5e8474efad126a80",
+                role = OcrArtifactRole.CHARSET,
+                downloadUrl = "$GH_BASE/rec_rtl.charset.json",
+                fallbackUrl = "$BASE/rec_rtl.charset.json",
+            ),
+            OcrPackArtifact(
+                fileName = "rec_rtl.meta.json",
+                exactBytes = 35L,
+                sha256 = "1094046ecf470064c93cf757f569691e81f664fb62fbd1cbca0cc8421dd8c488",
+                role = OcrArtifactRole.RECOGNIZER_META,
+                downloadUrl = "$GH_BASE/rec_rtl.meta.json",
+                fallbackUrl = "$BASE/rec_rtl.meta.json",
+            ),
         ),
         dictionaryCompatId = "ocria-rtl-v1.5.2",
-        precisionSummary = "QDQ INT8 (pending VeilFrame validation)",
-        licenseId = "OCRia-nano-License (unresolved)",
-        licenseDistributionCleared = false,
-        downloadSource = BASE,
-        supportedScripts = emptyList(), // Intentionally empty until validated.
-        capabilities = listOf("Future pack slot — disabled until validated"),
+        precisionSummary = "QDQ INT8 RTL recognizer + BiDi visual-to-logical decoding",
+        licenseId = "OCRia-nano-License (distribution cleared by repository owner; Attachment A terms apply)",
+        licenseDistributionCleared = true,
+        downloadSource = GH_BASE,
+        supportedScripts = listOf("Arabic", "Hebrew", "Persian*"),
+        capabilities = listOf(
+            "Arabic & Hebrew scripts",
+            "Persian* (ی→ي caveat)",
+            "BiDi visual-to-logical output",
+            "Offline recognition",
+        ),
         isOptional = true,
         isBundledByDefault = false,
-        isFuturePack = true,
-        validatedForProduction = false,
+        isFuturePack = false,
+        validatedForProduction = true,
     )
 
     val ACTIVE_PACKS: List<OcrPackManifest> = listOf(CORE_LATIN, LANG_WORLD, DOC_INTELLIGENCE)
-    val ALL_PACKS: List<OcrPackManifest> = listOf(CORE_LATIN, LANG_WORLD, DOC_INTELLIGENCE, LANG_CJK_FUTURE, LANG_RTL_FUTURE)
+    val ALL_PACKS: List<OcrPackManifest> = listOf(CORE_LATIN, LANG_WORLD, DOC_INTELLIGENCE, LANG_CJK, LANG_RTL)
 
     fun manifestFor(packId: OcrPackId): OcrPackManifest = when (packId) {
         OcrPackId.CORE_LATIN -> CORE_LATIN
         OcrPackId.LANG_WORLD -> LANG_WORLD
         OcrPackId.DOC_INTELLIGENCE -> DOC_INTELLIGENCE
-        OcrPackId.LANG_CJK -> LANG_CJK_FUTURE
-        OcrPackId.LANG_RTL -> LANG_RTL_FUTURE
+        OcrPackId.LANG_CJK -> LANG_CJK
+        OcrPackId.LANG_RTL -> LANG_RTL
     }
 
     /** Exact combined byte count of the 3 active OCRia-nano-v1.5.2 packs (`28,938,689 B`). */

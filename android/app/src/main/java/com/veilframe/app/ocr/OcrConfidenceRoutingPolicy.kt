@@ -86,6 +86,7 @@ object OcrConfidenceRoutingPolicy {
         scaledWidthPx: Int,
         stride: Int = DEFAULT_REC_STRIDE,
         routeGroup: String = "world",
+        visualRtl: Boolean = false,
     ): Pair<String, Float> {
         val sliced = sliceValidTimesteps(ids, confidences, scaledWidthPx, stride)
         val sb = StringBuilder()
@@ -104,9 +105,40 @@ object OcrConfidenceRoutingPolicy {
             }
             prev = cid
         }
-        val text = normalizeUnicodeSafe(sb.toString(), routeGroup)
+        val raw = sb.toString()
+        val ordered = if (visualRtl && raw.any(::isRtlCodePoint)) visualToLogicalRtl(raw) else raw
+        val text = normalizeUnicodeSafe(ordered, routeGroup)
         val meanConf = if (confCount > 0) (confSum / confCount).toFloat() else 0f
         return text to meanConf
+    }
+
+    private fun isRtlCodePoint(ch: Char): Boolean {
+        val cp = ch.code
+        return cp in 0x0590..0x08FF || cp in 0xFB1D..0xFEFF
+    }
+
+    /**
+     * Reorders visual-LTR output from `rec_rtl.onnx` into logical Unicode reading order,
+     * matching upstream LiteParse `get_display(text, base_dir="R")`: reverses run order
+     * (last visual run first), reverses code points inside RTL runs, and keeps LTR runs intact.
+     */
+    fun visualToLogicalRtl(text: String): String {
+        if (text.isEmpty() || text.none(::isRtlCodePoint)) return text
+        val bidi = java.text.Bidi(text, java.text.Bidi.DIRECTION_RIGHT_TO_LEFT)
+        val runCount = bidi.runCount
+        val out = StringBuilder(text.length)
+        for (r in runCount - 1 downTo 0) {
+            val start = bidi.getRunStart(r)
+            val end = bidi.getRunLimit(r)
+            val level = bidi.getRunLevel(r)
+            val segment = text.substring(start, end)
+            if (level % 2 == 1) {
+                out.append(segment.reversed())
+            } else {
+                out.append(segment)
+            }
+        }
+        return out.toString()
     }
 
     /**

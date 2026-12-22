@@ -141,6 +141,8 @@ class OcrPackRepository(
     fun packIdForSlot(slot: OcrModelSlot): OcrPackId = when (slot) {
         OcrModelSlot.DETECTOR, OcrModelSlot.ROUTER, OcrModelSlot.REC_LATIN -> OcrPackId.CORE_LATIN
         OcrModelSlot.REC_WORLD -> OcrPackId.LANG_WORLD
+        OcrModelSlot.REC_CJK -> OcrPackId.LANG_CJK
+        OcrModelSlot.REC_RTL -> OcrPackId.LANG_RTL
         OcrModelSlot.TABLENET, OcrModelSlot.AXIAL_TNMX -> OcrPackId.DOC_INTELLIGENCE
     }
 
@@ -155,6 +157,8 @@ class OcrPackRepository(
             OcrModelSlot.ROUTER -> "router.onnx"
             OcrModelSlot.REC_LATIN -> "rec_latin.onnx"
             OcrModelSlot.REC_WORLD -> "rec_world.onnx"
+            OcrModelSlot.REC_CJK -> "rec_cjk.onnx"
+            OcrModelSlot.REC_RTL -> "rec_rtl.onnx"
             OcrModelSlot.TABLENET -> "tablenet_E_attn_ffn_int8_v152.onnx"
             OcrModelSlot.AXIAL_TNMX -> "tablenet_axial_E_keep_heads_proj_v152.tnmx"
         }

@@ -4,7 +4,6 @@ import android.graphics.RectF
 import com.veilframe.app.ocr.packs.OcrFeatureKind
 import com.veilframe.app.ocr.packs.OcrManifestValidationResult
 import com.veilframe.app.ocr.packs.OcrPackArtifact
-import com.veilframe.app.ocr.packs.OcrPackDownloadManager
 import com.veilframe.app.ocr.packs.OcrPackId
 import com.veilframe.app.ocr.packs.OcrPackManifestValidator
 import com.veilframe.app.ocr.packs.OcrPackOperationResult
@@ -22,7 +21,6 @@ import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -47,21 +45,25 @@ class OcrModularPacksTest {
     }
 
     @Test
-    fun registryMatchesLocked28_938_689BytesAndFuturePacksStayUnvalidated() {
+    fun registryMatchesLocked28_938_689BytesAndOptionalCjkRtlPacksAreValidated() {
         assertEquals(6_914_110L, OcrPackRegistry.CORE_LATIN.exactBytesTotal)
         assertEquals(11_041_804L, OcrPackRegistry.LANG_WORLD.exactBytesTotal)
         assertEquals(10_982_775L, OcrPackRegistry.DOC_INTELLIGENCE.exactBytesTotal)
         assertEquals(28_938_689L, OcrPackRegistry.ACTIVE_COMBINED_BYTES)
         assertEquals(OcrPackRegistry.LOCKED_COMBINED_BYTES, OcrPackRegistry.ACTIVE_COMBINED_BYTES)
 
-        for (future in listOf(OcrPackRegistry.LANG_CJK_FUTURE, OcrPackRegistry.LANG_RTL_FUTURE)) {
-            assertTrue(future.isFuturePack)
-            assertFalse(future.validatedForProduction)
-            assertTrue("Unvalidated future pack must not advertise scripts", future.supportedScripts.isEmpty())
-            assertFalse(future.isBundledByDefault)
+        assertEquals(5_577_273L, OcrPackRegistry.LANG_CJK.exactBytesTotal)
+        assertEquals(4_711_754L, OcrPackRegistry.LANG_RTL.exactBytesTotal)
+        for (optionalPack in listOf(OcrPackRegistry.LANG_CJK, OcrPackRegistry.LANG_RTL)) {
+            assertFalse(optionalPack.isFuturePack)
+            assertTrue(optionalPack.validatedForProduction)
+            assertTrue(optionalPack.supportedScripts.isNotEmpty())
+            assertFalse(optionalPack.isBundledByDefault)
+            assertTrue(optionalPack.isOptional)
+            assertTrue(optionalPack.licenseDistributionCleared)
         }
-        // Active packs are cleared for distribution by the repository owner; future packs remain false.
         assertTrue(OcrPackRegistry.ACTIVE_PACKS.all { it.licenseDistributionCleared })
+        assertTrue(OcrPackRegistry.ALL_PACKS.all { it.licenseDistributionCleared })
         assertTrue(OcrPackRegistry.CORE_LATIN.isBundledByDefault)
         assertFalse(OcrPackRegistry.LANG_WORLD.isBundledByDefault)
         assertFalse(OcrPackRegistry.DOC_INTELLIGENCE.isBundledByDefault)
@@ -144,7 +146,7 @@ class OcrModularPacksTest {
             assertTrue("$feat must require DOC_INTELLIGENCE", OcrPackId.DOC_INTELLIGENCE in req.missingPacks)
         }
 
-        // 6. CJK/RTL flagged honestly as unsupported future scripts (not silently Latin-routed)
+        // 6. CJK & RTL now request their validated optional downloadable packs (not silently Latin-routed)
         val cjkObs = List(3) {
             OcrRouterLineObservation(
                 floatArrayOf(0.05f, 0.90f, 0.0f, 0.05f),
@@ -154,7 +156,22 @@ class OcrModularPacksTest {
         }
         val cjkReq =
             OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.PLAIN_OCR, repo, routerObservations = cjkObs)
-        assertTrue(cjkReq.futureUnsupportedScripts.any { it.contains("CJK") })
+        assertTrue(OcrPackId.LANG_CJK in cjkReq.missingPacks)
+        assertTrue(cjkReq.futureUnsupportedScripts.isEmpty())
+        assertTrue(cjkReq.requiresPrompt)
+
+        val rtlObs = List(3) {
+            OcrRouterLineObservation(
+                floatArrayOf(0.05f, 0.0f, 0.90f, 0.05f),
+                areaPx = 3000f,
+                confidence = 0.92f
+            )
+        }
+        val rtlReq =
+            OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.PLAIN_OCR, repo, routerObservations = rtlObs)
+        assertTrue(OcrPackId.LANG_RTL in rtlReq.missingPacks)
+        assertTrue(rtlReq.futureUnsupportedScripts.isEmpty())
+        assertTrue(rtlReq.requiresPrompt)
     }
 
     @Test
@@ -333,52 +350,40 @@ class OcrModularPacksTest {
     }
 
     @Test
-    fun downloadManagerFailsClosedOnUnapprovedLicenseMissingHostAndFuturePack() = withTempDir { root ->
-        val repo = OcrPackRepository(
-            context = null,
-            rootDir = root,
-            availableBytesProvider = { 200L * 1024 * 1024 },
-            bundledAssetExists = { false },
-        )
-        val mgr = OcrPackDownloadManager(context = null, repository = repo)
-        runBlocking {
-            val futureRes = mgr.downloadPack(OcrPackId.LANG_CJK)
-            assertTrue(futureRes is OcrPackOperationResult.Failed)
-
-            val futureBlocked = mgr.downloadPack(OcrPackId.LANG_CJK, allowUnverifiedEngineeringMirror = false)
-            assertTrue(futureBlocked is OcrPackOperationResult.Failed)
-            assertEquals(OcrPackState.FAILED, mgr.statusOf(OcrPackId.LANG_CJK).state)
-
-            // Download manager still blocks unvalidated future packs even when active packs are cleared.
-            for (pack in OcrPackRegistry.ACTIVE_PACKS) {
-                assertTrue(
-                    "${pack.packId} should be eligible when distribution is cleared",
-                    OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = false)
-                            is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
-                )
-                assertTrue(
-                    "${pack.packId} should be eligible under engineering override",
-                    OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = true)
-                            is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
-                )
-                for (a in pack.artifacts) {
-                    assertTrue(
-                        "GitHub URL rejected by allowlist: ${a.downloadUrl}",
-                        com.veilframe.app.upscale.download.ModelDownloadManager.isAllowedModelUrl(a.downloadUrl),
-                    )
-                    assertTrue(
-                        "Expected GitHub Releases host template for ${a.fileName}",
-                        a.downloadUrl.startsWith(OcrPackManifestValidator.GITHUB_RELEASE_BASE_URL + "/"),
-                    )
-                    assertTrue("Invalid SHA-256 for ${a.fileName}", OcrPackManifestValidator.isValidSha256(a.sha256))
-                }
-            }
+    fun downloadRegistryAllowsValidatedPacksWithShaAndValidatesFutureFlags() {
+        for (pack in OcrPackRegistry.ALL_PACKS) {
             assertTrue(
-                "Future CJK pack must remain unavailable even with engineering override",
-                OcrPackRegistry.checkDownloadEligibility(OcrPackId.LANG_CJK, allowUnverifiedEngineeringMirror = true)
-                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
+                "${pack.packId} should be eligible when distribution is cleared",
+                OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = false)
+                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
             )
+            assertTrue(
+                "${pack.packId} should be eligible under engineering override",
+                OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = true)
+                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
+            )
+            for (a in pack.artifacts) {
+                assertTrue(
+                    "GitHub URL rejected by allowlist: ${a.downloadUrl}",
+                    com.veilframe.app.upscale.download.ModelDownloadManager.isAllowedModelUrl(a.downloadUrl),
+                )
+                assertTrue(
+                    "Expected GitHub Releases host template for ${a.fileName}",
+                    a.downloadUrl.startsWith(OcrPackManifestValidator.GITHUB_RELEASE_BASE_URL + "/"),
+                )
+                assertTrue("Invalid SHA-256 for ${a.fileName}", OcrPackManifestValidator.isValidSha256(a.sha256))
+            }
         }
+        // Synthetic unvalidated / uncleared manifest round-trip keeps fail-closed flags intact.
+        val futureJson = OcrPackRegistry.LANG_CJK.copy(
+            isFuturePack = true,
+            validatedForProduction = false,
+            licenseDistributionCleared = false,
+        ).toJson().toString()
+        val parsed = OcrPackManifestValidator.parseAndValidate(futureJson) as OcrManifestValidationResult.Valid
+        assertTrue(parsed.manifest.isFuturePack)
+        assertFalse(parsed.manifest.validatedForProduction)
+        assertFalse(parsed.manifest.licenseDistributionCleared)
     }
 
     @Test

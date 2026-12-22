@@ -228,7 +228,7 @@ object OcrBackendCoordinator {
                 selected = OcrBackendKind.OCRIA_OPENCV51,
                 availability = OcrBackendAvailability.UnsupportedScript(
                     script = scriptName,
-                    reason = "Script '$scriptName' requires optional rec_cjk/rec_rtl weights absent from the locked 28,938,689 B bundle",
+                    reason = "Script '$scriptName' requires optional downloadable pack lang_cjk/lang_rtl (not inside the locked 28,938,689 B active bundle)",
                 ),
                 warnings = warnings,
             )

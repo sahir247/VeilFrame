@@ -372,7 +372,7 @@ private fun OcrPackRequiredContent(
                         if (elig is OcrPackDownloadEligibility.Unavailable) {
                             if (isNotEmpty()) append("\n")
                             append("Unavailable: ${elig.reason}")
-                        } else if (manifest.supportedScripts.isNotEmpty() && manifest.packId == OcrPackId.LANG_WORLD) {
+                        } else if (manifest.supportedScripts.isNotEmpty() && manifest.packId != OcrPackId.DOC_INTELLIGENCE) {
                             if (isNotEmpty()) append("\n")
                             append("Scripts: ${manifest.supportedScripts.joinToString(", ")}")
                         } else if (manifest.packId == OcrPackId.DOC_INTELLIGENCE) {

@@ -64,6 +64,8 @@ data class OcriaAssetsAvailability(
     val hasCore: Boolean,
     val hasWorld: Boolean,
     val hasDocIntelligence: Boolean,
+    val hasCjk: Boolean = false,
+    val hasRtl: Boolean = false,
 ) {
     val isReadyForOcr: Boolean get() = hasCore
 }
@@ -83,6 +85,10 @@ private data class ModelMetadataSnapshot(
     val latinCharset: List<String>,
     val worldMeta: JSONObject?,
     val worldCharset: List<String>?,
+    val cjkMeta: JSONObject?,
+    val cjkCharset: List<String>?,
+    val rtlMeta: JSONObject?,
+    val rtlCharset: List<String>?,
     val hasDocIntelligence: Boolean,
     val hasAxialHead: Boolean,
 )
@@ -149,6 +155,8 @@ class OcriaEndToEndPipeline(
                 val candidateIds = buildSet {
                     add(OcrPackId.CORE_LATIN)
                     if (repo.isPackInstalled(OcrPackId.LANG_WORLD, verifyHashes = false)) add(OcrPackId.LANG_WORLD)
+                    if (repo.isPackInstalled(OcrPackId.LANG_CJK, verifyHashes = false)) add(OcrPackId.LANG_CJK)
+                    if (repo.isPackInstalled(OcrPackId.LANG_RTL, verifyHashes = false)) add(OcrPackId.LANG_RTL)
                     if (repo.isPackInstalled(
                             OcrPackId.DOC_INTELLIGENCE,
                             verifyHashes = false
@@ -162,6 +170,10 @@ class OcriaEndToEndPipeline(
             val metaSnap = loadMetadataSnapshot(snapshots)
             val hasWorld = metaSnap.worldMeta != null && metaSnap.worldCharset != null &&
                     resolveFile("rec_world.onnx", OcrPackId.LANG_WORLD, snapshots) != null
+            val hasCjk = metaSnap.cjkMeta != null && metaSnap.cjkCharset != null &&
+                    resolveFile("rec_cjk.onnx", OcrPackId.LANG_CJK, snapshots) != null
+            val hasRtl = metaSnap.rtlMeta != null && metaSnap.rtlCharset != null &&
+                    resolveFile("rec_rtl.onnx", OcrPackId.LANG_RTL, snapshots) != null
 
             return OcrBackendCoordinator.withSharedSession(
                 modelsDir = modelsDir,
@@ -290,14 +302,18 @@ class OcriaEndToEndPipeline(
                     // Strict routing partition — NO cross-script fallback into Latin or World.
                     val latinIndices = ArrayList<Int>()
                     val directWorldIndices = ArrayList<Int>()
+                    val directCjkIndices = ArrayList<Int>()
+                    val directRtlIndices = ArrayList<Int>()
                     for (i in groups.indices) {
                         val b = OcriaGeometryAndOps.boundsOfQuad(mainBoxes[i])
                         val box = OcrBenchmarkBox(b.x0, b.y0, b.x1, b.y1)
                         val quadList = mainBoxes[i].toList().map { it.x.toFloat() to it.y.toFloat() }
                         if (routerOut.ambiguous[i] || routerOut.conflicts[i]) ambiguousBoxes += box
-                        when (OcrStrictScriptRouter.route(groups[i], hasWorld)) {
+                        when (OcrStrictScriptRouter.route(groups[i], hasWorld, hasCjk, hasRtl)) {
                             OcrRouteTarget.RECOGNIZE_LATIN -> latinIndices += i
                             OcrRouteTarget.RECOGNIZE_WORLD -> directWorldIndices += i
+                            OcrRouteTarget.RECOGNIZE_CJK -> directCjkIndices += i
+                            OcrRouteTarget.RECOGNIZE_RTL -> directRtlIndices += i
                             OcrRouteTarget.MISSING_WORLD_PACK -> {
                                 missingWorldBoxes += box
                                 regions += OcrRegionRecord(
@@ -313,24 +329,24 @@ class OcriaEndToEndPipeline(
                             OcrRouteTarget.UNSUPPORTED_CJK -> {
                                 unsupportedCjkBoxes += box
                                 regions += OcrRegionRecord(
-                                    status = OcrRegionStatus.UNSUPPORTED_SCRIPT,
+                                    status = OcrRegionStatus.MISSING_PACK,
                                     scriptGroup = "cjk",
                                     bboxPx = box,
                                     quadPx = quadList,
                                     requiredPackId = OcrPackId.LANG_CJK,
-                                    reason = "CJK recognizer pack is not yet validated or installed",
+                                    reason = "CJK Language Pack is not installed",
                                 )
                             }
 
                             OcrRouteTarget.UNSUPPORTED_RTL -> {
                                 unsupportedRtlBoxes += box
                                 regions += OcrRegionRecord(
-                                    status = OcrRegionStatus.UNSUPPORTED_SCRIPT,
+                                    status = OcrRegionStatus.MISSING_PACK,
                                     scriptGroup = "rtl",
                                     bboxPx = box,
                                     quadPx = quadList,
                                     requiredPackId = OcrPackId.LANG_RTL,
-                                    reason = "RTL recognizer pack is not yet validated or installed",
+                                    reason = "RTL Language Pack is not installed",
                                 )
                             }
 
@@ -473,6 +489,58 @@ class OcriaEndToEndPipeline(
                                     groups[lineIdx] = OcrStrictScriptRouter.GROUP_LATIN
                                 }
                             }
+                        }
+                    }
+
+                    // Stage 7b-3: CJK recognizer strictly on CJK lines
+                    if (hasCjk && directCjkIndices.isNotEmpty()) {
+                        val cc = metaSnap.cjkCharset
+                        val cm = metaSnap.cjkMeta
+                        val cRes = runRecognizer(
+                            mgr, OcrModelSlot.REC_CJK, cc,
+                            cm.optInt("input_h", 48), cm.optDouble("xscale", 1.0).toFloat(),
+                            directCjkIndices.map { mainGrayCrops[it] }, "cjk",
+                            cancelled, availableRamMib, checkpoint,
+                            visualRtl = cm.optBoolean("visual_rtl", false),
+                        )
+                        if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_CJK)
+                        directCjkIndices.forEachIndexed { pos, lineIdx ->
+                            recResults[lineIdx] = cRes[pos]
+                            groups[lineIdx] = OcrStrictScriptRouter.GROUP_CJK
+                            hypothesesByLine[lineIdx] += OcrTextHypothesis(
+                                text = cRes[pos].text,
+                                confidence = cRes[pos].conf,
+                                source = "ocria_v152",
+                                pageNumber = pageNumber,
+                                routeGroup = "cjk",
+                                reason = "primary",
+                            )
+                        }
+                    }
+
+                    // Stage 7b-4: RTL recognizer strictly on RTL lines (with BiDi visual->logical)
+                    if (hasRtl && directRtlIndices.isNotEmpty()) {
+                        val rc = metaSnap.rtlCharset
+                        val rm = metaSnap.rtlMeta
+                        val rRes = runRecognizer(
+                            mgr, OcrModelSlot.REC_RTL, rc,
+                            rm.optInt("input_h", 48), rm.optDouble("xscale", 1.0).toFloat(),
+                            directRtlIndices.map { mainGrayCrops[it] }, "rtl",
+                            cancelled, availableRamMib, checkpoint,
+                            visualRtl = rm.optBoolean("visual_rtl", true),
+                        )
+                        if (sequential) mgr.releaseStageAndPurge(OcrModelSlot.REC_RTL)
+                        directRtlIndices.forEachIndexed { pos, lineIdx ->
+                            recResults[lineIdx] = rRes[pos]
+                            groups[lineIdx] = OcrStrictScriptRouter.GROUP_RTL
+                            hypothesesByLine[lineIdx] += OcrTextHypothesis(
+                                text = rRes[pos].text,
+                                confidence = rRes[pos].conf,
+                                source = "ocria_v152",
+                                pageNumber = pageNumber,
+                                routeGroup = "rtl",
+                                reason = "primary",
+                            )
                         }
                     }
 
@@ -640,23 +708,23 @@ class OcriaEndToEndPipeline(
                 }
                 if (unsupportedCjkBoxes.isNotEmpty()) {
                     structuredWarnings += OcrWarning(
-                        code = OcrWarningCode.UNSUPPORTED_SCRIPT,
+                        code = OcrWarningCode.MISSING_LANGUAGE_PACK,
                         severity = OcrWarningSeverity.WARNING,
                         pageNumber = pageNumber,
-                        message = "${unsupportedCjkBoxes.size} CJK region(s) detected; CJK pack is not yet validated or installed.",
+                        message = "${unsupportedCjkBoxes.size} CJK region(s) skipped because CJK Language Pack is not installed.",
                         affectedRegions = unsupportedCjkBoxes,
-                        recoverable = false,
+                        recoverable = true,
                         requiredPackId = OcrPackId.LANG_CJK,
                     )
                 }
                 if (unsupportedRtlBoxes.isNotEmpty()) {
                     structuredWarnings += OcrWarning(
-                        code = OcrWarningCode.UNSUPPORTED_SCRIPT,
+                        code = OcrWarningCode.MISSING_LANGUAGE_PACK,
                         severity = OcrWarningSeverity.WARNING,
                         pageNumber = pageNumber,
-                        message = "${unsupportedRtlBoxes.size} RTL region(s) detected; RTL pack is not yet validated or installed.",
+                        message = "${unsupportedRtlBoxes.size} RTL region(s) skipped because RTL Language Pack is not installed.",
                         affectedRegions = unsupportedRtlBoxes,
-                        recoverable = false,
+                        recoverable = true,
                         requiredPackId = OcrPackId.LANG_RTL,
                     )
                 }
@@ -893,6 +961,10 @@ class OcriaEndToEndPipeline(
         val latinCharset = readCharset("rec_latin.charset.json", OcrPackId.CORE_LATIN, snapshots)
         val worldMeta = readMetaOrNull("rec_world.meta.json", OcrPackId.LANG_WORLD, snapshots)
         val worldCharset = readCharsetOrNull("rec_world.charset.json", OcrPackId.LANG_WORLD, snapshots)
+        val cjkMeta = readMetaOrNull("rec_cjk.meta.json", OcrPackId.LANG_CJK, snapshots)
+        val cjkCharset = readCharsetOrNull("rec_cjk.charset.json", OcrPackId.LANG_CJK, snapshots)
+        val rtlMeta = readMetaOrNull("rec_rtl.meta.json", OcrPackId.LANG_RTL, snapshots)
+        val rtlCharset = readCharsetOrNull("rec_rtl.charset.json", OcrPackId.LANG_RTL, snapshots)
         val hasTable = resolveFile("tablenet_E_attn_ffn_int8_v152.onnx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
         val hasAxial =
             resolveFile("tablenet_axial_E_keep_heads_proj_v152.tnmx", OcrPackId.DOC_INTELLIGENCE, snapshots) != null
@@ -903,6 +975,10 @@ class OcriaEndToEndPipeline(
             latinCharset = latinCharset,
             worldMeta = worldMeta,
             worldCharset = worldCharset,
+            cjkMeta = cjkMeta,
+            cjkCharset = cjkCharset,
+            rtlMeta = rtlMeta,
+            rtlCharset = rtlCharset,
             hasDocIntelligence = hasTable && hasAxial,
             hasAxialHead = hasAxial,
         )
@@ -1103,6 +1179,7 @@ class OcriaEndToEndPipeline(
         cancelled: AtomicBoolean?,
         availableRamMib: Long,
         checkpoint: (() -> Unit)? = null,
+        visualRtl: Boolean = false,
     ): List<DecodedRec> {
         if (grayCrops.isEmpty()) return emptyList()
         val prepped = grayCrops.map { OcriaGeometryAndOps.prepRecognizerLine(it, inputH, xscale, stride = 4) }
@@ -1172,6 +1249,7 @@ class OcriaEndToEndPipeline(
                         scaledWidthPx = lw,
                         stride = stride,
                         routeGroup = routeGroup,
+                        visualRtl = visualRtl,
                     )
                     val spans = OcriaGeometryAndOps.extractWordSpans(idsSlice, charset, lw, stride)
                     results[li] = DecodedRec(decoded, meanConf, spans)
@@ -1406,6 +1484,8 @@ class OcriaEndToEndPipeline(
                     hasCore = true,
                     hasWorld = repo.isPackInstalled(OcrPackId.LANG_WORLD, verifyHashes = false),
                     hasDocIntelligence = repo.isPackInstalled(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false),
+                    hasCjk = repo.isPackInstalled(OcrPackId.LANG_CJK, verifyHashes = false),
+                    hasRtl = repo.isPackInstalled(OcrPackId.LANG_RTL, verifyHashes = false),
                 )
             }
             val flat = File(context.applicationContext.filesDir, "ocria_models")
@@ -1416,6 +1496,10 @@ class OcriaEndToEndPipeline(
             if (flat.isDirectory && coreFiles.all { File(flat, it).let { f -> f.isFile && f.length() > 0L } }) {
                 val hasWorld = listOf("rec_world.onnx", "rec_world.charset.json", "rec_world.meta.json")
                     .all { File(flat, it).let { f -> f.isFile && f.length() > 0L } }
+                val hasCjk = listOf("rec_cjk.onnx", "rec_cjk.charset.json", "rec_cjk.meta.json")
+                    .all { File(flat, it).let { f -> f.isFile && f.length() > 0L } }
+                val hasRtl = listOf("rec_rtl.onnx", "rec_rtl.charset.json", "rec_rtl.meta.json")
+                    .all { File(flat, it).let { f -> f.isFile && f.length() > 0L } }
                 val hasDoc = listOf("tablenet_E_attn_ffn_int8_v152.onnx", "tablenet_axial_E_keep_heads_proj_v152.tnmx")
                     .all { File(flat, it).let { f -> f.isFile && f.length() > 0L } }
                 return OcriaAssetsAvailability(
@@ -1424,6 +1508,8 @@ class OcriaEndToEndPipeline(
                     hasCore = true,
                     hasWorld = hasWorld,
                     hasDocIntelligence = hasDoc,
+                    hasCjk = hasCjk,
+                    hasRtl = hasRtl,
                 )
             }
             return null
