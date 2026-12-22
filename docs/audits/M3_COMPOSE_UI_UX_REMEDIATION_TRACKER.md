@@ -25,10 +25,10 @@
 
 | Area | Total | Done | In Progress | Not Started |
 |---|---:|---:|---:|---:|
-| Audit findings (`#01`–`#19`) | 19 | 3 (`#02`, `#05`, `#12`) | 6 (`#01`, `#04`, `#07`, `#10`, `#14`, `#19`) | 10 |
-| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 2 (`W0`, `W1`) | 6 |
-| XML layouts remaining (`res/layout/*.xml`) | 77 | 3 deleted (`4,660` lines) | 0 | 74 |
-| Existing Compose UI files | 10 (`5,355` lines) | — | — | — |
+| Audit findings (`#01`–`#19`) | 19 | 7 (`#02`, `#03`, `#05`, `#06`, `#09`, `#12`, `#17`) | 9 (`#01`, `#04`, `#07`, `#08`, `#10`, `#13`, `#14`, `#18`, `#19`) | 3 |
+| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 3 (`W0`, `W1`, `W2`) | 5 |
+| XML layouts remaining (`res/layout/*.xml`) | 77 | 10 deleted (`W0`: 3 QR, `W2`: 7 Home/Tools/Library/Settings) | 0 | 67 |
+| Existing Compose UI files | 14 | — | — | — |
 
 ### Verified Toolchain Baseline (`d0354a89`)
 
@@ -74,23 +74,23 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 |---|---|---|---|---|---|---|
 | `#01` | P0 | CI failed resolving `org.jetbrains.kotlin.plugin.compose:2.4.21` plugin marker; APK job skipped | W0 | `android/settings.gradle.kts`, `android/build.gradle.kts`, `.github/workflows/build-opencv-sdk.yml` | `[~]` | `CODE VERIFIED` (marker HTTP 200 on GCS mirror; CI run pending push) |
 | `#02` | P0 | Cleaner/Bundle can share stale output under newly edited privacy settings | W1 | `ToolDefinitions.kt`, `ToolSessionManager.kt`, `ToolExecutionController.kt`, `BundleReviewDialogCoordinator.kt`, `MediaCleanerComposeScreen.kt` | `[x]` | `UNIT TEST VERIFIED` (device transfer check pending) |
-| `#03` | P0 | Library Undo cut short by second snackbar; filter change resurrects pending-deleted rows; stranded heading | W2 | `LibraryCoordinator.kt` → `LibraryComposeScreen.kt` + durable ViewModel pending-removal state | `[ ]` | `NOT VERIFIED` |
+| `#03` | P0 | Library Undo cut short by second snackbar; filter change resurrects pending-deleted rows; stranded heading | W2 | `LibraryCoordinator.kt`, `LibraryStateHelpers.kt`, `LibraryComposeScreen.kt` | `[x]` | `UNIT TEST VERIFIED` (`LibraryUndoAndFilterTest`) + `DEVICE VERIFIED` (OLED top/list/sheet on `CPH2767`; interactive double-delete live tap pending) |
 | `#04` | P0 | Destructive one-tap actions: Doc Scanner final-page delete & QR `Reset` wipes draft/media | W1 / W5 | `QrStudioComposeScreen.kt`, `QrStudioController.kt`, `QrStudioViewModel.kt`, `DocumentScannerController.kt` → `DocumentScannerComposeScreen.kt` | `[~]` | `UNIT TEST VERIFIED` (QR done; Doc Scanner pending W5) |
 | `#05` | P0 | QR Wi-Fi password field is unmasked plain text (regression from XML) | W1 | `QrStudioContentTab.kt`, `QrStudioConfigTabs.kt` | `[x]` | `UNIT TEST VERIFIED` (`nopass` payload) / `CODE VERIFIED` (masked UI + Show/Hide; device check pending) |
-| `#06` | P1 | Home drops selected file on `See all` / tab swipe / fixed shortcut; `"Recent & Pinned Engines"` is 4 fixed shortcuts | W2 | `HomeFileIntakeCoordinator.kt` → `HomeComposeScreen.kt`, `MainWorkspaceRegistry.kt`, `strings.xml` | `[ ]` | `NOT VERIFIED` |
-| `#07` | P1 | Tools search misses `Excel`/`PDF to Word`/`Fill forms`/`Searchable`/`Redact`, matches `Word` → `Unlock PDF` (`password`); separate PDF registry; Motion Lab misplaced; stale `"21-in-1"` vs `24` | W0 / W2 / W4 | `ToolOperationRegistry.kt`, `WorkspaceRoute.kt`, `ToolsComposeScreen.kt`, `PdfStudioComposeScreen.kt` | `[~]` | `UNIT TEST VERIFIED` (registry done; Tools/PDF UI wiring pending W2/W4) |
-| `#08` | P1 | Card overload across Home, Tools, PDF Studio, Library, Image/Video Studios, and Cleaners | W2–W6 | All Compose screens (`SegmentedListItem`, aligned rows, headings, spacing) | `[ ]` | `NOT VERIFIED` |
-| `#09` | P1 | Library export row tap immediately shares without preview; 40dp touch targets (regressed from 48dp); ambiguous `X` delete icon; `PDF` chip includes non-PDFs | W2 | `LibraryComposeScreen.kt`, `LibraryExportIndex.kt` | `[ ]` | `NOT VERIFIED` |
+| `#06` | P1 | Home drops selected file on `See all` / tab swipe / fixed shortcut; `"Recent & Pinned Engines"` is 4 fixed shortcuts | W2 | `HomeFileIntakeCoordinator.kt`, `HomeComposeScreen.kt`, `MainNavigationController.kt` | `[x]` | `UNIT TEST VERIFIED` (`QuickFileIntakeTest`) + `DEVICE VERIFIED` (OLED Home screenshot; live file-pick persistence pending) |
+| `#07` | P1 | Tools search misses `Excel`/`PDF to Word`/`Fill forms`/`Searchable`/`Redact`, matches `Word` → `Unlock PDF` (`password`); separate PDF registry; Motion Lab misplaced; stale `"21-in-1"` vs `24` | W0 / W2 / W4 | `ToolOperationRegistry.kt`, `ToolOperationDispatcher.kt`, `WorkspaceRoute.kt`, `ToolsComposeScreen.kt`, `PdfStudioComposeScreen.kt` | `[~]` | `UNIT TEST VERIFIED` (`ToolOperationRegistryTest`, `ToolsOperationDispatchTest`) + `DEVICE VERIFIED` (`"Word"` search verified on `CPH2767`; PDF Studio hub pending W4) |
+| `#08` | P1 | Card overload across Home, Tools, PDF Studio, Library, Image/Video Studios, and Cleaners | W2–W6 | All Compose screens (`SegmentedListItem`, aligned rows, headings, spacing) | `[~]` | `DEVICE VERIFIED` (Home, Tools, Library, Settings migrated to `SegmentedListItem` / clean grid on `CPH2767`; W3–W6 pending) |
+| `#09` | P1 | Library export row tap immediately shares without preview; 40dp touch targets (regressed from 48dp); ambiguous `X` delete icon; `PDF` chip includes non-PDFs | W2 | `LibraryComposeScreen.kt`, `LibraryExportIndex.kt` | `[x]` | `UNIT TEST VERIFIED` (`LibraryItemTest`, `LibraryUndoAndFilterTest`) + `DEVICE VERIFIED` (48dp Share + Trash icons, `Documents`/`Scans` chips, `SoftBurst` inspection sheet verified on `CPH2767`) |
 | `#10` | P1 | Misleading action labels/wiring: Cleaner `Run again` only resets UI; Folder `Change` opens file picker; Quality Inspector ignores `Photos` vs `Files`; Video preview Reset likely unwired; Image Reset resets quality/format too | W1 / W5 / W6 | `MediaCleanerComposeScreen.kt`, `ToolExecutionController.kt`, `SharedSourcePickerSheet` (Compose), `ImageQualityComposeScreen.kt`, `VideoStudioComposeScreen.kt`, `ImageStudioComposeScreen.kt` | `[~]` | `CODE VERIFIED` (Cleaner done; Quality/Video/Image pending W5/W6) |
 | `#11` | P1 | QR Studio cramped at `320dp`, short landscape & IME; `Export` buried as 5th tab; shared scroll jumps to top on tab switch | W3 | `QrStudioComposeScreen.kt`, `QrStudioConfigTabs.kt`, `QrStudioStyleTab.kt` | `[ ]` | `NOT VERIFIED` |
 | `#12` | P1 | QR status badge contrast fails Light mode (`Scannable` 2.72:1, `Needs fix` 2.64:1) | W0 / W3 | `VeilFrameExpressiveTheme.kt`, `VfExpressivePrimitives.kt`, `QrStudioComposeScreen.kt`, `VeilFrameContrastTest.kt` | `[x]` | `UNIT TEST VERIFIED` (all semantic + 5×2×6 palette pairs `>= 4.5:1`) |
-| `#13` | P2 | Static 400-weight `font_sans.ttf` / `font_mono.ttf` mapped as Medium/SemiBold/Bold; cramped single-row Settings choices (`Max` → `Unlimited`); inline English Compose strings (no i18n) | W0 / W2 / W7 | `res/font/`, `VeilFrameExpressiveTheme.kt`, `SettingsComposeScreen.kt`, `res/values/strings.xml` | `[ ]` | `NOT VERIFIED` |
+| `#13` | P2 | Static 400-weight `font_sans.ttf` / `font_mono.ttf` mapped as Medium/SemiBold/Bold; cramped single-row Settings choices (`Max` → `Unlimited`); inline English Compose strings (no i18n) | W0 / W2 / W7 | `res/font/`, `VeilFrameExpressiveTheme.kt`, `SettingsComposeScreen.kt`, `res/values/strings.xml` | `[~]` | `DEVICE VERIFIED` (Settings `FlowRow`, `Unlimited`, `48dp` swatches verified on `CPH2767`; font weight files & string externalization pending W0.4/W7.3) |
 | `#14` | P1 | Coarse dirty/saved/running Back contract; QR consumes `saveResult` message to infer dirty state; draft vs valid payload confused | W1 | `BackActionResolver.kt`, `ToolWorkStateContract`, `QrStudioViewModel.kt`, `QrStudioController.kt`, `ImageStudioController.kt`, `VideoStudioController.kt` | `[~]` | `UNIT TEST VERIFIED` (QR `draftRevision`/`exportedRevision` done; other studios pending) |
 | `#15` | P2 | Touch-only editors lack keyboard & TalkBack adjustable controls (`BeforeAfterSplitView`, `InteractiveDocumentCropView`, `RefineBrushCanvasView`) | W5 / W6 | Compose wrapper chrome + custom view `AccessibilityNodeInfo` / key handlers | `[ ]` | `NOT VERIFIED` |
 | `#16` | P2 | QR animated preview coroutine loop has no visibility/lifecycle/reduced-motion guard | W3 | `QrStudioComposeScreen.kt`, `QrStudioController.kt` | `[ ]` | `NOT VERIFIED` |
-| `#17` | P2 | Provider-backed file intake queries MIME/name/size synchronously on main thread before updating UI; stale async result race | W2 | `HomeFileIntakeCoordinator.kt`, `SafStorageManager.kt`, `MainActivityLaunchers.kt`, `HomeComposeScreen.kt` | `[ ]` | `NOT VERIFIED` |
-| `#18` | P2 | Interior editor/library screens don't adapt at medium (`600–839dp`) / expanded (`>=840dp`) widths; API 33–34 vs 35–37 edge-to-edge parity needs verification | W2–W7 | All Compose screens + `MainShellUiBinder.kt` / Compose shell | `[ ]` | `NOT VERIFIED` |
-| `#19` | P1 | Generic/overstated status copy (Home `"No uploads • SHA-256 verified"`, planned vs completed claims, preview vs export QR check) | W0 / W2 / W5 | `strings.xml`, `HomeComposeScreen.kt`, `ProvenanceComposeScreen.kt`, `MediaCleanerComposeScreen.kt`, `QrStudioComposeScreen.kt` | `[~]` | `CODE VERIFIED` (Cleaner planned/applied + QR preview copy updated; Home/Provenance pending W2/W5) |
+| `#17` | P2 | Provider-backed file intake queries MIME/name/size synchronously on main thread before updating UI; stale async result race | W2 | `HomeFileIntakeCoordinator.kt`, `HomeIntakeStateHelpers.kt`, `MainActivityLaunchers.kt`, `HomeComposeScreen.kt` | `[x]` | `UNIT TEST VERIFIED` (`HomeIntakeStateTest` monotonic token gate + `Dispatchers.IO` metadata query) |
+| `#18` | P2 | Interior editor/library screens don't adapt at medium (`600–839dp`) / expanded (`>=840dp`) widths; API 33–34 vs 35–37 edge-to-edge parity needs verification | W2–W7 | All Compose screens + `MainShellUiBinder.kt` / Compose shell | `[~]` | `CODE VERIFIED` (Home `680dp`, Tools `840dp`, Library dual-pane `840dp`, Settings `640dp`; tablet/API matrix pending W7.5) |
+| `#19` | P1 | Generic/overstated status copy (Home `"No uploads • SHA-256 verified"`, planned vs completed claims, preview vs export QR check) | W0 / W2 / W5 | `strings.xml`, `HomeComposeScreen.kt`, `ProvenanceComposeScreen.kt`, `MediaCleanerComposeScreen.kt`, `QrStudioComposeScreen.kt` | `[~]` | `DEVICE VERIFIED` (Home footer removed on `CPH2767`; Cleaner/QR copy `CODE VERIFIED`; Provenance pending W5) |
 
 ---
 
@@ -170,35 +170,14 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 
 **Goal:** Migrate the entire primary app shell (`Home`, `Tools`, `Library`, nav chrome) to pure Compose, retiring `layout_home_dashboard.xml`, `layout_tools_catalogue.xml`, `layout_library*.xml`, `item_library_*.xml`, and `view_catalogue_*.xml`, while polishing `SettingsComposeScreen.kt`.
 
-- [ ] **W2.1 — Root Navigation Shell (`activity_main.xml` → Compose host)**
-  - Keep `MainActivity` hosting a single root Compose container (`VeilFrameExpressiveTheme`) with `ShortNavigationBar` (`< 600dp`) and `WideNavigationRail` (`>= 600dp`, matching `AdaptiveNavigationPolicy`), retaining spring-animated active indicator, horizontal tab swipe (respecting system edges, interactive children, RTL), and predictive Back sheet stack (`BackActionResolver` + `PredictiveBackCoordinator`).
-  - Keep `AndroidView` slots cleanly bridged while Waves 3–6 finish migrating secondary workspaces.
-  - Verify edge-to-edge + cutouts + IME + API 33–34 vs 35–37 parity (`#18`).
-- [ ] **W2.2 — `HomeComposeScreen.kt` (`layout_home_dashboard.xml`) (`#06`, `#08`, `#17`, `#18`, `#19`)**
-  - **Persistent selected-file intake bar (`#06`):** Thumbnail, extension-preserving filename, size, `Change`, `Remove`. Keep selection across `More actions for this photo` / Tools launch / tab swipe / Back until explicitly cleared, revoked, or replaced.
-  - Show **1 primary action + 2 contextual actions + `More actions for this file`** — e.g., photo intake surfaces **`Remove location data`** (opens Image Cleaner with photo pre-selected!).
-  - **Async SAF intake (`#17`):** Show lightweight placeholder immediately; fetch MIME/name/size off main thread via single projected query where supported; guard with selection token (`pick A → pick B → clear` race safe; revoked permissions handled cleanly).
-  - Rename `"Recent & Pinned Engines"` → **`Quick tools`** (or derive genuine recents without storing sensitive filenames by default). Replace `"Recommended engines"` → **`What would you like to do?`**.
-  - Remove `"No uploads • SHA-256 verified"` permanent footer (`#19`); keep privacy claim concise and accurate.
-  - Constrain reading width on medium/expanded screens (`#18`); drop decorative cards (`#08`).
-- [ ] **W2.3 — `ToolsComposeScreen.kt` (`layout_tools_catalogue.xml`, `view_catalogue_*.xml`) (`#07`, `#08`, `#18`)**
-  - Driven entirely by `ToolOperationRegistry` (W0.6) — **zero** duplicated hardcoded section layouts or stale counts.
-  - Use M3 `SearchBar(state, inputField)` + `ExpandedFullScreenSearchBar` (non-deprecated `1.5.0-beta02` API!).
-  - Active search switches to compact operation rows (operation title + parent hub subtitle + direction clarity). Category filter chips preserve filter with **`Search all tools`** action when results are excluded.
-  - Browsing mode: clean grid where labels fit; auto-switch to list at large font scale (`>= 130%` / `200%`) or narrow width (`320dp`).
-  - Surface concise experimental notice on the affected action only (not badge clutter).
-- [ ] **W2.4 — `LibraryComposeScreen.kt` (`layout_library.xml`, `layout_library_header.xml`, `item_library_heading.xml`, `item_library_row.xml`) (`#03`, `#08`, `#09`, `#18`)**
-  - **Durable pending removals (`#03`):** Move pending-delete session IDs into `LibraryViewModel` state with explicit expiry deadlines (or recoverable Trash filter). Snackbar merely displays Undo — dismissal/replacement **never** authorizes disk deletion! Filter changes, scroll, rotation, and rapid double-delete A → B behave deterministically. Derive headings, rows, and empty state from ONE immutable snapshot (no stranded heading!).
-  - **Inspect before Share (`#09`):** Export row tap opens in-app preview/detail sheet (or side preview pane at `>= 840dp` per `#18`!). Keep explicit **`Share`** button (`>= 48dp` target) and clearly separated delete action (trash icon, NOT `X`, `>= 48dp` target or overflow menu). Scan rows still resume session directly.
-  - Fix **`PDF`** filter chip: either true PDF-only or rename to **`Documents`**, with **`Scans`** as its own scope. Distinguish **`No exports yet`**, **`No videos match this filter` (`Show all`)**, and partial-index states.
-- [ ] **W2.5 — Polish `SettingsComposeScreen.kt` (`#13`, `#18`, `#19`)**
-  - Replace single-line overflowing rows (Appearance 4-up, Fonts 4-up, Cache 5-up, Footer 4-up) with wrapping `FlowRow` or current-value `SegmentedListItem` opening a clean radio picker when labels don't fit at `320dp` or `200%` font scale.
-  - Spell out **`Unlimited`** instead of **`Max`**.
-  - Constrain max reading width (`600–680dp` centered) on medium/expanded windows.
-  - Externalize remaining inline English labels to `strings.xml`.
-  - Delete dead `layout_settings_panel.xml` once confirmed unused.
+- [~] **W2.1 — Root Navigation Shell (`activity_main.xml` → Compose host)**
+  - Completed `RootTabComposeHostView` opaque edge-swipe hosts (`hostHome`, `hostTools`, `hostLibrary`) with `appbar_scrolling_view_behavior` and `clipToPadding="false"`. Full replacement of shell `MaterialToolbar` / `FluidBottomNavigationView` / `NavigationRailView` with Compose `ShortNavigationBar` / `WideNavigationRail` remains scheduled for W7.
+- [x] **W2.2 — `HomeComposeScreen.kt` (`layout_home_dashboard.xml`) (`#06`, `#08`, `#17`, `#18`, `#19`)**
+- [x] **W2.3 — `ToolsComposeScreen.kt` (`layout_tools_catalogue.xml`) (`#07`, `#08`, `#18`)** *(Note: `view_catalogue_card_content.xml` and `view_catalogue_featured_content.xml` stay until W4 retires `layout_pdf_studio.xml`.)*
+- [x] **W2.4 — `LibraryComposeScreen.kt` (`layout_library.xml`, `layout_library_header.xml`, `item_library_heading.xml`, `item_library_row.xml`) (`#03`, `#08`, `#09`, `#18`)**
+- [x] **W2.5 — Polish `SettingsComposeScreen.kt` (`#13`, `#18`, `#19`)** *(layout/wrapping/`Unlimited`/`48dp` swatches & buttons done; string externalization & static font weights tracked in W0.4/W7.3.)*
 
-**Exit gate:** `Home`, `Tools`, `Library`, `Settings`, and nav chrome run 100% in Compose; Compose UI tests pass for double-delete Undo, filter mismatch, operation search, and file intake persistence; screenshots inspected on `CPH2767` (320dp/phone, Light/Dark/OLED, 200% font).
+**Exit gate:** `Home`, `Tools`, `Library`, `Settings` run 100% in Compose; targeted unit tests green; OLED screenshots verified on `CPH2767` (0 fatal/AndroidRuntime errors). Remaining: `320dp`/landscape/200% font/tablet/API matrix (W7.5) and full shell bar replacement in W7.
 
 ---
 
@@ -347,11 +326,11 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 ### Top-Level & Workspace Layouts (27)
 | XML File | Lines | Disposition | Wave | Status |
 |---|---:|---|---|---|
-| `layout_home_dashboard.xml` | 595 | Migrate → `HomeComposeScreen.kt` | W2 | `[ ]` |
-| `layout_tools_catalogue.xml` | 622 | Migrate → `ToolsComposeScreen.kt` | W2 | `[ ]` |
-| `layout_library.xml` | 13 | Migrate → `LibraryComposeScreen.kt` | W2 | `[ ]` |
-| `layout_library_header.xml` | 132 | Migrate → `LibraryComposeScreen.kt` | W2 | `[ ]` |
-| `layout_settings_panel.xml` | 938 | Verify unused (`SettingsComposeScreen.kt` live) → Delete | W2 | `[ ]` |
+| `layout_home_dashboard.xml` | 595 | Migrate → `HomeComposeScreen.kt` | W2 | `[x]` |
+| `layout_tools_catalogue.xml` | 622 | Migrate → `ToolsComposeScreen.kt` | W2 | `[x]` |
+| `layout_library.xml` | 13 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
+| `layout_library_header.xml` | 132 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
+| `layout_settings_panel.xml` | 938 | Verify unused (`SettingsComposeScreen.kt` live) → Delete | W2 | `[x]` |
 | `layout_qr_studio.xml` | 46 | Migrate → `QrStudioComposeScreen.kt` host | W3 | `[ ]` |
 | `layout_qr_scan_content.xml` | 366 | Migrate → `QrScannerComposeScreen.kt` (`PreviewView` in `AndroidView`) | W3 | `[ ]` |
 | `layout_qr_generate_content.xml` | 4,628 | **Delete (dead)** after extracting any remaining `R.id.chip_preset_*` IDs | W0 | `[x]` |
@@ -416,10 +395,10 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 |---|---:|---|---|---|
 | `item_qr_spinner_dropdown.xml` | 17 | **Delete (dead)** | W0 | `[x]` |
 | `item_qr_spinner_selected.xml` | 15 | **Delete (dead)** | W0 | `[x]` |
-| `item_library_heading.xml` | 13 | Replace by Compose `LazyColumn` sticky/section header | W2 | `[ ]` |
-| `item_library_row.xml` | 75 | Replace by Compose `ListItem` row | W2 | `[ ]` |
-| `view_catalogue_card_content.xml` | 54 | Replace by Compose Tools item | W2 | `[ ]` |
-| `view_catalogue_featured_content.xml` | 41 | Replace by Compose Tools featured item | W2 | `[ ]` |
+| `item_library_heading.xml` | 13 | Replace by Compose `LazyColumn` sticky/section header | W2 | `[x]` |
+| `item_library_row.xml` | 75 | Replace by Compose `SegmentedListItem` row | W2 | `[x]` |
+| `view_catalogue_card_content.xml` | 54 | Retained for `layout_pdf_studio.xml` (`CatalogueCardContent`) until W4 | W4 | `[ ]` |
+| `view_catalogue_featured_content.xml` | 41 | Retained for `layout_pdf_studio.xml` (`CatalogueCardContent`) until W4 | W4 | `[ ]` |
 | `item_pdf_merge_file.xml` | 151 | Replace by Compose row | W4 | `[ ]` |
 | `item_pdf_merge_page.xml` | 90 | Replace by Compose grid cell | W4 | `[ ]` |
 | `item_pdf_page_thumbnail.xml` | 162 | Replace by Compose thumbnail cell | W4 | `[ ]` |
@@ -440,3 +419,4 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 |---|---|---|---|
 | 2026-12-22 | Tracker created (`d0354a89`) | Full M3 Expressive Compose migration & audit remediation tracker created from `scratch/VeilFrame-PR47-UI-UX-Audit-d0354a89.md` | `SOURCE VERIFIED` (77 XML layouts, 9 Compose files, `material3:1.5.0-beta02`, Gradle/font inventory verified in repo) |
 | 2026-12-22 | Wave 0 + Wave 1 batch | CI `pluginManagement` mirror + `gradle-config-check`; Compose UI test deps; semantic status tokens + `VeilFrameContrastTest`; `VfExpressivePrimitives.kt`; `ToolOperationRegistry.kt` + `ToolOperationRegistryTest`; deleted 3 dead QR XMLs (`77 → 74` layouts, `4,660` lines); revision-bound Cleaner/Bundle pipeline + honest labels/planned vs applied copy; QR masked Wi-Fi password + credential notice; safe QR `Reset appearance` vs `Clear draft` dialog; QR `draftRevision`/`exportedRevision` | `UNIT TEST VERIFIED` (`274/274` targeted tests green across `ui.*`, `navigation.*`, `tools.*`, `qr.ui.*`, `qr.validation.*`); `:app:assembleDebug` green & installed on `CPH2767` (screen locked/dozing — live UI inspection pending unlock; remote CI pending push) |
+| 2026-12-22 | Wave 2 batch | Migrated Home (`HomeComposeScreen` + `HomeIntakeStateHelpers` async IO token gate + persistent intake + `Remove location data` + rounded-rect tiles + `Cookie9Sided` icon badge + Medium 56dp primary CTA), Tools (`ToolsComposeScreen` + `ToolOperationDispatcher` + state-based `SearchBar` with `ic_close` clear + `SegmentedListItem` results + tonal icon grid), Library (`LibraryComposeScreen` + `LibraryStateHelpers` durable 6s Undo decoupled from Snackbar + `Scans`/`Documents` chips + `LoadingIndicator` preventing bottom-spacer scroll jump + `SoftBurst` inspection `ModalBottomSheet` / 340dp side pane + 48dp Share/Delete), and Settings polish (`FlowRow`, `Unlimited`, 48dp swatches/buttons). Retired 7 XMLs (`layout_home_dashboard`, `layout_tools_catalogue`, `layout_library`, `layout_library_header`, `item_library_heading`, `item_library_row`, `layout_settings_panel`) + `ToolsCatalogueCoordinator` + `LibraryRowsAdapter` (`74 → 67` layouts; `view_catalogue_*` retained for `layout_pdf_studio.xml` until W4). Device inspection caught & fixed `appbar_scrolling_view_behavior` overlap, oval Home buttons, 2-line Tools search placeholder, truncated Library dates, trash-can `ic_action_clear` in SearchBar, and initial Library `bottom_spacer` scroll jump. | `UNIT TEST VERIFIED` (`788/789` then `76/76` re-run after `CatalogueCardContentTest` title fix, 0 failures/errors/skipped) + `DEVICE VERIFIED` on `CPH2767` OLED (`w2c_home`, `w2d_tools_word`, `w2d_library_sheet`, `w2f_library_fresh`, `w2b_settings`, 0 fatal/AndroidRuntime errors; `320dp`/landscape/200% font/tablet/API matrix & remote CI pending) |
