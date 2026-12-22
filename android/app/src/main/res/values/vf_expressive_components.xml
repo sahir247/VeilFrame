@@ -205,8 +205,8 @@
     </style>
 
     <style name="Widget.VeilFrame.SectionHeading" parent="">
-        <item name="android:textAppearance">?attr/textAppearanceTitleSmallEmphasized</item>
-        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelLargeEmphasized</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
     <style name="Widget.VeilFrame.TextInputLayout.Tonal" parent="Widget.Material3.TextInputLayout.FilledBox">

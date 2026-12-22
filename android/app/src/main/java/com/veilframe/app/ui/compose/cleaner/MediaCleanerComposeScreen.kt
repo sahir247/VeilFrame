@@ -421,7 +421,7 @@ fun MediaCleanerScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = state.presetHeader,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
@@ -478,7 +478,7 @@ fun MediaCleanerScreen(
                     ) {
                         Text(
                             text = state.sliderLabel,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f),
                         )
@@ -589,7 +589,7 @@ fun MediaCleanerScreen(
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = state.formatHeader,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp),
                 )
@@ -636,6 +636,13 @@ fun MediaCleanerScreen(
                         shapes = ListItemDefaults.segmentedShapes(index = index, count = switches.size),
                         colors = ListItemDefaults.segmentedColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                            supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         supportingContent = if (desc.isNotBlank()) {

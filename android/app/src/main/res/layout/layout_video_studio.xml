@@ -56,10 +56,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/ui_visual_video_studio_compressor"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:maxLines="1"
-                    android:ellipsize="end" />
+                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
 
@@ -71,32 +68,29 @@
             android:fillViewport="true"
             android:background="?android:attr/colorBackground"
             android:clipToPadding="false"
-            android:paddingBottom="112dp">
+            android:paddingBottom="96dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingTop="8dp">
+            android:paddingTop="4dp">
 
-        <!-- ============================================================= -->
-        <!-- 2. FILES SECTION (Heading + Subtle Tonal Band)                -->
-        <!-- ============================================================= -->
+        <!-- 2. FILES SECTION -->
         <LinearLayout
             android:id="@+id/cardVidFiles"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="20dp"
+            android:layout_marginBottom="14dp"
             android:orientation="vertical">
 
-                <!-- Files Header: Section Title + Clear All -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:paddingHorizontal="20dp"
-                    android:paddingBottom="6dp">
+                    android:paddingHorizontal="18dp"
+                    android:paddingBottom="4dp">
 
                     <TextView
                         style="@style/Widget.VeilFrame.SectionHeading"
@@ -119,48 +113,58 @@
                 </LinearLayout>
 
                 <com.google.android.material.card.MaterialCardView
-                    style="@style/Widget.VeilFrame.Card.Featured"
+                    style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="16dp">
+                    android:layout_marginHorizontal="14dp"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                    app:cardCornerRadius="20dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="14dp">
+                        android:padding="12dp">
 
-                <!-- Empty State -->
+                <!-- Empty State (compact) -->
                 <LinearLayout
                     android:id="@+id/layoutVidEmptyState"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:gravity="center"
-                    android:paddingTop="20dp"
-                    android:paddingBottom="20dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingVertical="6dp"
                     android:visibility="visible">
 
-                    <ImageView
-                        android:layout_width="56dp"
-                        android:layout_height="56dp"
-                        android:src="@drawable/ic_tab_video"
-                        android:layout_marginBottom="16dp"
-                        app:tint="?attr/colorSecondary"
-                        android:contentDescription="@string/ui_select_video_placeholder" />
+                    <FrameLayout
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="12dp"
+                        android:background="@drawable/bg_badge_pill">
+                        <ImageView
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:layout_gravity="center"
+                            android:src="@drawable/ic_tab_video"
+                            app:tint="?attr/colorPrimary"
+                            android:contentDescription="@string/ui_select_video_placeholder" />
+                    </FrameLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSelectVideo"
-                        style="@style/Widget.VeilFrame.Button.Action"
-                        android:layout_width="wrap_content"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:text="@string/ui_select_video_to_edit"
+                        android:layout_weight="1"
+                        android:minHeight="42dp"
+                        android:text="@string/ui_pick_video"
                         android:maxLines="1"
                         android:singleLine="true"
                         android:ellipsize="end"
                         app:icon="@drawable/ic_file_pick"
-                        app:iconTint="?attr/colorPrimary" />
+                        app:iconSize="16dp" />
                 </LinearLayout>
 
                 <!-- Selected State -->
@@ -992,29 +996,32 @@
             android:id="@+id/cardVidOutput"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="20dp"
+            android:layout_marginBottom="14dp"
             android:orientation="vertical">
 
                 <TextView
                     style="@style/Widget.VeilFrame.SectionHeading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:paddingHorizontal="20dp"
-                    android:paddingBottom="8dp"
-                    android:text="@string/ui_output_settings" />
+                    android:paddingHorizontal="18dp"
+                    android:paddingBottom="6dp"
+                    android:text="@string/ui_output" />
 
                 <com.google.android.material.card.MaterialCardView
-                    style="@style/Widget.VeilFrame.Card.Section"
+                    style="@style/Widget.Material3.CardView.Filled"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginHorizontal="16dp">
+                    android:layout_marginHorizontal="14dp"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                    app:cardCornerRadius="20dp"
+                    app:cardElevation="0dp"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="16dp">
+                        android:padding="12dp">
 
                 <!-- Target Size & Platform Presets -->
                 <TextView
@@ -1583,12 +1590,16 @@
             style="@style/Widget.VeilFrame.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="16dp"
-            android:layout_marginBottom="12dp"
+            android:minHeight="46dp"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:layout_marginHorizontal="14dp"
+            android:layout_marginBottom="10dp"
             android:text="@string/ui_select_video_2"
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
+            app:cornerRadius="24dp"
             app:icon="@drawable/ic_compress"
             app:iconGravity="textStart" />
 

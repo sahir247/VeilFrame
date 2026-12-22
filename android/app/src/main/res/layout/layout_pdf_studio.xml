@@ -25,9 +25,7 @@
             app:navigationIconTint="?attr/colorOnSurface"
             app:titleTextAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
             app:title="@string/ui_pdf_studio"
-            app:titleTextColor="?attr/colorOnSurface"
-            app:subtitle="@string/ui_universal_offline_pdf_operations"
-            app:subtitleTextColor="?attr/colorOnSurfaceVariant">
+            app:titleTextColor="?attr/colorOnSurface">
 
             <!-- Reset / Search -->
             <com.google.android.material.button.MaterialButton
@@ -62,16 +60,16 @@
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
+                    android:layout_marginBottom="10dp"
                     android:hint="@string/ui_search_pdf_tools_2"
-                    app:boxCornerRadiusBottomEnd="16dp"
-                    app:boxCornerRadiusBottomStart="16dp"
-                    app:boxCornerRadiusTopEnd="16dp"
-                    app:boxCornerRadiusTopStart="16dp"
-                    app:boxStrokeColor="?attr/colorPrimary"
+                    app:boxCornerRadiusBottomEnd="24dp"
+                    app:boxCornerRadiusBottomStart="24dp"
+                    app:boxCornerRadiusTopEnd="24dp"
+                    app:boxCornerRadiusTopStart="24dp"
+                    app:boxStrokeColor="?attr/colorOutlineVariant"
                     app:endIconMode="clear_text"
                     app:startIconDrawable="@drawable/ic_search"
-                    app:startIconTint="?attr/colorPrimary">
+                    app:startIconTint="?attr/colorOnSurfaceVariant">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etPdfStudioSearch"
@@ -104,7 +102,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
-                            android:text="@string/ui_all_tools" />
+                            android:text="@string/ui_all" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatOrganize"
@@ -118,7 +116,7 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/ui_convert_ocr" />
+                            android:text="@string/ui_convert" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipPdfCatSecurity"
@@ -132,7 +130,7 @@
                             style="@style/Widget.VeilFrame.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="@string/ui_print_forms" />
+                            android:text="@string/ui_print" />
                     </com.google.android.material.chip.ChipGroup>
                 </HorizontalScrollView>
 

@@ -40,20 +40,20 @@ class CatalogueCardContent @JvmOverloads constructor(
             icon.setImageResource(a.getResourceId(R.styleable.CatalogueCardContent_vfCatalogueIcon, 0))
             icon.layoutParams = icon.layoutParams.apply {
                 width = dp(when {
-                    verification -> 32
-                    featured -> 28
-                    compact -> 24
-                    else -> 28
+                    verification -> 28
+                    featured -> 22
+                    compact -> 18
+                    else -> 20
                 })
                 height = width
             }
             title.text = a.getText(R.styleable.CatalogueCardContent_vfCatalogueTitle)
             title.textSize = when {
                 verification -> 15f
-                compact || featured -> 13f
+                compact || featured -> 13.5f
                 else -> 14f
             }
-            (title.layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (featured) 0 else if (compact) 6 else 8)
+            (title.layoutParams as LinearLayout.LayoutParams).topMargin = dp(if (featured) 0 else if (compact) 10 else 10)
             description.text = a.getText(R.styleable.CatalogueCardContent_vfCatalogueDescription)
             if (featured) {
                 val arrow = findViewById<ImageView>(R.id.catalogueFeaturedArrow)

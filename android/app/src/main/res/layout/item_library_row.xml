@@ -6,11 +6,11 @@
     android:layout_height="wrap_content"
     android:layout_marginStart="16dp"
     android:layout_marginEnd="16dp"
-    android:layout_marginBottom="12dp"
+    android:layout_marginBottom="8dp"
     android:clickable="true"
     android:focusable="true"
     app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-    app:cardCornerRadius="16dp"
+    app:cardCornerRadius="20dp"
     app:cardElevation="0dp"
     app:strokeWidth="0dp">
     <LinearLayout
@@ -18,14 +18,21 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
-        <ImageView
-            android:id="@+id/libraryRowIcon"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
+        <FrameLayout
+            android:layout_width="38dp"
+            android:layout_height="38dp"
             android:layout_marginEnd="12dp"
-            android:importantForAccessibility="no"
-            app:tint="?attr/colorPrimary" />
+            android:background="@drawable/bg_badge_pill">
+            <ImageView
+                android:id="@+id/libraryRowIcon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                app:tint="?attr/colorPrimary" />
+        </FrameLayout>
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -35,8 +42,8 @@
                 android:id="@+id/libraryRowTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:maxLines="2"
-                android:ellipsize="end"
+                android:maxLines="1"
+                android:ellipsize="middle"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnSurface"
                 android:textStyle="bold" />
@@ -44,22 +51,24 @@
                 android:id="@+id/libraryRowMetadata"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:ellipsize="end"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/libraryRowAction"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:padding="12dp"
+            android:padding="10dp"
             app:tint="?attr/colorPrimary" />
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/libraryRowDelete"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:padding="12dp"
+            android:padding="10dp"
             android:src="@drawable/ic_action_clear"
             app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
