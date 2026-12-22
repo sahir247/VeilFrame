@@ -4,6 +4,8 @@ package com.veilframe.app.ui.compose.qr
 
 import android.graphics.Bitmap
 import android.provider.Settings
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -79,6 +81,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -290,17 +294,39 @@ fun QrStudioDesignScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val isReducedMotion = remember(context) {
+    val isReducedMotion = remember(context, isResumed) {
         runCatching {
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         }.getOrDefault(false)
     }
-    var userPlayingOverride by remember(state.previewAnimatedFrames) { mutableStateOf(!isReducedMotion) }
+    // A new render must not start playback again after the user pressed Pause.
+    var userPlayingOverride by remember(sessionEpoch, isReducedMotion) { mutableStateOf(!isReducedMotion) }
+    val host = LocalView.current
+    val focused = LocalWindowInfo.current.isWindowFocused
+    var workspaceShown by remember(host) { mutableStateOf(false) }
+    if (state.previewAnimatedFrames.size > 1 && isVisible && isResumed) {
+        // Settings lives in the same window. The Activity stays resumed behind it.
+        DisposableEffect(host) {
+            val overlay = host.rootView.findViewById<View>(R.id.containerSettings)
+            val observer = host.viewTreeObserver
+            val listener = ViewTreeObserver.OnGlobalLayoutListener {
+                workspaceShown = host.isShown && overlay?.isShown != true
+            }
+            listener.onGlobalLayout()
+            observer.addOnGlobalLayoutListener(listener)
+            onDispose {
+                if (observer.isAlive) observer.removeOnGlobalLayoutListener(listener)
+                workspaceShown = false
+            }
+        }
+    }
+    val playPreview = isVisible && isResumed && userPlayingOverride && workspaceShown &&
+        (focused || expandPreview)
 
     var animIdx by remember(state.previewAnimatedFrames) { mutableIntStateOf(0) }
-    LaunchedEffect(state.previewAnimatedFrames, isVisible, isResumed, userPlayingOverride) {
+    LaunchedEffect(state.previewAnimatedFrames, playPreview) {
         val frames = state.previewAnimatedFrames
-        if (frames.size <= 1 || !isVisible || !isResumed || !userPlayingOverride) return@LaunchedEffect
+        if (frames.size <= 1 || !playPreview) return@LaunchedEffect
         while (true) {
             val frame = frames[animIdx % frames.size]
             delay(frame.durationMs.toLong().coerceIn(25L, 2000L))
@@ -475,7 +501,8 @@ fun QrStudioDesignScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(320.dp)
+                            .heightIn(max = 320.dp)
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Color.White),
                         contentAlignment = Alignment.Center,
