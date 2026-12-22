@@ -36,24 +36,30 @@ import androidx.core.view.isVisible
  */
 object MainShellUiBinder {
 
-    @SuppressLint("SetTextI18n")
-    fun bindSettingsMetadataLabels(context: Context, binding: ActivityMainBinding) {
+    fun bindSettingsMetadataLabels(
+        context: Context,
+        settingsCoordinator: com.veilframe.app.ui.settings.SettingsOverlayCoordinator,
+    ) {
         val prefs = context.getSharedPreferences("veilframe_prefs", Context.MODE_PRIVATE)
         val cachedTag = prefs.getString("cached_changelog_tag", null)
         val cachedChangelog = prefs.getString("cached_changelog", null)
-        if (!cachedTag.isNullOrEmpty() && !cachedChangelog.isNullOrEmpty()) {
-            binding.layoutSettingsPanel.tvSettingsWhatsNewHeader.text = "WHAT'S NEW IN $cachedTag"
-            binding.layoutSettingsPanel.tvSettingsWhatsNewContent.text = cachedChangelog
+        val header = if (!cachedTag.isNullOrEmpty() && !cachedChangelog.isNullOrEmpty()) {
+            "What's new in $cachedTag"
         } else {
-            binding.layoutSettingsPanel.tvSettingsWhatsNewHeader.text =
-                "WHAT'S NEW IN ${AppVersionProvider.getDisplayVersion(context)}"
+            "What's new in ${AppVersionProvider.getDisplayVersion(context)}"
         }
+        val body = cachedChangelog?.takeIf { it.isNotBlank() }
+            ?: "Offline privacy, media, QR, and document tools."
+        settingsCoordinator.setWhatsNew(header, body)
     }
 
-    @SuppressLint("SetTextI18n")
-    fun bindInstalledVersionStatus(context: Context, binding: ActivityMainBinding) {
-        binding.layoutSettingsPanel.tvSettingsUpdateStatus.text =
-            "Installed: ${AppVersionProvider.getDisplayVersion(context)} • Local Engine"
+    fun bindInstalledVersionStatus(
+        context: Context,
+        settingsCoordinator: com.veilframe.app.ui.settings.SettingsOverlayCoordinator,
+    ) {
+        settingsCoordinator.setUpdateStatus(
+            "Installed: ${AppVersionProvider.getDisplayVersion(context)} · Local Engine",
+        )
     }
 
     fun bindWindowInsets(
@@ -125,20 +131,6 @@ object MainShellUiBinder {
         val interactiveBounceViews = listOf(
             binding.btnSettings,
             binding.btnToolSettings,
-            binding.cardHomeFileIntake,
-            binding.btnHomeIntakePhoto,
-            binding.btnHomeIntakeVideo,
-            binding.btnHomeIntakeDoc,
-            binding.btnHomeIntakeBrowse,
-            binding.btnSuggestEngine1,
-            binding.btnSuggestEngine2,
-            binding.btnSuggestEngine3,
-            binding.cardRecent1,
-            binding.cardRecent2,
-            binding.cardRecent3,
-            binding.cardRecent4,
-            binding.btnSeeAllTools,
-            binding.cardPrivacyPulse,
             binding.btnPickFolder,
             binding.btnPickFile,
             binding.btnClearTarget,

@@ -1,0 +1,588 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+
+package com.veilframe.app.ui.compose.library
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfConfirmDialog
+import com.veilframe.app.ui.compose.components.VfEmptyState
+import com.veilframe.app.ui.compose.components.VfStatusBadge
+import com.veilframe.app.ui.compose.components.VfStatusTone
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class LibraryFilter(val label: String) {
+    ALL("All"),
+    SCANS("Scans"),
+    IMAGES("Images"),
+    VIDEOS("Videos"),
+    DOCUMENTS("Documents"),
+    QR("QR"),
+}
+
+data class LibraryScanRow(
+    val sessionId: String,
+    val title: String,
+    val subtitle: String,
+    val updatedAt: Long,
+)
+
+data class LibraryExportRow(
+    val identity: String,
+    val file: File?,
+    val contentUri: Uri?,
+    val displayName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val sizeLabel: String,
+    val modifiedAt: Long,
+    val isQrExport: Boolean,
+)
+
+data class PendingSessionUndo(
+    val sessionId: String,
+    val title: String,
+)
+
+data class LibraryUiState(
+    val activeFilter: LibraryFilter = LibraryFilter.ALL,
+    val scans: List<LibraryScanRow> = emptyList(),
+    val exports: List<LibraryExportRow> = emptyList(),
+    val hasAnyExportsUnfiltered: Boolean = false,
+    val hasAnyScansUnfiltered: Boolean = false,
+    val indexIncomplete: Boolean = false,
+    val pendingUndos: List<PendingSessionUndo> = emptyList(),
+    val isLoading: Boolean = false,
+)
+
+/**
+ * Pure Jetpack Compose + Material 3 Expressive (`1.5.0-beta02`) Library screen.
+ * - Derived from ONE immutable snapshot (no stranded headings or resurrected pending deletes).
+ * - Durable Undo bar decoupled from Snackbar dismissal (`#03`).
+ * - Export row tap inspects details in a sheet (or right-hand pane at >=840dp) before Share (`#09`, `#18`).
+ * - Explicit >=48dp Share and trash Delete targets (no ambiguous `X`).
+ */
+@Composable
+fun LibraryComposeScreen(
+    state: LibraryUiState,
+    scrollToTopSignal: Int,
+    onSelectFilter: (LibraryFilter) -> Unit,
+    onResumeScan: (String) -> Unit,
+    onRequestDeleteScan: (LibraryScanRow) -> Unit,
+    onUndoDeleteScan: (String) -> Unit,
+    onShareExport: (LibraryExportRow) -> Unit,
+    onDeleteExport: (LibraryExportRow) -> Unit,
+    onExploreTools: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    var inspectedExport by remember { mutableStateOf<LibraryExportRow?>(null) }
+    var confirmDeleteExport by remember { mutableStateOf<LibraryExportRow?>(null) }
+
+    LaunchedEffect(scrollToTopSignal) {
+        if (scrollToTopSignal > 0) listState.animateScrollToItem(0)
+    }
+
+    // Drop inspection if item was deleted/filtered away.
+    LaunchedEffect(state.exports) {
+        val current = inspectedExport ?: return@LaunchedEffect
+        if (state.exports.none { it.identity == current.identity }) inspectedExport = null
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val dualPane = maxWidth >= 840.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                // Filter strip
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(LibraryFilter.entries) { filter ->
+                        FilterChip(
+                            selected = state.activeFilter == filter,
+                            onClick = { onSelectFilter(filter) },
+                            label = { Text(filter.label, maxLines = 1) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+                }
+
+                // Partial index disclosure
+                AnimatedVisibility(visible = state.indexIncomplete) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        VfStatusBadge(
+                            label = "Some storage volumes could not be indexed",
+                            tone = VfStatusTone.WARNING,
+                            iconRes = R.drawable.ic_info_outline,
+                            announceChanges = true,
+                        )
+                    }
+                }
+
+                // Durable Undo banner (independent of Snackbar timeout/replacement — Audit #03)
+                AnimatedVisibility(visible = state.pendingUndos.isNotEmpty()) {
+                    val latest = state.pendingUndos.lastOrNull()
+                    if (latest != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (state.pendingUndos.size == 1) {
+                                        "Removed \"${latest.title.take(24)}\""
+                                    } else {
+                                        "Removed ${state.pendingUndos.size} scans"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .semantics { liveRegion = LiveRegionMode.Polite },
+                                )
+                                TextButton(
+                                    onClick = { onUndoDeleteScan(latest.sessionId) },
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.inversePrimary,
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text("Undo")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val isLoadingInitial = state.isLoading && state.scans.isEmpty() && state.exports.isEmpty()
+                val isEmpty = state.scans.isEmpty() && state.exports.isEmpty() && !state.isLoading
+                if (isLoadingInitial) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LoadingIndicator()
+                    }
+                } else if (isEmpty) {
+                    val nothingAtAll = !state.hasAnyExportsUnfiltered && !state.hasAnyScansUnfiltered
+                    VfEmptyState(
+                        title = when {
+                            nothingAtAll -> "No saved items yet"
+                            state.activeFilter == LibraryFilter.ALL -> "No saved items yet"
+                            else -> "No ${state.activeFilter.label.lowercase()} match this filter"
+                        },
+                        body = if (nothingAtAll) {
+                            "Finished exports and saved document scans appear here."
+                        } else {
+                            "Try another category or show all items."
+                        },
+                        iconRes = if (nothingAtAll) R.drawable.ic_tab_folder else R.drawable.ic_info_outline,
+                        actionLabel = if (nothingAtAll) "Explore tools" else "Show all",
+                        onAction = {
+                            if (nothingAtAll) onExploreTools() else onSelectFilter(LibraryFilter.ALL)
+                        },
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (state.scans.isNotEmpty()) {
+                            item(key = "heading_scans") {
+                                Text(
+                                    text = "Saved scans",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp),
+                                )
+                            }
+                            itemsIndexed(
+                                items = state.scans,
+                                key = { _, s -> "scan_${s.sessionId}" },
+                            ) { index, scan ->
+                                SegmentedListItem(
+                                    onClick = { onResumeScan(scan.sessionId) },
+                                    modifier = Modifier.animateItem(),
+                                    shapes = ListItemDefaults.segmentedShapes(index = index, count = state.scans.size),
+                                    colors = ListItemDefaults.segmentedColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                                        supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        leadingContentColor = MaterialTheme.colorScheme.primary,
+                                        selectedLeadingContentColor = MaterialTheme.colorScheme.primary,
+                                        trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                    leadingContent = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_pdf_file),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = scan.subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        IconButton(
+                                            onClick = { onRequestDeleteScan(scan) },
+                                            shapes = IconButtonDefaults.shapes(),
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .semantics {
+                                                    contentDescription = "Delete scan ${scan.title}"
+                                                },
+                                        ) {
+                                            Icon(
+                                                painter = painterResource(R.drawable.ic_delete),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = scan.title,
+                                        style = MaterialTheme.typography.titleSmallEmphasized,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (state.exports.isNotEmpty()) {
+                            item(key = "heading_exports") {
+                                Text(
+                                    text = "Exports",
+                                    style = MaterialTheme.typography.labelLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(
+                                        start = 4.dp,
+                                        top = if (state.scans.isNotEmpty()) 18.dp else 4.dp,
+                                        bottom = 6.dp,
+                                    ),
+                                )
+                            }
+                            itemsIndexed(
+                                items = state.exports,
+                                key = { _, it -> "exp_${it.identity}" },
+                            ) { index, item ->
+                                SegmentedListItem(
+                                    onClick = { inspectedExport = item },
+                                    modifier = Modifier.animateItem(),
+                                    shapes = ListItemDefaults.segmentedShapes(index = index, count = state.exports.size),
+                                    colors = ListItemDefaults.segmentedColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                                        supportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        leadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                    leadingContent = {
+                                        Icon(
+                                            painter = painterResource(exportIconFor(item)),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    },
+                                    supportingContent = {
+                                        Text(
+                                            text = "${item.sizeLabel} · ${formatShortDate(item.modifiedAt)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onShareExport(item) },
+                                                shapes = IconButtonDefaults.shapes(),
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .semantics {
+                                                        contentDescription = "Share ${item.displayName}"
+                                                    },
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_action_share),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { confirmDeleteExport = item },
+                                                shapes = IconButtonDefaults.shapes(),
+                                                modifier = Modifier
+                                                    .size(48.dp)
+                                                    .semantics {
+                                                        contentDescription = "Delete ${item.displayName}"
+                                                    },
+                                            ) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_delete),
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = item.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        item(key = "bottom_spacer") {
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
+                }
+            }
+
+            if (dualPane) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .padding(16.dp),
+                    shape = MaterialTheme.shapes.extraLarge,
+                ) {
+                    val selected = inspectedExport
+                    if (selected == null) {
+                        VfEmptyState(
+                            title = "Select an export",
+                            body = "Tap any export row to inspect its details before sharing.",
+                            iconRes = R.drawable.ic_visibility,
+                        )
+                    } else {
+                        ExportInspectionPanel(
+                            item = selected,
+                            onShare = { onShareExport(selected) },
+                            onDelete = { confirmDeleteExport = selected },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (!dualPane && inspectedExport != null) {
+            val selected = inspectedExport!!
+            ModalBottomSheet(
+                onDismissRequest = { inspectedExport = null },
+            ) {
+                ExportInspectionPanel(
+                    item = selected,
+                    onShare = {
+                        inspectedExport = null
+                        onShareExport(selected)
+                    },
+                    onDelete = {
+                        inspectedExport = null
+                        confirmDeleteExport = selected
+                    },
+                    modifier = Modifier.padding(bottom = 24.dp),
+                )
+            }
+        }
+    }
+
+    confirmDeleteExport?.let { target ->
+        VfConfirmDialog(
+            title = "Delete export?",
+            body = "Remove \"${target.displayName}\" permanently from local storage?",
+            confirmLabel = "Delete",
+            dismissLabel = "Cancel",
+            destructive = true,
+            onConfirm = {
+                confirmDeleteExport = null
+                onDeleteExport(target)
+            },
+            onDismiss = { confirmDeleteExport = null },
+        )
+    }
+}
+
+@Composable
+private fun ExportInspectionPanel(
+    item: LibraryExportRow,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = MaterialShapes.SoftBurst.toShape(),
+            modifier = Modifier.size(56.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(exportIconFor(item)),
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+        }
+        Text(
+            text = item.displayName,
+            style = MaterialTheme.typography.titleMediumEmphasized.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = "${item.mimeType} · ${item.sizeLabel}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = "Saved ${formatShortDate(item.modifiedAt)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onShare,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Share")
+            }
+            OutlinedButton(
+                onClick = onDelete,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Delete")
+            }
+        }
+    }
+}
+
+private fun exportIconFor(item: LibraryExportRow): Int = when {
+    item.isQrExport -> R.drawable.ic_tool_qr
+    item.mimeType.startsWith("image/") -> R.drawable.ic_tab_image
+    item.mimeType.startsWith("video/") -> R.drawable.ic_tab_video
+    item.mimeType == "application/pdf" -> R.drawable.ic_pdf_file
+    else -> R.drawable.ic_file_pick
+}
+
+private fun formatShortDate(millis: Long): String {
+    if (millis <= 0L) return "Unknown date"
+    return SimpleDateFormat("d MMM · HH:mm", Locale.getDefault()).format(Date(millis))
+}

@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.view.isVisible
-import com.veilframe.app.databinding.LayoutSettingsPanelBinding
 import com.veilframe.app.settings.ThemeSettingsManager
 import com.veilframe.app.storage.StorageGovernor
 import com.veilframe.app.ui.compose.settings.SettingsScreen
@@ -28,7 +27,6 @@ import kotlinx.coroutines.withContext
  */
 class SettingsOverlayCoordinator(
     private val activity: Activity,
-    private val panelBinding: LayoutSettingsPanelBinding,
     private val composeSettingsView: ComposeView,
     private val settingsContainer: View,
     private val scrimSettings: View,
@@ -174,7 +172,7 @@ class SettingsOverlayCoordinator(
             "What's new in $version"
         }
         val whatsNewBody = cachedChangelog?.takeIf { it.isNotBlank() }
-            ?: uiState.whatsNewBody.ifBlank { panelBinding.tvSettingsWhatsNewContent.text.toString() }
+            ?: uiState.whatsNewBody.ifBlank { "Offline privacy, media, QR, and document tools." }
 
         val activeTypo = ThemeSettingsManager.getTypographyStyle(activity)
         com.veilframe.app.ui.compose.theme.VeilFrameTypographyBus.notifyChanged(activeTypo)

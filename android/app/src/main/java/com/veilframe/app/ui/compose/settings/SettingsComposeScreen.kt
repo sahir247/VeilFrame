@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -102,6 +105,7 @@ private val SWATCHES = listOf(
  * Concise, calm Material 3 Expressive Settings workspace (`1.5.0-beta02`).
  * Cuts instructional prose in favor of clean grouped controls and scannable labels.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -165,14 +169,20 @@ fun SettingsScreen(
             )
         },
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .verticalScroll(scrollState),
+            contentAlignment = Alignment.TopCenter,
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
             // APPEARANCE
             SettingsSection(title = "Appearance") {
                 val modes = listOf(
@@ -181,15 +191,16 @@ fun SettingsScreen(
                     ThemeSettingsManager.ThemeMode.DARK to "Dark",
                     ThemeSettingsManager.ThemeMode.AMOLED to "OLED",
                 )
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     modes.forEachIndexed { index, (mode, label) ->
                         ToggleButton(
                             checked = state.themeMode == mode,
                             onCheckedChange = { if (it) onSelectTheme(mode) },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             shapes = when (index) {
                                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                 modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -202,8 +213,7 @@ fun SettingsScreen(
                                 checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                             ),
                             modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = 48.dp)
                                 .semantics { role = Role.RadioButton },
                         ) {
                             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
@@ -260,20 +270,8 @@ fun SettingsScreen(
                                     Box(
                                         contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(40.dp)
+                                            .size(48.dp)
                                             .clip(CircleShape)
-                                            .background(swatch.color)
-                                            .then(
-                                                if (isSelected) {
-                                                    Modifier.border(
-                                                        width = 2.5.dp,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        shape = CircleShape,
-                                                    )
-                                                } else {
-                                                    Modifier
-                                                },
-                                            )
                                             .clickable(enabled = !state.dynamicColor) {
                                                 onSelectPalette(swatch.palette)
                                             }
@@ -282,13 +280,32 @@ fun SettingsScreen(
                                                 selected = isSelected
                                             },
                                     ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                painter = painterResource(R.drawable.ic_done),
-                                                contentDescription = null,
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch.color)
+                                                .then(
+                                                    if (isSelected) {
+                                                        Modifier.border(
+                                                            width = 2.5.dp,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                            shape = CircleShape,
+                                                        )
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_done),
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -318,17 +335,18 @@ fun SettingsScreen(
                                 ThemeSettingsManager.TypographyStyle.MONOSPACE to "Mono",
                                 ThemeSettingsManager.TypographyStyle.SERIF to "Serif",
                             )
-                            Row(
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 fonts.forEachIndexed { index, (style, label) ->
                                     ToggleButton(
                                         checked = state.typographyStyle == style,
                                         onCheckedChange = { if (it) onSelectTypography(style) },
-                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         shapes = when (index) {
                                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                             fonts.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -341,8 +359,7 @@ fun SettingsScreen(
                                             checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                                         ),
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 36.dp)
+                                            .heightIn(min = 48.dp)
                                             .semantics { role = Role.RadioButton },
                                     ) {
                                         Text(
@@ -384,19 +401,20 @@ fun SettingsScreen(
                                 StorageGovernor.LIMIT_2_GB to "2 GB",
                                 StorageGovernor.LIMIT_4_GB to "4 GB",
                                 StorageGovernor.LIMIT_8_GB to "8 GB",
-                                StorageGovernor.LIMIT_UNLIMITED to "Max",
+                                StorageGovernor.LIMIT_UNLIMITED to "Unlimited",
                             )
-                            Row(
+                            FlowRow(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(top = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 quotas.forEachIndexed { index, (gb, label) ->
                                     ToggleButton(
                                         checked = state.storageLimitGb == gb,
                                         onCheckedChange = { if (it) onSelectStorageLimit(gb) },
-                                        contentPadding = PaddingValues(horizontal = 2.dp, vertical = 6.dp),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                         shapes = when (index) {
                                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                             quotas.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -409,8 +427,7 @@ fun SettingsScreen(
                                             checkedContentColor = MaterialTheme.colorScheme.onPrimary,
                                         ),
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 36.dp)
+                                            .heightIn(min = 48.dp)
                                             .semantics { role = Role.RadioButton },
                                     ) {
                                         Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
@@ -639,11 +656,12 @@ fun SettingsScreen(
                     }
                 }
 
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     TextButton(onClick = { onOpenUrl("https://github.com/sahir247/VeilFrame") }) {
                         Text("GitHub", style = MaterialTheme.typography.labelMedium)
@@ -661,6 +679,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(16.dp))
+            }
         }
     }
 }

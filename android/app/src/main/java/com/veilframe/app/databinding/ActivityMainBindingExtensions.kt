@@ -2,9 +2,7 @@ package com.veilframe.app.databinding
 
 import androidx.core.widget.NestedScrollView
 import android.widget.LinearLayout
-import android.widget.ImageView
 import android.widget.TextView
-import android.widget.GridLayout
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.ChipGroup
@@ -12,79 +10,6 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.progressindicator.LinearProgressIndicator
-
-// =============================================================================
-// Home Dashboard Views (layoutHomeDashboard -> layout_home_dashboard.xml)
-// =============================================================================
-
-inline val ActivityMainBinding.scrollHome: NestedScrollView
-    get() = layoutHomeDashboard.scrollHome
-
-inline val ActivityMainBinding.cardHomeFileIntake: MaterialCardView
-    get() = layoutHomeDashboard.cardHomeFileIntake
-
-inline val ActivityMainBinding.layoutHomeIntakePickers: LinearLayout
-    get() = layoutHomeDashboard.layoutHomeIntakePickers
-
-inline val ActivityMainBinding.btnHomeIntakePhoto: MaterialButton
-    get() = layoutHomeDashboard.btnHomeIntakePhoto
-
-inline val ActivityMainBinding.btnHomeIntakeVideo: MaterialButton
-    get() = layoutHomeDashboard.btnHomeIntakeVideo
-
-inline val ActivityMainBinding.btnHomeIntakeDoc: MaterialButton
-    get() = layoutHomeDashboard.btnHomeIntakeDoc
-
-inline val ActivityMainBinding.btnHomeIntakeBrowse: MaterialButton
-    get() = layoutHomeDashboard.btnHomeIntakeBrowse
-
-inline val ActivityMainBinding.layoutHomeIntakeMounted: LinearLayout
-    get() = layoutHomeDashboard.layoutHomeIntakeMounted
-
-inline val ActivityMainBinding.ivHomeIntakeIcon: ImageView
-    get() = layoutHomeDashboard.ivHomeIntakeIcon
-
-inline val ActivityMainBinding.tvHomeIntakeFileName: TextView
-    get() = layoutHomeDashboard.tvHomeIntakeFileName
-
-inline val ActivityMainBinding.tvHomeIntakeMeta: TextView
-    get() = layoutHomeDashboard.tvHomeIntakeMeta
-
-inline val ActivityMainBinding.btnHomeIntakeClear: MaterialButton
-    get() = layoutHomeDashboard.btnHomeIntakeClear
-
-inline val ActivityMainBinding.layoutHomeSuggestedEngines: LinearLayout
-    get() = layoutHomeDashboard.layoutHomeSuggestedEngines
-
-inline val ActivityMainBinding.btnSuggestEngine1: MaterialButton
-    get() = layoutHomeDashboard.btnSuggestEngine1
-
-inline val ActivityMainBinding.btnSuggestEngine2: MaterialButton
-    get() = layoutHomeDashboard.btnSuggestEngine2
-
-inline val ActivityMainBinding.btnSuggestEngine3: MaterialButton
-    get() = layoutHomeDashboard.btnSuggestEngine3
-
-inline val ActivityMainBinding.btnSeeAllTools: MaterialButton
-    get() = layoutHomeDashboard.btnSeeAllTools
-
-inline val ActivityMainBinding.gridHomeRecent: GridLayout
-    get() = layoutHomeDashboard.gridHomeRecent
-
-inline val ActivityMainBinding.cardRecent1: MaterialCardView
-    get() = layoutHomeDashboard.cardRecent1
-
-inline val ActivityMainBinding.cardRecent2: MaterialCardView
-    get() = layoutHomeDashboard.cardRecent2
-
-inline val ActivityMainBinding.cardRecent3: MaterialCardView
-    get() = layoutHomeDashboard.cardRecent3
-
-inline val ActivityMainBinding.cardRecent4: MaterialCardView
-    get() = layoutHomeDashboard.cardRecent4
-
-inline val ActivityMainBinding.cardPrivacyPulse: MaterialCardView
-    get() = layoutHomeDashboard.cardPrivacyPulse
 
 // =============================================================================
 // Dedicated Tool Workflow Views (layoutToolWorkflow -> layout_tool_workflow.xml)

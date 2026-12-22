@@ -14,17 +14,15 @@ import java.io.File
 class ArchitectureModularizationTest {
 
     @Test
-    fun `tools catalogue layout uses dynamic colorPrimary attribute for icons and search views`() {
-        val layoutFile = File("src/main/res/layout/layout_tools_catalogue.xml")
-        val altLayoutFile = File("android/app/src/main/res/layout/layout_tools_catalogue.xml")
+    fun `shared pdf catalogue body uses dynamic colorPrimary tint and Compose Tools avoids hardcoded primary`() {
+        val layoutFile = File("src/main/res/layout/layout_pdf_studio.xml")
+        val altLayoutFile = File("android/app/src/main/res/layout/layout_pdf_studio.xml")
         val targetFile = if (layoutFile.exists()) layoutFile else altLayoutFile
-        assertTrue("layout_tools_catalogue.xml must exist", targetFile.exists())
+        assertTrue("layout_pdf_studio.xml must exist", targetFile.exists())
 
         val xmlContent = targetFile.readText()
-
         assertTrue(xmlContent.contains("com.veilframe.app.ui.tools.CatalogueCardContent"))
         val layoutDirectory = targetFile.parentFile!!
-        // The shared bodies own icon tint; the catalogue owns search styling.
         for (name in listOf("view_catalogue_card_content.xml", "view_catalogue_featured_content.xml")) {
             val body = File(layoutDirectory, name)
             assertTrue("Shared catalogue body must exist: $name", body.exists())
@@ -40,17 +38,10 @@ class ArchitectureModularizationTest {
                 icons.single().getAttributeNS("http://schemas.android.com/apk/res-auto", "tint") == "?attr/colorPrimary")
             assertFalse(body.readText().contains("app:tint=\"@color/vf_primary\""))
         }
-        assertFalse(xmlContent.contains("app:tint=\"@color/vf_primary\""))
-
-        // Verify search view stroke and icon tints adapt dynamically
-        assertTrue(
-            "Search view stroke must use ?attr/colorPrimary",
-            xmlContent.contains("app:boxStrokeColor=\"?attr/colorPrimary\"")
-        )
-        assertTrue(
-            "Search view start icon must use ?attr/colorPrimary",
-            xmlContent.contains("app:startIconTint=\"?attr/colorPrimary\"")
-        )
+        val composeTools = File("src/main/java/com/veilframe/app/ui/compose/tools/ToolsComposeScreen.kt").let {
+            if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/ui/compose/tools/ToolsComposeScreen.kt")
+        }
+        assertTrue(composeTools.readText().contains("MaterialTheme.colorScheme.primary"))
     }
 
     @Test
@@ -101,8 +92,10 @@ class ArchitectureModularizationTest {
 
         val content = targetFile.readText()
 
-        // Verifies delegation to the 4 extracted coordinators
-        assertTrue("MainActivity must wire ToolsCatalogueCoordinator", content.contains("toolsCatalogueCoordinator = ToolsCatalogueCoordinator"))
+        // Verifies delegation to Compose tabs and extracted coordinators
+        assertTrue("MainActivity must wire ToolsComposeScreen", content.contains("ToolsComposeScreen"))
+        assertTrue("MainActivity must wire HomeComposeScreen", content.contains("HomeComposeScreen"))
+        assertTrue("MainActivity must wire LibraryComposeScreen", content.contains("LibraryComposeScreen"))
         assertTrue("MainActivity must wire LibraryCoordinator", content.contains("libraryCoordinator = LibraryCoordinator"))
         assertTrue("MainActivity must wire SettingsOverlayCoordinator", content.contains("settingsOverlayCoordinator = SettingsOverlayCoordinator"))
         assertTrue("MainActivity must wire MainDialogHelper", content.contains("MainDialogHelper.showDiagnosticsDialog"))

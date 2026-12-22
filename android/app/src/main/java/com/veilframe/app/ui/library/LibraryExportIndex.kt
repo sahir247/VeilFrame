@@ -5,8 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
-import com.veilframe.app.R
 import com.veilframe.app.storage.SafStorageManager
+import com.veilframe.app.ui.compose.library.LibraryFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -24,15 +24,16 @@ internal data class LibraryItem(
     init { require((file == null) != (contentUri == null)) }
     val identity: String get() = contentUri?.toString() ?: "file:" + requireNotNull(file).absolutePath
 
-    fun matchesFilter(filter: Int): Boolean = when (filter) {
-        R.id.chipLibraryImages -> mimeType.startsWith("image/")
-        R.id.chipLibraryVideos -> mimeType.startsWith("video/")
-        R.id.chipLibraryDocs -> mimeType.startsWith("text/") ||
+    fun matchesFilter(filter: LibraryFilter): Boolean = when (filter) {
+        LibraryFilter.ALL -> true
+        LibraryFilter.SCANS -> false
+        LibraryFilter.IMAGES -> mimeType.startsWith("image/")
+        LibraryFilter.VIDEOS -> mimeType.startsWith("video/")
+        LibraryFilter.DOCUMENTS -> mimeType.startsWith("text/") ||
             mimeType == "application/pdf" || mimeType == "application/json" ||
             mimeType.startsWith("application/vnd.openxmlformats-officedocument.") ||
             displayName.endsWith(".aibundle", ignoreCase = true)
-        R.id.chipLibraryQr -> isQrExport
-        else -> true
+        LibraryFilter.QR -> isQrExport
     }
 }
 

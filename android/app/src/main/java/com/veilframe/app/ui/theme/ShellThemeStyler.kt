@@ -9,7 +9,6 @@ import com.google.android.material.navigation.NavigationBarView
 import android.graphics.drawable.ColorDrawable
 import com.veilframe.app.navigation.WorkspaceSurfaceRenderer
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.scrollHome
 
 /** Rebind shell colors against the current Activity overlay after each inflation. */
 object ShellThemeStyler {
@@ -45,9 +44,9 @@ object ShellThemeStyler {
         val canvas = shellCanvas(activity)
         activity.window.setBackgroundDrawable(ColorDrawable(canvas))
         binding.rootCoordinator.setBackgroundColor(canvas)
-        binding.scrollHome.setBackgroundColor(canvas)
-        binding.layoutToolsCatalogue.root.setBackgroundColor(canvas)
-        binding.layoutLibrary.root.setBackgroundColor(canvas)
+        binding.hostHome.setBackgroundColor(canvas)
+        binding.hostTools.setBackgroundColor(canvas)
+        binding.hostLibrary.setBackgroundColor(canvas)
         val onSurface = MaterialColors.getColor(activity, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         for (nav: NavigationBarView in listOf(binding.bottomNavigation, binding.navigationRail)) {
             styleNavigation(activity, nav)
@@ -60,11 +59,7 @@ object ShellThemeStyler {
         binding.btnSettings.iconTint = ColorStateList.valueOf(onSurface)
         binding.btnToolSettings.iconTint = ColorStateList.valueOf(onSurface)
         binding.btnBackToHome.iconTint = ColorStateList.valueOf(onSurface)
-        // The Settings sheet has its own canvas and header, including in OLED.
+        // The Compose Settings sheet manages its own internal header/typography colors.
         binding.containerSettings.setBackgroundColor(canvas)
-        binding.layoutSettingsPanel.root.setBackgroundColor(canvas)
-        binding.layoutSettingsPanel.settingsHeaderBar.setBackgroundColor(canvas)
-        binding.layoutSettingsPanel.tvSettingsHeaderTitle.setTextColor(onSurface)
-        binding.layoutSettingsPanel.btnSettingsClose.iconTint = ColorStateList.valueOf(onSurface)
     }
 }

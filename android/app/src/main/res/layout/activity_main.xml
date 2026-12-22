@@ -172,11 +172,16 @@
     </com.google.android.material.appbar.AppBarLayout>
 
     <!-- ================================================================= -->
-    <!-- 1. HOME DASHBOARD / LAUNCHER (App Shell Hub)                      -->
+    <!-- 1. HOME DASHBOARD / LAUNCHER (Compose M3 Expressive)              -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutHomeDashboard"
-        layout="@layout/layout_home_dashboard" />
+    <com.veilframe.app.navigation.RootTabComposeHostView
+        android:id="@+id/hostHome"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clipToPadding="false"
+        android:visibility="visible"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <!-- ================================================================= -->
     <!-- 2. DEDICATED TOOL WORKFLOW SCREEN                                 -->
@@ -245,18 +250,28 @@
         android:layout="@layout/layout_qr_studio" />
 
     <!-- ================================================================= -->
-    <!-- 8. TOOLS CATALOGUE WORKSPACE                                      -->
+    <!-- 8. TOOLS CATALOGUE WORKSPACE (Compose M3 Expressive)              -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutToolsCatalogue"
-        layout="@layout/layout_tools_catalogue" />
+    <com.veilframe.app.navigation.RootTabComposeHostView
+        android:id="@+id/hostTools"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clipToPadding="false"
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <!-- ================================================================= -->
-    <!-- 9. LIBRARY & EXPORTS WORKSPACE                                    -->
+    <!-- 9. LIBRARY & EXPORTS WORKSPACE (Compose M3 Expressive)            -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutLibrary"
-        layout="@layout/layout_library" />
+    <com.veilframe.app.navigation.RootTabComposeHostView
+        android:id="@+id/hostLibrary"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clipToPadding="false"
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <!-- ================================================================= -->
     <!-- 10. DOCUMENT SCANNER WORKSPACE                                    -->
@@ -515,11 +530,6 @@
             android:id="@+id/composeSettings"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
-
-        <include
-            android:id="@+id/layoutSettingsPanel"
-            layout="@layout/layout_settings_panel"
-            android:visibility="gone" />
     </FrameLayout>
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

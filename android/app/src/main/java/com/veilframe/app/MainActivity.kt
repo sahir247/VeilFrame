@@ -10,6 +10,8 @@ import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.databinding.*
 import com.veilframe.app.document.DocumentScannerController
@@ -25,6 +27,9 @@ import com.veilframe.app.media.VideoStudioController
 import com.veilframe.app.navigation.MainActivityIntentHandler
 import com.veilframe.app.navigation.MainNavigationController
 import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.navigation.ToolDispatchTarget
+import com.veilframe.app.navigation.ToolOperation
+import com.veilframe.app.navigation.ToolOperationDispatcher
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.navigation.WorkspaceRoute
 import com.veilframe.app.pdf.PdfQuickToolController
@@ -43,12 +48,12 @@ import com.veilframe.app.ui.MainShellUiBinder
 import com.veilframe.app.ui.dialogs.MainDialogHelper
 import com.veilframe.app.ui.haptics.SliderHapticsHelper
 import com.veilframe.app.ui.intake.HomeFileIntakeCoordinator
+import com.veilframe.app.ui.intake.HomeIntakeSource
 import com.veilframe.app.ui.library.LibraryCoordinator
 import com.veilframe.app.ui.motion.VeilFrameInteraction
 import com.veilframe.app.ui.picker.SharedSourcePickerSheet
 import com.veilframe.app.ui.settings.SettingsOverlayCoordinator
 import com.veilframe.app.ui.theme.ShellThemeStyler
-import com.veilframe.app.ui.tools.ToolsCatalogueCoordinator
 import com.veilframe.app.updates.AppUpdateManager
 import com.veilframe.app.upscale.ui.ImageUpscalerController
 import com.veilframe.app.util.AppVersionProvider
@@ -77,13 +82,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolExecutionController: ToolExecutionController
     private lateinit var appUpdateManager: AppUpdateManager
     private lateinit var libraryCoordinator: LibraryCoordinator
-    private lateinit var toolsCatalogueCoordinator: ToolsCatalogueCoordinator
     internal lateinit var settingsOverlayCoordinator: SettingsOverlayCoordinator
     private lateinit var workspaceRegistry: MainWorkspaceRegistry
     private lateinit var bundleReviewCoordinator: BundleReviewDialogCoordinator
     private lateinit var targetSelectionCoordinator: ToolTargetSelectionCoordinator
 
     private var isConsoleExpanded: Boolean = false
+    private var homeScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
+    private var toolsScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
+    private var libraryScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
 
     // Activity Result Launchers (registered before STARTED)
     internal val launchers = MainActivityLaunchers(this)
@@ -148,8 +155,8 @@ class MainActivity : AppCompatActivity() {
             launchers.launchNotificationPermission()
         }
 
-        MainShellUiBinder.bindSettingsMetadataLabels(this, binding)
         initSubControllers()
+        MainShellUiBinder.bindSettingsMetadataLabels(this, settingsOverlayCoordinator)
         MainShellUiBinder.bindWindowInsets(binding, resources, workspaceHost)
 
         traceStartup("VF.workspaces.init") { workspaceRegistry.initEagerWorkspaces() }
@@ -157,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         traceStartup("VF.interactions.bind") { VeilFrameInteraction.bindWorkspace(binding.root) }
         traceStartup("VF.haptics.scan") { SliderHapticsHelper.attachRecursively(binding.root) }
 
-        MainShellUiBinder.bindInstalledVersionStatus(this, binding)
+        MainShellUiBinder.bindInstalledVersionStatus(this, settingsOverlayCoordinator)
         consoleLogController.log("[SYS] Initialized VeilFrame ${AppVersionProvider.getVersionName(this)} Native Core Runtime")
         consoleLogController.log("[SYS] Native Media3, FFmpegKit 8.1.9, and AndroidX Privacy Engine active.")
 
@@ -331,7 +338,7 @@ class MainActivity : AppCompatActivity() {
 
         libraryCoordinator = LibraryCoordinator(
             activity = this,
-            binding = binding.layoutLibrary,
+            feedbackAnchor = { binding.hostLibrary },
             safStorageManager = safStorageManager,
             scope = lifecycleScope,
             onResumeSession = { sessionId ->
@@ -343,18 +350,9 @@ class MainActivity : AppCompatActivity() {
             },
             onExploreTools = { navigationController.showToolsScreen() }
         )
-        libraryCoordinator.init()
-
-        toolsCatalogueCoordinator = ToolsCatalogueCoordinator(
-            binding = binding.layoutToolsCatalogue,
-            onOpenRoute = { route, _ -> openWorkspaceRoute(route) },
-            onOpenMarkdownStudio = { showMarkdownStudioEntryDialog() }
-        )
-        toolsCatalogueCoordinator.init()
 
         settingsOverlayCoordinator = SettingsOverlayCoordinator(
             activity = this,
-            panelBinding = binding.layoutSettingsPanel,
             composeSettingsView = binding.composeSettings,
             settingsContainer = binding.containerSettings,
             scrimSettings = binding.scrimSettings,
@@ -377,7 +375,14 @@ class MainActivity : AppCompatActivity() {
 
         homeFileIntakeCoordinator = HomeFileIntakeCoordinator(
             activity = this,
-            binding = binding
+            onLaunchPicker = { source ->
+                when (source) {
+                    HomeIntakeSource.PHOTO -> launchers.launchHomePhotoPicker()
+                    HomeIntakeSource.VIDEO -> launchers.launchHomeVideoPicker()
+                    HomeIntakeSource.DOC -> launchers.launchHomeDocPicker()
+                    HomeIntakeSource.ANY -> launchers.launchHomeFilePicker()
+                }
+            }
         )
 
         bundleReviewCoordinator = BundleReviewDialogCoordinator(
@@ -409,21 +414,7 @@ class MainActivity : AppCompatActivity() {
 
         MainShellUiBinder.bindInteractiveBounceViews(binding)
 
-        binding.btnHomeIntakePhoto.setOnClickListener { launchers.launchHomePhotoPicker() }
-        binding.btnHomeIntakeVideo.setOnClickListener { launchers.launchHomeVideoPicker() }
-        binding.btnHomeIntakeDoc.setOnClickListener { launchers.launchHomeDocPicker() }
-        binding.btnHomeIntakeBrowse.setOnClickListener { launchers.launchHomeFilePicker() }
-        binding.btnHomeIntakeClear.setOnClickListener { clearHomeFileIntake() }
-
-        binding.cardRecent1.setOnClickListener { openTool(ToolMode.VIDEO_CLEANER) }
-        binding.cardRecent2.setOnClickListener { openTool(ToolMode.IMAGE_CLEANER) }
-        binding.cardRecent3.setOnClickListener { openImageUpscaler() }
-        binding.cardRecent4.setOnClickListener { openTool(ToolMode.AI_BUNDLE) }
-
-        binding.btnSeeAllTools.setOnClickListener {
-            clearHomeFileIntake()
-            binding.bottomNavigation.selectedItemId = R.id.nav_tools
-        }
+        bindRootComposeTabs()
 
         binding.btnPickFolder.setOnClickListener { launchers.launchFolderPicker() }
         binding.btnPickFile.setOnClickListener { openFilePickerForCurrentTool() }
@@ -479,6 +470,95 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun bindRootComposeTabs() {
+        val quickTools = listOf(
+            com.veilframe.app.ui.compose.home.HomeQuickTool(
+                id = "video_cleaner",
+                title = "Video Cleaner",
+                subtitle = "Strip metadata & GPS tags",
+                iconRes = R.drawable.ic_shield_video,
+            ) { openTool(ToolMode.VIDEO_CLEANER) },
+            com.veilframe.app.ui.compose.home.HomeQuickTool(
+                id = "image_cleaner",
+                title = "Image Cleaner",
+                subtitle = "Remove EXIF & camera data",
+                iconRes = R.drawable.ic_shield_image,
+            ) { openTool(ToolMode.IMAGE_CLEANER) },
+            com.veilframe.app.ui.compose.home.HomeQuickTool(
+                id = "image_upscaler",
+                title = "AI Upscaler",
+                subtitle = "Enhance resolution offline",
+                iconRes = R.drawable.ic_resize,
+            ) { openImageUpscaler() },
+            com.veilframe.app.ui.compose.home.HomeQuickTool(
+                id = "ai_bundle",
+                title = "Code Bundler",
+                subtitle = "Package code for LLMs",
+                iconRes = R.drawable.ic_tab_bundle,
+            ) { openTool(ToolMode.AI_BUNDLE) },
+        )
+
+        binding.hostHome.onScrollToTop = { homeScrollTopSignal++ }
+        binding.hostHome.composeView.setContent {
+            com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = this@MainActivity) {
+                com.veilframe.app.ui.compose.home.HomeComposeScreen(
+                    intake = homeFileIntakeCoordinator.uiState,
+                    quickTools = quickTools,
+                    scrollToTopSignal = homeScrollTopSignal,
+                    onPickPhoto = { launchers.launchHomePhotoPicker() },
+                    onPickVideo = { launchers.launchHomeVideoPicker() },
+                    onPickDocument = { launchers.launchHomeDocPicker() },
+                    onBrowseAny = { launchers.launchHomeFilePicker() },
+                    onChangeIntakeFile = { homeFileIntakeCoordinator.changeSource() },
+                    onClearIntakeFile = { clearHomeFileIntake() },
+                    onOpenToolsForIntake = { navigationController.showToolsScreen() },
+                    onSeeAllTools = { navigationController.showToolsScreen() },
+                )
+            }
+        }
+
+        binding.hostTools.onScrollToTop = { toolsScrollTopSignal++ }
+        binding.hostTools.composeView.setContent {
+            com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = this@MainActivity) {
+                com.veilframe.app.ui.compose.tools.ToolsComposeScreen(
+                    scrollToTopSignal = toolsScrollTopSignal,
+                    onOpenOperation = ::openToolOperation,
+                )
+            }
+        }
+
+        binding.hostLibrary.onScrollToTop = { libraryScrollTopSignal++ }
+        binding.hostLibrary.composeView.setContent {
+            com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = this@MainActivity) {
+                com.veilframe.app.ui.compose.library.LibraryComposeScreen(
+                    state = libraryCoordinator.uiState,
+                    scrollToTopSignal = libraryScrollTopSignal,
+                    onSelectFilter = libraryCoordinator::selectFilter,
+                    onResumeScan = libraryCoordinator::resumeScan,
+                    onRequestDeleteScan = libraryCoordinator::requestDeleteScan,
+                    onUndoDeleteScan = libraryCoordinator::undoDeleteScan,
+                    onShareExport = libraryCoordinator::shareExport,
+                    onDeleteExport = libraryCoordinator::deleteExport,
+                    onExploreTools = libraryCoordinator::exploreTools,
+                )
+            }
+        }
+    }
+
+    private fun openToolOperation(operation: ToolOperation) {
+        when (val target = ToolOperationDispatcher.resolve(operation)) {
+            is ToolDispatchTarget.Workspace -> openWorkspaceRoute(target.route)
+            is ToolDispatchTarget.PdfQuick -> pdfSuiteCoordinator.openQuickTool(target.mode)
+            is ToolDispatchTarget.PdfExtractText -> pdfSuiteCoordinator.openExtractText(target.preset)
+            ToolDispatchTarget.PdfExtractPages -> pdfSuiteCoordinator.openExtractPages()
+            ToolDispatchTarget.PdfWatermark -> pdfSuiteCoordinator.openWatermark()
+            ToolDispatchTarget.PdfFlatten -> pdfSuiteCoordinator.openFlatten()
+            ToolDispatchTarget.PdfImposition -> pdfSuiteCoordinator.openImposition()
+            ToolDispatchTarget.PdfUnlock -> openPdfUnlock()
+            ToolDispatchTarget.PdfSignature -> openPdfSignature()
+        }
+    }
+
     private fun openWorkspaceRoute(route: WorkspaceRoute) {
         when (route) {
             WorkspaceRoute.IMAGE_STUDIO -> openImageStudio()
@@ -501,7 +581,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    internal fun handleHomeFileIntake(uri: Uri) = homeFileIntakeCoordinator.handleHomeFileIntake(uri)
+    internal fun handleHomeFileIntake(uri: Uri, source: HomeIntakeSource = HomeIntakeSource.ANY) =
+        homeFileIntakeCoordinator.handleHomeFileIntake(uri, source)
     internal fun clearHomeFileIntake() = homeFileIntakeCoordinator.clearHomeFileIntake()
     internal fun handleSingleFileSelected(uri: Uri) = targetSelectionCoordinator.handleSingleFileSelected(uri)
     internal fun handleFolderSelected(uri: Uri) = targetSelectionCoordinator.handleFolderSelected(uri)

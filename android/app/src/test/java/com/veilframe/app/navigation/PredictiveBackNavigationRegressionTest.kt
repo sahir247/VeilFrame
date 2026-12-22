@@ -134,7 +134,7 @@ class PredictiveBackNavigationRegressionTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         val pdfRoot = workspaceHost.pdfStudioRoot!!
-        val toolsRoot = binding.layoutToolsCatalogue.scrollToolsCatalogue
+        val toolsRoot = binding.hostTools
 
         val toolsH = toolsRoot.height.takeIf { it > 0 } ?: 1920
         val appBarH = binding.appBarLayout.height.takeIf { it > 0 } ?: 1920
@@ -173,7 +173,7 @@ class PredictiveBackNavigationRegressionTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         val pdfRoot = workspaceHost.pdfStudioRoot!!
-        val toolsRoot = binding.layoutToolsCatalogue.scrollToolsCatalogue
+        val toolsRoot = binding.hostTools
 
         navController.backCallback.handleOnBackStarted(backEvent(0f, BackEventCompat.EDGE_RIGHT))
         navController.backCallback.handleOnBackProgressed(backEvent(0.5f, BackEventCompat.EDGE_RIGHT))
@@ -200,7 +200,7 @@ class PredictiveBackNavigationRegressionTest {
         navController.showPdfStudioScreen()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        val toolsRoot = binding.layoutToolsCatalogue.scrollToolsCatalogue
+        val toolsRoot = binding.hostTools
 
         navController.backCallback.handleOnBackStarted(backEvent(0f, BackEventCompat.EDGE_LEFT))
         navController.backCallback.handleOnBackProgressed(backEvent(0.8f, BackEventCompat.EDGE_LEFT))
@@ -220,7 +220,7 @@ class PredictiveBackNavigationRegressionTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         val pdfRoot = workspaceHost.pdfStudioRoot!!
-        val toolsRoot = binding.layoutToolsCatalogue.scrollToolsCatalogue
+        val toolsRoot = binding.hostTools
         val stackBefore = navController.getBackStackForTesting()
 
         navController.backCallback.handleOnBackStarted(backEvent(0f, BackEventCompat.EDGE_LEFT))
@@ -265,8 +265,8 @@ class PredictiveBackNavigationRegressionTest {
         assertEquals(TransitionState.IDLE, navController.getTransitionState())
         assertEquals(ScreenState.TOOLS, navController.currentScreen)
         assertFalse(pdfRoot.isVisible)
-        assertTrue(binding.layoutToolsCatalogue.scrollToolsCatalogue.isVisible)
-        assertNull(binding.layoutToolsCatalogue.scrollToolsCatalogue.clipBounds)
+        assertTrue(binding.hostTools.isVisible)
+        assertNull(binding.hostTools.clipBounds)
     }
 
     @Test
@@ -327,7 +327,7 @@ class PredictiveBackNavigationRegressionTest {
         Shadows.shadowOf(Looper.getMainLooper()).idle()
 
         assertEquals(ScreenState.TOOLS, navController.currentScreen)
-        assertTrue(binding.layoutToolsCatalogue.scrollToolsCatalogue.isVisible)
+        assertTrue(binding.hostTools.isVisible)
         assertFalse(workspaceHost.pdfStudioRoot!!.isVisible)
         assertFalse(workspaceHost.pdfWatermarkRoot!!.isVisible)
     }
@@ -345,7 +345,7 @@ class PredictiveBackNavigationRegressionTest {
             action = BackAction.RequestExitConfirmation(ScreenState.MOTION_LAB),
             sourceScreen = ScreenState.MOTION_LAB,
             outgoingSurface = motionRoot,
-            prepareDestinationSurface = { binding.layoutToolsCatalogue.scrollToolsCatalogue },
+            prepareDestinationSurface = { binding.hostTools },
             resolveChrome = { _, _ -> ChromeSurfaceBinding() },
             stackVersion = 1L,
             commitOnFinish = {}
@@ -354,7 +354,7 @@ class PredictiveBackNavigationRegressionTest {
         assertEquals(TransitionState.AWAITING_CONFIRMATION, coordinator.currentState)
         coordinator.onBackProgressed(backEvent(0.8f, BackEventCompat.EDGE_LEFT))
         assertEquals(0f, motionRoot.translationX, 0.01f)
-        assertFalse(binding.layoutToolsCatalogue.scrollToolsCatalogue.isVisible)
+        assertFalse(binding.hostTools.isVisible)
 
         var dialogTriggered = false
         coordinator.onBackPressed(
@@ -407,7 +407,7 @@ class PredictiveBackNavigationRegressionTest {
         )
         navController.backCallback.handleOnBackProgressed(backEvent(0.6f, BackEventCompat.EDGE_LEFT))
         assertEquals(0f, binding.layoutVideoStudio.root.translationX, 0.01f)
-        assertFalse(binding.layoutToolsCatalogue.scrollToolsCatalogue.isVisible)
+        assertFalse(binding.hostTools.isVisible)
     }
 
     @Test
@@ -428,7 +428,7 @@ class PredictiveBackNavigationRegressionTest {
 
         navController.backCallback.handleOnBackPressed()
         assertEquals(ScreenState.TOOLS, navController.currentScreen)
-        assertTrue(binding.layoutToolsCatalogue.scrollToolsCatalogue.isVisible)
+        assertTrue(binding.hostTools.isVisible)
         assertFalse(pdfRoot.isVisible)
     }
 
@@ -516,9 +516,9 @@ class PredictiveBackNavigationRegressionTest {
         val lightHost = WorkspaceHost(lightBinding)
 
         val eagerRoots = listOf(
-            lightBinding.layoutHomeDashboard.scrollHome,
-            lightBinding.layoutToolsCatalogue.scrollToolsCatalogue,
-            lightBinding.layoutLibrary.scrollLibrary,
+            lightBinding.hostHome,
+            lightBinding.hostTools,
+            lightBinding.hostLibrary,
             lightBinding.layoutToolWorkflow.scrollTool,
             lightBinding.layoutImageStudio.root,
             lightBinding.layoutVideoStudio.root,
@@ -548,9 +548,9 @@ class PredictiveBackNavigationRegressionTest {
         val amoledHost = WorkspaceHost(amoledBinding)
 
         val eagerRoots = listOf(
-            amoledBinding.layoutHomeDashboard.scrollHome,
-            amoledBinding.layoutToolsCatalogue.scrollToolsCatalogue,
-            amoledBinding.layoutLibrary.scrollLibrary,
+            amoledBinding.hostHome,
+            amoledBinding.hostTools,
+            amoledBinding.hostLibrary,
             amoledBinding.layoutToolWorkflow.scrollTool,
             amoledBinding.layoutImageStudio.root,
             amoledBinding.layoutVideoStudio.root,

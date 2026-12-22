@@ -125,8 +125,8 @@ class MainNavigationController(
     }
 
     private fun getRootOrWorkspaceView(screen: ScreenState): View = when (screen) {
-        ScreenState.HOME -> binding.scrollHome
-        else -> getActiveViewForScreen(screen) ?: binding.scrollHome
+        ScreenState.HOME -> binding.hostHome
+        else -> getActiveViewForScreen(screen) ?: binding.hostHome
     }
 
     fun getActiveViewForScreen(screen: ScreenState = currentScreen): View? = when (screen) {
@@ -136,8 +136,8 @@ class MainNavigationController(
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
         ScreenState.MARKDOWN_VIEWER -> binding.layoutMarkdownViewer.layoutMarkdownRoot
         ScreenState.QR_STUDIO -> workspaceHost.qrStudioRoot
-        ScreenState.TOOLS -> binding.layoutToolsCatalogue.scrollToolsCatalogue
-        ScreenState.LIBRARY -> binding.layoutLibrary.scrollLibrary
+        ScreenState.TOOLS -> binding.hostTools
+        ScreenState.LIBRARY -> binding.hostLibrary
         ScreenState.DOCUMENT_SCANNER_ENTRY,
         ScreenState.DOCUMENT_SCANNER_CAMERA,
         ScreenState.DOCUMENT_SCANNER_PAGES,
@@ -217,9 +217,9 @@ class MainNavigationController(
         if (isRestoringState || isHandlingWorkStatePrompt || binding.containerSettings.isVisible ||
             isBlockingTouchForTransition()) return null
         return when (currentScreen) {
-            ScreenState.HOME -> binding.scrollHome
-            ScreenState.TOOLS -> binding.layoutToolsCatalogue.root
-            ScreenState.LIBRARY -> binding.layoutLibrary.scrollLibrary
+            ScreenState.HOME -> binding.hostHome
+            ScreenState.TOOLS -> binding.hostTools
+            ScreenState.LIBRARY -> binding.hostLibrary
             else -> null
         }
     }
@@ -232,7 +232,6 @@ class MainNavigationController(
             ScreenState.LIBRARY -> ::showLibraryScreen
             else -> return
         }
-        if (target != ScreenState.HOME) (activity as? MainActivity)?.clearHomeFileIntake()
         performBackNavigation { show() }
     }
 
@@ -241,8 +240,9 @@ class MainNavigationController(
     internal fun getActiveBackSession(): BackSession? = predictiveBack.activeSession
 
     internal fun resetRootTabGestures() {
-        (binding.scrollHome as? RootTabScrollView)?.resetTabGesture()
-        binding.layoutToolsCatalogue.root.resetTabGesture()
+        binding.hostHome.resetTabGesture()
+        binding.hostTools.resetTabGesture()
+        binding.hostLibrary.resetTabGesture()
     }
 
     fun onDestroy() {
@@ -352,17 +352,12 @@ class MainNavigationController(
         configureNavigationBar(binding.bottomNavigation)
         configureNavigationBar(binding.navigationRail)
         binding.rootCoordinator.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshAdaptiveChrome() }
-        for (host in listOf(binding.scrollHome, binding.layoutToolsCatalogue.root)) {
-            (host as? RootTabScrollView)?.bindTabNavigation(
+        for (host in listOf(binding.hostHome, binding.hostTools, binding.hostLibrary)) {
+            host.bindTabNavigation(
                 current = { currentScreen.takeIf { rootTabSwipeContent() === host } },
                 navigate = ::navigateRootTabBySwipe
             )
         }
-        RootTabSwipeCoordinator.attachToRecyclerView(
-            recyclerView = binding.layoutLibrary.scrollLibrary,
-            current = { currentScreen.takeIf { rootTabSwipeContent() === binding.layoutLibrary.scrollLibrary } },
-            navigate = ::navigateRootTabBySwipe,
-        )
     }
 
     private fun configureNavigationBar(navBar: NavigationBarView) {
@@ -374,7 +369,6 @@ class MainNavigationController(
                 R.id.nav_library -> ScreenState.LIBRARY to ::showLibraryScreen
                 else -> return@setOnItemSelectedListener false
             }
-            if (target != ScreenState.HOME) (activity as? MainActivity)?.clearHomeFileIntake()
             if (currentScreen != target) performBackNavigation { show() }
             else com.veilframe.app.ui.motion.VfSprings.animateNavBarSelection(navBar, item.itemId)
             true
@@ -383,9 +377,9 @@ class MainNavigationController(
         navBar.setOnItemReselectedListener { item ->
             com.veilframe.app.ui.motion.VfSprings.animateNavBarSelection(navBar, item.itemId)
             when (item.itemId) {
-                R.id.nav_home -> binding.scrollHome.smoothScrollTo(0, 0)
-                R.id.nav_tools -> binding.layoutToolsCatalogue.scrollToolsCatalogue.smoothScrollTo(0, 0)
-                R.id.nav_library -> binding.layoutLibrary.scrollLibrary.smoothScrollToPosition(0)
+                R.id.nav_home -> binding.hostHome.scrollToTop()
+                R.id.nav_tools -> binding.hostTools.scrollToTop()
+                R.id.nav_library -> binding.hostLibrary.scrollToTop()
             }
         }
     }
@@ -638,11 +632,11 @@ class MainNavigationController(
             resetAndHideToolView(binding.layoutMarkdownViewer.layoutMarkdownRoot)
         }
         workspaceHost.hideInactive(activeView, preserveView)
-        if (activeView != binding.layoutToolsCatalogue.scrollToolsCatalogue && preserveView != binding.layoutToolsCatalogue.scrollToolsCatalogue) {
-            resetAndHideToolView(binding.layoutToolsCatalogue.scrollToolsCatalogue)
+        if (activeView != binding.hostTools && preserveView != binding.hostTools) {
+            resetAndHideToolView(binding.hostTools)
         }
-        if (activeView != binding.layoutLibrary.scrollLibrary && preserveView != binding.layoutLibrary.scrollLibrary) {
-            resetAndHideToolView(binding.layoutLibrary.scrollLibrary)
+        if (activeView != binding.hostLibrary && preserveView != binding.hostLibrary) {
+            resetAndHideToolView(binding.hostLibrary)
         }
         if (activeView != binding.layoutImageQuality.layoutImageQualityRoot && preserveView != binding.layoutImageQuality.layoutImageQualityRoot) {
             resetAndHideToolView(binding.layoutImageQuality.layoutImageQualityRoot)
@@ -692,7 +686,7 @@ class MainNavigationController(
         if (safeExitAnimation) {
             val nonNullOutgoing = outgoingToolView
             if (targetScreen != ScreenState.HOME) {
-                binding.scrollHome.visibility = View.GONE
+                binding.hostHome.visibility = View.GONE
                 hideAllToolViewsExcept(activeExceptTarget, preserveView = nonNullOutgoing)
             }
             val chrome = resolveChromeForTransition(closingScreen, targetScreen)
@@ -723,14 +717,14 @@ class MainNavigationController(
             setAdaptiveNavigationVisibility(true)
             hideAllToolViewsExcept(activeExceptTarget)
             if (targetScreen == ScreenState.HOME) {
-                WorkspaceSurfaceRenderer.ensureOpaqueBackground(binding.scrollHome)
-                binding.scrollHome.visibility = View.VISIBLE
-                binding.scrollHome.alpha = 1.0f
-                binding.scrollHome.translationX = 0f
-                binding.scrollHome.clipBounds = null
+                WorkspaceSurfaceRenderer.ensureOpaqueBackground(binding.hostHome)
+                binding.hostHome.visibility = View.VISIBLE
+                binding.hostHome.alpha = 1.0f
+                binding.hostHome.translationX = 0f
+                binding.hostHome.clipBounds = null
             } else {
                 WorkspaceSurfaceRenderer.ensureOpaqueBackground(targetView)
-                binding.scrollHome.visibility = View.GONE
+                binding.hostHome.visibility = View.GONE
                 targetView.visibility = View.VISIBLE
                 targetView.alpha = 1.0f
                 targetView.translationX = 0f
@@ -746,29 +740,26 @@ class MainNavigationController(
         navigateToRootTab(
             targetScreen = ScreenState.HOME,
             navItemId = R.id.nav_home,
-            targetView = binding.scrollHome,
+            targetView = binding.hostHome,
             activeExceptTarget = null,
             shouldAnimateExit = { _, outgoing ->
                 outgoing != null &&
                     outgoing.isVisible &&
                     !isRestoringState &&
-                    outgoing != binding.layoutToolsCatalogue.scrollToolsCatalogue &&
-                    outgoing != binding.layoutLibrary.scrollLibrary
+                    outgoing != binding.hostTools &&
+                    outgoing != binding.hostLibrary
             },
             afterNavigate = onHomeScreenEntered
         )
     }
 
     fun showToolsScreen() {
-        val toolsView = binding.layoutToolsCatalogue.scrollToolsCatalogue
+        val toolsView = binding.hostTools
         navigateToRootTab(
             targetScreen = ScreenState.TOOLS,
             navItemId = R.id.nav_tools,
             targetView = toolsView,
             activeExceptTarget = toolsView,
-            beforeNavigate = {
-                (activity as? MainActivity)?.clearHomeFileIntake()
-            },
             shouldAnimateExit = { closing, outgoing ->
                 val returningFromTool = isNavigatingBack && closing != ScreenState.HOME && closing != ScreenState.LIBRARY
                 returningFromTool && outgoing != null && outgoing !== toolsView &&
@@ -778,7 +769,7 @@ class MainNavigationController(
     }
 
     fun showLibraryScreen() {
-        val libraryView = binding.layoutLibrary.scrollLibrary
+        val libraryView = binding.hostLibrary
         navigateToRootTab(
             targetScreen = ScreenState.LIBRARY,
             navItemId = R.id.nav_library,
@@ -826,8 +817,8 @@ class MainNavigationController(
                 ) {
                     if (epoch != transitionEpoch || currentScreen != targetScreen) return@hideTool
                     hideAllToolViewsExcept(targetView)
-                    if (fromView !== binding.scrollHome) {
-                        binding.scrollHome.visibility = View.GONE
+                    if (fromView !== binding.hostHome) {
+                        binding.hostHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
                     binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
@@ -844,8 +835,8 @@ class MainNavigationController(
                 ) {
                     if (epoch != transitionEpoch || currentScreen != targetScreen) return@showTool
                     hideAllToolViewsExcept(targetView)
-                    if (fromView !== binding.scrollHome) {
-                        binding.scrollHome.visibility = View.GONE
+                    if (fromView !== binding.hostHome) {
+                        binding.hostHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
                     binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
@@ -855,7 +846,7 @@ class MainNavigationController(
             binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
             binding.toolbarHome.visibility = View.GONE
             setAdaptiveNavigationVisibility(false)
-            binding.scrollHome.visibility = View.GONE
+            binding.hostHome.visibility = View.GONE
             WorkspaceSurfaceRenderer.ensureOpaqueBackground(targetView)
             targetView.visibility = View.VISIBLE
             targetView.alpha = 1.0f

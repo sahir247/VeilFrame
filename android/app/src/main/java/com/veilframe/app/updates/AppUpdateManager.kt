@@ -706,22 +706,14 @@ class AppUpdateManager(
     }
 
     private fun setUpdateProgressVisibility(visible: Boolean) {
-        val v = if (visible) View.VISIBLE else View.GONE
-        binding.layoutSettingsPanel.progressSettingsUpdateCheck.visibility = v
         (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setUpdateChecking(visible)
     }
 
-    private fun setUpdateStatusText(text: String, color: Int? = null) {
-        binding.layoutSettingsPanel.tvSettingsUpdateStatus.text = text
-        if (color != null) {
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setTextColor(color)
-        }
+    private fun setUpdateStatusText(text: String, @Suppress("UNUSED_PARAMETER") color: Int? = null) {
         (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setUpdateStatus(text)
     }
 
     private fun setWhatsNewText(header: String, content: String) {
-        binding.layoutSettingsPanel.tvSettingsWhatsNewHeader.text = header
-        binding.layoutSettingsPanel.tvSettingsWhatsNewContent.text = content
         (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator?.setWhatsNew(header, content)
     }
 
@@ -948,7 +940,6 @@ class AppUpdateManager(
                 setUpdateStatusText("Update downloaded • Tap to Install", activity.getColor(R.color.vf_accent_amber))
                 (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
                     ?.setUpdateStatus("Update downloaded • Tap to Install") { promptInstallApk(apkFile) }
-                binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
                 Toast.makeText(activity, "Please allow VeilFrame to install app updates", Toast.LENGTH_LONG).show()
                 val permissionIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                     data = "package:${activity.packageName}".toUri()
@@ -982,14 +973,12 @@ class AppUpdateManager(
             setUpdateStatusText("Installing update... (Tap to retry if interrupted)", activity.getColor(R.color.vf_accent_blue))
             (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
                 ?.setUpdateStatus("Installing update… Tap to retry") { promptInstallApk(apkFile) }
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
 
             activity.startActivity(installIntent)
         } catch (e: Exception) {
             setUpdateStatusText("Install interrupted • Tap to retry")
             (activity as? com.veilframe.app.MainActivity)?.settingsOverlayCoordinator
                 ?.setUpdateStatus("Install interrupted • Tap to retry") { promptInstallApk(apkFile) }
-            binding.layoutSettingsPanel.tvSettingsUpdateStatus.setOnClickListener { promptInstallApk(apkFile) }
             Toast.makeText(activity, "Installation error: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }

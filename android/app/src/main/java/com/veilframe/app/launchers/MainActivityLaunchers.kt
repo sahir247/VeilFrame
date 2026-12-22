@@ -209,7 +209,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.PHOTO)
         }
     }
 
@@ -217,7 +217,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.VIDEO)
         }
     }
 
@@ -226,7 +226,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     ) { uri ->
         if (uri != null) {
             activity.safStorageManager.persistReadPermission(uri)
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.DOC)
         }
     }
 
@@ -235,7 +235,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     ) { uri ->
         if (uri != null) {
             activity.safStorageManager.persistReadPermission(uri)
-            activity.handleHomeFileIntake(uri)
+            activity.handleHomeFileIntake(uri, com.veilframe.app.ui.intake.HomeIntakeSource.ANY)
         }
     }
 

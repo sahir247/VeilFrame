@@ -3,7 +3,6 @@ package com.veilframe.app.ui.insets
 import android.view.View
 import android.view.ViewGroup
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.scrollHome
 
 /** Root pages keep full opaque surfaces for predictive back; their content reserves
  * measured navigation chrome, including while the destination is only a preview. */
@@ -63,7 +62,7 @@ internal class RootTabInsetsBinder(private val binding: ActivityMainBinding) {
             lp.topMargin = desiredTop
             rail.layoutParams = lp
         }
-        for (root in listOf(binding.scrollHome, binding.layoutToolsCatalogue.root, binding.layoutLibrary.root)) {
+        for (root in listOf(binding.hostHome, binding.hostTools, binding.hostLibrary)) {
             WorkspaceInsets.apply(root, top, space.bottom, 0, space.left, space.right,
                 WorkspaceInsets.SCROLLED_APPBAR.copy(padLeft = true, padRight = true))
         }
