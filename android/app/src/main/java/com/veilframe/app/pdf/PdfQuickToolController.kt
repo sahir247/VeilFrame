@@ -1218,11 +1218,13 @@ class PdfQuickToolController(
         }
 
         binding.chipSignColorCustom.setOnClickListener {
-            val dialog = QrColorPickerDialog(
+            QrColorPickerDialog(
                 context = activity,
                 initialColor = selectedSignColor,
                 contrastAgainstColor = Color.WHITE,
-                isForeground = true
+                isForeground = true,
+                titleOverride = "Select Ink Color",
+                subtitleOverride = "Choose any custom ink color for your signature",
             ) { newColor ->
                 selectedSignColor = newColor
                 binding.chipSignColorCustom.text = String.format("#%06X", (0xFFFFFF and newColor))
@@ -1231,8 +1233,6 @@ class PdfQuickToolController(
                 binding.viewSignaturePad.setInkColor(selectedSignColor)
                 updateMiniatureSignaturePreview()
             }.show()
-            dialog.findViewById<TextView>(R.id.picker_title)?.text = "Select Ink Color"
-            dialog.findViewById<TextView>(R.id.picker_subtitle)?.text = "Choose any custom ink color for your signature"
         }
 
         binding.sliderSignOpacity.addOnChangeListener { _, value, _ ->

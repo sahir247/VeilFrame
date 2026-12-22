@@ -34,10 +34,9 @@
                 android:layout_height="match_parent"
                 android:visibility="visible" />
 
-            <!-- 2. EXISTING CAMERAX SCANNER WORKSPACE -->
-            <include
-                android:id="@+id/containerQrScan"
-                layout="@layout/layout_qr_scan_content"
+            <!-- 2. COMPOSE M3 EXPRESSIVE CAMERAX SCANNER WORKSPACE -->
+            <androidx.compose.ui.platform.ComposeView
+                android:id="@+id/composeQrScan"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:visibility="gone" />

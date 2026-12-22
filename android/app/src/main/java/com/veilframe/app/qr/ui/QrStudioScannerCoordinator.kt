@@ -1,32 +1,11 @@
 package com.veilframe.app.qr.ui
 
 import android.Manifest
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Color
 import android.net.Uri
 import android.provider.Settings
-import android.text.Editable
-import android.text.TextWatcher
-import android.view.MotionEvent
 import android.view.ScaleGestureDetector
-import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.Spinner
-import android.widget.TextView
-import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -34,159 +13,98 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.materialswitch.MaterialSwitch
-import com.google.android.material.slider.Slider
 import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.textfield.TextInputLayout
 import com.veilframe.app.MainActivity
-import com.veilframe.app.R
-import com.veilframe.app.databinding.LayoutQrStudioBinding
-import com.veilframe.app.navigation.ToolWorkStateContract
-import com.veilframe.app.qr.AnimatedMediaHelper
-import com.veilframe.app.qr.QrStyle
-import com.veilframe.app.qr.model.ErrorCorrectionChoice
-import com.veilframe.app.qr.model.FinderStyle
-import com.veilframe.app.qr.model.FunctionType
-import com.veilframe.app.qr.model.GradientType
-import com.veilframe.app.qr.model.ImageColorStrategy
-import com.veilframe.app.qr.model.ImageScaleMode
-import com.veilframe.app.qr.model.LineDirection
-import com.veilframe.app.qr.model.LineVariant
-import com.veilframe.app.qr.model.LogoShape
-import com.veilframe.app.qr.model.ModuleShape
-import com.veilframe.app.qr.model.QrFrame
-import com.veilframe.app.qr.model.QrPresetFormatter
-import com.veilframe.app.qr.renderer.RngMode
-import com.veilframe.app.qr.model.VeilFunctionDataStyle
-import com.veilframe.app.qr.model.VeilFunctionType
 import com.veilframe.app.qr.scanner.PayloadParser
 import com.veilframe.app.qr.scanner.QrAction
 import com.veilframe.app.qr.scanner.QrScanner
 import com.veilframe.app.qr.scanner.action.QrActionExecutor
-import com.veilframe.app.ui.motion.VeilFrameInteraction
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.concurrent.Executors
-
 import com.veilframe.app.qr.ui.QrStudioController.CameraUiState
 import com.veilframe.app.qr.ui.QrStudioController.Mode
+import com.veilframe.app.ui.compose.qr.QrScannerComposeScreen
+import com.veilframe.app.ui.compose.qr.QrScannerScreenState
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 
 // =========================================================================
-// 6. SCANNER UI SETUP (Preserves 100% of legacy scanner features)
+// 6. SCANNER UI SETUP (Compose M3 Expressive + CameraX PreviewView)
 // =========================================================================
 internal fun QrStudioController.bindScannerUI() {
-    val view = binding.containerQrScan
-
-    val previewView = view.findViewById<PreviewView>(R.id.qr_camera_preview)
-    val torchBtn = view.findViewById<FloatingActionButton>(R.id.qr_torch_btn)
-    val btnZoom1x = view.findViewById<TextView>(R.id.btn_qr_zoom_1x)
-    val btnZoom2x = view.findViewById<TextView>(R.id.btn_qr_zoom_2x)
-    val btnZoom3x = view.findViewById<TextView>(R.id.btn_qr_zoom_3x)
-    val togglePwdBtn = view.findViewById<MaterialButton>(R.id.qr_result_toggle_pwd_btn)
-    val scanGalleryBtn = view.findViewById<Button>(R.id.qr_scan_gallery_btn)
-    val allowCameraBtn = view.findViewById<Button>(R.id.qr_allow_camera_btn)
-    val openSettingsBtn = view.findViewById<Button>(R.id.qr_open_settings_btn)
-    val scanAnotherBtn = view.findViewById<Button>(R.id.qr_scan_another_btn)
-    val resultActionBtn = view.findViewById<Button>(R.id.qr_result_action_btn)
-
-    torchBtn?.setOnClickListener { toggleTorch() }
-    btnZoom1x?.setOnClickListener { setCameraZoom(1.0f) }
-    btnZoom2x?.setOnClickListener { setCameraZoom(2.0f) }
-    btnZoom3x?.setOnClickListener { setCameraZoom(3.0f) }
-
     scaleGestureDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             val cam = activeCamera ?: return false
             val zoomState = cam.cameraInfo.zoomState.value ?: return false
             val nextZoom = (zoomState.zoomRatio * detector.scaleFactor).coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
             cam.cameraControl.setZoomRatio(nextZoom)
-            updateZoomButtonsUi(nextZoom)
+            scannerUiState = scannerUiState.copy(zoomRatio = nextZoom)
             return true
         }
     })
 
-    previewView?.setOnTouchListener { v, event ->
-        scaleGestureDetector?.onTouchEvent(event)
-        if (event.action == MotionEvent.ACTION_UP && scaleGestureDetector?.isInProgress != true) {
-            v.performClick()
+    binding.composeQrScan.apply {
+        setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        setContent {
+            VeilFrameExpressiveTheme(context = activity) {
+                QrScannerComposeScreen(
+                    state = scannerUiState,
+                    onAttachPreviewView = { pv ->
+                        attachedPreviewView = pv
+                        if (currentMode == Mode.SCAN && activeCamera != null) {
+                            boundPreview?.setSurfaceProvider(pv.surfaceProvider)
+                        }
+                    },
+                    onDetachPreviewView = {
+                        attachedPreviewView = null
+                    },
+                    scaleGestureDetectorProvider = { scaleGestureDetector },
+                    onToggleTorch = { toggleTorch() },
+                    onSelectZoom = { setCameraZoom(it) },
+                    onPickFromGallery = { (activity as? MainActivity)?.launchers?.launchQrGalleryDecode() },
+                    onAllowCamera = { (activity as? MainActivity)?.launchers?.launchQrCameraPermission() },
+                    onOpenSettings = {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.fromParts("package", activity.packageName, null)
+                        }
+                        activity.startActivity(intent)
+                    },
+                    onRetryCamera = { checkPermissionState() },
+                    onTogglePasswordVisibility = {
+                        isPasswordMasked = !isPasswordMasked
+                        val action = currentScannedAction
+                        scannerUiState = scannerUiState.copy(
+                            isPasswordMasked = isPasswordMasked,
+                            resultSummary = action?.let { QrStudioController.formatActionSummary(it, isPasswordMasked) }.orEmpty(),
+                        )
+                    },
+                    onScanAnother = {
+                        isScanningPaused = false
+                        activeQrScanner?.resumeAnalysis()
+                        scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
+                        updateCameraUiState(CameraUiState.READY)
+                    },
+                    onExecuteResultAction = {
+                        currentScannedAction?.let { executeAction(it) }
+                    },
+                )
+            }
         }
-        true
-    }
-
-    togglePwdBtn?.setOnClickListener {
-        isPasswordMasked = !isPasswordMasked
-        togglePwdBtn.text = if (isPasswordMasked) "Show" else "Hide"
-        currentScannedAction?.let { action ->
-            view.findViewById<TextView>(R.id.qr_result_text)?.text = QrStudioController.formatActionSummary(action, isPasswordMasked)
-        }
-    }
-
-    scanGalleryBtn?.setOnClickListener {
-        (activity as? MainActivity)?.launchers?.launchQrGalleryDecode()
-    }
-    view.findViewById<Button>(R.id.qr_permission_import_gallery_btn)?.setOnClickListener {
-        (activity as? MainActivity)?.launchers?.launchQrGalleryDecode()
-    }
-    view.findViewById<Button>(R.id.qr_error_import_gallery_btn)?.setOnClickListener {
-        (activity as? MainActivity)?.launchers?.launchQrGalleryDecode()
-    }
-
-    allowCameraBtn?.setOnClickListener {
-        (activity as? MainActivity)?.launchers?.launchQrCameraPermission()
-    }
-    openSettingsBtn?.setOnClickListener {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.fromParts("package", activity.packageName, null)
-        }
-        activity.startActivity(intent)
-    }
-    view.findViewById<Button>(R.id.qr_camera_retry_btn)?.setOnClickListener { checkPermissionState() }
-
-    scanAnotherBtn?.setOnClickListener {
-        isScanningPaused = false
-        view.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Point camera at a QR code"
-        activeQrScanner?.resumeAnalysis()
-        updateCameraUiState(CameraUiState.READY)
-    }
-
-    resultActionBtn?.setOnClickListener {
-        currentScannedAction?.let { action -> executeAction(action) }
     }
 }
 
 internal fun QrStudioController.updateCameraUiState(state: CameraUiState) {
     currentUiState = state
-    val isCameraReady = (state == CameraUiState.READY)
-    val isResult = (state == CameraUiState.RESULT_PRESENTED)
-    val isPerm = (state == CameraUiState.PERMISSION_REQUIRED || state == CameraUiState.PERMISSION_DENIED)
-    val isError = (state == CameraUiState.ERROR)
-
-    val view = binding.containerQrScan
-    view.findViewById<View>(R.id.qr_scan_overlay)?.visibility = if (isCameraReady) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.qr_scan_guidance_text)?.visibility = if (isCameraReady) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.qr_torch_btn)?.visibility = if (isCameraReady && activeCamera?.cameraInfo?.hasFlashUnit() == true) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.container_qr_zoom_controls)?.visibility = if (isCameraReady) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.qr_result_card)?.visibility = if (isResult) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.container_camera_permission_denied)?.visibility = if (isPerm) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.container_camera_error)?.visibility = if (isError) View.VISIBLE else View.GONE
-
-    view.findViewById<View>(R.id.container_scan_bottom_controls)?.visibility = if (isCameraReady || isResult) View.VISIBLE else View.GONE
-    view.findViewById<View>(R.id.qr_scan_gallery_btn)?.visibility = if (isCameraReady) View.VISIBLE else View.GONE
-
-    if (!isCameraReady && isTorchOn) {
+    val screenState = when (state) {
+        CameraUiState.INITIALIZING -> QrScannerScreenState.INITIALIZING
+        CameraUiState.PERMISSION_REQUIRED -> QrScannerScreenState.PERMISSION_REQUIRED
+        CameraUiState.PERMISSION_DENIED -> QrScannerScreenState.PERMISSION_DENIED
+        CameraUiState.READY -> QrScannerScreenState.READY
+        CameraUiState.ERROR -> QrScannerScreenState.ERROR
+        CameraUiState.RESULT_PRESENTED -> QrScannerScreenState.RESULT_PRESENTED
+    }
+    scannerUiState = scannerUiState.copy(
+        mode = screenState,
+        hasFlash = activeCamera?.cameraInfo?.hasFlashUnit() == true,
+    )
+    if (state != CameraUiState.READY && isTorchOn) {
         setTorch(false)
     }
 }
@@ -203,8 +121,7 @@ internal fun QrStudioController.setTorch(on: Boolean) {
     if (cam.cameraInfo.hasFlashUnit()) {
         isTorchOn = on
         cam.cameraControl.enableTorch(on)
-        val torchBtn = binding.containerQrScan.findViewById<FloatingActionButton>(R.id.qr_torch_btn)
-        torchBtn?.setImageResource(if (on) R.drawable.ic_flash_on else R.drawable.ic_flash_off)
+        scannerUiState = scannerUiState.copy(isTorchOn = on)
     }
 }
 
@@ -213,23 +130,14 @@ internal fun QrStudioController.setCameraZoom(ratio: Float) {
     val zoomState = cam.cameraInfo.zoomState.value ?: return
     val target = ratio.coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
     cam.cameraControl.setZoomRatio(target)
-    updateZoomButtonsUi(target)
-}
-
-internal fun QrStudioController.updateZoomButtonsUi(zoomRatio: Float) {
-    val activeColor = 0xFFFFFFFF.toInt()
-    val inactiveColor = 0xB3FFFFFF.toInt()
-    val view = binding.containerQrScan
-    view.findViewById<TextView>(R.id.btn_qr_zoom_1x)?.setTextColor(if (Math.abs(zoomRatio - 1.0f) < 0.35f) activeColor else inactiveColor)
-    view.findViewById<TextView>(R.id.btn_qr_zoom_2x)?.setTextColor(if (Math.abs(zoomRatio - 2.0f) < 0.45f) activeColor else inactiveColor)
-    view.findViewById<TextView>(R.id.btn_qr_zoom_3x)?.setTextColor(if (zoomRatio >= 2.65f) activeColor else inactiveColor)
+    scannerUiState = scannerUiState.copy(zoomRatio = target)
 }
 
 internal fun QrStudioController.checkPermissionState() {
     if (destroyed || currentMode != Mode.SCAN) return
     val hasPerm = ContextCompat.checkSelfPermission(
         activity,
-        Manifest.permission.CAMERA
+        Manifest.permission.CAMERA,
     ) == PackageManager.PERMISSION_GRANTED
 
     if (hasPerm) {
@@ -239,26 +147,7 @@ internal fun QrStudioController.checkPermissionState() {
         stopCamera()
         val isPermanent = hasRequestedPermissionOnce &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
-
-        val view = binding.containerQrScan
-        val permTitle = view.findViewById<TextView>(R.id.qr_camera_permission_title)
-        val permDesc = view.findViewById<TextView>(R.id.qr_camera_permission_desc)
-        val allowBtn = view.findViewById<Button>(R.id.qr_allow_camera_btn)
-        val settingsBtn = view.findViewById<Button>(R.id.qr_open_settings_btn)
-
-        if (isPermanent) {
-            permTitle?.text = "Camera Permission Required"
-            permDesc?.text = "Camera access was permanently denied. Please grant Camera permission in Settings to scan QR codes."
-            allowBtn?.visibility = View.GONE
-            settingsBtn?.visibility = View.VISIBLE
-            updateCameraUiState(CameraUiState.PERMISSION_DENIED)
-        } else {
-            permTitle?.text = "Camera Permission Needed"
-            permDesc?.text = "Allow camera access to aim at and scan QR codes in real time."
-            allowBtn?.visibility = View.VISIBLE
-            settingsBtn?.visibility = View.GONE
-            updateCameraUiState(CameraUiState.PERMISSION_REQUIRED)
-        }
+        updateCameraUiState(if (isPermanent) CameraUiState.PERMISSION_DENIED else CameraUiState.PERMISSION_REQUIRED)
     }
 }
 
@@ -272,10 +161,12 @@ internal fun QrStudioController.startCamera() {
         try {
             cameraProvider = future.get()
             bindCameraUseCases(request)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             if (!acceptsCameraCallback(request)) return@addListener
             stopCamera()
-            binding.containerQrScan.findViewById<TextView>(R.id.qr_camera_error_text)?.text = "Camera failed to initialize. Try retrying or picking from gallery."
+            scannerUiState = scannerUiState.copy(
+                errorText = "Camera failed to initialize. Try retrying or picking from gallery.",
+            )
             updateCameraUiState(CameraUiState.ERROR)
         }
     }, ContextCompat.getMainExecutor(activity))
@@ -285,24 +176,22 @@ internal fun QrStudioController.startCamera() {
 internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequests.currentToken) {
     if (!acceptsCameraCallback(request)) return
     val provider = cameraProvider ?: return
-    val previewView = binding.containerQrScan.findViewById<PreviewView>(R.id.qr_camera_preview)
-    val preview = Preview.Builder().build().also {
-        it.setSurfaceProvider(previewView?.surfaceProvider)
+    val preview = Preview.Builder().build().also { p ->
+        attachedPreviewView?.surfaceProvider?.let { p.setSurfaceProvider(it) }
     }
 
     val scanner = QrScanner(
         onZoomSuggestion = { zoomMultiplier ->
             activity.runOnUiThread {
                 if (!acceptsCameraCallback(request)) return@runOnUiThread
-                binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Move closer or zoom in"
+                scannerUiState = scannerUiState.copy(guidanceText = "Move closer or zoom in")
                 val cam = activeCamera ?: return@runOnUiThread
                 val zoomState = cam.cameraInfo.zoomState.value ?: return@runOnUiThread
-                val currentZoom = zoomState.zoomRatio
-                val maxZoom = zoomState.maxZoomRatio.coerceAtMost(5.0f)
-                val minZoom = zoomState.minZoomRatio
-                val targetZoom = (currentZoom * zoomMultiplier).coerceIn(minZoom, maxZoom)
-                if (targetZoom > currentZoom * 1.05f) {
+                val targetZoom = (zoomState.zoomRatio * zoomMultiplier)
+                    .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio.coerceAtMost(5.0f))
+                if (targetZoom > zoomState.zoomRatio * 1.05f) {
                     cam.cameraControl.setZoomRatio(targetZoom)
+                    scannerUiState = scannerUiState.copy(zoomRatio = targetZoom)
                 }
             }
         },
@@ -310,12 +199,12 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
             activity.runOnUiThread {
                 if (!acceptsCameraCallback(request)) return@runOnUiThread
                 if (isLow && !isTorchOn && !isScanningPaused) {
-                    binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Too dark? Turn on flash"
-                } else if (!isScanningPaused && binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text == "Too dark? Turn on flash") {
-                    binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Point camera at a QR code"
+                    scannerUiState = scannerUiState.copy(guidanceText = "Too dark? Turn on flash")
+                } else if (!isScanningPaused && scannerUiState.guidanceText == "Too dark? Turn on flash") {
+                    scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
                 }
             }
-        }
+        },
     ) { raw ->
         activity.runOnUiThread {
             if (acceptsCameraCallback(request) && !isScanningPaused) {
@@ -333,21 +222,26 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
             }
         }
 
-    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
     try {
         boundPreview = preview
         boundAnalysis = imageAnalysis
         activeCamera = provider.bindToLifecycle(
             activity,
-            cameraSelector,
+            CameraSelector.DEFAULT_BACK_CAMERA,
             preview,
-            imageAnalysis
+            imageAnalysis,
+        )
+        scannerUiState = scannerUiState.copy(
+            guidanceText = "Point camera at a QR code",
+            zoomRatio = activeCamera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1.0f,
+            isTorchOn = false,
         )
         updateCameraUiState(CameraUiState.READY)
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         stopCamera()
-        binding.containerQrScan.findViewById<TextView>(R.id.qr_camera_error_text)?.text = "Camera failed to initialize. Try retrying or picking from gallery."
+        scannerUiState = scannerUiState.copy(
+            errorText = "Camera failed to initialize. Try retrying or picking from gallery.",
+        )
         updateCameraUiState(CameraUiState.ERROR)
     }
 }
@@ -376,7 +270,12 @@ internal fun QrStudioController.stopCamera() {
         isScanningPaused = false
         currentScannedAction = null
         isPasswordMasked = true
-        binding.containerQrScan.findViewById<TextView>(R.id.qr_result_text)?.text = ""
+        scannerUiState = scannerUiState.copy(
+            isTorchOn = false,
+            isPasswordMasked = true,
+            resultSummary = "",
+            hasMaskedWifiPassword = false,
+        )
     }
 }
 
@@ -389,18 +288,13 @@ internal fun QrStudioController.handleScanResult(raw: String) {
     currentScannedAction = action
     isPasswordMasked = true
 
-    val view = binding.containerQrScan
-    val resultType = view.findViewById<TextView>(R.id.qr_result_type)
-    val resultText = view.findViewById<TextView>(R.id.qr_result_text)
-    val togglePwdBtn = view.findViewById<MaterialButton>(R.id.qr_result_toggle_pwd_btn)
-    val resultActionBtn = view.findViewById<Button>(R.id.qr_result_action_btn)
-
-    resultType?.text = action.javaClass.simpleName
-    resultText?.text = QrStudioController.formatActionSummary(action, maskWifiPassword = true)
-    togglePwdBtn?.visibility = if (action is QrAction.Wifi && action.password.isNotBlank()) View.VISIBLE else View.GONE
-    togglePwdBtn?.text = "Show"
-    resultActionBtn?.text = formatActionCta(action)
-
+    scannerUiState = scannerUiState.copy(
+        resultType = action.javaClass.simpleName,
+        resultSummary = QrStudioController.formatActionSummary(action, maskWifiPassword = true),
+        resultActionLabel = formatActionCta(action),
+        hasMaskedWifiPassword = action is QrAction.Wifi && action.password.isNotBlank(),
+        isPasswordMasked = true,
+    )
     updateCameraUiState(CameraUiState.RESULT_PRESENTED)
 }
 
@@ -425,4 +319,3 @@ internal fun QrStudioController.executeAction(action: QrAction) {
         Snackbar.make(binding.root, "Unable to execute action: " + e.message, Snackbar.LENGTH_SHORT).show()
     }
 }
-

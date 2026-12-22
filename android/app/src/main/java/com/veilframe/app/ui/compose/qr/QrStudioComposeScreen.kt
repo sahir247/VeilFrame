@@ -1,8 +1,9 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 
 package com.veilframe.app.ui.compose.qr
 
 import android.graphics.Bitmap
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,27 +13,34 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +61,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,20 +77,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.veilframe.app.R
 import com.veilframe.app.qr.QrStyle
 import com.veilframe.app.qr.ui.QrStudioViewModel
+import com.veilframe.app.ui.compose.components.VfStatusBadge
+import com.veilframe.app.ui.compose.components.VfStatusTone
 import kotlinx.coroutines.delay
 
 private enum class QrStudioTab(val label: String) {
@@ -93,8 +106,7 @@ private enum class QrStudioTab(val label: String) {
 }
 
 /**
- * Shared top app bar + animated pill Design/Scanner switcher rendered above either
- * the Compose Design workspace or the existing CameraX Scanner view.
+ * Shared top app bar + animated pill Design/Scanner switcher.
  */
 @Composable
 fun QrStudioHeader(
@@ -186,7 +198,7 @@ fun QrStudioHeader(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 42.dp)
+                        .heightIn(min = 48.dp)
                         .semantics { role = Role.RadioButton },
                 ) {
                     Icon(
@@ -202,7 +214,7 @@ fun QrStudioHeader(
     }
 
     if (showResetDialog) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Reset QR draft?", style = MaterialTheme.typography.titleLargeEmphasized) },
             text = {
@@ -224,7 +236,7 @@ fun QrStudioHeader(
                     ) {
                         Text("Clear draft")
                     }
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = {
                             showResetDialog = false
                             (onResetAppearance ?: onReset).invoke()
@@ -243,25 +255,52 @@ fun QrStudioHeader(
 }
 
 /**
- * Full Jetpack Compose + Material 3 Expressive QR Design workspace (`1.5.0-beta02`).
- * Sticky compact live hero preview (tap to expand), scanability pill + Auto-Repair,
- * and 5 animated tabs retaining 100% of VeilFrame's QR generation & export controls.
+ * Adaptive Material 3 Expressive QR Design workspace (`1.5.0-beta02`).
+ * - Per-tab independent scroll positions keyed on [sessionEpoch] (W3.1).
+ * - Visible quick `Export` action alongside preview status (W3.1).
+ * - Two-pane layout at `>= 840dp`, ultra-compact header during IME/short landscape, safe `320dp` stack.
+ * - Lifecycle-, visibility-, and reduced-motion-aware animation preview loop (W3.3).
  */
 @Composable
 fun QrStudioDesignScreen(
     vm: QrStudioViewModel,
     actions: QrStudioActions,
     sessionEpoch: Int = 0,
+    isVisible: Boolean = true,
 ) {
     val state by vm.state.collectAsState()
     var activeTab by remember(sessionEpoch) { mutableStateOf(QrStudioTab.CONTENT) }
     var expandPreview by remember(sessionEpoch) { mutableStateOf(false) }
 
-    // Loop animated frames cleanly in Compose without separate View animation jobs.
+    // Per-tab ScrollState preserves scroll position across tab switches while resetting on fresh reopen.
+    val tabScrolls = remember(sessionEpoch) {
+        QrStudioTab.entries.associateWith { ScrollState(0) }
+    }
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val isReducedMotion = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    var userPlayingOverride by remember(state.previewAnimatedFrames) { mutableStateOf(!isReducedMotion) }
+
     var animIdx by remember(state.previewAnimatedFrames) { mutableIntStateOf(0) }
-    LaunchedEffect(state.previewAnimatedFrames) {
+    LaunchedEffect(state.previewAnimatedFrames, isVisible, isResumed, userPlayingOverride) {
         val frames = state.previewAnimatedFrames
-        if (frames.size <= 1) return@LaunchedEffect
+        if (frames.size <= 1 || !isVisible || !isResumed || !userPlayingOverride) return@LaunchedEffect
         while (true) {
             val frame = frames[animIdx % frames.size]
             delay(frame.durationMs.toLong().coerceIn(25L, 2000L))
@@ -281,7 +320,6 @@ fun QrStudioDesignScreen(
         displayBitmap?.let { runCatching { it.asImageBitmap() }.getOrNull() }
     }
 
-    // Gentle M3 Expressive spatial bounce whenever a fresh QR bitmap completes rendering.
     val previewScale by animateFloatAsState(
         targetValue = if (state.isRenderingPreview) 0.96f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
@@ -289,258 +327,133 @@ fun QrStudioDesignScreen(
     )
 
     val report = state.scanabilityReport
-    val isScanValid = report?.isScanReady == true
-    val hasContent = state.content.isNotBlank()
     val hasTransparency = state.imageAllowTransparent || android.graphics.Color.alpha(state.background) < 255 ||
         (state.style == QrStyle.IMAGE && android.graphics.Color.alpha(state.imageDataLightColor) < 255)
 
-    Column(
+    val tabSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
+    val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Compact Sticky Hero Stage + Scanability Strip
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
+        val dualPane = maxWidth >= 840.dp
+        val imeOpen = WindowInsets.isImeVisible
+        val compactHeight = maxHeight < 480.dp || imeOpen
+        val narrowWidth = maxWidth < 340.dp
+
+        if (dualPane) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                Column(
                     modifier = Modifier
-                        .size(132.dp)
-                        .scale(previewScale)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                        .clickable(enabled = displayImageBitmap != null) { expandPreview = true },
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (hasTransparency && displayImageBitmap != null) {
-                        QrCheckerboard(modifier = Modifier.fillMaxSize(), cellSize = 8.dp)
-                    }
-                    if (displayImageBitmap != null) {
-                        Image(
-                            bitmap = displayImageBitmap,
-                            contentDescription = "QR preview. Tap to expand",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxSize().padding(6.dp),
-                        )
-                    } else {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(10.dp),
+                    QrPreviewHeroCard(
+                        state = state,
+                        displayImageBitmap = displayImageBitmap,
+                        previewScale = previewScale,
+                        hasTransparency = hasTransparency,
+                        compact = false,
+                        narrow = false,
+                        isReducedMotion = isReducedMotion,
+                        isPlaying = userPlayingOverride,
+                        onTogglePlay = { userPlayingOverride = !userPlayingOverride },
+                        onExpand = { expandPreview = true },
+                        onAutoRepair = actions.onAutoRepair,
+                        onToggleScanDetails = actions.onToggleScanDetails,
+                        onQuickExport = { activeTab = QrStudioTab.EXPORT },
+                        previewSizeDp = 260,
+                        verticalLayout = true,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    QrTabBarAndBody(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                        tabScrolls = tabScrolls,
+                        state = state,
+                        vm = vm,
+                        actions = actions,
+                        sessionEpoch = sessionEpoch,
+                        spatialSpec = tabSpatialSpec,
+                        effectsSpec = tabEffectsSpec,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    QrPreviewHeroCard(
+                        state = state,
+                        displayImageBitmap = displayImageBitmap,
+                        previewScale = previewScale,
+                        hasTransparency = hasTransparency,
+                        compact = compactHeight,
+                        narrow = narrowWidth,
+                        isReducedMotion = isReducedMotion,
+                        isPlaying = userPlayingOverride,
+                        onTogglePlay = { userPlayingOverride = !userPlayingOverride },
+                        onExpand = { expandPreview = true },
+                        onAutoRepair = actions.onAutoRepair,
+                        onToggleScanDetails = actions.onToggleScanDetails,
+                        onQuickExport = { activeTab = QrStudioTab.EXPORT },
+                        previewSizeDp = when {
+                            compactHeight -> 64
+                            narrowWidth -> 92
+                            else -> 118
+                        },
+                        verticalLayout = false,
+                    )
+                }
+
+                AnimatedVisibility(visible = state.isScanDetailsExpanded && report != null && !compactHeight) {
+                    report?.let { r ->
+                        val engine = r.decodeResult.decoderId.ifBlank { "WeChatQR" }
+                        val qz = state.design?.quietZoneModules ?: 4
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_tool_qr),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(32.dp),
-                            )
                             Text(
-                                text = "Preview",
+                                text = if (r.isScanReady) {
+                                    "Engine: $engine · ${r.decodeResult.latencyMs}ms · Quiet zone: $qz mod"
+                                } else {
+                                    "Diagnostic: ${r.decodeResult.error ?: "Unverified"}${if (r.warnings.isNotEmpty()) " · ${r.warnings.joinToString("; ")}" else ""}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
-                        }
-                    }
-                    if (state.previewAnimatedFrames.size > 1) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp),
-                        ) {
-                            Text(
-                                text = "${state.previewAnimatedFrames.size}f",
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                    if (state.isRenderingPreview || state.isExporting) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.25f)),
-                        ) {
-                            LoadingIndicator(modifier = Modifier.size(36.dp))
                         }
                     }
                 }
 
-                Column(
+                Spacer(Modifier.height(if (compactHeight) 4.dp else 8.dp))
+
+                QrTabBarAndBody(
+                    activeTab = activeTab,
+                    onSelectTab = { activeTab = it },
+                    tabScrolls = tabScrolls,
+                    state = state,
+                    vm = vm,
+                    actions = actions,
+                    sessionEpoch = sessionEpoch,
+                    spatialSpec = tabSpatialSpec,
+                    effectsSpec = tabEffectsSpec,
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val statusTone = when {
-                        state.isExporting -> com.veilframe.app.ui.compose.components.VfStatusTone.INFO
-                        state.errorMessage != null -> com.veilframe.app.ui.compose.components.VfStatusTone.ERROR
-                        !hasContent -> com.veilframe.app.ui.compose.components.VfStatusTone.NEUTRAL
-                        report == null || state.isRenderingPreview -> com.veilframe.app.ui.compose.components.VfStatusTone.NEUTRAL
-                        isScanValid -> com.veilframe.app.ui.compose.components.VfStatusTone.SUCCESS
-                        else -> com.veilframe.app.ui.compose.components.VfStatusTone.WARNING
-                    }
-                    val (statusLabel, statusIcon) = when {
-                        state.isExporting -> "Exporting…" to R.drawable.ic_action_save
-                        state.errorMessage != null -> "Render error" to R.drawable.ic_info_outline
-                        !hasContent -> "Enter content" to R.drawable.ic_tool_qr
-                        report == null || state.isRenderingPreview -> "Checking…" to R.drawable.ic_visibility
-                        isScanValid -> "Preview scanned" to R.drawable.ic_check_circle
-                        else -> "Needs fix" to R.drawable.ic_info_outline
-                    }
-                    com.veilframe.app.ui.compose.components.VfStatusBadge(
-                        label = statusLabel,
-                        tone = statusTone,
-                        iconRes = statusIcon,
-                        announceChanges = true,
-                    )
-
-                    Text(
-                        text = when {
-                            state.errorMessage != null -> state.errorMessage.orEmpty()
-                            report != null && isScanValid -> "Preview ≤512px OK · export verifies at ${state.outputSize}px"
-                            report != null && !isScanValid -> report.warnings.firstOrNull() ?: "Adjust contrast or tap Auto-Repair"
-                            hasContent -> "${state.outputSize}px · ${state.ecChoice.name}"
-                            else -> "Tap any tab to customize"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (report != null && !isScanValid && report.repairSuggestions.isNotEmpty()) {
-                            FilledTonalButton(
-                                onClick = actions.onAutoRepair,
-                                shapes = ButtonDefaults.shapes(),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                modifier = Modifier.heightIn(min = 32.dp),
-                            ) {
-                                Text("Auto-Repair", style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        } else if (displayImageBitmap != null) {
-                            TextButton(
-                                onClick = { expandPreview = true },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.heightIn(min = 32.dp),
-                            ) {
-                                Text("Inspect", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                        if (report != null) {
-                            TextButton(
-                                onClick = actions.onToggleScanDetails,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.heightIn(min = 32.dp),
-                            ) {
-                                Text(if (state.isScanDetailsExpanded) "Hide" else "Info", style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = state.isScanDetailsExpanded && report != null) {
-            report?.let { r ->
-                val engine = r.decodeResult.decoderId.ifBlank { "WeChatQR" }
-                val qz = state.design?.quietZoneModules ?: 4
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = if (r.isScanReady) {
-                            "Engine: $engine · ${r.decodeResult.latencyMs}ms · Quiet zone: $qz mod"
-                        } else {
-                            "Diagnostic: ${r.decodeResult.error ?: "Unverified"}${if (r.warnings.isNotEmpty()) " · ${r.warnings.joinToString("; ")}" else ""}"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // Clean 5-Tab Bar
-        PrimaryScrollableTabRow(
-            selectedTabIndex = activeTab.ordinal,
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.primary,
-            edgePadding = 16.dp,
-            divider = {},
-        ) {
-            QrStudioTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeTab == tab,
-                    onClick = { activeTab = tab },
-                    text = {
-                        Text(
-                            text = tab.label,
-                            style = if (activeTab == tab) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
-                    },
                 )
-            }
-        }
-
-        // Scrollable Tab Body with Smooth Slide + Fade Motion
-        val bodyScroll = rememberScrollState()
-        LaunchedEffect(activeTab, sessionEpoch) { bodyScroll.scrollTo(0) }
-
-        val tabSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
-        val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-
-        AnimatedContent(
-            targetState = activeTab,
-            transitionSpec = {
-                val forward = targetState.ordinal > initialState.ordinal
-                (slideInHorizontally(tabSpatialSpec) { w -> if (forward) w / 6 else -w / 6 } +
-                    fadeIn(tabEffectsSpec)) togetherWith
-                    (slideOutHorizontally(tabSpatialSpec) { w -> if (forward) -w / 6 else w / 6 } +
-                        fadeOut(tabEffectsSpec))
-            },
-            modifier = Modifier.weight(1f),
-            label = "qr_studio_tab_body",
-        ) { tab ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(bodyScroll)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                when (tab) {
-                    QrStudioTab.CONTENT -> QrContentTab(state, vm)
-                    QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, sessionEpoch = sessionEpoch, onJumpToGeometry = { activeTab = QrStudioTab.GEOMETRY })
-                    QrStudioTab.COLORS -> QrColorsMediaTab(state, vm, actions)
-                    QrStudioTab.GEOMETRY -> QrGeometryTab(state, vm, actions)
-                    QrStudioTab.EXPORT -> QrExportTab(state, actions)
-                }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }
 
-    // Fullscreen Tap-to-Expand QR Inspection Dialog
     if (expandPreview && displayImageBitmap != null) {
         Dialog(
             onDismissRequest = { expandPreview = false },
@@ -581,6 +494,265 @@ fun QrStudioDesignScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrPreviewHeroCard(
+    state: QrStudioViewModel.UiState,
+    displayImageBitmap: androidx.compose.ui.graphics.ImageBitmap?,
+    previewScale: Float,
+    hasTransparency: Boolean,
+    compact: Boolean,
+    narrow: Boolean,
+    isReducedMotion: Boolean,
+    isPlaying: Boolean,
+    onTogglePlay: () -> Unit,
+    onExpand: () -> Unit,
+    onAutoRepair: () -> Unit,
+    onToggleScanDetails: () -> Unit,
+    onQuickExport: () -> Unit,
+    previewSizeDp: Int,
+    verticalLayout: Boolean,
+) {
+    val report = state.scanabilityReport
+    val isScanValid = report?.isScanReady == true
+    val hasContent = state.content.isNotBlank()
+
+    val statusTone = when {
+        state.isExporting -> VfStatusTone.INFO
+        state.errorMessage != null -> VfStatusTone.ERROR
+        !hasContent -> VfStatusTone.NEUTRAL
+        report == null || state.isRenderingPreview -> VfStatusTone.NEUTRAL
+        isScanValid -> VfStatusTone.SUCCESS
+        else -> VfStatusTone.WARNING
+    }
+    val (statusLabel, statusIcon) = when {
+        state.isExporting -> "Exporting…" to R.drawable.ic_action_save
+        state.errorMessage != null -> "Render error" to R.drawable.ic_info_outline
+        !hasContent -> "Enter content" to R.drawable.ic_tool_qr
+        report == null || state.isRenderingPreview -> "Checking…" to R.drawable.ic_visibility
+        isScanValid -> "Preview scanned" to R.drawable.ic_check_circle
+        else -> "Needs fix" to R.drawable.ic_info_outline
+    }
+
+    val previewBox: @Composable () -> Unit = {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(previewSizeDp.dp)
+                .scale(previewScale)
+                .clip(RoundedCornerShape(if (compact) 12.dp else 18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(if (compact) 12.dp else 18.dp))
+                .clickable(enabled = displayImageBitmap != null, onClick = onExpand),
+        ) {
+            if (hasTransparency && displayImageBitmap != null) {
+                QrCheckerboard(modifier = Modifier.fillMaxSize(), cellSize = 8.dp)
+            }
+            if (displayImageBitmap != null) {
+                Image(
+                    bitmap = displayImageBitmap,
+                    contentDescription = "QR preview. Tap to expand",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(if (compact) 4.dp else 6.dp),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(R.drawable.ic_tool_qr),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(if (compact) 24.dp else 32.dp),
+                )
+            }
+            if (state.previewAnimatedFrames.size > 1 && !compact) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clickable { onTogglePlay() },
+                ) {
+                    Text(
+                        text = if (isPlaying) "${state.previewAnimatedFrames.size}f" else if (isReducedMotion) "Play" else "Paused",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+            if (state.isRenderingPreview || state.isExporting) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f)),
+                ) {
+                    LoadingIndicator(modifier = Modifier.size(if (compact) 24.dp else 36.dp))
+                }
+            }
+        }
+    }
+
+    val infoAndActions: @Composable (Modifier) -> Unit = { mod ->
+        Column(
+            modifier = mod,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        ) {
+            VfStatusBadge(
+                label = statusLabel,
+                tone = statusTone,
+                iconRes = statusIcon,
+                announceChanges = true,
+            )
+
+            if (!compact) {
+                Text(
+                    text = when {
+                        state.errorMessage != null -> state.errorMessage.orEmpty()
+                        report != null && isScanValid -> "Preview ≤512px OK · export verifies at ${state.outputSize}px"
+                        report != null && !isScanValid -> report.warnings.firstOrNull() ?: "Adjust contrast or tap Auto-Repair"
+                        hasContent -> "${state.outputSize}px · ${state.ecChoice.name}"
+                        else -> "Tap any tab to customize"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (narrow) 3 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (hasContent) {
+                    FilledTonalButton(
+                        onClick = onQuickExport,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Export", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+                if (report != null && !isScanValid && report.repairSuggestions.isNotEmpty()) {
+                    FilledTonalButton(
+                        onClick = onAutoRepair,
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Text("Auto-Repair", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                }
+                if (!compact && report != null) {
+                    TextButton(
+                        onClick = onToggleScanDetails,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.heightIn(min = 36.dp),
+                    ) {
+                        Text(if (state.isScanDetailsExpanded) "Hide" else "Info", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+    }
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(if (compact) 18.dp else 24.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (verticalLayout) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                previewBox()
+                infoAndActions(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.padding(if (compact) 8.dp else 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                previewBox()
+                infoAndActions(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun QrTabBarAndBody(
+    activeTab: QrStudioTab,
+    onSelectTab: (QrStudioTab) -> Unit,
+    tabScrolls: Map<QrStudioTab, ScrollState>,
+    state: QrStudioViewModel.UiState,
+    vm: QrStudioViewModel,
+    actions: QrStudioActions,
+    sessionEpoch: Int,
+    spatialSpec: androidx.compose.animation.core.FiniteAnimationSpec<androidx.compose.ui.unit.IntOffset>,
+    effectsSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        PrimaryScrollableTabRow(
+            selectedTabIndex = activeTab.ordinal,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.primary,
+            edgePadding = 16.dp,
+            divider = {},
+        ) {
+            QrStudioTab.entries.forEach { tab ->
+                Tab(
+                    selected = activeTab == tab,
+                    onClick = { onSelectTab(tab) },
+                    text = {
+                        Text(
+                            text = tab.label,
+                            style = if (activeTab == tab) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
+                    },
+                )
+            }
+        }
+
+        AnimatedContent(
+            targetState = activeTab,
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                (slideInHorizontally(spatialSpec) { w -> if (forward) w / 6 else -w / 6 } +
+                    fadeIn(effectsSpec)) togetherWith
+                    (slideOutHorizontally(spatialSpec) { w -> if (forward) -w / 6 else w / 6 } +
+                        fadeOut(effectsSpec))
+            },
+            modifier = Modifier.weight(1f),
+            label = "qr_studio_tab_body",
+        ) { tab ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(tabScrolls.getValue(tab))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                when (tab) {
+                    QrStudioTab.CONTENT -> QrContentTab(state, vm)
+                    QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, sessionEpoch = sessionEpoch, onJumpToGeometry = { onSelectTab(QrStudioTab.GEOMETRY) })
+                    QrStudioTab.COLORS -> QrColorsMediaTab(state, vm, actions)
+                    QrStudioTab.GEOMETRY -> QrGeometryTab(state, vm, actions)
+                    QrStudioTab.EXPORT -> QrExportTab(state, actions)
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }

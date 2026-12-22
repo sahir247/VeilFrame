@@ -34,6 +34,8 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -136,6 +138,10 @@ class QrStudioController(
     }
 
     internal var currentUiState: CameraUiState = CameraUiState.INITIALIZING
+    internal var scannerUiState by androidx.compose.runtime.mutableStateOf(
+        com.veilframe.app.ui.compose.qr.QrScannerUiState(),
+    )
+    internal var attachedPreviewView: PreviewView? = null
     internal val cameraExecutor = Executors.newSingleThreadExecutor()
     internal val cameraRequests = QrCameraRequestGate()
     internal var galleryGeneration = 0L
@@ -363,11 +369,11 @@ class QrStudioController(
         isScannerModeState.value = (mode == Mode.SCAN)
         if (mode == Mode.GENERATE) {
             binding.composeQrDesign.visibility = View.VISIBLE
-            binding.containerQrScan.visibility = View.GONE
+            binding.composeQrScan.visibility = View.GONE
             stopCamera()
         } else {
             binding.composeQrDesign.visibility = View.GONE
-            binding.containerQrScan.visibility = View.VISIBLE
+            binding.composeQrScan.visibility = View.VISIBLE
             checkPermissionState()
         }
     }
@@ -425,6 +431,7 @@ class QrStudioController(
                         vm = vm,
                         actions = actions,
                         sessionEpoch = sessionEpochState.intValue,
+                        isVisible = !isScannerModeState.value,
                     )
                 }
             }
@@ -562,7 +569,7 @@ class QrStudioController(
         if (currentMode == Mode.SCAN) {
             if (currentUiState == CameraUiState.RESULT_PRESENTED) {
                 isScanningPaused = false
-                binding.containerQrScan.findViewById<TextView>(R.id.qr_scan_guidance_text)?.text = "Point camera at a QR code"
+                scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
                 activeQrScanner?.resumeAnalysis()
                 updateCameraUiState(CameraUiState.READY)
                 return true
