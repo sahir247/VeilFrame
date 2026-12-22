@@ -14,11 +14,16 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
+import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.navigation.ToolDispatchTarget
+import com.veilframe.app.navigation.ToolOperationDispatcher
+import com.veilframe.app.navigation.ToolOperationRegistry
+import com.veilframe.app.navigation.WorkspaceRoute
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.pdf.PdfQuickToolOptionItem
 import com.veilframe.app.ui.compose.pdf.showPdfPasswordComposeDialog
-import com.veilframe.app.ui.compose.pdf.showPdfQuickToolPickerComposeSheet
+import com.veilframe.app.ui.compose.pdf.showFileActionsComposeSheet
 import com.veilframe.app.markdown.MarkdownDocxExporter
 import com.veilframe.app.markdown.MarkdownTheme
 import com.veilframe.app.pdf.PdfFileExport
@@ -333,9 +338,6 @@ class HomeFileIntakeCoordinator(
             activity.openTool(ToolMode.AI_BUNDLE)
             activity.handleSingleFileSelected(uri)
         },
-        HomeSuggestedAction("Scan Folder", R.drawable.ic_tab_folder) {
-            activity.openTool(ToolMode.FOLDER_SCANNER)
-        },
     )
 
     private fun buildPdfActions(
@@ -486,103 +488,90 @@ class HomeFileIntakeCoordinator(
         )
     }
 
-    fun showPdfQuickToolPopup(
+    /** Capture one selection for this sheet only. Opening Tools normally never inherits it. */
+    fun showFileActions() {
+        val uri = currentHomeIntakeUri ?: return
+        val selection = uiState
+        if (selection.isLoadingMetadata || !selection.hasFile) return
+        if (selection.kind == HomeIntakeKind.PDF) {
+            showPdfQuickToolPopup(uri, selection.displayName, currentHomeIntakePdfPassword, currentHomeIntakePdfBytes)
+            return
+        }
+        val actions = buildList<PdfQuickToolOptionItem> {
+            selection.actions.forEach { action ->
+                add(PdfQuickToolOptionItem(action.label, selection.displayName, action.iconRes, action.onClick))
+            }
+            if (selection.kind == HomeIntakeKind.PHOTO) {
+                val quality = WorkspaceRoute.IMAGE_QUALITY
+                add(PdfQuickToolOptionItem(quality.title, quality.description, quality.iconRes) {
+                    activity.openImageQuality()
+                    if (onScreen(ScreenState.IMAGE_QUALITY)) activity.imageQualityController.handleImageSelected(uri)
+                })
+                val redact = ToolOperationRegistry.nestedUtilityOperations.first { it.id == "image_redact_pii" }
+                add(PdfQuickToolOptionItem(redact.title, redact.description, redact.iconRes) {
+                    activity.openImageStudio()
+                    if (onScreen(ScreenState.IMAGE_STUDIO)) activity.imageStudioController.openForRedaction(uri)
+                })
+                addAll(documentActions(uri, selection.displayName, image = true))
+            }
+            if (selection.kind != HomeIntakeKind.DOCUMENT && selection.kind != HomeIntakeKind.OTHER) {
+                val verify = WorkspaceRoute.PROVENANCE
+                add(PdfQuickToolOptionItem(verify.title, verify.description, verify.iconRes) {
+                    activity.openProvenance()
+                    if (onScreen(ScreenState.PROVENANCE)) activity.provenanceController.handleFileSelected(uri)
+                })
+            }
+        }
+        showActions(uri, selection.displayName, actions)
+    }
+
+    private fun onScreen(screen: ScreenState) = activity.navigationController.currentScreen == screen
+
+    private fun showActions(uri: Uri, name: String, tools: List<PdfQuickToolOptionItem>) {
+        showFileActionsComposeSheet(activity, name, tools.map { item ->
+            item.copy(onSelect = {
+                if (uri == currentHomeIntakeUri && !activity.isDestroyed && !activity.isFinishing) item.onSelect()
+            })
+        })
+    }
+
+    private fun showPdfQuickToolPopup(uri: Uri, displayName: String, password: String?, bytes: ByteArray?) {
+        showActions(uri, displayName, documentActions(uri, displayName, image = false, password = password, bytes = bytes))
+    }
+
+    private fun documentActions(
         uri: Uri,
         displayName: String,
-        password: String?,
-        bytes: ByteArray?,
-    ) {
-        val tools = listOf(
-            PdfQuickToolOptionItem("Organize & Split", "Extract pages, split chapters, or reorder sheets", R.drawable.ic_crop) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.SPLIT)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Merge Documents", "Combine multiple PDF documents into one", R.drawable.ic_tab_bundle) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.MERGE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Compress PDF", "Smart local size reduction", R.drawable.ic_compress) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.COMPRESS)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Rotate Pages", "Fix orientation (90°, 180°, 270° clockwise)", R.drawable.ic_rotate) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.ROTATE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Reorder Pages", "Rearrange page sequence order", R.drawable.ic_drag_handle) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.REORDER)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Delete Pages", "Remove unwanted sheets from document", R.drawable.ic_delete) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.DELETE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Watermark", "Add text or image watermark", R.drawable.ic_color_filter) {
-                activity.pdfSuiteCoordinator.openWatermark()
-                activity.workspaceHost.getOrInflatePdfWatermark()
-                activity.pdfSuiteCoordinator.watermarkController.onPdfSelected(uri)
-            },
-            PdfQuickToolOptionItem("Lock & Encrypt", "Password protection & 256-bit AES encryption", R.drawable.ic_lock) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.LOCK)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Unlock / Decrypt", "Remove document password offline", R.drawable.ic_lock_open) {
-                activity.openPdfUnlock()
-                activity.workspaceHost.getOrInflatePdfUnlock()
-                activity.pdfUnlockController.handlePdfSelected(uri)
-            },
-            PdfQuickToolOptionItem("Visual Signature", "Draw a visual ink stamp (not cryptographic)", R.drawable.ic_sign_pdf) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.SIGN)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Fill Forms", "Edit interactive AcroForm fields", R.drawable.ic_fill_form) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.FILL_FORMS)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Images to PDF", "Compile photos into PDF", R.drawable.ic_tab_image) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.IMAGE_TO_PDF)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("PDF to Images", "Export pages to WebP, PNG, or JPG", R.drawable.ic_tab_image) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.PDF_TO_IMAGE)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Sanitize Metadata", "Strip hidden XMP, author & creator metadata", R.drawable.ic_exif) {
-                activity.pdfSuiteCoordinator.openQuickTool(PdfQuickToolController.QuickMode.METADATA)
-                activity.workspaceHost.getOrInflatePdfQuickTool()
-                activity.pdfSuiteCoordinator.quickToolController.handleFilesSelected(listOf(uri))
-            },
-            PdfQuickToolOptionItem("Extract Text", "Extract searchable plain text from pages", R.drawable.ic_text) {
-                activity.pdfSuiteCoordinator.openExtractText()
-                activity.workspaceHost.getOrInflatePdfExtractText()
-                activity.pdfSuiteCoordinator.extractTextController.handlePdfSelected(uri)
-            },
-            PdfQuickToolOptionItem("Verify Signature", "Verify cryptographic signatures and cert chain", R.drawable.ic_signature_valid) {
-                activity.openPdfSignature()
-                activity.workspaceHost.getOrInflatePdfSignature()
-                if (bytes != null) {
-                    activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password ?: "")
-                } else {
-                    activity.pdfSignatureController.handlePdfSelected(uri)
+        image: Boolean,
+        password: String? = null,
+        bytes: ByteArray? = null,
+    ): List<PdfQuickToolOptionItem> {
+        val suite = activity.pdfSuiteCoordinator
+        return ToolOperationRegistry.pdfActionsFor(if (image) "image/" else "application/pdf").map { op ->
+            PdfQuickToolOptionItem(op.title, op.description, op.iconRes) {
+                val target = ToolOperationDispatcher.resolve(op)
+                activity.openToolOperation(op)
+                when (target) {
+                    is ToolDispatchTarget.PdfQuick -> if (onScreen(ScreenState.PDF_QUICK_TOOL) &&
+                        suite.quickToolController.currentMode == target.mode
+                    ) suite.quickToolController.handleFilesSelected(listOf(uri))
+                    is ToolDispatchTarget.PdfExtractText -> if (onScreen(ScreenState.PDF_EXTRACT_TEXT)) {
+                        if (image) suite.extractTextController.handleImagesSelected(listOf(uri))
+                        else suite.extractTextController.handlePdfSelected(uri)
+                    }
+                    ToolDispatchTarget.PdfExtractPages -> if (onScreen(ScreenState.PDF_EXTRACT_PAGES)) suite.extractPagesController.handlePdfSelected(uri)
+                    ToolDispatchTarget.PdfWatermark -> if (onScreen(ScreenState.PDF_WATERMARK)) suite.watermarkController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfFlatten -> if (onScreen(ScreenState.PDF_FLATTEN)) suite.flattenController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfImposition -> if (onScreen(ScreenState.PDF_IMPOSITION)) suite.impositionController.onPdfSelected(uri)
+                    ToolDispatchTarget.PdfUnlock -> if (onScreen(ScreenState.PDF_UNLOCK)) activity.pdfUnlockController.handlePdfSelected(uri)
+                    ToolDispatchTarget.PdfSignature -> if (onScreen(ScreenState.PDF_SIGNATURE)) {
+                        if (bytes != null) activity.pdfSignatureController.loadPdfBytes(bytes, displayName, password.orEmpty())
+                        else activity.pdfSignatureController.handlePdfSelected(uri)
+                    }
+                    is ToolDispatchTarget.Workspace -> Unit
                 }
-            },
-        )
-        showPdfQuickToolPickerComposeSheet(
-            activity = activity,
-            displayName = displayName,
-            tools = tools,
-        )
+            }
+        }
     }
 
     fun showMarkdownPdfThemePopup(uri: Uri, displayName: String) {

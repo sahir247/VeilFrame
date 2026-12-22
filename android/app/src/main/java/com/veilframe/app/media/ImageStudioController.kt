@@ -388,7 +388,13 @@ class ImageStudioController(
         loadImages(uris, isAppend = true)
     }
 
-    private fun loadImages(uris: List<Uri>, isAppend: Boolean) {
+    fun openForRedaction(uri: Uri) {
+        if (released) return
+        clear()
+        loadImages(listOf(uri), isAppend = false, reviewPersonalInfo = true)
+    }
+
+    private fun loadImages(uris: List<Uri>, isAppend: Boolean, reviewPersonalInfo: Boolean = false) {
         val currentToken = loadToken.incrementAndGet()
         binding.layoutImgProgress.visibility = View.VISIBLE
         binding.tvImgProgressStatus.text = "Loading ${uris.size} image(s)..."
@@ -475,6 +481,7 @@ class ImageStudioController(
 
                     if (!isAppend || previousSize == 0) {
                         selectMediaIndexInternal(0, persistCurrent = false)
+                        if (reviewPersonalInfo) runAutoPiiRedaction()
                     } else {
                         selectMediaIndex(previousSize)
                     }

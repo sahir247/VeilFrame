@@ -323,6 +323,28 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         CreateDocumentWithMime()
     ) { uri -> cutoutExport.result(uri) }
 
+    private val redactPickerLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) activity.imageStudioController.openForRedaction(uri)
+    }
+
+    fun launchRedactionPicker() {
+        redactPickerLauncher.launch(PickVisualMediaRequest.Builder()
+            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build())
+    }
+
+    private val qualityFileLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            activity.safStorageManager.persistReadPermission(uri)
+            activity.imageQualityController.handleImageSelected(uri)
+        }
+    }
+
+    fun launchQualityFilePicker() = qualityFileLauncher.launch(arrayOf("image/*"))
+
     // Image Quality Launcher
     private val qualityPickerLauncher = activity.registerForActivityResult(
         ActivityResultContracts.PickVisualMedia()

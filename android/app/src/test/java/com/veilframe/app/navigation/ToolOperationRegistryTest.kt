@@ -8,6 +8,27 @@ import org.junit.Test
 class ToolOperationRegistryTest {
 
     @Test
+    fun lockAndSignatureSearchResultsAreDistinct() {
+        assertEquals("lock", ToolOperationRegistry.search("lock").first().pdfOperationId)
+        assertEquals(1, ToolOperationRegistry.search("unlock").count { it.destinationRoute == WorkspaceRoute.PDF_UNLOCK })
+        assertEquals(1, ToolOperationRegistry.search("signature").count { it.destinationRoute == WorkspaceRoute.PDF_SIGNATURE })
+        val results = ToolOperationRegistry.search("pdf")
+        assertEquals(results.size, results.distinctBy { it.id }.size)
+        assertTrue(ToolOperationRegistry.search("অজানা").isEmpty())
+    }
+
+    @Test
+    fun fileActionsOnlyOfferCompatibleInputs() {
+        val pdf = ToolOperationRegistry.pdfActionsFor("application/pdf").map { it.pdfOperationId }
+        assertTrue("reorder" in pdf && "extract_text" in pdf)
+        assertFalse(pdf.any { it in listOf("html_to_pdf", "doc_to_pdf", "image_to_pdf", "image_searchable_pdf") })
+        val image = ToolOperationRegistry.pdfActionsFor("image/jpeg").map { it.pdfOperationId }.toSet()
+        assertEquals(setOf("to_word", "to_excel", "extract_text", "image_to_pdf", "image_searchable_pdf"), image)
+        assertTrue(ToolOperationRegistry.pdfActionsFor("video/mp4").isEmpty())
+    }
+
+
+    @Test
     fun `audit section 07 queries return intended operations without password false hit`() {
         val wordResults = ToolOperationRegistry.search("Word")
         assertTrue("Word must surface PDF/Image to Word", wordResults.any { it.pdfOperationId == "to_word" })

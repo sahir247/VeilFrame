@@ -511,7 +511,7 @@ class MainActivity : AppCompatActivity() {
                     onBrowseAny = { launchers.launchHomeFilePicker() },
                     onChangeIntakeFile = { homeFileIntakeCoordinator.changeSource() },
                     onClearIntakeFile = { clearHomeFileIntake() },
-                    onOpenToolsForIntake = { navigationController.showToolsScreen() },
+                    onOpenToolsForIntake = homeFileIntakeCoordinator::showFileActions,
                     onSeeAllTools = { navigationController.showToolsScreen() },
                 )
             }
@@ -545,7 +545,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun openToolOperation(operation: ToolOperation) {
+    internal fun openToolOperation(operation: ToolOperation) {
+        if (operation.id == "image_redact_pii") {
+            openImageStudio()
+            if (navigationController.currentScreen == ScreenState.IMAGE_STUDIO) launchers.launchRedactionPicker()
+            return
+        }
         when (val target = ToolOperationDispatcher.resolve(operation)) {
             is ToolDispatchTarget.Workspace -> openWorkspaceRoute(target.route)
             is ToolDispatchTarget.PdfQuick -> pdfSuiteCoordinator.openQuickTool(target.mode)
@@ -594,9 +599,15 @@ class MainActivity : AppCompatActivity() {
             mediaType = SharedSourcePickerSheet.MediaType.IMAGE_ONLY,
             isCameraEnabled = false,
             cameraDisabledReason = "Select an existing image from Photos or Files to inspect quality"
-        ) { _ ->
+        ) { source ->
             openImageQuality()
-            launchers.launchQualityPicker()
+            if (navigationController.currentScreen == ScreenState.IMAGE_QUALITY) {
+                when (source) {
+                    SharedSourcePickerSheet.SourceType.FILES -> launchers.launchQualityFilePicker()
+                    SharedSourcePickerSheet.SourceType.PHOTOS -> launchers.launchQualityPicker()
+                    SharedSourcePickerSheet.SourceType.CAMERA -> Unit
+                }
+            }
         }.show(supportFragmentManager, SharedSourcePickerSheet.TAG)
     }
 

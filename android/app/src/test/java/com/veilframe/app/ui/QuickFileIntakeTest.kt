@@ -74,7 +74,7 @@ class QuickFileIntakeTest {
         assertTrue(code.contains("doc.signatureDictionaries"))
         assertTrue(code.contains("showPdfPasswordDialog") && code.contains("PdfUnlockEngine.checkEncryption(bytes)"))
         assertTrue(code.contains("\"Verify Signature\"") && code.contains("pdfSignatureController.loadPdfBytes"))
-        assertTrue(code.contains("showPdfQuickToolPopup") && code.contains("showPdfQuickToolPickerComposeSheet"))
+        assertTrue(code.contains("showPdfQuickToolPopup") && code.contains("showFileActionsComposeSheet"))
     }
 
     @Test
@@ -90,5 +90,7 @@ class QuickFileIntakeTest {
         assertFalse("Switching tabs must NOT wipe picked Home intake (Audit #06)", navCode.contains("clearHomeFileIntake()"))
         val mainCode = getFile("src/main/java/com/veilframe/app/MainActivity.kt").readText()
         assertTrue(mainCode.contains("onClearIntakeFile = { clearHomeFileIntake() }"))
+        assertTrue(mainCode.contains("onOpenToolsForIntake = homeFileIntakeCoordinator::showFileActions"))
+        assertTrue(mainCode.contains("SharedSourcePickerSheet.SourceType.FILES -> launchers.launchQualityFilePicker()"))
     }
 }

@@ -290,7 +290,7 @@ fun showPdfPasswordComposeDialog(
 }
 
 /** Replaces `dialog_pdf_quick_tool_picker.xml` + `item_pdf_quick_tool_option.xml`. */
-fun showPdfQuickToolPickerComposeSheet(
+fun showFileActionsComposeSheet(
     activity: AppCompatActivity,
     displayName: String,
     tools: List<PdfQuickToolOptionItem>,
@@ -312,12 +312,14 @@ fun showPdfQuickToolPickerComposeSheet(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "PDF Quick Tools",
+                    text = "File actions",
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Choose an action for $displayName",
+                    text = displayName,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

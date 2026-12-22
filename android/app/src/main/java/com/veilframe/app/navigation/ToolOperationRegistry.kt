@@ -48,12 +48,15 @@ object ToolOperationRegistry {
         pdfOp("unlock", "Unlock PDF", "Remove PDF password protection", listOf("decrypt", "remove password", "unprotect"), R.drawable.ic_lock_open, destination = WorkspaceRoute.PDF_UNLOCK),
         pdfOp("watermark", "Watermark Studio", "Overlay text or mesh stamp", listOf("stamp", "confidential", "mesh", "diagonal"), R.drawable.ic_pdf_file),
         pdfOp("sign", "Visual Signature", "Draw a visual ink stamp (not cryptographic)", listOf("draw", "stamp", "ink", "signature", "bezier"), R.drawable.ic_signature_valid),
-        pdfOp("flatten", "Flatten PDF", "Bake forms and annotations", listOf("acroform", "raster", "lock", "bake"), R.drawable.ic_pdf_file),
+        pdfOp("flatten", "Flatten PDF", "Bake forms and annotations", listOf("acroform", "raster", "bake"), R.drawable.ic_pdf_file),
         pdfOp("metadata", "PDF Metadata", "Inspect or strip PDF tags", listOf("exif", "xmp", "strip", "clean", "sanitize", "tags"), R.drawable.ic_shield_image),
         pdfOp("imposition", "Print Studio", "N-up grids, booklets & zines", listOf("n-up", "booklet", "zine", "duplex", "print", "cut"), R.drawable.ic_pdf_file),
         pdfOp("fill_forms", "Fill Forms", "Edit interactive AcroForm fields", listOf("fill forms", "acroform", "input", "form", "fields"), R.drawable.ic_pdf_file),
         pdfOp("signature_validator", "Verify PDF", "Validate digital signatures & certs", listOf("verify", "pkix", "cca", "certificate", "adobe", "eaadhaar", "digital signature"), R.drawable.ic_signature_valid, destination = WorkspaceRoute.PDF_SIGNATURE),
     )
+
+    fun pdfActionsFor(mimeType: String): List<ToolOperation> =
+        pdfOperations.filter { op -> op.acceptedMimePrefixes.any { mimeType.startsWith(it) } }
 
     val nestedUtilityOperations: List<ToolOperation> = listOf(
         ToolOperation(
@@ -128,6 +131,13 @@ object ToolOperationRegistry {
                     .thenBy { it.first.title },
             )
             .map { it.first }
+            .distinctBy { operation ->
+                // These workspaces also have a nested alias with the same action.
+                when (operation.destinationRoute) {
+                    WorkspaceRoute.PDF_UNLOCK, WorkspaceRoute.PDF_SIGNATURE -> operation.destinationRoute.id
+                    else -> operation.id
+                }
+            }
     }
 
     private fun scoreOperation(op: ToolOperation, fullQuery: String, tokens: List<String>): Int {
@@ -167,7 +177,7 @@ object ToolOperationRegistry {
 
     private fun normalize(text: String): String =
         text.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(Regex("""[^\p{L}\p{M}\p{N}]+"""), " ")
             .trim()
 
     private fun pdfOp(
@@ -187,7 +197,13 @@ object ToolOperationRegistry {
         destinationRoute = destination,
         pdfOperationId = pdfOpId,
         synonyms = synonyms,
-        acceptedMimePrefixes = if (pdfOpId == "image_to_pdf" || pdfOpId == "image_searchable_pdf") listOf("image/") else listOf("application/pdf"),
+        acceptedMimePrefixes = when (pdfOpId) {
+            "image_to_pdf", "image_searchable_pdf" -> listOf("image/")
+            "to_word", "to_excel", "extract_text" -> listOf("application/pdf", "image/")
+            "html_to_pdf" -> emptyList() // Takes typed markup, not a document URI.
+            "doc_to_pdf" -> listOf("application/vnd.openxmlformats-officedocument.", "text/plain")
+            else -> listOf("application/pdf")
+        },
         iconRes = iconRes,
     )
 }
