@@ -301,11 +301,9 @@ object DocumentPostProcessor {
         val maskEmpty = Mat()
         val histSize = MatOfInt(256)
         val histRange = MatOfFloat(0f, 256f)
-        val bins = FloatArray(256)
-        try {
+        val bins = try {
             Imgproc.calcHist(ArrayList(listOf(result8u)), channels, maskEmpty, hist, histSize, histRange)
-            // OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1).
-            hist.get(IntArray(hist.dims()), bins)
+            readHistogramBins256(hist)
         } finally {
             channels.release()
             maskEmpty.release()
@@ -571,14 +569,18 @@ object DocumentPostProcessor {
             Core.split(small, bgrPlanes)
             val medians = bgrPlanes.map { ch ->
                 val hist = Mat()
+                val channels = MatOfInt(0)
+                val histSize = MatOfInt(256)
+                val histRange = MatOfFloat(0f, 256f)
                 try {
-                    Imgproc.calcHist(listOf(ch), MatOfInt(0), mask, hist, MatOfInt(256), MatOfFloat(0f, 256f))
+                    Imgproc.calcHist(listOf(ch), channels, mask, hist, histSize, histRange)
+                    val bins = readHistogramBins256(hist)
                     var total = 0.0
-                    for (i in 0 until 256) total += hist.get(i, 0)[0]
+                    for (i in 0 until 256) total += bins[i].toDouble()
                     var sum = 0.0
                     var med = 255
                     for (i in 0 until 256) {
-                        sum += hist.get(i, 0)[0]
+                        sum += bins[i].toDouble()
                         if (sum >= total * 0.5) {
                             med = i
                             break
@@ -586,6 +588,9 @@ object DocumentPostProcessor {
                     }
                     med.toDouble()
                 } finally {
+                    channels.release()
+                    histSize.release()
+                    histRange.release()
                     hist.release()
                 }
             }
@@ -661,6 +666,15 @@ object DocumentPostProcessor {
         } finally {
             lut.release()
         }
+    }
+
+    /** OpenCV 5.1 returns a 1D (256,) histogram Mat whereas 4.x returned (256, 1). */
+    internal fun readHistogramBins256(hist: Mat): FloatArray {
+        val bins = FloatArray(256)
+        if (!hist.empty()) {
+            hist.get(IntArray(hist.dims().coerceAtLeast(1)), bins)
+        }
+        return bins
     }
 
     private fun upscaleToPixels(img: Mat, targetPixels: Long): Mat {
