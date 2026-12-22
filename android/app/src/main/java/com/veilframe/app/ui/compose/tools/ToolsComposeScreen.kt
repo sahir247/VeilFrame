@@ -39,6 +39,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,7 @@ fun ToolsComposeScreen(
 ) {
     val searchBarState = rememberSearchBarState()
     val textFieldState = rememberTextFieldState()
-    var selectedCategory by remember { mutableStateOf<WorkspaceCategory?>(null) }
+    var selectedCategory by rememberSaveable { mutableStateOf<WorkspaceCategory?>(null) }
     val listState = rememberLazyListState()
     val query = textFieldState.text.toString().trim()
 

@@ -1,6 +1,10 @@
 buildscript {
     repositories {
         google()
+        // Plugin classpath resolution also consults the buildscript repositories.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
     }
     dependencies {

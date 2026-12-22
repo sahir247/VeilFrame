@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="compose_home_tab" type="id" />
+    <item name="compose_tools_tab" type="id" />
+    <item name="compose_library_tab" type="id" />
     <!-- View tag key: in-flight VfSprings SpringAnimations (for real cancellation) -->
     <item name="vf_tag_spring_anims" type="id" />
     <!-- View tag key: initial base padding for additive WorkspaceInsets -->

@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -180,7 +181,7 @@ fun LibraryComposeScreen(
                             selected = state.activeFilter == filter,
                             onClick = { onSelectFilter(filter) },
                             label = { Text(filter.label, maxLines = 1) },
-                            modifier = Modifier.heightIn(min = 48.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("library_filter_" + filter.name),
                         )
                     }
                 }

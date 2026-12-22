@@ -3,6 +3,7 @@ package com.veilframe.app.navigation
 import android.content.Context
 import android.util.AttributeSet
 import android.view.MotionEvent
+import com.veilframe.app.R
 import android.widget.FrameLayout
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -31,6 +32,13 @@ class RootTabComposeHostView @JvmOverloads constructor(
     init {
         isClickable = true
         isFocusable = true
+        // Compose saves state under the inner view ID, not the wrapper ID.
+        composeView.id = when (id) {
+            R.id.hostHome -> R.id.compose_home_tab
+            R.id.hostTools -> R.id.compose_tools_tab
+            R.id.hostLibrary -> R.id.compose_library_tab
+            else -> android.view.View.generateViewId()
+        }
         addView(composeView)
     }
 

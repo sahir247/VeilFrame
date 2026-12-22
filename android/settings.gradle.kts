@@ -1,4 +1,13 @@
 pluginManagement {
+    // Resolve the pinned compiler plugin directly. This avoids a separate marker
+    // request on rate-limited runners. The app inherits the root plugin version.
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.compose" && requested.version != null) {
+                useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:${requested.version}")
+            }
+        }
+    }
     repositories {
         google()
         // Mirror Maven Central via Google's public cache in CI so Gradle plugin markers
@@ -14,6 +23,10 @@ pluginManagement {
 buildscript {
     repositories {
         google()
+        // Plugin classpath resolution also consults the buildscript repositories.
+        if (System.getenv("CI").equals("true", ignoreCase = true)) {
+            maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+        }
         mavenCentral()
     }
     dependencies {

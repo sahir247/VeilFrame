@@ -83,23 +83,6 @@ class PredictiveBackDeviceTest {
     }
 
     @Test
-    fun libraryHeaderInflatesWithLayoutManagerOnActivityStartup() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val library = activity.navigationController.getActiveViewForScreen(ScreenState.LIBRARY)
-                    as androidx.recyclerview.widget.RecyclerView
-                assertTrue(library.layoutManager is androidx.recyclerview.widget.LinearLayoutManager)
-                val adapter = library.adapter as androidx.recyclerview.widget.ConcatAdapter
-                assertEquals(1, adapter.adapters.first().itemCount)
-                val holder = adapter.createViewHolder(library, adapter.getItemViewType(0))
-                assertTrue(holder.itemView.layoutParams is androidx.recyclerview.widget.RecyclerView.LayoutParams)
-                activity.navigationController.showLibraryScreen()
-                assertTrue(library.isVisible)
-            }
-        }
-    }
-
-    @Test
     fun hardwareWindowPixelCopyVerifiesEdgeOnlyRevealZeroBleedAndContinuity() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             var viewportW = 0
