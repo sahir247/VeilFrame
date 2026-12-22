@@ -317,85 +317,112 @@
         android:layout="@layout/layout_motion_lab" />
 
     <!-- ================================================================= -->
-    <!-- 15. PDF SIGNATURE VALIDATION WORKSPACE                            -->
+    <!-- 15. PDF SIGNATURE VALIDATION WORKSPACE (Compose M3 Expressive)    -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfSignature"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfSignature"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_signature" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 16. PDF UNLOCK & DECRYPTION WORKSPACE                             -->
+    <!-- 16. PDF UNLOCK & DECRYPTION WORKSPACE (Compose M3 Expressive)     -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfUnlock"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfUnlock"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_unlock" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 17. PDF STUDIO HUB WORKSPACE                                      -->
+    <!-- 17. PDF STUDIO HUB WORKSPACE (Compose M3 Expressive)              -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfStudio"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfStudio"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_studio" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 18. PDF WATERMARK WORKSPACE                                       -->
+    <!-- 18. PDF WATERMARK WORKSPACE (Compose M3 Expressive)               -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfWatermark"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfWatermark"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_watermark" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 19. PDF EXTRACT TEXT WORKSPACE                                    -->
+    <!-- 19. PDF EXTRACT TEXT WORKSPACE (Compose M3 Expressive)            -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfExtractText"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfExtractText"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_extract_text" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 20. PDF EXTRACT PAGES WORKSPACE                                   -->
+    <!-- 20. PDF EXTRACT PAGES WORKSPACE (Compose M3 Expressive)           -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfExtractPages"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfExtractPages"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_extract_pages" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 21. PDF FLATTEN WORKSPACE                                         -->
+    <!-- 21. PDF FLATTEN WORKSPACE (Compose M3 Expressive)                 -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfFlatten"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfFlatten"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_flatten" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 22. PDF PRINT IMPOSITION STUDIO WORKSPACE                         -->
+    <!-- 22. PDF PRINT IMPOSITION STUDIO WORKSPACE (Compose M3 Expressive) -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfImposition"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfImposition"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_imposition" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 23. PDF QUICK TOOL WORKSPACE                                      -->
+    <!-- 23. PDF QUICK TOOL WORKSPACE (Compose M3 Expressive)              -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubPdfQuickTool"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composePdfQuickTool"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_pdf_quick_tool" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- ================================================================= -->

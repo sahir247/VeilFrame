@@ -64,7 +64,7 @@ import com.veilframe.app.cv.core.CvResult
 import com.veilframe.app.cv.document.DocumentScanner
 import com.veilframe.app.cv.document.QuadStabilizer
 import com.veilframe.app.databinding.LayoutDocumentScannerBinding
-import com.veilframe.app.databinding.SheetDocumentExportBinding
+import com.veilframe.app.ui.compose.pdf.showDocumentExportComposeSheet
 import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.ui.motion.VeilFrameInteraction
 import kotlinx.coroutines.CancellationException
@@ -1577,139 +1577,15 @@ class DocumentScannerController(
             return
         }
 
-        val sheetBinding = SheetDocumentExportBinding.inflate(activity.layoutInflater)
-        val dialog = BottomSheetDialog(activity)
-        dialog.setContentView(sheetBinding.root)
-
-        val isSinglePage = session.pageCount <= 1
-        sheetBinding.tvExportSubtitle.text = "${session.title} • ${session.pageCount} page(s)"
-
-        if (isSinglePage) {
-            sheetBinding.tvExportScopeHeader.visibility = View.GONE
-            sheetBinding.chipGroupExportScope.visibility = View.GONE
-            sheetBinding.chipScopeAllPages.isChecked = true
-
-            sheetBinding.chipFormatSeparatePdfs.visibility = View.GONE
-            sheetBinding.chipFormatSinglePdf.text = "PDF Document"
-            sheetBinding.chipFormatSinglePdf.isChecked = true
-        } else {
-            sheetBinding.tvExportScopeHeader.visibility = View.VISIBLE
-            sheetBinding.chipGroupExportScope.visibility = View.VISIBLE
-            sheetBinding.chipScopeAllPages.text = "All Pages (${session.pageCount})"
-            sheetBinding.chipScopeCurrentPage.text = "Page ${session.activePageIndex + 1} Only"
-
-            sheetBinding.chipFormatSeparatePdfs.visibility = View.VISIBLE
-            sheetBinding.chipFormatSinglePdf.text = "Combined PDF"
-        }
-
-        // Expressive export UX: format-dependent visibility
-        val imageOptionsViews = listOf(
-            sheetBinding.tvExportImageFormatHeader, sheetBinding.chipGroupImageFormat,
-            sheetBinding.tvExportPackagingHeader, sheetBinding.chipGroupExportPackaging
+        showDocumentExportComposeSheet(
+            activity = activity,
+            title = session.title,
+            pageCount = session.pageCount,
+            activePageIndex = session.activePageIndex,
+            onExport = { options, isCurrentPageOnly ->
+                executeExport(options, isCurrentPageOnly)
+            },
         )
-        val updateFormatViews = {
-            val isImages = sheetBinding.chipFormatImages.isChecked
-            imageOptionsViews.forEach { v -> v.visibility = if (isImages) View.VISIBLE else View.GONE }
-        }
-        sheetBinding.chipGroupExportFormat.setOnCheckedStateChangeListener { _, _ ->
-            updateFormatViews()
-        }
-        updateFormatViews()
-
-        // Progressive disclosure (expressive export UX): paper / orientation /
-        // fitting+margins / compression collapse behind "More options".
-        val advancedExportViews = listOf(
-            sheetBinding.tvExportPaperHeader, sheetBinding.hsvExportPaper,
-            sheetBinding.tvExportOrientationHeader, sheetBinding.chipGroupExportOrientation,
-            sheetBinding.tvExportFitHeader, sheetBinding.hsvExportFit,
-            sheetBinding.tvExportMarginsHeader, sheetBinding.hsvExportMargins,
-            sheetBinding.tvExportQualityHeader, sheetBinding.chipGroupExportQuality
-        )
-        sheetBinding.btnExportAdvancedToggle.setOnClickListener {
-            val expand = sheetBinding.btnExportAdvancedToggle.tag != "open"
-            advancedExportViews.forEach { v -> v.visibility = if (expand) View.VISIBLE else View.GONE }
-            sheetBinding.btnExportAdvancedToggle.text = if (expand) "Fewer options" else "More options"
-            sheetBinding.btnExportAdvancedToggle.setIconResource(
-                if (expand) R.drawable.ic_expand_less else R.drawable.ic_expand_more
-            )
-            sheetBinding.btnExportAdvancedToggle.tag = if (expand) "open" else "closed"
-        }
-
-        sheetBinding.btnExportExecute.setOnClickListener {
-            dialog.dismiss()
-
-            // Resolve Image Format & Packaging
-            val imageFormat = when {
-                sheetBinding.chipImageFormatPng.isChecked -> DocumentExportEngine.ImageFormat.PNG
-                sheetBinding.chipImageFormatWebp.isChecked -> DocumentExportEngine.ImageFormat.WEBP
-                else -> DocumentExportEngine.ImageFormat.JPEG
-            }
-            val isZip = sheetBinding.chipPackageZip.isChecked
-
-            // Resolve Output Format
-            val format = when {
-                sheetBinding.chipFormatSeparatePdfs.isChecked -> DocumentExportEngine.OutputFormat.SEPARATE_PDFS
-                sheetBinding.chipFormatImages.isChecked -> if (isZip) DocumentExportEngine.OutputFormat.IMAGES_ZIP else DocumentExportEngine.OutputFormat.IMAGES
-                else -> DocumentExportEngine.OutputFormat.SINGLE_PDF
-            }
-
-            // Resolve Paper Size
-            val paperSize = when {
-                sheetBinding.chipPaperLetter.isChecked -> DocumentExportEngine.PaperSize.LETTER
-                sheetBinding.chipPaperLegal.isChecked -> DocumentExportEngine.PaperSize.LEGAL
-                sheetBinding.chipPaperA3.isChecked -> DocumentExportEngine.PaperSize.A3
-                sheetBinding.chipPaperA5.isChecked -> DocumentExportEngine.PaperSize.A5
-                sheetBinding.chipPaperTabloid.isChecked -> DocumentExportEngine.PaperSize.TABLOID
-                sheetBinding.chipPaperOriginal.isChecked -> DocumentExportEngine.PaperSize.ORIGINAL_IMAGE
-                else -> DocumentExportEngine.PaperSize.A4
-            }
-
-            // Resolve Orientation
-            val orientation = when {
-                sheetBinding.chipOrientPortrait.isChecked -> DocumentExportEngine.Orientation.PORTRAIT
-                sheetBinding.chipOrientLandscape.isChecked -> DocumentExportEngine.Orientation.LANDSCAPE
-                else -> DocumentExportEngine.Orientation.AUTO
-            }
-
-            // Resolve Fit & Margins
-            val fit = when {
-                sheetBinding.chipFitFill.isChecked -> DocumentExportEngine.PageFit.FILL_PAGE
-                sheetBinding.chipFitPage.isChecked -> DocumentExportEngine.PageFit.FIT_PAGE
-                else -> DocumentExportEngine.PageFit.ORIGINAL
-            }
-
-            val margin = when {
-                sheetBinding.chipMarginZero.isChecked -> DocumentExportEngine.Margin.NONE
-                sheetBinding.chipMarginCompact.isChecked -> DocumentExportEngine.Margin.COMPACT
-                else -> DocumentExportEngine.Margin.NORMAL
-            }
-
-            // Resolve Quality: Default to ORIGINAL (100%)
-            val quality = when {
-                sheetBinding.chipQualityCompact.isChecked -> DocumentExportEngine.ExportQuality.LOW
-                sheetBinding.chipQualityBalanced.isChecked -> DocumentExportEngine.ExportQuality.MEDIUM
-                sheetBinding.chipQualityHigh.isChecked -> DocumentExportEngine.ExportQuality.HIGH
-                else -> DocumentExportEngine.ExportQuality.ORIGINAL
-            }
-
-            val isCurrentPageOnly = sheetBinding.chipScopeCurrentPage.isChecked
-
-            val options = DocumentExportEngine.ExportOptions(
-                format = format,
-                imageFormat = imageFormat,
-                isZipArchive = isZip,
-                paperSize = paperSize,
-                orientation = orientation,
-                fit = fit,
-                margin = margin,
-                quality = quality
-            )
-
-            executeExport(options, isCurrentPageOnly)
-        }
-
-        dialog.show()
-        dialog.window?.decorView?.let(ThemeSettingsManager::applyTypography)
     }
 
     private fun executeExport(options: DocumentExportEngine.ExportOptions, isCurrentPageOnly: Boolean) {

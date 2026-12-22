@@ -13,8 +13,7 @@ import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import com.veilframe.app.databinding.LayoutMotionLabBinding
-import com.veilframe.app.databinding.LayoutPdfSignatureBinding
-import com.veilframe.app.databinding.LayoutPdfUnlockBinding
+import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.databinding.LayoutProvenanceBinding
 import com.veilframe.app.databinding.LayoutQrStudioBinding
 import com.veilframe.app.document.DocumentScannerController
@@ -278,10 +277,10 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initPdfSignature(sigBinding: LayoutPdfSignatureBinding) {
+    private fun initPdfSignature(composeView: ComposeView) {
         pdfSignatureController = PdfSignatureController(
             activity = activity,
-            binding = sigBinding,
+            composeView = composeView,
             scope = activity.lifecycleScope,
             onPickPdfRequest = { launchers.launchPdfSignaturePicker() },
             onSavePdfRequest = { bytes, fileName -> launchers.launchPdfSignatureSave(fileName, bytes) },
@@ -291,10 +290,10 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initPdfUnlock(unlockBinding: LayoutPdfUnlockBinding) {
+    private fun initPdfUnlock(composeView: ComposeView) {
         pdfUnlockController = PdfUnlockController(
             activity = activity,
-            binding = unlockBinding,
+            composeView = composeView,
             scope = activity.lifecycleScope,
             onPickPdfRequest = { launchers.launchPdfUnlockPicker() },
             onSavePdfRequest = { bytes, fileName -> launchers.launchPdfUnlockSave(fileName, bytes) },

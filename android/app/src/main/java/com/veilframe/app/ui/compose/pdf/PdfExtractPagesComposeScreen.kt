@@ -1,0 +1,357 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+
+package com.veilframe.app.ui.compose.pdf
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import com.veilframe.app.R
+import com.veilframe.app.pdf.operations.ImageFormat
+import com.veilframe.app.pdf.ui.PdfThumbnailLoader
+
+data class PdfExtractPagesUiState(
+    val hasDocument: Boolean = false,
+    val pdfUri: Uri? = null,
+    val fileName: String = "document.pdf",
+    val meta: String = "",
+    val totalPages: Int = 0,
+    val selectedPages: Set<Int> = emptySet(),
+    val rangeText: String = "",
+    val isImageMode: Boolean = false,
+    val imageFormat: ImageFormat = ImageFormat.WEBP,
+    val dpi: Int = 150,
+    val isExtracting: Boolean = false,
+)
+
+@Composable
+fun PdfExtractPagesComposeScreen(
+    state: PdfExtractPagesUiState,
+    thumbnailLoader: PdfThumbnailLoader,
+    onBack: () -> Unit,
+    onReset: () -> Unit,
+    onPickPdf: () -> Unit,
+    onRangeTextChange: (String) -> Unit,
+    onTogglePage: (Int) -> Unit,
+    onSelectAll: () -> Unit,
+    onDeselectAll: () -> Unit,
+    onSelectPreset: (Set<Int>) -> Unit,
+    onImageModeChange: (Boolean) -> Unit,
+    onImageFormatChange: (ImageFormat) -> Unit,
+    onDpiChange: (Int) -> Unit,
+    onExecute: () -> Unit,
+) {
+    PdfWorkspaceScaffold(
+        title = "Extract Pages",
+        subtitle = "Save selected sheets as PDF or images",
+        onBack = onBack,
+        showReset = state.hasDocument,
+        onReset = onReset,
+    ) { isWide ->
+        if (!state.hasDocument) {
+            PdfEmptyPickerState(
+                iconRes = R.drawable.ic_file_download,
+                title = "Extract Pages",
+                body = "Pick a PDF to visually select pages or enter ranges, then export them as a new PDF or WebP/PNG/JPEG gallery.",
+                primaryLabel = "Choose PDF",
+                onPickPrimary = onPickPdf,
+            )
+        } else {
+            val controlsColumn: @Composable (Modifier) -> Unit = { mod ->
+                Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    PdfDocumentSummaryRow(
+                        fileName = state.fileName,
+                        meta = state.meta,
+                        onChange = onPickPdf,
+                        enabled = !state.isExtracting,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${state.selectedPages.size} of ${state.totalPages} selected",
+                            style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onSelectAll, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("All")
+                        }
+                        TextButton(onClick = onDeselectAll, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text("None")
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = state.selectedPages.size == state.totalPages && state.totalPages > 0,
+                            onClick = onSelectAll,
+                            label = { Text("All") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        FilterChip(
+                            selected = state.selectedPages == setOf(1),
+                            onClick = { if (state.totalPages >= 1) onSelectPreset(setOf(1)) },
+                            label = { Text("First") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSelectPreset((1..state.totalPages step 2).toSet()) },
+                            label = { Text("Odd") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSelectPreset((2..state.totalPages step 2).toSet()) },
+                            label = { Text("Even") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = state.rangeText,
+                        onValueChange = onRangeTextChange,
+                        label = { Text("Page range (e.g. 1-3, 5)") },
+                        singleLine = true,
+                        enabled = !state.isExtracting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        text = "Output format",
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        FilterChip(
+                            selected = !state.isImageMode,
+                            onClick = { onImageModeChange(false) },
+                            label = { Text("PDF document") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                        FilterChip(
+                            selected = state.isImageMode,
+                            onClick = { onImageModeChange(true) },
+                            label = { Text("Images") },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
+                    }
+
+                    AnimatedVisibility(visible = state.isImageMode) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(
+                                    ImageFormat.WEBP to "WebP",
+                                    ImageFormat.PNG to "PNG",
+                                    ImageFormat.JPEG to "JPEG",
+                                ).forEach { (fmt, label) ->
+                                    FilterChip(
+                                        selected = state.imageFormat == fmt,
+                                        onClick = { onImageFormatChange(fmt) },
+                                        label = { Text(label) },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                listOf(72, 150, 300).forEach { dpi ->
+                                    FilterChip(
+                                        selected = state.dpi == dpi,
+                                        onClick = { onDpiChange(dpi) },
+                                        label = { Text("$dpi DPI") },
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onExecute,
+                        enabled = !state.isExtracting && state.selectedPages.isNotEmpty(),
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                state.isExtracting -> "Extracting…"
+                                state.isImageMode -> "Extract as Images & Export"
+                                else -> "Extract as PDF & Export"
+                            },
+                        )
+                    }
+                }
+            }
+
+            val gridBlock: @Composable (Modifier) -> Unit = { mod ->
+                val uri = state.pdfUri
+                val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 104.dp),
+                    contentPadding = PaddingValues(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = mod,
+                ) {
+                    items(pages, key = { it }) { pageNumber ->
+                        val selected = pageNumber in state.selectedPages
+                        var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
+                        LaunchedEffect(uri, pageNumber) {
+                            thumb = if (uri != null) {
+                                thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 240, useCache = true)
+                            } else null
+                        }
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(0.76f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(14.dp),
+                                )
+                                .clickable(enabled = !state.isExtracting) { onTogglePage(pageNumber) },
+                        ) {
+                            if (thumb != null && !thumb!!.isRecycled) {
+                                Image(
+                                    bitmap = thumb!!.asImageBitmap(),
+                                    contentDescription = "Page $pageNumber${if (selected) ", selected" else ""}",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_pdf_file),
+                                    contentDescription = "Page $pageNumber",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(28.dp).align(Alignment.Center),
+                                )
+                            }
+                            Surface(
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(6.dp),
+                            ) {
+                                Text(
+                                    text = "$pageNumber",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check_circle),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (isWide) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    gridBlock(Modifier.weight(1.2f).fillMaxSize())
+                    controlsColumn(Modifier.weight(0.8f).verticalScroll(rememberScrollState()))
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    controlsColumn(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    )
+                    gridBlock(Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        }
+    }
+}

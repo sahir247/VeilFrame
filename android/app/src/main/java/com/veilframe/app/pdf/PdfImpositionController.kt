@@ -1,15 +1,16 @@
 package com.veilframe.app.pdf
 
-import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import android.provider.OpenableColumns
-import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.veilframe.app.R
-import com.veilframe.app.databinding.LayoutPdfImpositionBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.imposition.BindingDirection
 import com.veilframe.app.pdf.imposition.ImpositionConfig
@@ -21,6 +22,10 @@ import com.veilframe.app.pdf.imposition.PaperPreset
 import com.veilframe.app.pdf.imposition.PaperSize
 import com.veilframe.app.pdf.imposition.SheetLayout
 import com.veilframe.app.pdf.imposition.ZineType
+import com.veilframe.app.ui.compose.pdf.ImpositionSchemeOption
+import com.veilframe.app.ui.compose.pdf.PdfImpositionComposeScreen
+import com.veilframe.app.ui.compose.pdf.PdfImpositionUiState
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,21 +35,22 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Controller orchestrating Print Imposition Studio: Booklets, N-Up (Z-order, Cut & Stack),
- * 8-Page Mini-Zines, real-time live sheet preview, layout calculation, and print PDF export.
+ * Controller orchestrating Print Imposition Studio (Booklets, N-Up, Cut & Stack, 8-Page Mini-Zines)
+ * with live sheet previews and Compose M3 Expressive UI.
  */
 class PdfImpositionController(
     private val activity: AppCompatActivity,
-    private val binding: LayoutPdfImpositionBinding,
+    private val composeView: ComposeView,
     private val scope: CoroutineScope,
     private val onPickPdfRequest: () -> Unit,
     private val onSavePdfRequest: (ByteArray, String) -> Unit,
     private val onNavigateBack: () -> Unit,
-    private val onSaveFileFromDiskRequest: ((File, String) -> Unit)? = null
+    private val onSaveFileFromDiskRequest: ((File, String) -> Unit)? = null,
 ) : ToolWorkStateContract {
 
     private val taskTracker = PdfTaskTracker(scope)
 
+    private var uiState by mutableStateOf(PdfImpositionUiState())
     private var activePdfUri: Uri? = null
     private var activePdfName: String = "document.pdf"
     private var totalPages: Int = 1
@@ -57,6 +63,7 @@ class PdfImpositionController(
     private var sourceGeneration: Long = 0L
     private var activeSheetLayouts: List<SheetLayout> = emptyList()
     private var currentSheetIndex: Int = 0
+    private var currentPreviewBitmap: Bitmap? = null
 
     override fun hasPickedMedia(): Boolean = activePdfUri != null
     override fun hasUnsavedWork(): Boolean = activePdfUri != null && !isSaved
@@ -67,71 +74,57 @@ class PdfImpositionController(
         taskTracker.cancelAll()
         activeJob?.cancel()
         previewJob?.cancel()
+        val old = currentPreviewBitmap
+        currentPreviewBitmap = null
         activePdfUri = null
         activePdfName = "document.pdf"
         activeSheetLayouts = emptyList()
         currentSheetIndex = 0
         isGenerating = false
         isSaved = false
-        binding.containerImpositionDocInfo.visibility = View.GONE
-        binding.containerImpositionControls.visibility = View.GONE
-        binding.containerImpositionEmptyState.visibility = View.VISIBLE
-        binding.btnPdfImpositionReset.visibility = View.GONE
-        binding.ivImpositionPreview.setImageBitmap(null)
+        uiState = PdfImpositionUiState()
+        old?.takeUnless { it.isRecycled }?.recycle()
     }
 
     fun init() {
-        setupListeners()
-    }
-
-    private fun setupListeners() {
-        binding.toolbarPdfImposition.setNavigationOnClickListener {
-            onNavigateBack()
-        }
-
-        binding.btnPdfImpositionReset.setOnClickListener {
-            resetWorkspace()
-        }
-
-        binding.cardImpositionPicker.setOnClickListener {
-            onPickPdfRequest()
-        }
-
-        binding.btnImpositionChangeDoc.setOnClickListener {
-            onPickPdfRequest()
-        }
-
-        binding.chipGroupImpositionScheme.setOnCheckedStateChangeListener { _, checkedIds ->
-            val checkedId = checkedIds.firstOrNull() ?: R.id.chipSchemeBooklet
-            updateImpositionPlanSummary(checkedId)
-            calculateAndRenderLivePreview(resetIndex = true)
-        }
-
-        binding.chipGroupImpositionPaperSize.setOnCheckedStateChangeListener { _, _ ->
-            calculateAndRenderLivePreview(resetIndex = false)
-        }
-
-        binding.switchDrawGuides.setOnCheckedChangeListener { _, _ ->
-            calculateAndRenderLivePreview(resetIndex = false)
-        }
-
-        binding.btnImpositionPrevSheet.setOnClickListener {
-            if (currentSheetIndex > 0) {
-                currentSheetIndex--
-                updateSheetPaginationUI()
-                renderCurrentSheetPreview()
+        composeView.setContent {
+            VeilFrameExpressiveTheme(context = activity) {
+                PdfImpositionComposeScreen(
+                    state = uiState,
+                    onBack = onNavigateBack,
+                    onReset = ::discardAndReleaseAllResources,
+                    onPickPdf = onPickPdfRequest,
+                    onSchemeChange = { scheme ->
+                        uiState = uiState.copy(scheme = scheme)
+                        updatePlanSummary(scheme)
+                        calculateAndRenderLivePreview(resetIndex = true)
+                    },
+                    onPaperPresetChange = { preset ->
+                        uiState = uiState.copy(paperPreset = preset)
+                        calculateAndRenderLivePreview(resetIndex = false)
+                    },
+                    onDrawGuidesChange = { guides ->
+                        uiState = uiState.copy(drawGuides = guides)
+                        calculateAndRenderLivePreview(resetIndex = false)
+                    },
+                    onPrevSheet = {
+                        if (currentSheetIndex > 0) {
+                            currentSheetIndex--
+                            updateSheetPaginationUI()
+                            renderCurrentSheetPreview()
+                        }
+                    },
+                    onNextSheet = {
+                        if (currentSheetIndex < activeSheetLayouts.size - 1) {
+                            currentSheetIndex++
+                            updateSheetPaginationUI()
+                            renderCurrentSheetPreview()
+                        }
+                    },
+                    onGenerate = ::executeImposition,
+                )
             }
         }
-
-        binding.btnImpositionNextSheet.setOnClickListener {
-            if (currentSheetIndex < activeSheetLayouts.size - 1) {
-                currentSheetIndex++
-                updateSheetPaginationUI()
-                renderCurrentSheetPreview()
-            }
-        }
-
-        setupExecuteAction()
     }
 
     fun onPdfSelected(uri: Uri) {
@@ -141,20 +134,23 @@ class PdfImpositionController(
         isGenerating = false
         activeSheetLayouts = emptyList()
         currentSheetIndex = 0
-        binding.pbImpositionLoading.visibility = View.GONE
-        binding.btnImpositionExecute.isEnabled = true
-        binding.btnImpositionExecute.text = "Calculate & Impose"
-        binding.ivImpositionPreview.setImageDrawable(null)
+        val old = currentPreviewBitmap
+        currentPreviewBitmap = null
         activePdfUri = uri
         activePdfName = queryPdfDisplayName(uri) ?: "document.pdf"
         isSaved = false
-
-        binding.containerImpositionEmptyState.visibility = View.GONE
-        binding.containerImpositionDocInfo.visibility = View.VISIBLE
-        binding.containerImpositionControls.visibility = View.VISIBLE
-        binding.btnPdfImpositionReset.visibility = View.VISIBLE
-        binding.tvImpositionDocName.text = activePdfName
-        binding.tvImpositionDocMeta.text = "Reading document geometry..."
+        uiState = uiState.copy(
+            hasDocument = true,
+            fileName = activePdfName,
+            meta = "Reading document geometry…",
+            previewBitmap = null,
+            sheetCount = 0,
+            sheetIndex = 0,
+            sheetIndicator = "",
+            isLoadingPreview = true,
+            isGenerating = false,
+        )
+        old?.takeUnless { it.isRecycled }?.recycle()
 
         val generation = ++sourceGeneration
         taskTracker.launch(Dispatchers.IO) {
@@ -180,9 +176,8 @@ class PdfImpositionController(
                     sourceHeightPt = hPt
                     val wMm = (sourceWidthPt * 25.4f / 72f).toInt()
                     val hMm = (sourceHeightPt * 25.4f / 72f).toInt()
-                    binding.tvImpositionDocMeta.text = "$totalPages pages • ${wMm}x${hMm} mm"
-                    val checked = binding.chipGroupImpositionScheme.checkedChipId
-                    updateImpositionPlanSummary(if (checked != View.NO_ID) checked else R.id.chipSchemeBooklet)
+                    uiState = uiState.copy(meta = "$totalPages pages • ${wMm}×${hMm} mm")
+                    updatePlanSummary(uiState.scheme)
                     calculateAndRenderLivePreview(resetIndex = true)
                 }
             } catch (cancelled: CancellationException) {
@@ -190,107 +185,76 @@ class PdfImpositionController(
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     if (generation == sourceGeneration) {
-                        binding.tvImpositionDocMeta.text = "Failed to inspect geometry: ${e.message}"
+                        uiState = uiState.copy(
+                            meta = "Failed to inspect geometry: ${e.message}",
+                            isLoadingPreview = false,
+                        )
                     }
                 }
             }
         }
     }
 
-    private fun updateImpositionPlanSummary(checkedId: Int) {
+    private fun updatePlanSummary(scheme: ImpositionSchemeOption) {
         if (activePdfUri == null) return
-
-        when (checkedId) {
-            R.id.chipSchemeBooklet -> {
-                binding.tvImpositionPlanTitle.text = "Saddle-Stitch Booklet (4 Pages / Sheet)"
+        val (title, details) = when (scheme) {
+            ImpositionSchemeOption.BOOKLET -> {
                 val sheets = (totalPages + 3) / 4
-                val totalImposedPages = sheets * 4
-                val blankNeeded = totalImposedPages - totalPages
-                binding.tvImpositionPlanDetails.text =
-                    "Requires $sheets sheets ($totalImposedPages booklet positions). $blankNeeded blank pad pages will be automatically inserted."
+                val totalPositions = sheets * 4
+                "Saddle-Stitch Booklet (4 Pages / Sheet)" to
+                    "Requires $sheets sheets ($totalPositions booklet positions). ${totalPositions - totalPages} blank pad pages added automatically."
             }
-            R.id.chipScheme2Up -> {
-                binding.tvImpositionPlanTitle.text = "2-Up Side-by-Side (2 Pages / Sheet)"
+            ImpositionSchemeOption.TWO_UP -> {
                 val sheets = (totalPages + 1) / 2
-                binding.tvImpositionPlanDetails.text =
-                    "Will produce $sheets target sheets with 2 pages placed side-by-side in Z-reading order."
+                "2-Up Side-by-Side (2 Pages / Sheet)" to
+                    "Will produce $sheets target sheets with 2 pages side-by-side in Z-reading order."
             }
-            R.id.chipScheme4Up -> {
-                binding.tvImpositionPlanTitle.text = "4-Up Grid (2x2 Pages / Sheet)"
+            ImpositionSchemeOption.FOUR_UP -> {
                 val sheets = (totalPages + 3) / 4
-                binding.tvImpositionPlanDetails.text =
-                    "Will produce $sheets target sheets with 4 pages per sheet in a 2x2 grid."
+                "4-Up Grid (2×2 Pages / Sheet)" to
+                    "Will produce $sheets target sheets with 4 pages per sheet in a 2×2 grid."
             }
-            R.id.chipSchemeCutStack -> {
-                binding.tvImpositionPlanTitle.text = "Cut & Stack Pocket Booklet"
-                binding.tvImpositionPlanDetails.text =
-                    "$totalPages pages permuted so that cutting sheets into quarters and stacking preserves exact sequential order."
-            }
-            R.id.chipSchemeMiniZine -> {
-                binding.tvImpositionPlanTitle.text = "8-Page Mini-Zine (1 Sheet)"
-                binding.tvImpositionPlanDetails.text =
-                    "First 8 pages imposed onto a single sheet with center slit guideline. Fold into a pocket zine without glue or staples."
-            }
+            ImpositionSchemeOption.CUT_STACK -> "Cut & Stack Pocket Booklet" to
+                "$totalPages pages permuted so cutting sheets into quarters and stacking preserves sequential order."
+            ImpositionSchemeOption.MINI_ZINE -> "8-Page Mini-Zine (1 Sheet)" to
+                "First 8 pages imposed onto a single sheet with center slit guideline. Fold without glue or staples."
         }
+        uiState = uiState.copy(planTitle = title, planDetails = details)
     }
 
     private fun getCurrentConfig(): ImpositionConfig {
-        val schemeId = binding.chipGroupImpositionScheme.checkedChipId
-        val paperPreset = when (binding.chipGroupImpositionPaperSize.checkedChipId) {
-            R.id.chipPaperLetter -> PaperPreset.LETTER
-            R.id.chipPaperLegal -> PaperPreset.LEGAL
-            else -> PaperPreset.A4
-        }
-
-        val mode = when (schemeId) {
-            R.id.chipSchemeBooklet -> ImpositionToolMode.BOOKLET
-            R.id.chipSchemeMiniZine -> ImpositionToolMode.ZINE
+        val scheme = uiState.scheme
+        val mode = when (scheme) {
+            ImpositionSchemeOption.BOOKLET -> ImpositionToolMode.BOOKLET
+            ImpositionSchemeOption.MINI_ZINE -> ImpositionToolMode.ZINE
             else -> ImpositionToolMode.N_UP
         }
-
-        val (nUpCols, nUpRows) = when (schemeId) {
-            R.id.chipScheme4Up, R.id.chipSchemeCutStack -> 2 to 2
-            R.id.chipScheme2Up -> 2 to 1
+        val (cols, rows) = when (scheme) {
+            ImpositionSchemeOption.FOUR_UP, ImpositionSchemeOption.CUT_STACK -> 2 to 2
+            ImpositionSchemeOption.TWO_UP -> 2 to 1
             else -> 2 to 2
         }
-
-        val nUpMode = when (schemeId) {
-            R.id.chipSchemeCutStack -> NUpLayoutMode.CUT_STACK_LTR
-            else -> NUpLayoutMode.STANDARD
-        }
-
         return ImpositionConfig(
             mode = mode,
-            targetPaperSize = PaperSize(preset = paperPreset),
-            isLandscape = mode == ImpositionToolMode.BOOKLET || (nUpCols > nUpRows),
-            gridCols = nUpCols,
-            gridRows = nUpRows,
-            nUpLayoutMode = nUpMode,
+            targetPaperSize = PaperSize(preset = uiState.paperPreset),
+            isLandscape = mode == ImpositionToolMode.BOOKLET || (cols > rows),
+            gridCols = cols,
+            gridRows = rows,
+            nUpLayoutMode = if (scheme == ImpositionSchemeOption.CUT_STACK) NUpLayoutMode.CUT_STACK_LTR else NUpLayoutMode.STANDARD,
             bindingDirection = BindingDirection.LEFT_WESTERN,
             zineType = ZineType.ONE_SHEET_8PAGE,
-            showCropMarks = binding.switchDrawGuides.isChecked
+            showCropMarks = uiState.drawGuides,
         )
     }
 
     private fun calculateAndRenderLivePreview(resetIndex: Boolean) {
         if (activePdfUri == null || totalPages <= 0) return
-
-        try {
-            val config = getCurrentConfig()
-            activeSheetLayouts = ImpositionEngine.calculateLayout(
-                pageCount = totalPages,
-                sourceWidthPt = sourceWidthPt,
-                sourceHeightPt = sourceHeightPt,
-                config = config
-            )
+        activeSheetLayouts = try {
+            ImpositionEngine.calculateLayout(totalPages, sourceWidthPt, sourceHeightPt, getCurrentConfig())
         } catch (_: Exception) {
-            activeSheetLayouts = emptyList()
+            emptyList()
         }
-
-        if (resetIndex || currentSheetIndex !in activeSheetLayouts.indices) {
-            currentSheetIndex = 0
-        }
-
+        if (resetIndex || currentSheetIndex !in activeSheetLayouts.indices) currentSheetIndex = 0
         updateSheetPaginationUI()
         renderCurrentSheetPreview()
     }
@@ -298,139 +262,92 @@ class PdfImpositionController(
     private fun updateSheetPaginationUI() {
         val totalSheets = activeSheetLayouts.size
         if (totalSheets <= 0) {
-            binding.containerImpositionSheetNav.visibility = View.GONE
-            binding.tvImpositionSheetIndicator.text = ""
+            uiState = uiState.copy(sheetCount = 0, sheetIndex = 0, sheetIndicator = "")
             return
         }
-
-        binding.containerImpositionSheetNav.visibility = View.VISIBLE
-        binding.btnImpositionPrevSheet.isEnabled = currentSheetIndex > 0
-        binding.btnImpositionNextSheet.isEnabled = currentSheetIndex < totalSheets - 1
-
-        val sheetNum = currentSheetIndex + 1
-        val isBooklet = binding.chipGroupImpositionScheme.checkedChipId == R.id.chipSchemeBooklet
-        val side = if (isBooklet) {
-            if (sheetNum % 2 == 1) "Front" else "Back"
+        val num = currentSheetIndex + 1
+        val indicator = if (uiState.scheme == ImpositionSchemeOption.BOOKLET) {
+            "Sheet $num of $totalSheets (${if (num % 2 == 1) "Front" else "Back"})"
         } else {
-            "Sheet"
+            "Sheet $num of $totalSheets"
         }
-
-        binding.tvImpositionSheetCount.text = "Sheet $sheetNum / $totalSheets"
-        binding.tvImpositionSheetIndicator.text = if (isBooklet) {
-            "Sheet $sheetNum of $totalSheets ($side)"
-        } else {
-            "Sheet $sheetNum of $totalSheets"
-        }
+        uiState = uiState.copy(sheetCount = totalSheets, sheetIndex = currentSheetIndex, sheetIndicator = indicator)
     }
 
     private fun renderCurrentSheetPreview() {
         val uri = activePdfUri ?: return
         if (currentSheetIndex !in activeSheetLayouts.indices) return
-
         val sheet = activeSheetLayouts[currentSheetIndex]
-        val drawGuides = binding.switchDrawGuides.isChecked
-
+        val drawGuides = uiState.drawGuides
         previewJob?.cancel()
-        binding.pbImpositionLoading.visibility = View.VISIBLE
+        uiState = uiState.copy(isLoadingPreview = true)
 
         previewJob = taskTracker.launch(Dispatchers.IO) {
-            val bitmap = ImpositionPdfExporter.renderSheetPreview(
-                context = activity,
-                inputUri = uri,
-                sheet = sheet,
-                drawGuides = drawGuides,
-                maxDimension = 900
-            )
-
+            val bitmap = ImpositionPdfExporter.renderSheetPreview(activity, uri, sheet, drawGuides, 900)
             withContext(Dispatchers.Main) {
-                binding.pbImpositionLoading.visibility = View.GONE
+                val old = currentPreviewBitmap
                 if (bitmap != null) {
-                    binding.ivImpositionPreview.setImageBitmap(bitmap)
+                    currentPreviewBitmap = bitmap
+                    uiState = uiState.copy(previewBitmap = bitmap, isLoadingPreview = false)
+                    old?.takeUnless { it.isRecycled }?.recycle()
+                } else {
+                    uiState = uiState.copy(isLoadingPreview = false)
                 }
             }
         }
     }
 
-    private fun setupExecuteAction() {
-        binding.btnImpositionExecute.setOnClickListener {
-            val uri = activePdfUri ?: return@setOnClickListener
-            if (isGenerating) return@setOnClickListener
+    private fun executeImposition() {
+        val uri = activePdfUri ?: return
+        if (isGenerating) return
+        isGenerating = true
+        uiState = uiState.copy(isGenerating = true)
+        val config = getCurrentConfig()
 
-            isGenerating = true
-            binding.btnImpositionExecute.isEnabled = false
-            binding.btnImpositionExecute.text = "Calculating & Imposing..."
+        activeJob = taskTracker.launch(Dispatchers.IO) {
+            var tempOut: File? = null
+            try {
+                val layouts = ImpositionEngine.calculateLayout(totalPages, sourceWidthPt, sourceHeightPt, config)
+                val outputFile = File.createTempFile("imposed_", ".pdf", activity.cacheDir)
+                tempOut = outputFile
+                ImpositionPdfExporter.exportImposedPdf(activity, uri, layouts, outputFile)
 
-            // Snapshot view configuration on Main, never read view controls from IO.
-            val config = getCurrentConfig()
-            activeJob = taskTracker.launch(Dispatchers.IO) {
-                var tempOut: File? = null
-                try {
-                    val layouts = ImpositionEngine.calculateLayout(
-                        pageCount = totalPages,
-                        sourceWidthPt = sourceWidthPt,
-                        sourceHeightPt = sourceHeightPt,
-                        config = config
-                    )
+                val complete = outputFile.isFile && outputFile.length() > 0L
+                val bytes = if (complete && onSaveFileFromDiskRequest == null) outputFile.readBytes() else null
 
-                    val outputFile = File.createTempFile("imposed_", ".pdf", activity.cacheDir)
-                    tempOut = outputFile
-                    ImpositionPdfExporter.exportImposedPdf(
-                        context = activity,
-                        inputUri = uri,
-                        sheetLayouts = layouts,
-                        outputFile = outputFile
-                    )
-
-                    val complete = outputFile.isFile && outputFile.length() > 0L
-                    val bytes = if (complete && onSaveFileFromDiskRequest == null) outputFile.readBytes() else null
-
-                    withContext(Dispatchers.Main) {
-                        isGenerating = false
-                        binding.btnImpositionExecute.isEnabled = true
-                        binding.btnImpositionExecute.text = "Generate Imposed Print PDF"
-
-                        check(complete) { "Imposition generated an empty PDF" }
-                        val base = activePdfName.removeSuffix(".pdf")
-                        val exportName = "${base}_imposed.pdf"
-                        val diskSave = onSaveFileFromDiskRequest
-                        if (diskSave != null) {
-                            diskSave(outputFile, exportName)
-                            tempOut = null // File ownership transferred to the SAF picker.
-                        } else {
-                            onSavePdfRequest(requireNotNull(bytes), exportName)
-                        }
-                        isSaved = true
+                withContext(Dispatchers.Main) {
+                    isGenerating = false
+                    uiState = uiState.copy(isGenerating = false)
+                    check(complete) { "Imposition generated an empty PDF" }
+                    val exportName = "${activePdfName.removeSuffix(".pdf")}_imposed.pdf"
+                    val diskSave = onSaveFileFromDiskRequest
+                    if (diskSave != null) {
+                        diskSave(outputFile, exportName)
+                        tempOut = null
+                    } else {
+                        onSavePdfRequest(requireNotNull(bytes), exportName)
                     }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        isGenerating = false
-                        binding.btnImpositionExecute.isEnabled = true
-                        binding.btnImpositionExecute.text = "Generate Imposed Print PDF"
-                        Toast.makeText(activity, "Imposition failed: ${e.message}", Toast.LENGTH_LONG).show()
-                    }
-                } finally {
-                    tempOut?.delete()
+                    isSaved = true
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    isGenerating = false
+                    uiState = uiState.copy(isGenerating = false)
+                    Toast.makeText(activity, "Imposition failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                tempOut?.delete()
             }
         }
-    }
-
-    private fun resetWorkspace() {
-        discardAndReleaseAllResources()
-        binding.containerImpositionDocInfo.visibility = View.GONE
-        binding.containerImpositionControls.visibility = View.GONE
-        binding.containerImpositionEmptyState.visibility = View.VISIBLE
-        binding.btnPdfImpositionReset.visibility = View.GONE
     }
 
     private fun queryPdfDisplayName(uri: Uri): String? {
-        val cursor = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-        cursor?.use {
-            if (it.moveToFirst()) {
-                val index = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index != -1) return it.getString(index)
+        activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx != -1) return cursor.getString(idx)
             }
         }
         return uri.lastPathSegment

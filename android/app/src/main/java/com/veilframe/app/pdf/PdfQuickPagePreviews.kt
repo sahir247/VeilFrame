@@ -1,22 +1,20 @@
 package com.veilframe.app.pdf
 
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import android.graphics.Bitmap
 import android.net.Uri
-import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageView
-import android.widget.TextView
-import com.google.android.material.progressindicator.CircularProgressIndicator
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.mutableStateOf
+import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.veilframe.app.R
 import com.veilframe.app.pdf.ui.PdfThumbnailLoader
+import com.veilframe.app.ui.compose.pdf.showPdfPagePreviewComposeDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import androidx.core.graphics.drawable.toDrawable
 
 /** Main-thread request identity, independent of the current document identity. */
 internal class PdfPreviewRequestGate {
@@ -34,13 +32,33 @@ internal class PdfQuickPagePreviews(
     private val signatureGate = PdfPreviewRequestGate()
     private var signatureJob: Job? = null
     private var dialogJob: Job? = null
-    private var dialog: AlertDialog? = null
+    private var dialog: ComponentDialog? = null
 
     fun invalidate() {
         signatureGate.next()
         signatureJob?.cancel()
         signatureJob = null
         dismissDialog()
+    }
+
+    fun clearSignature() {
+        signatureGate.next()
+        signatureJob?.cancel()
+        signatureJob = null
+    }
+
+    fun loadSignatureBitmap(
+        uri: Uri,
+        pageIndex: Int,
+        onResult: (Bitmap?) -> Unit,
+    ) {
+        val request = signatureGate.next()
+        signatureJob?.cancel()
+        signatureJob = scope.launch(Dispatchers.Main) {
+            val bitmap = thumbnails.loadPageThumbnail(uri, pageIndex, 600, useCache = false)
+            if (!signatureGate.isCurrent(request)) return@launch
+            onResult(bitmap)
+        }
     }
 
     fun clearSignature(image: ImageView, loading: CircularProgressIndicator) {
@@ -57,7 +75,7 @@ internal class PdfQuickPagePreviews(
         image.setImageDrawable(null)
         loading.visibility = View.VISIBLE
         signatureJob = scope.launch(Dispatchers.Main) {
-            val bitmap = thumbnails.loadPageThumbnail(uri,pageIndex,600,useCache = false)
+            val bitmap = thumbnails.loadPageThumbnail(uri, pageIndex, 600, useCache = false)
             if (!signatureGate.isCurrent(request)) return@launch
             loading.visibility = View.GONE
             if (bitmap != null) image.setImageBitmap(bitmap)
@@ -76,31 +94,29 @@ internal class PdfQuickPagePreviews(
     fun showDialog(uri: Uri, pageIndex: Int) {
         dismissDialog()
         if (activity.isFinishing || activity.isDestroyed) return
-        val content = LayoutInflater.from(activity).inflate(R.layout.dialog_pdf_page_preview,null)
-        val current = AlertDialog.Builder(activity).setView(content).create()
-        val image = content.findViewById<ImageView>(R.id.ivPreviewFullPage)
-        val loading = content.findViewById<CircularProgressIndicator>(R.id.pbPreviewLoading)
-        content.findViewById<TextView>(R.id.tvPreviewPageTitle).text = activity.getString(R.string.pdf_preview_page_title, pageIndex + 1)
-        content.findViewById<View>(R.id.btnPreviewClose).setOnClickListener { current.dismiss() }
-        current.setOnDismissListener {
-            if (dialog === current) {
-                dialog = null
-                dialogJob?.cancel()
-                dialogJob = null
-            }
-            image.setImageDrawable(null)
-        }
+        val bitmapState = mutableStateOf<Bitmap?>(null)
+        val loadingState = mutableStateOf(true)
+        lateinit var current: ComponentDialog
+        current = showPdfPagePreviewComposeDialog(
+            activity = activity,
+            title = activity.getString(R.string.pdf_preview_page_title, pageIndex + 1),
+            bitmapState = bitmapState,
+            loadingState = loadingState,
+            onDismissed = {
+                if (dialog === current) {
+                    dialog = null
+                    dialogJob?.cancel()
+                    dialogJob = null
+                }
+                bitmapState.value = null
+            },
+        )
         dialog = current
-        loading.visibility = View.VISIBLE
-        current.show()
-        com.veilframe.app.settings.ThemeSettingsManager.applyTypography(content)
-        current.window?.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
         dialogJob = scope.launch(Dispatchers.Main) {
-            val bitmap = thumbnails.loadPageThumbnail(uri,pageIndex,1080,useCache = false)
+            val bitmap = thumbnails.loadPageThumbnail(uri, pageIndex, 1080, useCache = false)
             if (dialog !== current || !current.isShowing) return@launch
-            loading.visibility = View.GONE
-            if (bitmap != null) image.setImageBitmap(bitmap)
-            else image.setImageResource(R.drawable.ic_pdf_file)
+            loadingState.value = false
+            bitmapState.value = bitmap
         }
     }
 }

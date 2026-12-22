@@ -1,0 +1,174 @@
+package com.veilframe.app.ui.compose.pdf
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
+import com.veilframe.app.pdf.operations.MergePageItem
+import com.veilframe.app.pdf.operations.RotationAngle
+
+enum class MergeArrangementMode { FILES, PAGES }
+enum class SplitMode { ALL, SELECTED, RANGES }
+enum class ReorderMode { VISUAL, MANUAL }
+enum class SignPageTarget { FIRST, LAST, ALL, CUSTOM }
+
+data class PdfQuickToolMergeFileUi(
+    val id: String,
+    val uri: Uri,
+    val displayName: String,
+    val isImage: Boolean,
+)
+
+data class PdfQuickToolUiState(
+    val mode: QuickMode = QuickMode.MERGE,
+    val hasSources: Boolean = false,
+    val primaryDocName: String = "",
+    val primaryDocMeta: String = "",
+    val primaryPdfUri: Uri? = null,
+    val totalPages: Int = 1,
+    val isSourceReady: Boolean = false,
+    val isExecuting: Boolean = false,
+    val executeLabel: String = QuickMode.MERGE.buttonText,
+    val restoreReviewWarning: Boolean = false,
+
+    // Merge / Image-to-PDF
+    val mergeMode: MergeArrangementMode = MergeArrangementMode.FILES,
+    val mergeFiles: List<PdfQuickToolMergeFileUi> = emptyList(),
+    val mergePageItems: List<MergePageItem> = emptyList(),
+    val customMergeOrderText: String = "",
+    val isMergePagesReady: Boolean = false,
+
+    // Split
+    val splitMode: SplitMode = SplitMode.ALL,
+    val splitRangesText: String = "",
+    val splitSelectedPages: Set<Int> = emptySet(),
+
+    // Compress
+    val compressImageOnly: Boolean = true,
+    val compressQuality: Float = 65f,
+
+    // Rotate / Reorder / Delete
+    val rotateAngle: RotationAngle = RotationAngle.ROTATE_90,
+    val rotateSelectedPages: Set<Int> = emptySet(),
+    val deletedPages: Set<Int> = emptySet(),
+    val pageOrder: List<Int> = emptyList(),
+    val reorderMode: ReorderMode = ReorderMode.VISUAL,
+    val manualOrderText: String = "",
+
+    // Lock
+    val lockPassword: String = "",
+    val lockAllowPrint: Boolean = true,
+    val lockAllowCopy: Boolean = false,
+    val lockAllowFillForms: Boolean = false,
+    val lockAllowAnnotate: Boolean = false,
+
+    // Metadata
+    val metaTitle: String = "",
+    val metaAuthor: String = "",
+    val metaKeywords: String = "",
+
+    // HTML / Office
+    val htmlInput: String = "",
+    val officeSummary: String = "",
+    val officePreviewText: String = "",
+    val officePreviewBitmap: Bitmap? = null,
+    val isOfficeLoading: Boolean = false,
+
+    // Visual Signature
+    val signColor: Int = Color.BLACK,
+    val signOpacity: Float = 100f,
+    val signStrokeDp: Float = 3.5f,
+    val signScalePercent: Float = 100f,
+    val signPosXPercent: Float = 70f,
+    val signPosYPercent: Float = 10f,
+    val signPageTarget: SignPageTarget = SignPageTarget.LAST,
+    val signCustomPageText: String = "",
+    val signPagePreview: Bitmap? = null,
+    val signMiniPreview: Bitmap? = null,
+    val isSignPreviewLoading: Boolean = false,
+    val showSignCanvasOverlay: Boolean = false,
+)
+
+class PdfQuickToolCallbacks(
+    val onBack: () -> Unit,
+    val onReset: () -> Unit,
+    val onPickSources: () -> Unit,
+    val onAddMoreSources: () -> Unit,
+    val onExecute: () -> Unit,
+    val onPreviewPage: (Uri, Int) -> Unit,
+
+    // Merge / Image-to-PDF
+    val onMergeModeChange: (MergeArrangementMode) -> Unit,
+    val onMoveFile: (Int, Int) -> Unit,
+    val onRemoveFile: (Int) -> Unit,
+    val onReverseFiles: () -> Unit,
+    val onSortFilesByName: () -> Unit,
+    val onClearFiles: () -> Unit,
+    val onMoveMergePage: (Int, Int) -> Unit,
+    val onCustomMergeOrderTextChange: (String) -> Unit,
+    val onApplyCustomMergeOrder: () -> Unit,
+    val onResetMergeOrder: () -> Unit,
+
+    // Split
+    val onSplitModeChange: (SplitMode) -> Unit,
+    val onSplitRangesTextChange: (String) -> Unit,
+    val onSplitTogglePage: (Int) -> Unit,
+    val onSplitSelectPreset: (Set<Int>) -> Unit,
+    val onSplitInvert: () -> Unit,
+
+    // Compress
+    val onCompressImageOnlyChange: (Boolean) -> Unit,
+    val onCompressQualityChange: (Float) -> Unit,
+
+    // Rotate / Delete / Reorder
+    val onRotateAngleChange: (RotationAngle) -> Unit,
+    val onRotateTogglePage: (Int) -> Unit,
+    val onRotateSelectPreset: (Set<Int>) -> Unit,
+    val onDeleteTogglePage: (Int) -> Unit,
+    val onDeleteSelectPreset: (Set<Int>) -> Unit,
+    val onReorderModeChange: (ReorderMode) -> Unit,
+    val onMovePageOrder: (Int, Int) -> Unit,
+    val onManualOrderTextChange: (String) -> Unit,
+    val onApplyManualOrder: () -> Unit,
+    val onReversePageOrder: () -> Unit,
+    val onResetPageOrder: () -> Unit,
+    val onReorderPresetOdd: () -> Unit,
+    val onReorderPresetEven: () -> Unit,
+
+    // Lock
+    val onLockPasswordChange: (String) -> Unit,
+    val onLockAllowPrintChange: (Boolean) -> Unit,
+    val onLockAllowCopyChange: (Boolean) -> Unit,
+    val onLockAllowFillFormsChange: (Boolean) -> Unit,
+    val onLockAllowAnnotateChange: (Boolean) -> Unit,
+
+    // Metadata
+    val onMetaTitleChange: (String) -> Unit,
+    val onMetaAuthorChange: (String) -> Unit,
+    val onMetaKeywordsChange: (String) -> Unit,
+    val onStripAllMetadata: () -> Unit,
+
+    // HTML
+    val onHtmlInputChange: (String) -> Unit,
+
+    // Sign
+    val onSignColorPreset: (Int) -> Unit,
+    val onPickCustomSignColor: () -> Unit,
+    val onSignOpacityChange: (Float) -> Unit,
+    val onSignStrokeDpChange: (Float) -> Unit,
+    val onSignScaleChange: (Float) -> Unit,
+    val onSignPositionChange: (Float, Float) -> Unit,
+    val onSignPageTargetChange: (SignPageTarget) -> Unit,
+    val onSignCustomPageTextChange: (String) -> Unit,
+    val onClearSignaturePad: () -> Unit,
+    val onSaveSignatureToLibrary: () -> Unit,
+    val onOpenSignCanvasOverlay: () -> Unit,
+    val onCloseSignCanvasOverlay: () -> Unit,
+    val onSignCanvasPen: () -> Unit,
+    val onSignCanvasCopy: () -> Unit,
+    val onSignCanvasReuseSaved: () -> Unit,
+    val onSignCanvasManageSaved: () -> Unit,
+    val onSignCanvasExport: () -> Unit,
+    val onSignPadReady: (com.veilframe.app.pdf.ui.SignaturePadView) -> Unit,
+    val onSignCanvasReady: (com.veilframe.app.pdf.ui.PdfSignCanvasView) -> Unit,
+)

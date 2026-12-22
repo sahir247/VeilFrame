@@ -6,13 +6,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.veilframe.app.databinding.LayoutPdfExtractPagesBinding
-import com.veilframe.app.databinding.LayoutPdfExtractTextBinding
-import com.veilframe.app.databinding.LayoutPdfFlattenBinding
-import com.veilframe.app.databinding.LayoutPdfImpositionBinding
-import com.veilframe.app.databinding.LayoutPdfQuickToolBinding
-import com.veilframe.app.databinding.LayoutPdfStudioBinding
-import com.veilframe.app.databinding.LayoutPdfWatermarkBinding
+import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.navigation.MainNavigationController
 import com.veilframe.app.navigation.ScreenState
 import com.veilframe.app.navigation.ToolWorkStateContract
@@ -327,10 +321,10 @@ class PdfSuiteCoordinator(
             }
         }
 
-    fun initPdfStudio(binding: LayoutPdfStudioBinding) {
+    fun initPdfStudio(composeView: ComposeView) {
         studioController = PdfStudioController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             onOpenMerge = { openQuickTool(PdfQuickToolController.QuickMode.MERGE) },
             onOpenSplit = { openQuickTool(PdfQuickToolController.QuickMode.SPLIT) },
             onOpenReorder = { openQuickTool(PdfQuickToolController.QuickMode.REORDER) },
@@ -359,10 +353,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfWatermark(binding: LayoutPdfWatermarkBinding) {
+    fun initPdfWatermark(composeView: ComposeView) {
         watermarkController = PdfWatermarkController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { watermarkPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
@@ -387,10 +381,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfExtractText(binding: LayoutPdfExtractTextBinding) {
+    fun initPdfExtractText(composeView: ComposeView) {
         extractTextController = PdfExtractTextController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { extractTextPickerLauncher.launch(arrayOf("application/pdf")) },
             onPickImagesRequest = { extractTextImagesPickerLauncher.launch(arrayOf("image/*")) },
@@ -418,10 +412,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfExtractPages(binding: LayoutPdfExtractPagesBinding) {
+    fun initPdfExtractPages(composeView: ComposeView) {
         extractPagesController = PdfExtractPagesController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { extractPagesPickerLauncher.launch(arrayOf("application/pdf")) },
             onSaveFileRequest = { bytes, fileName ->
@@ -460,10 +454,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfFlatten(binding: LayoutPdfFlattenBinding) {
+    fun initPdfFlatten(composeView: ComposeView) {
         flattenController = PdfFlattenController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { flattenPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { file, fileName ->
@@ -479,10 +473,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfImposition(binding: LayoutPdfImpositionBinding) {
+    fun initPdfImposition(composeView: ComposeView) {
         impositionController = PdfImpositionController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickPdfRequest = { impositionPickerLauncher.launch(arrayOf("application/pdf")) },
             onSavePdfRequest = { bytes, fileName ->
@@ -507,10 +501,10 @@ class PdfSuiteCoordinator(
         ).apply { init() }
     }
 
-    fun initPdfQuickTool(binding: LayoutPdfQuickToolBinding) {
+    fun initPdfQuickTool(composeView: ComposeView) {
         quickToolController = PdfQuickToolController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickFileRequest = { mimes, multiple ->
                 if (multiple) {

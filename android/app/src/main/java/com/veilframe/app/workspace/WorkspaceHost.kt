@@ -7,15 +7,8 @@ import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import com.veilframe.app.databinding.LayoutMotionLabBinding
-import com.veilframe.app.databinding.LayoutPdfExtractPagesBinding
-import com.veilframe.app.databinding.LayoutPdfExtractTextBinding
-import com.veilframe.app.databinding.LayoutPdfFlattenBinding
-import com.veilframe.app.databinding.LayoutPdfImpositionBinding
-import com.veilframe.app.databinding.LayoutPdfQuickToolBinding
-import com.veilframe.app.databinding.LayoutPdfSignatureBinding
-import com.veilframe.app.databinding.LayoutPdfStudioBinding
-import com.veilframe.app.databinding.LayoutPdfUnlockBinding
-import com.veilframe.app.databinding.LayoutPdfWatermarkBinding
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.veilframe.app.databinding.LayoutProvenanceBinding
 import com.veilframe.app.databinding.LayoutQrStudioBinding
 import com.veilframe.app.ui.insets.WorkspaceInsets
@@ -52,15 +45,15 @@ class WorkspaceHost(
     var onBackgroundRemoverInflated: ((LayoutBackgroundRemoverBinding) -> Unit)? = null,
     var onMotionLabInflated: ((LayoutMotionLabBinding) -> Unit)? = null,
     var onProvenanceInflated: ((LayoutProvenanceBinding) -> Unit)? = null,
-    var onPdfSignatureInflated: ((LayoutPdfSignatureBinding) -> Unit)? = null,
-    var onPdfUnlockInflated: ((LayoutPdfUnlockBinding) -> Unit)? = null,
-    var onPdfStudioInflated: ((LayoutPdfStudioBinding) -> Unit)? = null,
-    var onPdfWatermarkInflated: ((LayoutPdfWatermarkBinding) -> Unit)? = null,
-    var onPdfExtractTextInflated: ((LayoutPdfExtractTextBinding) -> Unit)? = null,
-    var onPdfExtractPagesInflated: ((LayoutPdfExtractPagesBinding) -> Unit)? = null,
-    var onPdfFlattenInflated: ((LayoutPdfFlattenBinding) -> Unit)? = null,
-    var onPdfImpositionInflated: ((LayoutPdfImpositionBinding) -> Unit)? = null,
-    var onPdfQuickToolInflated: ((LayoutPdfQuickToolBinding) -> Unit)? = null,
+    var onPdfSignatureInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfUnlockInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfStudioInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfWatermarkInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfExtractTextInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfExtractPagesInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfFlattenInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfImpositionInflated: ((ComposeView) -> Unit)? = null,
+    var onPdfQuickToolInflated: ((ComposeView) -> Unit)? = null,
     var onQrStudioInflated: ((LayoutQrStudioBinding) -> Unit)? = null
 ) {
     data class InsetCache(
@@ -86,23 +79,23 @@ class WorkspaceHost(
         private set
     var provenanceBinding: LayoutProvenanceBinding? = null
         private set
-    var pdfSignatureBinding: LayoutPdfSignatureBinding? = null
+    var pdfSignatureView: ComposeView? = null
         private set
-    var pdfUnlockBinding: LayoutPdfUnlockBinding? = null
+    var pdfUnlockView: ComposeView? = null
         private set
-    var pdfStudioBinding: LayoutPdfStudioBinding? = null
+    var pdfStudioView: ComposeView? = null
         private set
-    var pdfWatermarkBinding: LayoutPdfWatermarkBinding? = null
+    var pdfWatermarkView: ComposeView? = null
         private set
-    var pdfExtractTextBinding: LayoutPdfExtractTextBinding? = null
+    var pdfExtractTextView: ComposeView? = null
         private set
-    var pdfExtractPagesBinding: LayoutPdfExtractPagesBinding? = null
+    var pdfExtractPagesView: ComposeView? = null
         private set
-    var pdfFlattenBinding: LayoutPdfFlattenBinding? = null
+    var pdfFlattenView: ComposeView? = null
         private set
-    var pdfImpositionBinding: LayoutPdfImpositionBinding? = null
+    var pdfImpositionView: ComposeView? = null
         private set
-    var pdfQuickToolBinding: LayoutPdfQuickToolBinding? = null
+    var pdfQuickToolView: ComposeView? = null
         private set
     var qrStudioBinding: LayoutQrStudioBinding? = null
         private set
@@ -112,15 +105,15 @@ class WorkspaceHost(
     val backgroundRemoverRoot: View? get() = backgroundRemoverBinding?.root
     val motionLabRoot: View? get() = motionLabBinding?.root
     val provenanceRoot: View? get() = provenanceBinding?.root
-    val pdfSignatureRoot: View? get() = pdfSignatureBinding?.root
-    val pdfUnlockRoot: View? get() = pdfUnlockBinding?.root
-    val pdfStudioRoot: View? get() = pdfStudioBinding?.root
-    val pdfWatermarkRoot: View? get() = pdfWatermarkBinding?.root
-    val pdfExtractTextRoot: View? get() = pdfExtractTextBinding?.root
-    val pdfExtractPagesRoot: View? get() = pdfExtractPagesBinding?.root
-    val pdfFlattenRoot: View? get() = pdfFlattenBinding?.root
-    val pdfImpositionRoot: View? get() = pdfImpositionBinding?.root
-    val pdfQuickToolRoot: View? get() = pdfQuickToolBinding?.root
+    val pdfSignatureRoot: View? get() = pdfSignatureView
+    val pdfUnlockRoot: View? get() = pdfUnlockView
+    val pdfStudioRoot: View? get() = pdfStudioView
+    val pdfWatermarkRoot: View? get() = pdfWatermarkView
+    val pdfExtractTextRoot: View? get() = pdfExtractTextView
+    val pdfExtractPagesRoot: View? get() = pdfExtractPagesView
+    val pdfFlattenRoot: View? get() = pdfFlattenView
+    val pdfImpositionRoot: View? get() = pdfImpositionView
+    val pdfQuickToolRoot: View? get() = pdfQuickToolView
     val qrStudioRoot: View? get() = qrStudioBinding?.root
 
     val isImageUpscalerInflated: Boolean get() = imageUpscalerBinding != null
@@ -128,16 +121,16 @@ class WorkspaceHost(
     val isBackgroundRemoverInflated: Boolean get() = backgroundRemoverBinding != null
     val isMotionLabInflated: Boolean get() = motionLabBinding != null
     val isProvenanceInflated: Boolean get() = provenanceBinding != null
-    val isPdfSignatureInflated: Boolean get() = pdfSignatureBinding != null
-    val isPdfUnlockInflated: Boolean get() = pdfUnlockBinding != null
-    val isPdfStudioInflated: Boolean get() = pdfStudioBinding != null
+    val isPdfSignatureInflated: Boolean get() = pdfSignatureView != null
+    val isPdfUnlockInflated: Boolean get() = pdfUnlockView != null
+    val isPdfStudioInflated: Boolean get() = pdfStudioView != null
     val isQrStudioInflated: Boolean get() = qrStudioBinding != null
-    val isPdfWatermarkInflated: Boolean get() = pdfWatermarkBinding != null
-    val isPdfExtractTextInflated: Boolean get() = pdfExtractTextBinding != null
-    val isPdfExtractPagesInflated: Boolean get() = pdfExtractPagesBinding != null
-    val isPdfFlattenInflated: Boolean get() = pdfFlattenBinding != null
-    val isPdfImpositionInflated: Boolean get() = pdfImpositionBinding != null
-    val isPdfQuickToolInflated: Boolean get() = pdfQuickToolBinding != null
+    val isPdfWatermarkInflated: Boolean get() = pdfWatermarkView != null
+    val isPdfExtractTextInflated: Boolean get() = pdfExtractTextView != null
+    val isPdfExtractPagesInflated: Boolean get() = pdfExtractPagesView != null
+    val isPdfFlattenInflated: Boolean get() = pdfFlattenView != null
+    val isPdfImpositionInflated: Boolean get() = pdfImpositionView != null
+    val isPdfQuickToolInflated: Boolean get() = pdfQuickToolView != null
 
     fun isInflated(workspace: SecondaryWorkspace): Boolean = when (workspace) {
         SecondaryWorkspace.IMAGE_UPSCALER -> isImageUpscalerInflated
@@ -281,192 +274,120 @@ class WorkspaceHost(
     }
 
     @MainThread
-    fun getOrInflatePdfSignature(): LayoutPdfSignatureBinding {
-        if (pdfSignatureBinding == null) {
-            val stub = binding.stubPdfSignature
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfSignatureRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfSignatureBinding.bind(view)
-                pdfSignatureBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfSignatureInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfSignature(): ComposeView {
+        if (pdfSignatureView == null) {
+            val view = binding.composePdfSignature
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfSignatureView = view
+            applyInsetsToDefault(view)
+            onPdfSignatureInflated?.invoke(view)
         }
-        return pdfSignatureBinding!!
+        return pdfSignatureView!!
     }
 
     @MainThread
-    fun getOrInflatePdfUnlock(): LayoutPdfUnlockBinding {
-        if (pdfUnlockBinding == null) {
-            val stub = binding.stubPdfUnlock
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfUnlockRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfUnlockBinding.bind(view)
-                pdfUnlockBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfUnlockInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfUnlock(): ComposeView {
+        if (pdfUnlockView == null) {
+            val view = binding.composePdfUnlock
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfUnlockView = view
+            applyInsetsToDefault(view)
+            onPdfUnlockInflated?.invoke(view)
         }
-        return pdfUnlockBinding!!
+        return pdfUnlockView!!
     }
 
     @MainThread
-    fun getOrInflatePdfStudio(): LayoutPdfStudioBinding {
-        if (pdfStudioBinding == null) {
-            val stub = binding.stubPdfStudio
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfStudioRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfStudioBinding.bind(view)
-                pdfStudioBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfStudioInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfStudio(): ComposeView {
+        if (pdfStudioView == null) {
+            val view = binding.composePdfStudio
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfStudioView = view
+            applyInsetsToDefault(view)
+            onPdfStudioInflated?.invoke(view)
         }
-        return pdfStudioBinding!!
+        return pdfStudioView!!
     }
 
     @MainThread
-    fun getOrInflatePdfWatermark(): LayoutPdfWatermarkBinding {
-        if (pdfWatermarkBinding == null) {
-            val stub = binding.stubPdfWatermark
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfWatermarkRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfWatermarkBinding.bind(view)
-                pdfWatermarkBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfWatermarkInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfWatermark(): ComposeView {
+        if (pdfWatermarkView == null) {
+            val view = binding.composePdfWatermark
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfWatermarkView = view
+            applyInsetsToDefault(view)
+            onPdfWatermarkInflated?.invoke(view)
         }
-        return pdfWatermarkBinding!!
+        return pdfWatermarkView!!
     }
 
     @MainThread
-    fun getOrInflatePdfExtractText(): LayoutPdfExtractTextBinding {
-        if (pdfExtractTextBinding == null) {
-            val stub = binding.stubPdfExtractText
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfExtractTextRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfExtractTextBinding.bind(view)
-                pdfExtractTextBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfExtractTextInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfExtractText(): ComposeView {
+        if (pdfExtractTextView == null) {
+            val view = binding.composePdfExtractText
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfExtractTextView = view
+            applyInsetsToDefault(view)
+            onPdfExtractTextInflated?.invoke(view)
         }
-        return pdfExtractTextBinding!!
+        return pdfExtractTextView!!
     }
 
     @MainThread
-    fun getOrInflatePdfExtractPages(): LayoutPdfExtractPagesBinding {
-        if (pdfExtractPagesBinding == null) {
-            val stub = binding.stubPdfExtractPages
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfExtractPagesRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfExtractPagesBinding.bind(view)
-                pdfExtractPagesBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfExtractPagesInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfExtractPages(): ComposeView {
+        if (pdfExtractPagesView == null) {
+            val view = binding.composePdfExtractPages
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfExtractPagesView = view
+            applyInsetsToDefault(view)
+            onPdfExtractPagesInflated?.invoke(view)
         }
-        return pdfExtractPagesBinding!!
+        return pdfExtractPagesView!!
     }
 
     @MainThread
-    fun getOrInflatePdfFlatten(): LayoutPdfFlattenBinding {
-        if (pdfFlattenBinding == null) {
-            val stub = binding.stubPdfFlatten
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfFlattenRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfFlattenBinding.bind(view)
-                pdfFlattenBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfFlattenInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfFlatten(): ComposeView {
+        if (pdfFlattenView == null) {
+            val view = binding.composePdfFlatten
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfFlattenView = view
+            applyInsetsToDefault(view)
+            onPdfFlattenInflated?.invoke(view)
         }
-        return pdfFlattenBinding!!
+        return pdfFlattenView!!
     }
 
     @MainThread
-    fun getOrInflatePdfImposition(): LayoutPdfImpositionBinding {
-        if (pdfImpositionBinding == null) {
-            val stub = binding.stubPdfImposition
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfImpositionRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfImpositionBinding.bind(view)
-                pdfImpositionBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfImpositionInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfImposition(): ComposeView {
+        if (pdfImpositionView == null) {
+            val view = binding.composePdfImposition
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfImpositionView = view
+            applyInsetsToDefault(view)
+            onPdfImpositionInflated?.invoke(view)
         }
-        return pdfImpositionBinding!!
+        return pdfImpositionView!!
     }
 
     @MainThread
-    fun getOrInflatePdfQuickTool(): LayoutPdfQuickToolBinding {
-        if (pdfQuickToolBinding == null) {
-            val stub = binding.stubPdfQuickTool
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutPdfQuickToolRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutPdfQuickToolBinding.bind(view)
-                pdfQuickToolBinding = b
-                applyInsetsToDefault(b.root)
-                onPdfQuickToolInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflatePdfQuickTool(): ComposeView {
+        if (pdfQuickToolView == null) {
+            val view = binding.composePdfQuickTool
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            pdfQuickToolView = view
+            applyInsetsToDefault(view)
+            onPdfQuickToolInflated?.invoke(view)
         }
-        return pdfQuickToolBinding!!
+        return pdfQuickToolView!!
     }
 
     @MainThread
@@ -496,15 +417,15 @@ class WorkspaceHost(
         SecondaryWorkspace.BACKGROUND_REMOVER -> getOrInflateBackgroundRemover().root
         SecondaryWorkspace.MOTION_LAB -> getOrInflateMotionLab().root
         SecondaryWorkspace.PROVENANCE -> getOrInflateProvenance().root
-        SecondaryWorkspace.PDF_SIGNATURE -> getOrInflatePdfSignature().root
-        SecondaryWorkspace.PDF_UNLOCK -> getOrInflatePdfUnlock().root
-        SecondaryWorkspace.PDF_STUDIO -> getOrInflatePdfStudio().root
-        SecondaryWorkspace.PDF_WATERMARK -> getOrInflatePdfWatermark().root
-        SecondaryWorkspace.PDF_EXTRACT_TEXT -> getOrInflatePdfExtractText().root
-        SecondaryWorkspace.PDF_EXTRACT_PAGES -> getOrInflatePdfExtractPages().root
-        SecondaryWorkspace.PDF_FLATTEN -> getOrInflatePdfFlatten().root
-        SecondaryWorkspace.PDF_IMPOSITION -> getOrInflatePdfImposition().root
-        SecondaryWorkspace.PDF_QUICK_TOOL -> getOrInflatePdfQuickTool().root
+        SecondaryWorkspace.PDF_SIGNATURE -> getOrInflatePdfSignature()
+        SecondaryWorkspace.PDF_UNLOCK -> getOrInflatePdfUnlock()
+        SecondaryWorkspace.PDF_STUDIO -> getOrInflatePdfStudio()
+        SecondaryWorkspace.PDF_WATERMARK -> getOrInflatePdfWatermark()
+        SecondaryWorkspace.PDF_EXTRACT_TEXT -> getOrInflatePdfExtractText()
+        SecondaryWorkspace.PDF_EXTRACT_PAGES -> getOrInflatePdfExtractPages()
+        SecondaryWorkspace.PDF_FLATTEN -> getOrInflatePdfFlatten()
+        SecondaryWorkspace.PDF_IMPOSITION -> getOrInflatePdfImposition()
+        SecondaryWorkspace.PDF_QUICK_TOOL -> getOrInflatePdfQuickTool()
         SecondaryWorkspace.QR_STUDIO -> getOrInflateQrStudio().root
     }
 
@@ -599,15 +520,15 @@ class WorkspaceHost(
         backgroundRemoverBinding?.root?.let { applyInsetsToDefault(it) }
         motionLabBinding?.root?.let { applyInsetsToDefault(it) }
         provenanceBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfSignatureBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfUnlockBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfStudioBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfWatermarkBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfExtractTextBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfExtractPagesBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfFlattenBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfImpositionBinding?.root?.let { applyInsetsToDefault(it) }
-        pdfQuickToolBinding?.root?.let { applyInsetsToDefault(it) }
+        pdfSignatureView?.let { applyInsetsToDefault(it) }
+        pdfUnlockView?.let { applyInsetsToDefault(it) }
+        pdfStudioView?.let { applyInsetsToDefault(it) }
+        pdfWatermarkView?.let { applyInsetsToDefault(it) }
+        pdfExtractTextView?.let { applyInsetsToDefault(it) }
+        pdfExtractPagesView?.let { applyInsetsToDefault(it) }
+        pdfFlattenView?.let { applyInsetsToDefault(it) }
+        pdfImpositionView?.let { applyInsetsToDefault(it) }
+        pdfQuickToolView?.let { applyInsetsToDefault(it) }
         qrStudioBinding?.root?.let { applyInsetsToDefault(it) }
     }
 
@@ -644,15 +565,15 @@ class WorkspaceHost(
         backgroundRemoverBinding = null
         motionLabBinding = null
         provenanceBinding = null
-        pdfSignatureBinding = null
-        pdfUnlockBinding = null
-        pdfStudioBinding = null
-        pdfWatermarkBinding = null
-        pdfExtractTextBinding = null
-        pdfExtractPagesBinding = null
-        pdfFlattenBinding = null
-        pdfImpositionBinding = null
-        pdfQuickToolBinding = null
+        pdfSignatureView = null
+        pdfUnlockView = null
+        pdfStudioView = null
+        pdfWatermarkView = null
+        pdfExtractTextView = null
+        pdfExtractPagesView = null
+        pdfFlattenView = null
+        pdfImpositionView = null
+        pdfQuickToolView = null
         qrStudioBinding = null
     }
 }
