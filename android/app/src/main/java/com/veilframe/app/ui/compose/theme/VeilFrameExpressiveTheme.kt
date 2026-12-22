@@ -11,10 +11,14 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
@@ -60,6 +64,52 @@ fun veilFrameFontFamily(style: ThemeSettingsManager.TypographyStyle): FontFamily
 }
 
 /**
+ * Brightness-aware semantic status color pairs guaranteed `>= 4.5:1` for small labels across
+ * Light, Dark, OLED, and Dynamic themes (fixes `#12` QR Scannable / Needs fix contrast failures).
+ */
+@Immutable
+data class VeilFrameSemanticColors(
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val infoContainer: Color,
+    val onInfoContainer: Color,
+)
+
+private val LocalVeilFrameSemanticColors = staticCompositionLocalOf {
+    resolveVeilFrameSemanticColors(night = false, amoled = false)
+}
+
+object VeilFrameTheme {
+    val semantic: VeilFrameSemanticColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalVeilFrameSemanticColors.current
+}
+
+internal fun resolveVeilFrameSemanticColors(night: Boolean, amoled: Boolean): VeilFrameSemanticColors =
+    if (night) {
+        VeilFrameSemanticColors(
+            successContainer = if (amoled) Color(0xFF0E261A) else Color(0xFF143222),
+            onSuccessContainer = Color(0xFF86EFAC),
+            warningContainer = if (amoled) Color(0xFF281D07) else Color(0xFF33250B),
+            onWarningContainer = Color(0xFFFCD34D),
+            infoContainer = if (amoled) Color(0xFF0D2136) else Color(0xFF142E49),
+            onInfoContainer = Color(0xFF93C5FD),
+        )
+    } else {
+        VeilFrameSemanticColors(
+            successContainer = Color(0xFFDCFCE7),
+            onSuccessContainer = Color(0xFF14532D),
+            warningContainer = Color(0xFFFEF3C7),
+            onWarningContainer = Color(0xFF78350F),
+            infoContainer = Color(0xFFDBEAFE),
+            onInfoContainer = Color(0xFF1E3A8A),
+        )
+    }
+
+/**
  * VeilFrame Material 3 Expressive root theme (`androidx.compose.material3:1.5.0-beta02`).
  * Mirrors [ThemeSettingsManager] preferences verbatim: Light, Dark, AMOLED true-black,
  * Dynamic Color, all 5 custom accent palettes, and typography style selection.
@@ -70,6 +120,8 @@ fun VeilFrameExpressiveTheme(
     content: @Composable () -> Unit,
 ) {
     val uiMode = LocalConfiguration.current.uiMode
+    val night = isNightActive(context, uiMode)
+    val amoled = ThemeSettingsManager.isAmoledActive(context) && night
     val scheme = remember(
         uiMode,
         ThemeSettingsManager.getThemeMode(context),
@@ -78,17 +130,22 @@ fun VeilFrameExpressiveTheme(
     ) {
         resolveVeilFrameColorScheme(context, uiMode)
     }
+    val semanticColors = remember(night, amoled) {
+        resolveVeilFrameSemanticColors(night = night, amoled = amoled)
+    }
     val activeTypo = VeilFrameTypographyBus.overrideStyle ?: ThemeSettingsManager.getTypographyStyle(context)
     val typography = remember(activeTypo) {
         resolveVeilFrameTypography(activeTypo)
     }
 
-    MaterialExpressiveTheme(
-        colorScheme = scheme,
-        motionScheme = MotionScheme.expressive(),
-        typography = typography,
-        content = content,
-    )
+    CompositionLocalProvider(LocalVeilFrameSemanticColors provides semanticColors) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive(),
+            typography = typography,
+            content = content,
+        )
+    }
 }
 
 /** Creates a lifecycle-safe [ComposeView] themed with [VeilFrameExpressiveTheme] for hybrid dialogs/screens. */
@@ -140,7 +197,7 @@ private fun resolveVeilFrameColorScheme(context: Context, uiMode: Int): ColorSch
     }
 }
 
-private fun paletteColorScheme(
+internal fun paletteColorScheme(
     palette: ThemeSettingsManager.AccentPalette,
     night: Boolean,
 ): ColorScheme {

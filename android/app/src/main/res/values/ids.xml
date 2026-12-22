@@ -14,4 +14,11 @@
     <item name="vf_tag_base_text_size" type="id" />
     <!-- View tag key: slider haptics listener attached flag -->
     <item name="vf_tag_slider_haptics" type="id" />
+    <!-- Stable QR preset keys retained after removing dead layout_qr_generate_content.xml -->
+    <item name="chip_preset_text" type="id" />
+    <item name="chip_preset_wifi" type="id" />
+    <item name="chip_preset_vcard" type="id" />
+    <item name="chip_preset_email" type="id" />
+    <item name="chip_preset_sms" type="id" />
+    <item name="chip_preset_upi" type="id" />
 </resources>

@@ -165,7 +165,7 @@ enum class WorkspaceRoute(
     PDF_STUDIO(
         id = "pdf_studio",
         title = "PDF Studio Hub",
-        description = "Universal 21-in-1 offline document suite for merging, splitting, watermarking, OCR & signatures",
+        description = "Offline document suite for merging, splitting, conversion, OCR, watermarking & signatures",
         category = WorkspaceCategory.PDF_OPERATIONS,
         status = WorkspaceStatus.STABLE,
         aliases = listOf("pdf", "studio", "hub", "suite", "document", "tools", "all in one", "merge", "split", "extract", "watermark", "flatten", "print", "booklet", "ocr"),
