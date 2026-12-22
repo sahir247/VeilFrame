@@ -417,8 +417,7 @@
                         app:vfCatalogueIcon="@drawable/ic_visibility"
                         app:vfCatalogueTitle="@string/ui_image_quality"
                         app:vfCatalogueDescription="@string/ui_sharpness_noise_metrics"
-                        app:vfCatalogueCompact="true"
-                        app:vfCatalogueBadge="@string/ui_beta" />
+                        app:vfCatalogueCompact="true" />
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- 10. Folder Scanner -->
@@ -540,8 +539,7 @@
                         app:vfCatalogueIcon="@drawable/ic_speed"
                         app:vfCatalogueTitle="@string/ui_motion_lab"
                         app:vfCatalogueDescription="@string/ui_lbl_2x_4x_frame_interpolation"
-                        app:vfCatalogueCompact="true"
-                        app:vfCatalogueBadge="@string/ui_alpha" />
+                        app:vfCatalogueCompact="true" />
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
 
