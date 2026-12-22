@@ -382,10 +382,13 @@ class MainWorkspaceRegistry(
         consoleLogController.log("[UI] Opened Image Upscaler workspace.")
     }
 
-    fun openQrStudio() = prepareWorkspaceNavigation(
+    fun openQrStudio(freshSession: Boolean = true) = prepareWorkspaceNavigation(
         trackedTool = ToolUsageTracker.TrackedTool.QR_STUDIO
     ) {
         workspaceHost.getOrInflateQrStudio()
+        if (freshSession) {
+            qrStudioController.startFreshSession()
+        }
         navigationController.showQrStudioScreen()
         consoleLogController.log("[UI] Opened QR Studio workspace.")
     }

@@ -173,7 +173,7 @@ object QrStyleRegistry {
             requiresBackgroundImage = false,
             requiresSourceImage = true,
             supportsGradients = false,
-            supportsDataShape = true,
+            supportsDataShape = false,
             supportsDataScale = false,
             supportsFinderStyle = true,
             supportsFinderColors = true,

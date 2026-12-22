@@ -357,7 +357,7 @@ object MainActivityStateCoordinator {
             }
             ScreenState.IMAGE_STUDIO -> registry.openImageStudio()
             ScreenState.VIDEO_STUDIO -> registry.openVideoStudio()
-            ScreenState.QR_STUDIO -> registry.openQrStudio()
+            ScreenState.QR_STUDIO -> registry.openQrStudio(freshSession = false)
             ScreenState.IMAGE_UPSCALER -> registry.openImageUpscaler()
             ScreenState.DOCUMENT_SCANNER_ENTRY,
             ScreenState.DOCUMENT_SCANNER_CAMERA,

@@ -200,10 +200,11 @@ fun QrStudioHeader(
 fun QrStudioDesignScreen(
     vm: QrStudioViewModel,
     actions: QrStudioActions,
+    sessionEpoch: Int = 0,
 ) {
     val state by vm.state.collectAsState()
-    var activeTab by remember { mutableStateOf(QrStudioTab.CONTENT) }
-    var expandPreview by remember { mutableStateOf(false) }
+    var activeTab by remember(sessionEpoch) { mutableStateOf(QrStudioTab.CONTENT) }
+    var expandPreview by remember(sessionEpoch) { mutableStateOf(false) }
 
     // Loop animated frames cleanly in Compose without separate View animation jobs.
     var animIdx by remember(state.previewAnimatedFrames) { mutableIntStateOf(0) }
@@ -455,7 +456,7 @@ fun QrStudioDesignScreen(
 
         // Scrollable Tab Body with Smooth Slide + Fade Motion
         val bodyScroll = rememberScrollState()
-        LaunchedEffect(activeTab) { bodyScroll.scrollTo(0) }
+        LaunchedEffect(activeTab, sessionEpoch) { bodyScroll.scrollTo(0) }
 
         val tabSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<androidx.compose.ui.unit.IntOffset>()
         val tabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
@@ -480,7 +481,7 @@ fun QrStudioDesignScreen(
             ) {
                 when (tab) {
                     QrStudioTab.CONTENT -> QrContentTab(state, vm)
-                    QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, onJumpToGeometry = { activeTab = QrStudioTab.GEOMETRY })
+                    QrStudioTab.STYLE -> QrStyleTab(state, vm, actions, sessionEpoch = sessionEpoch, onJumpToGeometry = { activeTab = QrStudioTab.GEOMETRY })
                     QrStudioTab.COLORS -> QrColorsMediaTab(state, vm, actions)
                     QrStudioTab.GEOMETRY -> QrGeometryTab(state, vm, actions)
                     QrStudioTab.EXPORT -> QrExportTab(state, actions)

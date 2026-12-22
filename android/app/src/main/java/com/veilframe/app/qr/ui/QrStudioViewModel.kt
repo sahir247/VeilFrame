@@ -994,7 +994,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 // EFQRCode parity: BASIC, D25, and IMAGE use 1.0 data-module scale (or user configured).
                 // Other styles use 0.85 as VeilFrame's default.
                 scale = when (s.style) {
-                    QrStyle.D25 -> 1.0f
+                    QrStyle.D25 -> s.dataScale
                     QrStyle.IMAGE -> s.imageDataScale
                     else -> s.dataScale
                 },
@@ -1684,28 +1684,34 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateImagePositionParams(darkColor: Int, lightColor: Int, size: Float) {
+        val nonNegative = maxOf(0f, size)
         _state.value = _state.value.copy(
             imagePositionDarkColor = darkColor,
             imagePositionLightColor = lightColor,
-            imagePositionSize = maxOf(0f, size)
+            imagePositionSize = nonNegative,
+            positionSize = nonNegative
         )
         regenerate(debounceMs = 120)
     }
 
     fun updateImageTimingParams(darkColor: Int, lightColor: Int, size: Float) {
+        val nonNegative = maxOf(0f, size)
         _state.value = _state.value.copy(
             imageTimingDarkColor = darkColor,
             imageTimingLightColor = lightColor,
-            imageTimingSize = maxOf(0f, size)
+            imageTimingSize = nonNegative,
+            timingSize = nonNegative
         )
         regenerate(debounceMs = 120)
     }
 
     fun updateImageAlignParams(darkColor: Int, lightColor: Int, size: Float) {
+        val nonNegative = maxOf(0f, size)
         _state.value = _state.value.copy(
             imageAlignDarkColor = darkColor,
             imageAlignLightColor = lightColor,
-            imageAlignSize = maxOf(0f, size)
+            imageAlignSize = nonNegative,
+            alignSize = nonNegative
         )
         regenerate(debounceMs = 120)
     }

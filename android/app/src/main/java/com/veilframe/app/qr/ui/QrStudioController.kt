@@ -102,6 +102,7 @@ class QrStudioController(
 
     internal var currentMode: Mode = Mode.GENERATE
     private val isScannerModeState = androidx.compose.runtime.mutableStateOf(false)
+    private val sessionEpochState = androidx.compose.runtime.mutableIntStateOf(0)
 
     // =========================================================================
     // 1. GENERATE STATE & JOBS
@@ -416,6 +417,7 @@ class QrStudioController(
                     com.veilframe.app.ui.compose.qr.QrStudioDesignScreen(
                         vm = vm,
                         actions = actions,
+                        sessionEpoch = sessionEpochState.intValue,
                     )
                 }
             }
@@ -519,6 +521,10 @@ class QrStudioController(
     override val isProcessing: Boolean
         get() = vm.state.value.isExporting || mediaRequests.hasPending
 
+    fun startFreshSession() {
+        discardAndReleaseAllResources()
+    }
+
     override fun discardAndReleaseAllResources() {
         retireAllMediaImports()
         previewAnimJob?.cancel()
@@ -528,6 +534,7 @@ class QrStudioController(
         lastAnimatedLogoUri = null
         lastAnnouncedScanReady = null
         vm.terminateSession()
+        sessionEpochState.intValue += 1
         switchMode(Mode.GENERATE)
         stopCamera()
     }

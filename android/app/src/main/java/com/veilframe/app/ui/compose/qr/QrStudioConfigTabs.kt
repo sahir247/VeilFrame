@@ -81,18 +81,23 @@ internal fun QrColorsMediaTab(
 ) {
     val styleDef = QrStyleRegistry.get(state.style)
     val hasAnyAnim = state.animatedFrames.size > 1 || state.logoAnimatedFrames.size > 1
+    // Image Mask drives data/finder colors via its own promoted controls inside the Style tab.
+    val showForegroundSwatch = styleDef.supportsForegroundColor && state.style != QrStyle.IMAGE
+    val showMediaRow = styleDef.supportsSourceImage || styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         QrSectionHeader("Palette")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QrColorSwatchTile(
-                label = "Foreground",
-                colorInt = state.foreground,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    actions.onPickColor(state.foreground, state.background, true) { vm.updateForeground(it) }
-                },
-            )
+            if (showForegroundSwatch) {
+                QrColorSwatchTile(
+                    label = "Foreground",
+                    colorInt = state.foreground,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        actions.onPickColor(state.foreground, state.background, true) { vm.updateForeground(it) }
+                    },
+                )
+            }
             QrColorSwatchTile(
                 label = "Background",
                 colorInt = state.background,
@@ -102,39 +107,52 @@ internal fun QrColorsMediaTab(
                 },
             )
         }
+        if (state.style == QrStyle.IMAGE || state.style == QrStyle.IMAGE_FILL) {
+            Text(
+                text = if (state.style == QrStyle.IMAGE) {
+                    "Data and finder colors for Image Mask are in Style → Fine Zone Colors & Sizes."
+                } else {
+                    "Image Fill renders module tone from your source image and mask tint."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
 
-        QrSectionHeader(
-            title = "Gradient",
-            trailing = if (state.gradientType != GradientType.NONE) {
-                {
-                    TextButton(onClick = { vm.updateGradient(null, null, GradientType.NONE) }) { Text("Clear") }
-                }
-            } else null,
-        )
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QrConnectedToggleRow(
-                    options = listOf(GradientType.NONE, GradientType.LINEAR, GradientType.RADIAL, GradientType.SWEEP),
-                    selected = state.gradientType,
-                    labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
-                    onSelect = { vm.updateGradient(state.gradientStart, state.gradientEnd, it) },
-                )
-                AnimatedVisibility(visible = state.gradientType != GradientType.NONE) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        QrColorSwatchTile("Start", state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
-                            actions.onPickColor(state.gradientStart ?: state.foreground, state.background, true) {
-                                vm.updateGradient(it, state.gradientEnd ?: state.foreground, state.gradientType)
-                            }
-                        })
-                        QrColorSwatchTile("End", state.gradientEnd ?: state.foreground, Modifier.weight(1f), onClick = {
-                            actions.onPickColor(state.gradientEnd ?: state.foreground, state.background, true) {
-                                vm.updateGradient(state.gradientStart ?: state.foreground, it, state.gradientType)
-                            }
-                        })
+        if (styleDef.supportsGradients) {
+            QrSectionHeader(
+                title = "Gradient",
+                trailing = if (state.gradientType != GradientType.NONE) {
+                    {
+                        TextButton(onClick = { vm.updateGradient(null, null, GradientType.NONE) }) { Text("Clear") }
+                    }
+                } else null,
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QrConnectedToggleRow(
+                        options = listOf(GradientType.NONE, GradientType.LINEAR, GradientType.RADIAL),
+                        selected = if (state.gradientType == GradientType.SWEEP) GradientType.LINEAR else state.gradientType,
+                        labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { vm.updateGradient(state.gradientStart, state.gradientEnd, it) },
+                    )
+                    AnimatedVisibility(visible = state.gradientType != GradientType.NONE) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            QrColorSwatchTile("Start", state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
+                                actions.onPickColor(state.gradientStart ?: state.foreground, state.background, true) {
+                                    vm.updateGradient(it, state.gradientEnd ?: state.foreground, state.gradientType)
+                                }
+                            })
+                            QrColorSwatchTile("End", state.gradientEnd ?: state.foreground, Modifier.weight(1f), onClick = {
+                                actions.onPickColor(state.gradientEnd ?: state.foreground, state.background, true) {
+                                    vm.updateGradient(state.gradientStart ?: state.foreground, it, state.gradientType)
+                                }
+                            })
+                        }
                     }
                 }
             }
@@ -143,11 +161,19 @@ internal fun QrColorsMediaTab(
         QrSectionHeader("Media Assets")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QrMediaTile("Logo", state.logo ?: state.logoAnimatedFrames.firstOrNull(), state.logoAnimatedFrames.size > 1, Modifier.weight(1f), actions.onPickLogo, actions.onRemoveLogo)
-            QrMediaTile("Source", state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap, state.animatedFrames.size > 1, Modifier.weight(1f), actions.onPickSource, actions.onRemoveSource)
+            if (styleDef.supportsSourceImage) {
+                QrMediaTile("Source", state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap, state.animatedFrames.size > 1, Modifier.weight(1f), actions.onPickSource, actions.onRemoveSource)
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QrMediaTile("BG Photo", state.backgroundImage, false, Modifier.weight(1f), actions.onPickBgPhoto, actions.onRemoveBgPhoto)
-            QrMediaTile("Backdrop", state.backdropImage, false, Modifier.weight(1f), actions.onPickBackdrop, actions.onRemoveBackdrop)
+        if (showMediaRow && (styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (styleDef.supportsBackgroundImage) {
+                    QrMediaTile("BG Photo", state.backgroundImage, false, Modifier.weight(1f), actions.onPickBgPhoto, actions.onRemoveBgPhoto)
+                }
+                if (styleDef.supportsBackdropCard) {
+                    QrMediaTile("Backdrop", state.backdropImage, false, Modifier.weight(1f), actions.onPickBackdrop, actions.onRemoveBackdrop)
+                }
+            }
         }
 
         AnimatedVisibility(visible = state.logo != null || state.logoAnimatedFrames.isNotEmpty()) {
@@ -180,7 +206,7 @@ internal fun QrColorsMediaTab(
             }
         }
 
-        AnimatedVisibility(visible = state.backgroundImage != null) {
+        AnimatedVisibility(visible = styleDef.supportsBackgroundImage && state.backgroundImage != null) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(20.dp),
@@ -192,31 +218,33 @@ internal fun QrColorsMediaTab(
             }
         }
 
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QrSectionHeader("Backdrop Frame")
-                QrColorSwatchTile(
-                    label = "Frame color",
-                    colorInt = state.backdropColor ?: state.background,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        actions.onPickColor(state.backdropColor ?: state.background, state.foreground, false) { vm.updateBackdropColor(it) }
-                    },
-                    onClear = if (state.backdropColor != null) { { vm.updateBackdropColor(null) } } else null,
-                )
-                QrLabeledSlider("Corner radius", "${state.backdropCornerRadius.toInt()}dp", state.backdropCornerRadius.coerceIn(0f, 64f), 0f..64f, sliderKey = "bd_rad", onValueChange = { vm.updateBackdropRadius(it) })
-                if (state.backdropImage != null) {
-                    QrLabeledSlider("Image opacity", "${(state.backdropImageAlpha * 100).toInt()}%", state.backdropImageAlpha * 100f, 0f..100f, sliderKey = "bd_op", onValueChange = { vm.updateBackdropImageAlpha(it / 100f) })
-                    QrConnectedToggleRow(
-                        options = SCALE_MODES.map { it.first },
-                        selected = state.backdropImageScaleMode,
-                        labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
-                        onSelect = { vm.updateBackdropScaleMode(it) },
+        if (styleDef.supportsBackdropCard) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QrSectionHeader("Backdrop Frame")
+                    QrColorSwatchTile(
+                        label = "Frame color",
+                        colorInt = state.backdropColor ?: state.background,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            actions.onPickColor(state.backdropColor ?: state.background, state.foreground, false) { vm.updateBackdropColor(it) }
+                        },
+                        onClear = if (state.backdropColor != null) { { vm.updateBackdropColor(null) } } else null,
                     )
+                    QrLabeledSlider("Corner radius", "${state.backdropCornerRadius.toInt()}dp", state.backdropCornerRadius.coerceIn(0f, 64f), 0f..64f, sliderKey = "bd_rad", onValueChange = { vm.updateBackdropRadius(it) })
+                    if (state.backdropImage != null) {
+                        QrLabeledSlider("Image opacity", "${(state.backdropImageAlpha * 100).toInt()}%", state.backdropImageAlpha * 100f, 0f..100f, sliderKey = "bd_op", onValueChange = { vm.updateBackdropImageAlpha(it / 100f) })
+                        QrConnectedToggleRow(
+                            options = SCALE_MODES.map { it.first },
+                            selected = state.backdropImageScaleMode,
+                            labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
+                            onSelect = { vm.updateBackdropScaleMode(it) },
+                        )
+                    }
                 }
             }
         }
@@ -229,8 +257,10 @@ internal fun QrColorsMediaTab(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                        Text("Animated Source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (styleDef.supportsAnimatedSource) {
+                        FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Text("Animated Source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                     FilledTonalButton(onClick = actions.onPickLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                         Text("Animated Logo", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -272,6 +302,14 @@ internal fun QrGeometryTab(
     vm: QrStudioViewModel,
     actions: QrStudioActions,
 ) {
+    val styleDef = QrStyleRegistry.get(state.style)
+    val supportsPositionSize = state.style != QrStyle.D25 &&
+        state.style != QrStyle.IMAGE_FILL &&
+        state.style != QrStyle.RANDOM_RECTANGLE
+    val showDataSection = styleDef.supportsDataShape || styleDef.supportsDataScale
+    val showFinderSection = styleDef.supportsFinderStyle || styleDef.supportsFinderColors || supportsPositionSize
+    val showShapesCard = showDataSection || showFinderSection || styleDef.supportsTimingAndAlignment
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -312,6 +350,11 @@ internal fun QrGeometryTab(
                     },
                     onSelect = { vm.updateGenerationMode(it) },
                 )
+                Text(
+                    text = "EF Parity mainly applies to Basic geometry and default quiet zone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
@@ -348,44 +391,69 @@ internal fun QrGeometryTab(
             }
         }
 
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QrSectionHeader("Data Modules")
-                QrChipStrip(MODULE_SHAPES.map { it.first }, state.dataShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateDataShape(it) })
-                QrLabeledSlider("Data scale", "${(state.dataScale * 100).toInt()}%", state.dataScale.coerceIn(0.1f, 1f) * 100f, 10f..100f, sliderKey = "data_sc", onValueChange = { vm.updateDataScale(it / 100f) })
+        if (showShapesCard) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showDataSection) {
+                        QrSectionHeader("Data Modules")
+                        if (styleDef.supportsDataShape) {
+                            QrChipStrip(MODULE_SHAPES.map { it.first }, state.dataShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateDataShape(it) })
+                        }
+                        if (styleDef.supportsDataScale) {
+                            QrLabeledSlider("Data scale", "${(state.dataScale * 100).toInt()}%", state.dataScale.coerceIn(0.1f, 1f) * 100f, 10f..100f, sliderKey = "data_sc", onValueChange = { vm.updateDataScale(it / 100f) })
+                        }
+                    }
 
-                QrSectionHeader("Finder Patterns")
-                QrChipStrip(FINDER_STYLES.map { it.first }, state.finderStyle, { s -> FINDER_STYLES.first { it.first == s }.second }, { vm.updateFinderStyle(it) })
-                QrLabeledSlider("Finder size", "${(state.positionSize * 100).toInt()}%", state.positionSize.coerceIn(0.5f, 1.5f) * 100f, 50f..150f, sliderKey = "pos_sc", onValueChange = { vm.updatePositionSize(it / 100f) })
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QrColorSwatchTile("Outer", state.finderOuterColor ?: state.foreground, Modifier.weight(1f), onClick = {
-                        actions.onPickColor(state.finderOuterColor ?: state.foreground, state.background, true) { vm.updateFinderColors(it, state.finderInnerColor) }
-                    }, onClear = if (state.finderOuterColor != null) { { vm.updateFinderColors(null, state.finderInnerColor) } } else null)
-                    QrColorSwatchTile("Inner", state.finderInnerColor ?: state.foreground, Modifier.weight(1f), onClick = {
-                        actions.onPickColor(state.finderInnerColor ?: state.foreground, state.background, true) { vm.updateFinderColors(state.finderOuterColor, it) }
-                    }, onClear = if (state.finderInnerColor != null) { { vm.updateFinderColors(state.finderOuterColor, null) } } else null)
+                    if (showFinderSection) {
+                        QrSectionHeader("Finder Patterns")
+                        if (styleDef.supportsFinderStyle) {
+                            QrChipStrip(FINDER_STYLES.map { it.first }, state.finderStyle, { s -> FINDER_STYLES.first { it.first == s }.second }, { vm.updateFinderStyle(it) })
+                        }
+                        if (supportsPositionSize) {
+                            QrLabeledSlider("Finder size", "${(state.positionSize * 100).toInt()}%", state.positionSize.coerceIn(0.5f, 1.5f) * 100f, 50f..150f, sliderKey = "pos_sc", onValueChange = { vm.updatePositionSize(it / 100f) })
+                        }
+                        if (styleDef.supportsFinderColors) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                QrColorSwatchTile("Outer", state.finderOuterColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                    actions.onPickColor(state.finderOuterColor ?: state.foreground, state.background, true) { vm.updateFinderColors(it, state.finderInnerColor) }
+                                }, onClear = if (state.finderOuterColor != null) { { vm.updateFinderColors(null, state.finderInnerColor) } } else null)
+                                QrColorSwatchTile("Inner", state.finderInnerColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                    actions.onPickColor(state.finderInnerColor ?: state.foreground, state.background, true) { vm.updateFinderColors(state.finderOuterColor, it) }
+                                }, onClear = if (state.finderInnerColor != null) { { vm.updateFinderColors(state.finderOuterColor, null) } } else null)
+                            }
+                        }
+                    }
+
+                    if (styleDef.supportsTimingAndAlignment) {
+                        QrSectionHeader("Timing Pattern")
+                        QrChipStrip(MODULE_SHAPES.map { it.first }, state.timingShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateTimingShape(it) })
+                        QrLabeledSlider("Timing size", "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
+                        QrColorSwatchTile("Timing color", state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                            actions.onPickColor(state.timingColor ?: state.foreground, state.background, true) { vm.updateTimingColor(it) }
+                        }, onClear = if (state.timingColor != null) { { vm.updateTimingColor(null) } } else null)
+                        QrOptionToggleRow("Timing white modules only", checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
+
+                        QrSectionHeader("Alignment Pattern")
+                        QrChipStrip(MODULE_SHAPES.map { it.first }, state.alignShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateAlignShape(it) })
+                        QrLabeledSlider("Alignment size", "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
+                        QrColorSwatchTile("Alignment color", state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                            actions.onPickColor(state.alignmentColor ?: state.foreground, state.background, true) { vm.updateAlignmentColor(it) }
+                        }, onClear = if (state.alignmentColor != null) { { vm.updateAlignmentColor(null) } } else null)
+                        QrOptionToggleRow("Alignment white modules only", checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
+                    }
                 }
-
-                QrSectionHeader("Timing Pattern")
-                QrChipStrip(MODULE_SHAPES.map { it.first }, state.timingShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateTimingShape(it) })
-                QrLabeledSlider("Timing size", "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
-                QrColorSwatchTile("Timing color", state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
-                    actions.onPickColor(state.timingColor ?: state.foreground, state.background, true) { vm.updateTimingColor(it) }
-                }, onClear = if (state.timingColor != null) { { vm.updateTimingColor(null) } } else null)
-                QrOptionToggleRow("Timing white modules only", checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
-
-                QrSectionHeader("Alignment Pattern")
-                QrChipStrip(MODULE_SHAPES.map { it.first }, state.alignShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateAlignShape(it) })
-                QrLabeledSlider("Alignment size", "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
-                QrColorSwatchTile("Alignment color", state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
-                    actions.onPickColor(state.alignmentColor ?: state.foreground, state.background, true) { vm.updateAlignmentColor(it) }
-                }, onClear = if (state.alignmentColor != null) { { vm.updateAlignmentColor(null) } } else null)
-                QrOptionToggleRow("Alignment white modules only", checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
             }
+        } else {
+            Text(
+                text = "${styleDef.displayName} controls its module and finder geometry in the Style tab.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         }
     }
 }
