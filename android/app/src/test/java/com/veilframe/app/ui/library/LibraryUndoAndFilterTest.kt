@@ -4,6 +4,15 @@ import com.veilframe.app.ui.compose.library.LibraryExportRow
 import com.veilframe.app.ui.compose.library.LibraryFilter
 import com.veilframe.app.ui.compose.library.LibraryScanRow
 import com.veilframe.app.ui.compose.library.PendingSessionUndo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,6 +20,46 @@ import org.junit.Test
 import java.io.File
 
 class LibraryUndoAndFilterTest {
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun groupedUndoExtendsTheDeadlineAndCannotCancelAnExpiredBatch() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val model = ScanRemovalModel()
+            val deleted = mutableListOf<String>()
+            val release = CompletableDeferred<Unit>()
+            val delete: suspend (String) -> Boolean = { id ->
+                deleted.add(id)
+                release.await()
+                true
+            }
+            val first = PendingSessionUndo("A", "One")
+            val second = PendingSessionUndo("B", "Two")
+            model.stage(first, delete)
+            advanceTimeBy(5_000)
+            model.stage(second, delete)
+            advanceTimeBy(2_000)
+            assertEquals(setOf("A", "B"), model.state.value.pending.keys)
+            model.undoAll()
+            advanceTimeBy(7_000)
+            assertTrue(deleted.isEmpty())
+            assertTrue(model.state.value.pending.isEmpty())
+
+            model.stage(first, delete)
+            advanceTimeBy(6_001)
+            assertEquals(setOf("A"), model.state.value.committing)
+            model.stage(second, delete)
+            model.undoAll()
+            release.complete(Unit)
+            runCurrent()
+            assertEquals(listOf("A"), deleted)
+            assertTrue(model.state.value.committing.isEmpty())
+            assertTrue(model.state.value.pending.isEmpty())
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
 
     private val scanA = LibraryScanRow("sA", "Receipt A", "2 pages", 100L)
     private val scanB = LibraryScanRow("sB", "Invoice B", "5 pages", 200L)

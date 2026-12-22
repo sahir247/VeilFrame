@@ -143,7 +143,7 @@ fun LibraryComposeScreen(
     onSelectFilter: (LibraryFilter) -> Unit,
     onResumeScan: (String) -> Unit,
     onRequestDeleteScan: (LibraryScanRow) -> Unit,
-    onUndoDeleteScan: (String) -> Unit,
+    onUndoDeleteScan: () -> Unit,
     onShareExport: (LibraryExportRow) -> Unit,
     onDeleteExport: (LibraryExportRow) -> Unit,
     onExploreTools: () -> Unit,
@@ -230,13 +230,13 @@ fun LibraryComposeScreen(
                                         .semantics { liveRegion = LiveRegionMode.Polite },
                                 )
                                 TextButton(
-                                    onClick = { onUndoDeleteScan(latest.sessionId) },
+                                    onClick = onUndoDeleteScan,
                                     colors = ButtonDefaults.textButtonColors(
                                         contentColor = MaterialTheme.colorScheme.inversePrimary,
                                     ),
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("Undo")
+                                    Text(if (state.pendingUndos.size > 1) "Undo all" else "Undo")
                                 }
                             }
                         }

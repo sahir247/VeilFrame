@@ -9,6 +9,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.ViewModelProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -25,7 +26,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -33,7 +33,7 @@ import java.io.File
 /**
  * State-driven Library coordinator powering `LibraryComposeScreen`.
  * - Single immutable snapshot (`uiState`) prevents stranded headings and resurrection bugs.
- * - Independent per-session `6000ms` undo timers decoupled from Snackbar dismissal (Audit #03).
+ * - A grouped, retained undo window matches the action shown in Library.
  * - Preserves `MediaStore.createDeleteRequest` consent flow across recreation.
  */
 class LibraryCoordinator(
@@ -56,8 +56,7 @@ class LibraryCoordinator(
     private var indexIncomplete: Boolean = false
     private var isLoading: Boolean = false
 
-    private val pendingUndos = LinkedHashMap<String, PendingSessionUndo>()
-    private val pendingDeleteTimers = mutableMapOf<String, Job>()
+    private val removals = ViewModelProvider(activity)[ScanRemovalModel::class.java]
 
     private var refreshJob: Job? = null
     private var generation = 0L
@@ -89,12 +88,33 @@ class LibraryCoordinator(
         }
     }
 
+    init {
+        scope.launch(Dispatchers.Main.immediate) {
+            var previous = removals.state.value
+            removals.state.collect { next ->
+                val finished = previous.committing - next.committing
+                val failed = previous.failures != next.failures
+                val reload = previous.completed != next.completed
+                previous = next
+                if (activity.isDestroyed || activity.isFinishing) return@collect
+                if (failed) {
+                    VfFeedback.show(feedbackAnchor(), activity.getString(R.string.library_delete_session_failed))
+                }
+                if (reload) {
+                    cachedScans = cachedScans.filterNot { it.sessionId in finished }
+                    refresh()
+                } else publishState()
+            }
+        }
+    }
+
     private fun publishState() {
+        val deletion = removals.state.value
         uiState = LibrarySnapshotBuilder.build(
             activeFilter = activeFilter,
-            allScans = cachedScans,
+            allScans = cachedScans.filterNot { it.sessionId in deletion.committing },
             allExports = cachedExports,
-            pendingUndos = pendingUndos,
+            pendingUndos = deletion.pending,
             indexIncomplete = indexIncomplete,
             isLoading = isLoading,
         )
@@ -115,42 +135,13 @@ class LibraryCoordinator(
     }
 
     fun requestDeleteScan(scan: LibraryScanRow) {
-        val sid = scan.sessionId
-        if (sid in pendingUndos) return
-        pendingUndos[sid] = PendingSessionUndo(sessionId = sid, title = scan.title)
-        publishState()
-
-        val job = scope.launch(Dispatchers.Main.immediate) {
-            delay(UNDO_TIMEOUT_MS)
-            commitDeleteScan(sid)
-        }
-        pendingDeleteTimers[sid] = job
-    }
-
-    fun undoDeleteScan(sessionId: String) {
-        pendingDeleteTimers.remove(sessionId)?.cancel()
-        if (pendingUndos.remove(sessionId) != null) {
-            publishState()
-            refresh()
+        val app = activity.applicationContext
+        removals.stage(PendingSessionUndo(scan.sessionId, scan.title)) { id ->
+            withContext(Dispatchers.IO) { DocumentSession.deleteSession(app, id) }
         }
     }
 
-    private suspend fun commitDeleteScan(sessionId: String) {
-        pendingDeleteTimers.remove(sessionId)
-        if (pendingUndos.remove(sessionId) == null) return
-        val deleted = withContext(Dispatchers.IO) {
-            runCatching { DocumentSession.deleteSession(activity, sessionId) }.getOrDefault(false)
-        }
-        if (!activity.isFinishing && !activity.isDestroyed) {
-            if (!deleted) {
-                VfFeedback.show(
-                    feedbackAnchor(),
-                    activity.getString(R.string.library_delete_session_failed),
-                )
-            }
-            refresh()
-        }
-    }
+    fun undoDeleteScan() = removals.undoAll()
 
     fun deleteExport(row: LibraryExportRow) {
         val item = cachedExportItems[row.identity] ?: return

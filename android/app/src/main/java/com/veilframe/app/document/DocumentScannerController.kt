@@ -289,24 +289,21 @@ class DocumentScannerController(
         }
 
         binding.btnDocPageDelete.setOnClickListener {
-            if (!session.isEmpty) {
-                session.currentPage?.let { pageJobs.cancel(it.id); attemptedRecoveryRenders.remove(it.id) }
-                session.removePage(session.activePageIndex)
-                if (session.isEmpty) {
-                    val retiredId = session.id
-                    session.id = java.util.UUID.randomUUID().toString()
-                    session.title = "Scanned Document"
-                    session.createdAt = System.currentTimeMillis()
-                    scope.launch(Dispatchers.IO) {
-                        val deleted = DocumentSession.deleteSession(activity, retiredId)
-                        withContext(Dispatchers.Main) {
-                            if (!deleted) Toast.makeText(activity, "Could not delete saved document; retry in Library", Toast.LENGTH_LONG).show()
-                        }
+            val pageId = session.currentPage?.id ?: return@setOnClickListener
+            val sessionId = session.id
+            val count = session.pageCount
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(
+                activity, com.veilframe.app.R.style.ThemeOverlay_VeilFrame_MaterialAlertDialog,
+            )
+                .setTitle(if (count == 1) "Delete this scan?" else "Remove this page?")
+                .setMessage(if (count == 1) "Removing the last page also deletes the saved scan from Library."
+                    else "This page and its edits will be removed from the scan.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(if (count == 1) "Delete scan" else "Remove page") { _, _ ->
+                    if (session.id == sessionId && session.currentPage?.id == pageId && session.pageCount == count) {
+                        removeCurrentPage()
                     }
-                } else persistSession()
-                updateUi()
-                Toast.makeText(activity, "Page removed from document", Toast.LENGTH_SHORT).show()
-            }
+                }.show()
         }
 
         // Camera overlay controls
@@ -498,6 +495,25 @@ class DocumentScannerController(
         VeilFrameInteraction.bindWorkspace(binding.root)
 
         updateUi()
+    }
+
+    private fun removeCurrentPage() {
+        session.currentPage?.let { pageJobs.cancel(it.id); attemptedRecoveryRenders.remove(it.id) }
+        session.removePage(session.activePageIndex)
+        if (session.isEmpty) {
+            val retiredId = session.id
+            session.id = java.util.UUID.randomUUID().toString()
+            session.title = "Scanned Document"
+            session.createdAt = System.currentTimeMillis()
+            scope.launch(Dispatchers.IO) {
+                val deleted = DocumentSession.deleteSession(activity, retiredId)
+                withContext(Dispatchers.Main) {
+                    if (!deleted) Toast.makeText(activity, "Could not delete saved document; retry in Library", Toast.LENGTH_LONG).show()
+                }
+            }
+        } else persistSession()
+        updateUi()
+        Toast.makeText(activity, "Page removed from document", Toast.LENGTH_SHORT).show()
     }
 
     // =========================================================================
