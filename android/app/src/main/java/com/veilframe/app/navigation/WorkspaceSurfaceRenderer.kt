@@ -462,10 +462,11 @@ object WorkspaceSurfaceRenderer {
         val slidingChrome = mutableListOf<View>()
         val zeroElevation = mutableListOf<View>()
 
+        val isXmlTool = !binding.layoutMediaCleanerCompose.isVisible
         if (destIsRoot) {
             stationaryChrome.add(activeNavBar)
             stationaryChrome.add(binding.toolbarHome)
-            if (sourceScreen == ScreenState.TOOL) {
+            if (sourceScreen == ScreenState.TOOL && isXmlTool) {
                 slidingChrome.add(binding.toolbarTool)
                 if (binding.cardCleanerActionDock.isVisible) {
                     slidingChrome.add(binding.cardCleanerActionDock)
@@ -473,7 +474,7 @@ object WorkspaceSurfaceRenderer {
             } else {
                 stationaryChrome.add(binding.appBarLayout)
             }
-        } else if (destinationScreen == ScreenState.TOOL) {
+        } else if (destinationScreen == ScreenState.TOOL && isXmlTool) {
             stationaryChrome.add(binding.appBarLayout)
             stationaryChrome.add(binding.toolbarTool)
             if (binding.cardCleanerActionDock.isVisible) {

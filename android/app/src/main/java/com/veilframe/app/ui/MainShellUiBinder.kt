@@ -93,6 +93,7 @@ object MainShellUiBinder {
             )
 
             listOf(
+                binding.layoutMediaCleanerCompose,
                 binding.layoutImageStudio.root,
                 binding.layoutVideoStudio.root,
                 binding.layoutMarkdownViewer.root,

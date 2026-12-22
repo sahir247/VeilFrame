@@ -304,7 +304,10 @@ class MainActivity : AppCompatActivity() {
             scope = lifecycleScope,
             onOpenFilePicker = { openFilePickerForCurrentTool() },
             onOpenFolderPicker = { launchers.launchFolderPicker() },
-            onLog = { msg -> consoleLogController.log(msg) },
+            onLog = { msg ->
+                consoleLogController.log(msg)
+                toolSessionManager.appendCleanerLog(msg)
+            },
             getImageStudioController = { if (workspaceRegistry.isImageStudioControllerInitialized) imageStudioController else null },
             getVideoStudioController = { if (workspaceRegistry.isVideoStudioControllerInitialized) videoStudioController else null }
         )
@@ -444,6 +447,29 @@ class MainActivity : AppCompatActivity() {
         binding.btnExecute.setOnClickListener { toolExecutionController.executeSelectedMode() }
         binding.btnExportResult.setOnClickListener { bundleReviewCoordinator.launchExportCurrentArtifact() }
         binding.btnShareResult.setOnClickListener { bundleReviewCoordinator.launchShareCurrentArtifact() }
+
+        binding.composeMediaCleaner.apply {
+            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = this@MainActivity) {
+                    com.veilframe.app.ui.compose.cleaner.MediaCleanerScreen(
+                        state = toolSessionManager.cleanerComposeState,
+                        onBack = { navigationController.navigateBackFromWorkspace() },
+                        onOpenSettings = { openSettingsOverlay() },
+                        onPickFolder = { launchers.launchFolderPicker() },
+                        onPickFile = { openFilePickerForCurrentTool() },
+                        onClearTarget = { targetSelectionCoordinator.clearSelectedTargetWithCancel() },
+                        onSelectPreset = { toolSessionManager.selectPrimaryOption(it) },
+                        onSelectFormat = { toolSessionManager.selectFormatOption(it) },
+                        onSliderChange = { toolSessionManager.setCleanerSliderValue(it) },
+                        onToggleSwitch = { slot, checked -> toolSessionManager.setSwitchOption(slot, checked) },
+                        onExecute = { toolExecutionController.executeSelectedMode() },
+                        onSaveResult = { bundleReviewCoordinator.launchExportCurrentArtifact() },
+                        onShareResult = { bundleReviewCoordinator.launchShareCurrentArtifact() },
+                    )
+                }
+            }
+        }
     }
 
     private fun openWorkspaceRoute(route: WorkspaceRoute) {
@@ -510,6 +536,9 @@ class MainActivity : AppCompatActivity() {
         settingsOverlayCoordinator.close(animate)
         navigationController.updateBackCallbackState()
     }
+
+    internal fun isComposeCleanerMode(): Boolean =
+        ::toolSessionManager.isInitialized && toolSessionManager.isComposeCleanerMode
 
     internal fun openTool(toolMode: ToolMode) = workspaceRegistry.openTool(toolMode)
     internal fun openImageStudio() = workspaceRegistry.openImageStudio()

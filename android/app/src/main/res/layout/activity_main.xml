@@ -185,6 +185,25 @@
         layout="@layout/layout_tool_workflow" />
 
     <!-- ================================================================= -->
+    <!-- 2B. COMPOSE M3 EXPRESSIVE VIDEO & IMAGE CLEANER WORKSPACE         -->
+    <!-- Single opaque surface eliminates header/dock/chip open jitter.    -->
+    <!-- ================================================================= -->
+    <FrameLayout
+        android:id="@+id/layoutMediaCleanerCompose"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/composeMediaCleaner"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+
+    <!-- ================================================================= -->
     <!-- 4. IMAGE STUDIO WORKSPACE                                         -->
     <!-- ================================================================= -->
     <include

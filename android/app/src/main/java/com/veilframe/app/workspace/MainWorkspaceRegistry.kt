@@ -345,7 +345,8 @@ class MainWorkspaceRegistry(
     }
 
     fun openTool(toolMode: ToolMode) = prepareWorkspaceNavigation {
-        navigationController.showToolScreen {
+        val useCompose = toolMode == ToolMode.VIDEO_CLEANER || toolMode == ToolMode.IMAGE_CLEANER
+        navigationController.showToolScreen(useComposeCleaner = useCompose) {
             toolSessionManager.configureToolUI(toolMode)
             toolSessionManager.restoreToolState(toolSessionManager.currentState)
         }

@@ -83,6 +83,7 @@ class ToolExecutionController(
     fun cancelExecution() {
         release()
         val state = sessionManager.currentState
+        sessionManager.updateCleanerProgress(0, "", indeterminate = false)
         sessionManager.updateJobState(JobState.CANCELLED, "Processing cancelled by user.")
         onLog("[USER] Execution cancelled by user.")
         binding.progressIndicator.isIndeterminate = false
@@ -129,6 +130,7 @@ class ToolExecutionController(
         binding.progressIndicator.visibility = View.VISIBLE
         binding.progressIndicator.isIndeterminate = true
         binding.tvProgressDetails.text = ""
+        sessionManager.updateCleanerProgress(0, "", indeterminate = true)
 
         val mode = sessionManager.currentToolMode
         val owner = ToolTargetOwner(state)
@@ -318,9 +320,9 @@ class ToolExecutionController(
             "high" -> 23
             else -> 24
         }
-        val stripExif = binding.switchOption1.isChecked
-        val scrubAudio = binding.switchOption2.isChecked
-        val reencodeBitstream = binding.switchOption3.isChecked
+        val stripExif = state.switch1Checked
+        val scrubAudio = state.switch2Checked
+        val reencodeBitstream = state.switch3Checked
 
         val formatIndex = sessionManager.getSelectedFormatIndex()
         val backend = AndroidMediaBackend(activity)
@@ -375,9 +377,11 @@ class ToolExecutionController(
 
                     withContext(Dispatchers.Main) {
                         val percent = ((idx * 100) / candidateFiles.size)
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.progressIndicator.progress = percent
-                        binding.tvProgressDetails.text = "Sanitizing ${idx + 1}/${candidateFiles.size}: ${inputFile.name}"
+                        sessionManager.updateCleanerProgress(
+                            percent = percent,
+                            details = "Sanitizing ${idx + 1}/${candidateFiles.size}: ${inputFile.name}",
+                            indeterminate = false,
+                        )
                         onLog("[RUN] [${idx + 1}/${candidateFiles.size}] Sanitizing ${inputFile.name} -> $targetExt (noise: $noiseLevel)")
                     }
 
@@ -570,9 +574,9 @@ class ToolExecutionController(
             else -> "metadata"
         }
         val quality = state.sliderValue.toInt().coerceIn(50, 100)
-        val stripExif = binding.switchOption1.isChecked
-        val prnuDefense = binding.switchOption2.isChecked
-        val cleanReencode = binding.switchOption3.isChecked
+        val stripExif = state.switch1Checked
+        val prnuDefense = state.switch2Checked
+        val cleanReencode = state.switch3Checked
         val effectiveDefense = if (!prnuDefense && optionIndex != 3) "metadata" else defenseName
         val backend = AndroidMediaBackend(activity)
 
@@ -629,9 +633,11 @@ class ToolExecutionController(
 
                     withContext(Dispatchers.Main) {
                         val percent = ((idx * 100) / candidateFiles.size)
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.progressIndicator.progress = percent
-                        binding.tvProgressDetails.text = "Purifying ${idx + 1}/${candidateFiles.size}: ${inputFile.name}"
+                        sessionManager.updateCleanerProgress(
+                            percent = percent,
+                            details = "Purifying ${idx + 1}/${candidateFiles.size}: ${inputFile.name}",
+                            indeterminate = false,
+                        )
                         onLog("[RUN] [${idx + 1}/${candidateFiles.size}] Purifying ${inputFile.name} -> $targetExt")
                     }
 

@@ -130,7 +130,7 @@ class MainNavigationController(
     }
 
     fun getActiveViewForScreen(screen: ScreenState = currentScreen): View? = when (screen) {
-        ScreenState.TOOL -> binding.scrollTool
+        ScreenState.TOOL -> if (binding.layoutMediaCleanerCompose.isVisible) binding.layoutMediaCleanerCompose else binding.scrollTool
         ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.root
         ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.root
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
@@ -529,7 +529,7 @@ class MainNavigationController(
             when (destination) {
                 ScreenState.TOOLS -> showToolsScreen()
                 ScreenState.LIBRARY -> showLibraryScreen()
-                ScreenState.TOOL -> showToolScreen()
+                ScreenState.TOOL -> showToolScreen((activity as? MainActivity)?.isComposeCleanerMode() == true) {}
                 ScreenState.IMAGE_UPSCALER -> showImageUpscalerScreen()
                 ScreenState.IMAGE_STUDIO -> showImageStudioScreen()
                 ScreenState.VIDEO_STUDIO -> showVideoStudioScreen()
@@ -628,9 +628,8 @@ class MainNavigationController(
     private fun hideAllToolViewsExcept(activeView: View?, preserveView: View? = null) {
         NavigationMotionController.cancelActiveTransition()
         androidx.transition.TransitionManager.endTransitions(binding.rootCoordinator)
-        if (activeView != binding.scrollTool && preserveView != binding.scrollTool) {
-            resetAndHideToolView(binding.scrollTool)
-        }
+        if (activeView != binding.scrollTool && preserveView != binding.scrollTool) resetAndHideToolView(binding.scrollTool)
+        if (activeView != binding.layoutMediaCleanerCompose && preserveView != binding.layoutMediaCleanerCompose) resetAndHideToolView(binding.layoutMediaCleanerCompose)
         if (activeView != binding.layoutImageStudio.root && preserveView != binding.layoutImageStudio.root) {
             binding.layoutImageStudio.scrollImageStudio.visibility = View.GONE
             resetAndHideToolView(binding.layoutImageStudio.root)
@@ -909,23 +908,19 @@ class MainNavigationController(
         beforeTransition = beforeTransition
     )
 
-    fun showToolScreen() = showToolScreen {}
+    fun showToolScreen() = showToolScreen(false) {}
 
-    fun showToolScreen(prepareMode: () -> Unit) {
-        if (!suppressNextTransitionAnimation && !isRestoringState) {
-            predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
-        }
+    fun showToolScreen(useComposeCleaner: Boolean = false, prepareMode: () -> Unit) {
+        if (!suppressNextTransitionAnimation && !isRestoringState) predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
         onPauseVideoPlayback()
         if (currentScreen == ScreenState.TOOL && !isNavigatingBack) onSaveActiveToolState()
         prepareMode()
         recordNavigationTo(ScreenState.TOOL)
-
         binding.toolbarHome.visibility = View.GONE
-        binding.toolbarTool.visibility = View.VISIBLE
-        binding.cardCleanerActionDock.visibility = View.VISIBLE
-        binding.bottomActionDock.visibility = View.VISIBLE
-
-        transitionToTool(binding.scrollTool)
+        binding.toolbarTool.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
+        binding.cardCleanerActionDock.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
+        binding.bottomActionDock.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
+        transitionToTool(if (useComposeCleaner) binding.layoutMediaCleanerCompose else binding.scrollTool)
     }
 
     fun showImageStudioScreen() = openWorkspaceScreen(

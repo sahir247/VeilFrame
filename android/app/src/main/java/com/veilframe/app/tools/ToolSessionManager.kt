@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
@@ -11,6 +14,8 @@ import com.veilframe.app.R
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.databinding.*
 import com.veilframe.app.storage.SafStorageManager
+import com.veilframe.app.ui.compose.cleaner.CleanerBadgeTone
+import com.veilframe.app.ui.compose.cleaner.MediaCleanerUiState
 import com.veilframe.app.ui.motion.ExpressiveMotion
 
 /**
@@ -70,8 +75,229 @@ class ToolSessionManager(
 
     var currentToolMode: ToolMode = ToolMode.AI_BUNDLE
 
+    val isComposeCleanerMode: Boolean
+        get() = currentToolMode == ToolMode.VIDEO_CLEANER || currentToolMode == ToolMode.IMAGE_CLEANER
+
+    /** Declarative state backing the Compose M3 Expressive Video & Image Cleaner workspace. */
+    var cleanerComposeState: MediaCleanerUiState by mutableStateOf(MediaCleanerUiState())
+        private set
+
+    private var cleanerProgressIndeterminate: Boolean = false
+
     val currentState: ToolSessionState
         get() = toolStates.getOrPut(currentToolMode) { ToolSessionState() }
+
+    fun selectPrimaryOption(index: Int) {
+        currentState.primaryOptionIndex = index.coerceAtLeast(0)
+        if (!isComposeCleanerMode) selectChipByIndex(binding.chipGroupPrimaryOptions, index)
+        updatePrivacySummaryUI()
+        syncCleanerComposeState()
+    }
+
+    fun selectFormatOption(index: Int) {
+        currentState.formatOptionIndex = index.coerceAtLeast(0)
+        if (!isComposeCleanerMode) selectChipByIndex(binding.chipGroupFormat, index)
+        updatePrivacySummaryUI()
+        syncCleanerComposeState()
+    }
+
+    fun setSwitchOption(slot: Int, checked: Boolean) {
+        when (slot) {
+            1 -> currentState.switch1Checked = checked
+            2 -> currentState.switch2Checked = checked
+            3 -> currentState.switch3Checked = checked
+        }
+        if (!isComposeCleanerMode) {
+            when (slot) {
+                1 -> binding.switchOption1.isChecked = checked
+                2 -> binding.switchOption2.isChecked = checked
+                3 -> binding.switchOption3.isChecked = checked
+            }
+        }
+        updatePrivacySummaryUI()
+        syncCleanerComposeState()
+    }
+
+    fun setCleanerSliderValue(value: Float) {
+        val clamped = when (currentToolMode) {
+            ToolMode.VIDEO_CLEANER -> kotlin.math.round(value).coerceIn(18f, 36f)
+            ToolMode.IMAGE_CLEANER -> (kotlin.math.round(value / 5f) * 5f).coerceIn(50f, 100f)
+            else -> value
+        }
+        currentState.sliderValue = clamped
+        syncCleanerComposeState()
+    }
+
+    fun updateCleanerProgress(percent: Int, details: String, indeterminate: Boolean) {
+        currentState.progressPercent = percent.coerceIn(0, 100)
+        currentState.progressDetailsText = details
+        cleanerProgressIndeterminate = indeterminate
+        if (!isComposeCleanerMode) {
+            binding.progressIndicator.visibility = View.VISIBLE
+            binding.progressIndicator.isIndeterminate = indeterminate
+            if (!indeterminate) binding.progressIndicator.progress = currentState.progressPercent
+            binding.tvProgressDetails.text = details
+        }
+        syncCleanerComposeState()
+    }
+
+    fun appendCleanerLog(line: String) {
+        if (!isComposeCleanerMode) return
+        val existing = currentState.consoleLogs
+        currentState.consoleLogs = if (existing.isBlank()) line else "$existing\n$line"
+        syncCleanerComposeState()
+    }
+
+    fun syncCleanerComposeState() {
+        if (!isComposeCleanerMode) return
+        val s = currentState
+        val isVideo = currentToolMode == ToolMode.VIDEO_CLEANER
+        val isBusy = s.jobState in setOf(
+            JobState.PREPARING,
+            JobState.SCANNING,
+            JobState.PROCESSING,
+            JobState.FINALIZING,
+        )
+        val hasResult = s.jobState == JobState.COMPLETE && s.lastGeneratedFile?.exists() == true
+        val sliderMin = if (isVideo) 18f else 50f
+        val sliderMax = if (isVideo) 36f else 100f
+        val sliderSteps = if (isVideo) 17 else 9
+        val sliderVal = s.sliderValue.coerceIn(sliderMin, sliderMax)
+
+        val (badgeText, badgeTone, imp1, imp2, imp3) = if (isVideo) {
+            val noiseLevel = when (s.primaryOptionIndex) {
+                0 -> "Standard"
+                1 -> "High"
+                2 -> "Stealth"
+                else -> "None"
+            }
+            val enabled = noiseLevel != "None"
+            CleanerImpactSnapshot(
+                badge = if (enabled) "$noiseLevel noise" else "No noise",
+                tone = if (enabled) CleanerBadgeTone.PASS else CleanerBadgeTone.NEUTRAL,
+                i1 = if (s.switch1Checked) "• Camera EXIF, GPS coordinates & device serials purged" else "• EXIF & GPS retained",
+                i2 = if (s.switch2Checked) "• Audio stream stripped completely" else "• Audio stream preserved (metadata tags scrubbed)",
+                i3 = if (s.switch3Checked) "• Bitstream repacked with temporal dithering & asymmetric scaling" else "• Stream remuxed without pixel alteration",
+            )
+        } else {
+            val modeLabel = when (s.primaryOptionIndex) {
+                0 -> "Stealth 2-Stage"
+                1 -> "Fused Remap"
+                2 -> "High Suppression"
+                else -> "Metadata only"
+            }
+            val metaOnly = s.primaryOptionIndex == 3
+            CleanerImpactSnapshot(
+                badge = modeLabel,
+                tone = if (metaOnly) CleanerBadgeTone.NEUTRAL else CleanerBadgeTone.PASS,
+                i1 = if (s.switch1Checked) "• EXIF, GPS location & camera maker notes scrubbed" else "• EXIF retained",
+                i2 = if (s.switch2Checked) "• Neural/geometric perturbation applied; camera PRNU not independently verified" else "• Neural/geometric perturbation skipped",
+                i3 = if (s.switch3Checked) "• Clean IJG quantization re-encoding applied" else "• Container re-encode skipped",
+            )
+        }
+
+        val targetDetails = if (s.selectedUri != null) {
+            if (s.isFolderSelected) "${s.targetFileCount} files • ${safStorageManager.formatBytes(s.targetTotalBytes)} • Ready"
+            else "${safStorageManager.formatBytes(s.targetTotalBytes)} • Ready"
+        } else {
+            ""
+        }
+        val execLabel = when {
+            isBusy -> "Cancel processing"
+            s.jobState == JobState.COMPLETE -> "Run another task"
+            s.selectedUri == null -> "Select target to begin"
+            else -> getToolExecuteText(currentToolMode)
+        }
+        val resultFile = s.lastGeneratedFile?.takeIf { hasResult }
+        val resultDetails = if (resultFile != null) {
+            "${safStorageManager.formatBytes(resultFile.length())} • ${resultFile.extension.uppercase()} • Output ready in local cache"
+        } else {
+            null
+        }
+
+        cleanerComposeState = MediaCleanerUiState(
+            mode = currentToolMode,
+            title = if (isVideo) "Video Cleaner" else "Image Cleaner",
+            subtitle = if (isVideo) "Metadata & noise control" else "EXIF & pixel sanitization",
+            folderPickLabel = "Batch Folder",
+            filePickLabel = if (isVideo) "Single Video" else "Single Image",
+            targetSelected = s.selectedUri != null,
+            targetPath = s.selectedPathDisplay,
+            targetDetails = targetDetails,
+            sliderLabel = if (isVideo) "CRF compression factor (lower = higher quality)" else "Image fidelity & quality",
+            sliderValue = sliderVal,
+            sliderMin = sliderMin,
+            sliderMax = sliderMax,
+            sliderSteps = sliderSteps,
+            sliderReadout = if (isVideo) "CRF ${sliderVal.toInt()}" else "${sliderVal.toInt()}%",
+            presetHeader = if (isVideo) "Video Noise Treatment" else "Suppression Preset",
+            presetDesc = if (isVideo) {
+                "Select temporal noise processing (not validated camera anonymity)"
+            } else {
+                "Image transformation and metadata privacy options"
+            },
+            presetOptions = if (isVideo) {
+                listOf("Standard", "High", "Stealth", "None")
+            } else {
+                listOf("Stealth (2-Stage)", "Standard (Remap)", "High Suppression", "Metadata Only")
+            },
+            selectedPresetIndex = s.primaryOptionIndex,
+            formatHeader = if (isVideo) "Container Format" else "Image Format",
+            formatDesc = if (isVideo) "Output video container encoding" else "Output image encoding container",
+            formatOptions = if (isVideo) {
+                listOf("Original / Auto", "MP4 (.mp4)", "MKV (.mkv)", "WebM (.webm)")
+            } else {
+                listOf(
+                    "Original / Auto", "JPEG (.jpg)", "PNG (.png)", "WebP (.webp)",
+                    "BMP (.bmp)", "TIFF (.tiff)", "GIF (.gif)", "HEIF (.heif)",
+                )
+            },
+            selectedFormatIndex = s.formatOptionIndex,
+            switch1Title = if (isVideo) "Strip Location & Camera EXIF" else "Strip EXIF, GPS & Camera Maker Notes",
+            switch1Desc = if (isVideo) {
+                "Removes GPS coordinates, device serials, and timestamps"
+            } else {
+                "Eliminates location, aperture, camera serials, and timestamps"
+            },
+            switch1Checked = s.switch1Checked,
+            switch2Title = if (isVideo) "Sanitize Audio Metadata & Tags" else "Neural & Geometric Image Perturbation",
+            switch2Desc = if (isVideo) {
+                "Audio stripping OFF by default (preserves original audio)"
+            } else {
+                "VeilNet-Nano NCNN + fused remap; camera PRNU removal is not independently verified"
+            },
+            switch2Checked = s.switch2Checked,
+            switch3Title = if (isVideo) "Re-encode Bitstream (Watermark Defense)" else "Clean IJG Re-Encode",
+            switch3Desc = if (isVideo) {
+                "Repacks video bitstream while preserving source original"
+            } else {
+                "Randomized IJG quantization tables (86-91 / 82-88), purges vendor matrices"
+            },
+            switch3Checked = s.switch3Checked,
+            privacyBadge = badgeText,
+            privacyBadgeTone = badgeTone,
+            privacyImpact1 = imp1,
+            privacyImpact2 = imp2,
+            privacyImpact3 = imp3,
+            jobState = s.jobState,
+            statusMessage = s.statusMessage,
+            progressPercent = s.progressPercent,
+            progressIndeterminate = cleanerProgressIndeterminate,
+            progressDetails = s.progressDetailsText,
+            resultName = resultFile?.name,
+            resultDetails = resultDetails,
+            consoleLogs = s.consoleLogs,
+            executeLabel = execLabel,
+        )
+    }
+
+    private data class CleanerImpactSnapshot(
+        val badge: String,
+        val tone: CleanerBadgeTone,
+        val i1: String,
+        val i2: String,
+        val i3: String,
+    )
 
     fun init() {
         binding.chipGroupPrimaryOptions.setOnCheckedStateChangeListener { _, _ ->
@@ -146,13 +372,15 @@ class ToolSessionManager(
 
     fun saveCurrentToolState() {
         val state = currentState
-        state.primaryOptionIndex = getSelectedOptionIndex()
-        state.formatOptionIndex = getSelectedFormatIndex()
-        state.switch1Checked = binding.switchOption1.isChecked
-        state.switch2Checked = binding.switchOption2.isChecked
-        state.switch3Checked = binding.switchOption3.isChecked
-        state.sliderValue = binding.sliderToolIntensity.value
-        state.consoleLogs = binding.tvConsoleLog.text.toString()
+        if (!isComposeCleanerMode) {
+            state.primaryOptionIndex = getSelectedOptionIndex()
+            state.formatOptionIndex = getSelectedFormatIndex()
+            state.switch1Checked = binding.switchOption1.isChecked
+            state.switch2Checked = binding.switchOption2.isChecked
+            state.switch3Checked = binding.switchOption3.isChecked
+            state.sliderValue = binding.sliderToolIntensity.value
+            state.consoleLogs = binding.tvConsoleLog.text.toString()
+        }
         if (currentToolMode == ToolMode.AI_BUNDLE) {
             state.bundleFullDepth = binding.switchBundleFullDepth.isChecked
             state.bundleCustomDepth = binding.etBundleCustomDepth.text.toString().toIntOrNull() ?: 3
@@ -194,6 +422,18 @@ class ToolSessionManager(
             binding.layoutBundleCustomDepthRow.alpha = if (state.bundleFullDepth) 0.5f else 1.0f
         }
 
+        if (currentToolMode == ToolMode.VIDEO_CLEANER) {
+            val clamped = state.sliderValue.coerceIn(18f, 36f)
+            state.sliderValue = if (state.sliderValue < 18f || state.sliderValue > 36f) 23f else clamped
+            syncCleanerComposeState()
+            return
+        }
+        if (currentToolMode == ToolMode.IMAGE_CLEANER) {
+            val clamped = state.sliderValue.coerceIn(50f, 100f)
+            state.sliderValue = if (state.sliderValue < 50f || state.sliderValue > 100f) 90f else clamped
+            syncCleanerComposeState()
+            return
+        }
         // Restore Target Card (Empty vs Mounted state)
         updateTargetCardUI(state)
 
@@ -309,92 +549,15 @@ class ToolSessionManager(
             }
 
             ToolMode.VIDEO_CLEANER -> {
-                binding.tvToolTitle.text = "Video Cleaner"
-                binding.tvToolSubtitle.text = "Metadata & noise control"
-                binding.btnPickFolder.text = "Batch Folder"
-                binding.btnPickFile.text = "Single Video"
-
-                binding.layoutToolSlider.visibility = View.VISIBLE
-                binding.tvToolSliderTitle.text = "CRF compression factor (lower = higher quality)"
-                binding.sliderToolIntensity.valueFrom = 18f
-                binding.sliderToolIntensity.valueTo = 36f
-                binding.sliderToolIntensity.stepSize = 1f
                 val clamped = currentState.sliderValue.coerceIn(18f, 36f)
-                val initialVal = if (currentState.sliderValue < 18f || currentState.sliderValue > 36f) 23f else clamped
-                currentState.sliderValue = initialVal
-                binding.sliderToolIntensity.value = initialVal
-                binding.tvToolSliderValue.text = "CRF ${initialVal.toInt()}"
-
-                configureOptions(
-                    paramHeader = "Video privacy options",
-                    primaryLabel = "Video Noise Treatment",
-                    primaryDesc = "Select temporal noise processing (not validated camera anonymity)",
-                    primaryChips = listOf("Standard", "High", "Stealth", "None"),
-                    primaryDefaultIndex = 0,
-                    formatLabel = "Container Format",
-                    formatDesc = "Output video container encoding",
-                    formatChips = listOf("Original / Auto", "MP4 (.mp4)", "MKV (.mkv)", "WebM (.webm)"),
-                    formatDefaultIndex = 0,
-                    switch1Title = "Strip Location & Camera EXIF",
-                    switch1Desc = "Removes GPS coordinates, device serials, and timestamps",
-                    switch1Checked = true,
-                    switch2Title = "Sanitize Audio Metadata & Tags",
-                    switch2Desc = "Audio stripping OFF by default (preserves original audio)",
-                    switch2Checked = false,
-                    switch3Title = "Re-encode Bitstream (Watermark Defense)",
-                    switch3Desc = "Repacks video bitstream while preserving source original",
-                    switch3Checked = true,
-                    executeText = "Sanitize video"
-                )
+                currentState.sliderValue = if (currentState.sliderValue < 18f || currentState.sliderValue > 36f) 23f else clamped
+                syncCleanerComposeState()
             }
 
             ToolMode.IMAGE_CLEANER -> {
-                binding.tvToolTitle.text = "Image Cleaner"
-                binding.tvToolSubtitle.text = "EXIF & pixel sanitization"
-                binding.btnPickFolder.text = "Batch Folder"
-                binding.btnPickFile.text = "Single Image"
-
-                binding.layoutToolSlider.visibility = View.VISIBLE
-                binding.tvToolSliderTitle.text = "Image fidelity & quality"
-                binding.sliderToolIntensity.valueFrom = 50f
-                binding.sliderToolIntensity.valueTo = 100f
-                binding.sliderToolIntensity.stepSize = 5f
                 val clamped = currentState.sliderValue.coerceIn(50f, 100f)
-                val initialVal = if (clamped < 50f) 90f else clamped
-                currentState.sliderValue = initialVal
-                binding.sliderToolIntensity.value = initialVal
-                binding.tvToolSliderValue.text = "${initialVal.toInt()}%"
-
-                configureOptions(
-                    paramHeader = "Image privacy options",
-                    primaryLabel = "Suppression Preset",
-                    primaryDesc = "Image transformation and metadata privacy options",
-                    primaryChips = listOf("Stealth (2-Stage)", "Standard (Remap)", "High Suppression", "Metadata Only"),
-                    primaryDefaultIndex = 0,
-                    formatLabel = "Image Format",
-                    formatDesc = "Output image encoding container",
-                    formatChips = listOf(
-                        "Original / Auto",
-                        "JPEG (.jpg)",
-                        "PNG (.png)",
-                        "WebP (.webp)",
-                        "BMP (.bmp)",
-                        "TIFF (.tiff)",
-                        "GIF (.gif)",
-                        "HEIF (.heif)"
-                    ),
-                    formatDefaultIndex = 0,
-                    switch1Title = "Strip EXIF, GPS & Camera Maker Notes",
-                    switch1Desc = "Eliminates location, aperture, camera serials, and timestamps",
-                    switch1Checked = true,
-                    switch2Title = "Neural & Geometric Image Perturbation",
-                    switch2Desc = "VeilNet-Nano NCNN + fused remap; camera PRNU removal is not independently verified",
-                    switch2Checked = true,
-                    switch3Title = "Clean IJG Re-Encode",
-                    switch3Desc = "Randomized IJG quantization tables (86-91 / 82-88), purges vendor matrices",
-                    switch3Checked = true,
-                    executeText = "Purify & scrub image"
-                )
+                currentState.sliderValue = if (currentState.sliderValue < 50f || currentState.sliderValue > 100f) 90f else clamped
+                syncCleanerComposeState()
             }
 
             ToolMode.FOLDER_SCANNER -> {
@@ -669,6 +832,10 @@ class ToolSessionManager(
     }
 
     fun updateTargetCardUI(state: ToolSessionState) {
+        if (isComposeCleanerMode) {
+            syncCleanerComposeState()
+            return
+        }
         if (state.selectedUri != null) {
             binding.layoutTargetEmpty.visibility = View.GONE
             binding.layoutTargetMounted.visibility = View.VISIBLE
@@ -692,6 +859,10 @@ class ToolSessionManager(
     }
 
     fun updatePrimaryActionDock(state: ToolSessionState) {
+        if (isComposeCleanerMode) {
+            syncCleanerComposeState()
+            return
+        }
         when (state.jobState) {
             JobState.PREPARING, JobState.SCANNING, JobState.PROCESSING, JobState.FINALIZING -> {
                 binding.btnExecute.text = "Cancel processing"
@@ -865,6 +1036,14 @@ class ToolSessionManager(
             toolState.statusMessage = statusMessage
             binding.tvStatusText.text = statusMessage
         }
+        if (isComposeCleanerMode) {
+            syncCleanerComposeState()
+            if (state == JobState.COMPLETE || state == JobState.FAILED || state == JobState.CANCELLED || state == JobState.IDLE) {
+                cleanerProgressIndeterminate = false
+                syncCleanerComposeState()
+            }
+            return
+        }
 
         val displayState = state.name.lowercase().replaceFirstChar { it.uppercase() }
         binding.tvPhaseBadge.text = displayState
@@ -899,6 +1078,7 @@ class ToolSessionManager(
     }
 
     fun getSelectedOptionIndex(): Int {
+        if (isComposeCleanerMode) return currentState.primaryOptionIndex
         val checkedId = binding.chipGroupPrimaryOptions.checkedChipId
         if (checkedId == View.NO_ID) return 0
         val chip = binding.chipGroupPrimaryOptions.findViewById<Chip>(checkedId)
@@ -906,6 +1086,7 @@ class ToolSessionManager(
     }
 
     fun getSelectedFormatIndex(): Int {
+        if (isComposeCleanerMode) return currentState.formatOptionIndex
         val checkedId = binding.chipGroupFormat.checkedChipId
         if (checkedId == View.NO_ID) return 0
         val chip = binding.chipGroupFormat.findViewById<Chip>(checkedId)
