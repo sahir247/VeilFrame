@@ -1,0 +1,476 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package com.veilframe.app.ui.compose.qr
+
+import android.graphics.Color as AndroidColor
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.veilframe.app.R
+import com.veilframe.app.qr.GenerationMode
+import com.veilframe.app.qr.QrStyle
+import com.veilframe.app.qr.model.ErrorCorrectionChoice
+import com.veilframe.app.qr.model.FinderStyle
+import com.veilframe.app.qr.model.FunctionType
+import com.veilframe.app.qr.model.GradientType
+import com.veilframe.app.qr.model.ImageColorStrategy
+import com.veilframe.app.qr.model.ImageScaleMode
+import com.veilframe.app.qr.model.LineDirection
+import com.veilframe.app.qr.model.LineVariant
+import com.veilframe.app.qr.model.LogoShape
+import com.veilframe.app.qr.model.ModuleShape
+import com.veilframe.app.qr.model.QrPresetFormatter
+import com.veilframe.app.qr.model.ResampleDitherMode
+import com.veilframe.app.qr.model.VeilFunctionDataStyle
+import com.veilframe.app.qr.model.VeilFunctionType
+import com.veilframe.app.qr.registry.QrStyleRegistry
+import com.veilframe.app.qr.renderer.RngMode
+import com.veilframe.app.qr.ui.QrStudioViewModel
+import java.util.Locale
+
+@Composable
+internal fun QrColorsMediaTab(
+    state: QrStudioViewModel.UiState,
+    vm: QrStudioViewModel,
+    actions: QrStudioActions,
+) {
+    val styleDef = QrStyleRegistry.get(state.style)
+    val hasAnyAnim = state.animatedFrames.size > 1 || state.logoAnimatedFrames.size > 1
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        QrSectionHeader("Palette")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QrColorSwatchTile(
+                label = "Foreground",
+                colorInt = state.foreground,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    actions.onPickColor(state.foreground, state.background, true) { vm.updateForeground(it) }
+                },
+            )
+            QrColorSwatchTile(
+                label = "Background",
+                colorInt = state.background,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    actions.onPickColor(state.background, state.foreground, false) { vm.updateBackground(it) }
+                },
+            )
+        }
+
+        QrSectionHeader(
+            title = "Gradient",
+            trailing = if (state.gradientType != GradientType.NONE) {
+                {
+                    TextButton(onClick = { vm.updateGradient(null, null, GradientType.NONE) }) { Text("Clear") }
+                }
+            } else null,
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QrConnectedToggleRow(
+                    options = listOf(GradientType.NONE, GradientType.LINEAR, GradientType.RADIAL, GradientType.SWEEP),
+                    selected = state.gradientType,
+                    labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
+                    onSelect = { vm.updateGradient(state.gradientStart, state.gradientEnd, it) },
+                )
+                AnimatedVisibility(visible = state.gradientType != GradientType.NONE) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QrColorSwatchTile("Start", state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
+                            actions.onPickColor(state.gradientStart ?: state.foreground, state.background, true) {
+                                vm.updateGradient(it, state.gradientEnd ?: state.foreground, state.gradientType)
+                            }
+                        })
+                        QrColorSwatchTile("End", state.gradientEnd ?: state.foreground, Modifier.weight(1f), onClick = {
+                            actions.onPickColor(state.gradientEnd ?: state.foreground, state.background, true) {
+                                vm.updateGradient(state.gradientStart ?: state.foreground, it, state.gradientType)
+                            }
+                        })
+                    }
+                }
+            }
+        }
+
+        QrSectionHeader("Media Assets")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QrMediaTile("Logo", state.logo ?: state.logoAnimatedFrames.firstOrNull(), state.logoAnimatedFrames.size > 1, Modifier.weight(1f), actions.onPickLogo, actions.onRemoveLogo)
+            QrMediaTile("Source", state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap, state.animatedFrames.size > 1, Modifier.weight(1f), actions.onPickSource, actions.onRemoveSource)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QrMediaTile("BG Photo", state.backgroundImage, false, Modifier.weight(1f), actions.onPickBgPhoto, actions.onRemoveBgPhoto)
+            QrMediaTile("Backdrop", state.backdropImage, false, Modifier.weight(1f), actions.onPickBackdrop, actions.onRemoveBackdrop)
+        }
+
+        AnimatedVisibility(visible = state.logo != null || state.logoAnimatedFrames.isNotEmpty()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QrSectionHeader("Logo Settings")
+                    QrConnectedToggleRow(
+                        options = listOf(LogoShape.SQUIRCLE, LogoShape.CIRCLE, LogoShape.SQUARE),
+                        selected = state.logoShape,
+                        labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { vm.updateLogoShape(it) },
+                    )
+                    QrLabeledSlider("Size", "${(state.logoFraction * 100).toInt()}%", state.logoFraction * 100f, 8f..35f, sliderKey = "logo_sz", onValueChange = { vm.updateLogoFraction(it / 100f) })
+                    QrLabeledSlider("Opacity", "${(state.logoAlpha * 100).toInt()}%", state.logoAlpha * 100f, 10f..100f, sliderKey = "logo_op", onValueChange = { vm.updateLogoAlpha(it / 100f) })
+                    QrLabeledSlider("Border width", "${state.logoBorderWidth.toInt()}dp", state.logoBorderWidth.coerceIn(0f, 32f), 0f..32f, sliderKey = "logo_bw", onValueChange = { vm.updateLogoBorderWidth(it) })
+                    QrColorSwatchTile("Border color", state.logoBorderColor ?: state.background, Modifier.fillMaxWidth(), onClick = {
+                        actions.onPickColor(state.logoBorderColor ?: state.background, state.foreground, false) { vm.updateLogoBorderColor(it) }
+                    })
+                    QrConnectedToggleRow(
+                        options = SCALE_MODES.map { it.first },
+                        selected = state.logoScaleMode,
+                        labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
+                        onSelect = { vm.updateLogoScaleMode(it) },
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = state.backgroundImage != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    QrLabeledSlider("BG photo opacity", "${(state.backgroundImageAlpha * 100).toInt()}%", state.backgroundImageAlpha * 100f, 5f..100f, sliderKey = "bg_op", onValueChange = { vm.updateBackgroundImageAlpha(it / 100f) })
+                }
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                QrSectionHeader("Backdrop Frame")
+                QrColorSwatchTile(
+                    label = "Frame color",
+                    colorInt = state.backdropColor ?: state.background,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        actions.onPickColor(state.backdropColor ?: state.background, state.foreground, false) { vm.updateBackdropColor(it) }
+                    },
+                    onClear = if (state.backdropColor != null) { { vm.updateBackdropColor(null) } } else null,
+                )
+                QrLabeledSlider("Corner radius", "${state.backdropCornerRadius.toInt()}dp", state.backdropCornerRadius.coerceIn(0f, 64f), 0f..64f, sliderKey = "bd_rad", onValueChange = { vm.updateBackdropRadius(it) })
+                if (state.backdropImage != null) {
+                    QrLabeledSlider("Image opacity", "${(state.backdropImageAlpha * 100).toInt()}%", state.backdropImageAlpha * 100f, 0f..100f, sliderKey = "bd_op", onValueChange = { vm.updateBackdropImageAlpha(it / 100f) })
+                    QrConnectedToggleRow(
+                        options = SCALE_MODES.map { it.first },
+                        selected = state.backdropImageScaleMode,
+                        labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
+                        onSelect = { vm.updateBackdropScaleMode(it) },
+                    )
+                }
+            }
+        }
+
+        QrSectionHeader("Motion (GIF / WebP / Video)")
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        Text("Animated Source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    FilledTonalButton(onClick = actions.onPickLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        Text("Animated Logo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (hasAnyAnim) {
+                    TextButton(
+                        onClick = actions.onClearAnimation,
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Clear animation") }
+                }
+                QrLabeledSlider(
+                    label = "Max frames",
+                    valueText = "${state.maxAnimationFrames}f",
+                    value = state.maxAnimationFrames.toFloat().coerceIn(12f, 360f),
+                    valueRange = 12f..360f,
+                    sliderKey = "anim_max_f",
+                    onValueChange = { vm.updateMaxAnimationFrames(it.toInt()) },
+                    onValueChangeFinished = actions.onReimportAnimatedMediaForLimit,
+                )
+                val note = when {
+                    !styleDef.supportsAnimatedSource && state.animatedFrames.size > 1 ->
+                        "${styleDef.displayName} uses animated Logo only; switch to Image Mask, Fill, or Resample for full-canvas video."
+                    !styleDef.supportsAnimatedSource ->
+                        "Animated Logo works on all styles. Pick Image Mask / Fill / Resample for video backdrops."
+                    hasAnyAnim ->
+                        "Loaded ${maxOf(state.animatedFrames.size, state.logoAnimatedFrames.size)} frame(s) (${state.previewAnimatedFrames.size} in preview loop)."
+                    else -> "Import a GIF, WebP, or short video to loop inside the QR code."
+                }
+                Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QrGeometryTab(
+    state: QrStudioViewModel.UiState,
+    vm: QrStudioViewModel,
+    actions: QrStudioActions,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QrSectionHeader("Output Resolution")
+                QrConnectedToggleRow(
+                    options = listOf(256, 512, 1024, 2048, 4096),
+                    selected = state.outputSize,
+                    labelOf = { "${it}" },
+                    onSelect = { vm.updateOutputSize(it) },
+                )
+                QrSectionHeader("Error Correction")
+                QrConnectedToggleRow(
+                    options = listOf(
+                        ErrorCorrectionChoice.AUTO,
+                        ErrorCorrectionChoice.L,
+                        ErrorCorrectionChoice.M,
+                        ErrorCorrectionChoice.Q,
+                        ErrorCorrectionChoice.H,
+                    ),
+                    selected = state.ecChoice,
+                    labelOf = { if (it == ErrorCorrectionChoice.AUTO) "Auto" else it.name },
+                    onSelect = { vm.updateErrorCorrection(it) },
+                )
+                QrSectionHeader("Engine Profile")
+                QrConnectedToggleRow(
+                    options = listOf(GenerationMode.PARITY_EF, GenerationMode.SAFE, GenerationMode.ARTISTIC_ENGINE),
+                    selected = state.generationMode,
+                    labelOf = {
+                        when (it) {
+                            GenerationMode.PARITY_EF -> "EF Parity"
+                            GenerationMode.SAFE -> "Safe"
+                            GenerationMode.ARTISTIC_ENGINE -> "Artistic"
+                        }
+                    },
+                    onSelect = { vm.updateGenerationMode(it) },
+                )
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val effQz = vm.resolveEffectiveQuietZone()
+                QrLabeledSlider(
+                    label = "Quiet zone",
+                    valueText = if (state.quietZoneChoice != null) "${state.quietZoneChoice} mod" else "$effQz mod (auto)",
+                    value = effQz.toFloat().coerceIn(0f, 10f),
+                    valueRange = 0f..10f,
+                    steps = 9,
+                    enabled = !state.useAsymmetricQuietZone,
+                    sliderKey = "qz_all",
+                    onValueChange = { vm.updateQuietZone(it.toInt()) },
+                )
+                QrOptionToggleRow(
+                    title = "Asymmetric margins",
+                    checked = state.useAsymmetricQuietZone,
+                    onCheckedChange = { vm.updateAsymmetricQuietZone(it, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) },
+                )
+                AnimatedVisibility(visible = state.useAsymmetricQuietZone) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        QrLabeledSlider("Left", String.format(Locale.US, "%.1f", state.quietZoneLeft), state.quietZoneLeft, 0f..10f, sliderKey = "qz_l", onValueChange = { vm.updateAsymmetricQuietZone(true, it, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) })
+                        QrLabeledSlider("Top", String.format(Locale.US, "%.1f", state.quietZoneTop), state.quietZoneTop, 0f..10f, sliderKey = "qz_t", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, it, state.quietZoneRight, state.quietZoneBottom) })
+                        QrLabeledSlider("Right", String.format(Locale.US, "%.1f", state.quietZoneRight), state.quietZoneRight, 0f..10f, sliderKey = "qz_r", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, it, state.quietZoneBottom) })
+                        QrLabeledSlider("Bottom", String.format(Locale.US, "%.1f", state.quietZoneBottom), state.quietZoneBottom, 0f..10f, sliderKey = "qz_b", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, it) })
+                    }
+                }
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                QrSectionHeader("Data Modules")
+                QrChipStrip(MODULE_SHAPES.map { it.first }, state.dataShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateDataShape(it) })
+                QrLabeledSlider("Data scale", "${(state.dataScale * 100).toInt()}%", state.dataScale.coerceIn(0.1f, 1f) * 100f, 10f..100f, sliderKey = "data_sc", onValueChange = { vm.updateDataScale(it / 100f) })
+
+                QrSectionHeader("Finder Patterns")
+                QrChipStrip(FINDER_STYLES.map { it.first }, state.finderStyle, { s -> FINDER_STYLES.first { it.first == s }.second }, { vm.updateFinderStyle(it) })
+                QrLabeledSlider("Finder size", "${(state.positionSize * 100).toInt()}%", state.positionSize.coerceIn(0.5f, 1.5f) * 100f, 50f..150f, sliderKey = "pos_sc", onValueChange = { vm.updatePositionSize(it / 100f) })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QrColorSwatchTile("Outer", state.finderOuterColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                        actions.onPickColor(state.finderOuterColor ?: state.foreground, state.background, true) { vm.updateFinderColors(it, state.finderInnerColor) }
+                    }, onClear = if (state.finderOuterColor != null) { { vm.updateFinderColors(null, state.finderInnerColor) } } else null)
+                    QrColorSwatchTile("Inner", state.finderInnerColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                        actions.onPickColor(state.finderInnerColor ?: state.foreground, state.background, true) { vm.updateFinderColors(state.finderOuterColor, it) }
+                    }, onClear = if (state.finderInnerColor != null) { { vm.updateFinderColors(state.finderOuterColor, null) } } else null)
+                }
+
+                QrSectionHeader("Timing Pattern")
+                QrChipStrip(MODULE_SHAPES.map { it.first }, state.timingShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateTimingShape(it) })
+                QrLabeledSlider("Timing size", "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
+                QrColorSwatchTile("Timing color", state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                    actions.onPickColor(state.timingColor ?: state.foreground, state.background, true) { vm.updateTimingColor(it) }
+                }, onClear = if (state.timingColor != null) { { vm.updateTimingColor(null) } } else null)
+                QrOptionToggleRow("Timing white modules only", checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
+
+                QrSectionHeader("Alignment Pattern")
+                QrChipStrip(MODULE_SHAPES.map { it.first }, state.alignShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateAlignShape(it) })
+                QrLabeledSlider("Alignment size", "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
+                QrColorSwatchTile("Alignment color", state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                    actions.onPickColor(state.alignmentColor ?: state.foreground, state.background, true) { vm.updateAlignmentColor(it) }
+                }, onClear = if (state.alignmentColor != null) { { vm.updateAlignmentColor(null) } } else null)
+                QrOptionToggleRow("Alignment white modules only", checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QrExportTab(
+    state: QrStudioViewModel.UiState,
+    actions: QrStudioActions,
+) {
+    val styleDef = QrStyleRegistry.get(state.style)
+    val hasContent = state.content.isNotBlank()
+    val canExport = hasContent && !state.isRenderingPreview && !state.isExporting
+    val hasAnim = (styleDef.supportsAnimatedSource && state.animatedFrames.size > 1) ||
+        (styleDef.supportsAnimatedLogo && state.logoAnimatedFrames.size > 1)
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Preview ≤512px · Export verifies at ${state.outputSize}px",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = actions.onSavePng,
+                        enabled = canExport,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Save PNG", maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        onClick = actions.onShare,
+                        enabled = canExport,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Share", maxLines = 1)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = actions.onSaveSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        Text("SVG", maxLines = 1)
+                    }
+                    OutlinedButton(onClick = actions.onSaveJpeg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        Text("JPEG", maxLines = 1)
+                    }
+                    OutlinedButton(onClick = actions.onSavePdf, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                        Text("PDF", maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = hasAnim) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QrSectionHeader("Animated Export")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(onClick = actions.onSaveGif, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Text("GIF", maxLines = 1)
+                        }
+                        FilledTonalButton(onClick = actions.onSaveVideo, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Text("Video", maxLines = 1)
+                        }
+                        FilledTonalButton(onClick = actions.onSaveAnimatedSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
+                            Text("Anim SVG", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}

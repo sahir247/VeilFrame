@@ -101,6 +101,7 @@ class QrStudioController(
     }
 
     internal var currentMode: Mode = Mode.GENERATE
+    private val isScannerModeState = androidx.compose.runtime.mutableStateOf(false)
 
     // =========================================================================
     // 1. GENERATE STATE & JOBS
@@ -321,28 +322,28 @@ class QrStudioController(
         binding.root.isSaveFromParentEnabled = false
         VeilFrameInteraction.bindWorkspace(binding.root)
         bindHeaderAndModeSwitcher()
-        bindGenerateUI()
+        bindComposeDesignWorkspace()
         bindScannerUI()
-        observeViewModel()
+        observeNotifications()
     }
 
     // =========================================================================
-    // 4. HEADER & MODE SWITCHER
+    // 4. HEADER & MODE SWITCHER (Compose M3 Expressive)
     // =========================================================================
     private fun bindHeaderAndModeSwitcher() {
-        binding.toolbarQrStudio.setNavigationOnClickListener {
-            onNavigateBack()
-        }
-        binding.btnQrReset.setOnClickListener {
-            discardAndReleaseAllResources()
-            Toast.makeText(activity, "Reset QR settings to default", Toast.LENGTH_SHORT).show()
-        }
-
-        binding.toggleQrMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                when (checkedId) {
-                    R.id.btnModeGenerate -> switchMode(Mode.GENERATE)
-                    R.id.btnModeScan -> switchMode(Mode.SCAN)
+        binding.composeQrHeader.apply {
+            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = activity) {
+                    com.veilframe.app.ui.compose.qr.QrStudioHeader(
+                        isScannerMode = isScannerModeState.value,
+                        onBack = { onNavigateBack() },
+                        onReset = {
+                            discardAndReleaseAllResources()
+                            Toast.makeText(activity, "Reset QR settings to default", Toast.LENGTH_SHORT).show()
+                        },
+                        onSelectScanner = { scanner -> switchMode(if (scanner) Mode.SCAN else Mode.GENERATE) },
+                    )
                 }
             }
         }
@@ -351,37 +352,115 @@ class QrStudioController(
     fun switchMode(mode: Mode) {
         if (currentMode == mode) return
         currentMode = mode
+        isScannerModeState.value = (mode == Mode.SCAN)
         if (mode == Mode.GENERATE) {
-            binding.scrollQrGenerate.visibility = View.VISIBLE
+            binding.composeQrDesign.visibility = View.VISIBLE
             binding.containerQrScan.visibility = View.GONE
-            binding.toggleQrMode.check(R.id.btnModeGenerate)
             stopCamera()
         } else {
-            binding.scrollQrGenerate.visibility = View.GONE
+            binding.composeQrDesign.visibility = View.GONE
             binding.containerQrScan.visibility = View.VISIBLE
-            binding.toggleQrMode.check(R.id.btnModeScan)
             checkPermissionState()
         }
     }
 
-    internal fun createDropdownAdapter(items: Array<String>): ArrayAdapter<String> =
-        ArrayAdapter(activity, R.layout.item_qr_spinner_selected, items).apply {
-            setDropDownViewResource(R.layout.item_qr_spinner_dropdown)
-        }
-
-    internal fun createDropdownAdapter(items: List<String>): ArrayAdapter<String> =
-        ArrayAdapter(activity, R.layout.item_qr_spinner_selected, items).apply {
-            setDropDownViewResource(R.layout.item_qr_spinner_dropdown)
-        }
-
     // =========================================================================
-    // 5. GENERATE UI SETUP (Preserves 100% of legacy controls)
+    // 5. COMPOSE M3 EXPRESSIVE DESIGN WORKSPACE
     // =========================================================================
-    private fun bindGenerateUI() {
-        val view = binding.scrollQrGenerate
-        bindGenerateContentAndExport(view)
-        bindGenerateStyleControls(view)
-        bindGenerateAdvancedControls(view)
+    private fun bindComposeDesignWorkspace() {
+        val actions = com.veilframe.app.ui.compose.qr.QrStudioActions(
+            onNavigateBack = onNavigateBack,
+            onReset = {
+                discardAndReleaseAllResources()
+                Toast.makeText(activity, "Reset QR settings to default", Toast.LENGTH_SHORT).show()
+            },
+            onSwitchMode = { scanner -> switchMode(if (scanner) Mode.SCAN else Mode.GENERATE) },
+            onPickColor = { initial, contrastAgainst, isFg, onPicked ->
+                pickColor(initial, contrastAgainst, isFg, onPicked)
+            },
+            onPickLogo = { (activity as? MainActivity)?.launchers?.launchQrLogoPicker() },
+            onRemoveLogo = { retireMediaImport(QrMediaSlot.LOGO); vm.removeLogo() },
+            onPickSource = { (activity as? MainActivity)?.launchers?.launchQrSourceImagePicker() },
+            onRemoveSource = { retireMediaImport(QrMediaSlot.SOURCE); vm.removeSourceImage() },
+            onPickBgPhoto = { (activity as? MainActivity)?.launchers?.launchQrBgImagePicker() },
+            onRemoveBgPhoto = { retireMediaImport(QrMediaSlot.BACKGROUND); vm.removeBackgroundImage() },
+            onPickBackdrop = { (activity as? MainActivity)?.launchers?.launchQrBackdropPicker() },
+            onRemoveBackdrop = { retireMediaImport(QrMediaSlot.BACKDROP); vm.updateBackdropImage(null) },
+            onPickResampleBackdrop = { (activity as? MainActivity)?.launchers?.launchQrResampleBackdropPicker() },
+            onRemoveResampleBackdrop = { retireMediaImport(QrMediaSlot.RESAMPLE_BACKDROP); vm.removeResampleBackdropImage() },
+            onClearAnimation = {
+                retireMediaImport(QrMediaSlot.SOURCE)
+                retireMediaImport(QrMediaSlot.LOGO)
+                vm.clearAnimation()
+                Toast.makeText(activity, "Animation cleared", Toast.LENGTH_SHORT).show()
+            },
+            onReimportAnimatedMediaForLimit = {
+                lastAnimatedSourceUri?.let(::handleSourceSelected)
+                lastAnimatedLogoUri?.let(::handleLogoSelected)
+            },
+            onAutoRepair = { vm.autoRepair() },
+            onToggleScanDetails = { vm.toggleScanDetailsExpanded() },
+            onSavePng = { vm.saveToGallery() },
+            onSaveSvg = { vm.saveSvg() },
+            onSaveJpeg = { vm.saveJpeg() },
+            onSavePdf = { vm.savePdf() },
+            onSaveGif = { vm.saveGif() },
+            onSaveVideo = { vm.saveVideo() },
+            onSaveAnimatedSvg = { vm.saveAnimatedSvg() },
+            onShare = { vm.share() },
+        )
+        binding.composeQrDesign.apply {
+            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = activity) {
+                    com.veilframe.app.ui.compose.qr.QrStudioDesignScreen(
+                        vm = vm,
+                        actions = actions,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeNotifications() {
+        activity.lifecycleScope.launch {
+            activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                vm.state.collect { state ->
+                    val isScanValid = state.scanabilityReport?.isScanReady
+                    if (isScanValid != null && lastAnnouncedScanReady != isScanValid) {
+                        lastAnnouncedScanReady = isScanValid
+                    }
+                    state.repairNotice?.let { notice ->
+                        Snackbar.make(binding.root, "Auto-Repair: $notice", Snackbar.LENGTH_LONG)
+                            .setAction("Undo") { vm.undoAutoRepair() }
+                            .show()
+                        vm.clearRepairNotice()
+                    }
+                    state.saveResult?.let { msg ->
+                        val snackbar = Snackbar.make(binding.root, msg, Snackbar.LENGTH_LONG)
+                        val uriToView = state.lastSavedUri
+                        if (uriToView != null) {
+                            snackbar.setAction("View") {
+                                try {
+                                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(uriToView, activity.contentResolver.getType(uriToView) ?: "image/*")
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    activity.startActivity(viewIntent)
+                                } catch (_: Exception) {
+                                    Toast.makeText(activity, "No application found to view file", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        snackbar.show()
+                        vm.clearSaveResult()
+                    }
+                    state.errorMessage?.let { msg ->
+                        Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
     }
 
     internal fun showColorPaletteDialog(isForeground: Boolean) {
@@ -448,9 +527,8 @@ class QrStudioController(
         lastAnimatedSourceUri = null
         lastAnimatedLogoUri = null
         lastAnnouncedScanReady = null
-        binding.scrollQrGenerate.findViewById<ImageView>(R.id.qr_preview_image)?.setImageBitmap(null)
         vm.terminateSession()
-        resetFormAndUiToCleanSession()
+        switchMode(Mode.GENERATE)
         stopCamera()
     }
 
@@ -506,7 +584,6 @@ class QrStudioController(
                 previewAnimJob?.cancel()
                 previewAnimJob = null
                 activePreviewFrames = null
-                binding.scrollQrGenerate.findViewById<ImageView>(R.id.qr_preview_image)?.setImageDrawable(null)
                 stopCamera()
             } else {
                 discardAndReleaseAllResources()
