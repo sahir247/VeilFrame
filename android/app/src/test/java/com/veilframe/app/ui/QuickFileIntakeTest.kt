@@ -74,7 +74,7 @@ class QuickFileIntakeTest {
         assertTrue(code.contains("doc.signatureDictionaries"))
         assertTrue(code.contains("showPdfPasswordDialog") && code.contains("PdfUnlockEngine.checkEncryption(bytes)"))
         assertTrue(code.contains("\"Verify Signature\"") && code.contains("pdfSignatureController.loadPdfBytes"))
-        assertTrue(code.contains("showPdfQuickToolPopup") && code.contains("DialogPdfQuickToolPickerBinding"))
+        assertTrue(code.contains("showPdfQuickToolPopup") && code.contains("showPdfQuickToolPickerComposeSheet"))
     }
 
     @Test

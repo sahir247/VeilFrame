@@ -14,30 +14,27 @@ import java.io.File
 class ArchitectureModularizationTest {
 
     @Test
-    fun `shared pdf catalogue body uses dynamic colorPrimary tint and Compose Tools avoids hardcoded primary`() {
-        val layoutFile = File("src/main/res/layout/layout_pdf_studio.xml")
-        val altLayoutFile = File("android/app/src/main/res/layout/layout_pdf_studio.xml")
-        val targetFile = if (layoutFile.exists()) layoutFile else altLayoutFile
-        assertTrue("layout_pdf_studio.xml must exist", targetFile.exists())
-
-        val xmlContent = targetFile.readText()
-        assertTrue(xmlContent.contains("com.veilframe.app.ui.tools.CatalogueCardContent"))
-        val layoutDirectory = targetFile.parentFile!!
-        for (name in listOf("view_catalogue_card_content.xml", "view_catalogue_featured_content.xml")) {
-            val body = File(layoutDirectory, name)
-            assertTrue("Shared catalogue body must exist: $name", body.exists())
-            val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-            }.newDocumentBuilder().parse(body)
-            val images = document.getElementsByTagName("ImageView")
-            val icons = (0 until images.length).map { images.item(it) as org.w3c.dom.Element }
-                .filter { it.getAttributeNS("http://schemas.android.com/apk/res/android", "id")
-                    .substringAfterLast('/') == "catalogueContentIcon" }
-            assertTrue("Exactly one shared icon in $name", icons.size == 1)
-            assertTrue("Tool card icons must use dynamic ?attr/colorPrimary tint",
-                icons.single().getAttributeNS("http://schemas.android.com/apk/res-auto", "tint") == "?attr/colorPrimary")
-            assertFalse(body.readText().contains("app:tint=\"@color/vf_primary\""))
+    fun `pdf studio and tools compose screens use dynamic colorPrimary and single operation registry`() {
+        val pdfStudioCompose = File("src/main/java/com/veilframe/app/ui/compose/pdf/PdfStudioComposeScreen.kt").let {
+            if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/ui/compose/pdf/PdfStudioComposeScreen.kt")
         }
+        assertTrue("PdfStudioComposeScreen.kt must exist", pdfStudioCompose.exists())
+        val pdfContent = pdfStudioCompose.readText()
+        assertTrue(
+            "PdfStudioComposeScreen must consume ToolOperationRegistry",
+            pdfContent.contains("ToolOperationRegistry")
+        )
+        assertTrue(
+            "PdfStudioComposeScreen must use MaterialTheme.colorScheme",
+            pdfContent.contains("MaterialTheme.colorScheme.primary")
+        )
+        assertFalse("PdfStudioComposeScreen must not hardcode vf_primary", pdfContent.contains("@color/vf_primary"))
+
+        val legacyPdfXml = File("src/main/res/layout/layout_pdf_studio.xml").let {
+            if (it.exists()) it else File("android/app/src/main/res/layout/layout_pdf_studio.xml")
+        }
+        assertFalse("Retired layout_pdf_studio.xml must be deleted", legacyPdfXml.exists())
+
         val composeTools = File("src/main/java/com/veilframe/app/ui/compose/tools/ToolsComposeScreen.kt").let {
             if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/ui/compose/tools/ToolsComposeScreen.kt")
         }
@@ -64,7 +61,8 @@ class ArchitectureModularizationTest {
 
         // Verify OnnxSessionManager.kt has been purged from source
         val rembgFile = File("src/main/java/com/veilframe/app/cv/segmentation/rembg/OnnxSessionManager.kt")
-        val altRembgFile = File("android/app/src/main/java/com/veilframe/app/cv/segmentation/rembg/OnnxSessionManager.kt")
+        val altRembgFile =
+            File("android/app/src/main/java/com/veilframe/app/cv/segmentation/rembg/OnnxSessionManager.kt")
         val targetFile = if (rembgFile.exists()) rembgFile else altRembgFile
         assertFalse("rembg/OnnxSessionManager.kt must be purged", targetFile.exists())
     }
@@ -96,9 +94,18 @@ class ArchitectureModularizationTest {
         assertTrue("MainActivity must wire ToolsComposeScreen", content.contains("ToolsComposeScreen"))
         assertTrue("MainActivity must wire HomeComposeScreen", content.contains("HomeComposeScreen"))
         assertTrue("MainActivity must wire LibraryComposeScreen", content.contains("LibraryComposeScreen"))
-        assertTrue("MainActivity must wire LibraryCoordinator", content.contains("libraryCoordinator = LibraryCoordinator"))
-        assertTrue("MainActivity must wire SettingsOverlayCoordinator", content.contains("settingsOverlayCoordinator = SettingsOverlayCoordinator"))
-        assertTrue("MainActivity must wire MainDialogHelper", content.contains("MainDialogHelper.showDiagnosticsDialog"))
+        assertTrue(
+            "MainActivity must wire LibraryCoordinator",
+            content.contains("libraryCoordinator = LibraryCoordinator")
+        )
+        assertTrue(
+            "MainActivity must wire SettingsOverlayCoordinator",
+            content.contains("settingsOverlayCoordinator = SettingsOverlayCoordinator")
+        )
+        assertTrue(
+            "MainActivity must wire MainDialogHelper",
+            content.contains("MainDialogHelper.showDiagnosticsDialog")
+        )
 
         // Size check: Monolithic activity was 2,490 -> 2,014 lines; decomposed into shell coordinators (< 1,000 lines).
         val lineCount = content.lines().size
@@ -153,7 +160,8 @@ class ArchitectureModularizationTest {
         val altDeadXml = File("android/app/src/main/res/layout/fragment_qr_studio.xml")
         assertFalse("Unused fragment_qr_studio.xml must be removed", deadXml.exists() || altDeadXml.exists())
 
-        val manifestFile = File("src/main/AndroidManifest.xml").let { if (it.exists()) it else File("android/app/src/main/AndroidManifest.xml") }
+        val manifestFile =
+            File("src/main/AndroidManifest.xml").let { if (it.exists()) it else File("android/app/src/main/AndroidManifest.xml") }
         val manifest = manifestFile.readText()
         assertTrue(manifest.contains("android:name=\".navigation.InternalNotificationActivity\""))
         assertTrue(manifest.contains("android:exported=\"false\""))
