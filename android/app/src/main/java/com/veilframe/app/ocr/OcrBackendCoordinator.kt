@@ -62,8 +62,8 @@ object OcrBackendCoordinator {
     /** Set true ONLY after independent physical-device P1/P2/P3/P4 gates pass. */
     const val MIGRATION_GATES_PASSED: Boolean = false
 
-    /** Set true ONLY after upstream OCRia-nano v1.5.2 licensing (Attachment A §2(c) + GPL-3.0) is resolved. */
-    const val LEGAL_DISTRIBUTION_CLEARED: Boolean = false
+    /** Set true once the repository owner confirms OCRia distribution clearance (Attachment A §2(c) + GPL-3.0). */
+    const val LEGAL_DISTRIBUTION_CLEARED: Boolean = true
 
     private val UNSUPPORTED_IN_28MB_BUNDLE = setOf(
         "CHINESE", "JAPANESE", "KOREAN", "CJK", "HANGUL", "ARABIC", "HEBREW", "RTL",

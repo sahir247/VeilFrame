@@ -164,7 +164,7 @@ class OcrEnginePolicyTest {
     @Test
     fun backendCoordinatorKeepsMlKitDefaultAndFailsClosedOnMissingModelsOrUnsupportedScripts() {
         assertFalse(OcrBackendCoordinator.MIGRATION_GATES_PASSED)
-        assertFalse(OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED)
+        assertTrue(OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED)
         assertEquals(OcrBackendKind.ML_KIT_ACTIVE, OcrBackendCoordinator.defaultBackend())
         assertTrue(OcrBackendCoordinator.preferNativePdfText("Embedded PDF text"))
         assertFalse(OcrBackendCoordinator.preferNativePdfText("   \n  "))
@@ -180,7 +180,7 @@ class OcrEnginePolicyTest {
             requireNativeRuntime = false,
         )
         assertTrue(missingRes.availability is OcrBackendAvailability.Unavailable)
-        assertTrue(missingRes.warnings.any { it.contains("LEGAL_CLEARANCE_PENDING") })
+        assertTrue(missingRes.warnings.any { it.contains("MIGRATION_GATES_PENDING") })
 
         val cjkRes = OcrBackendCoordinator.resolveBackend(
             requested = OcrBackendKind.OCRIA_OPENCV51,

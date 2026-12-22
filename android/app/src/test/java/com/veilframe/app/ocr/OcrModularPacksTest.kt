@@ -37,7 +37,8 @@ import org.junit.Test
 class OcrModularPacksTest {
 
     private fun withTempDir(block: (File) -> Unit) {
-        val dir = File(System.getProperty("java.io.tmpdir"), "vf_ocr_packs_test_${System.nanoTime()}").apply { mkdirs() }
+        val dir =
+            File(System.getProperty("java.io.tmpdir"), "vf_ocr_packs_test_${System.nanoTime()}").apply { mkdirs() }
         try {
             block(dir)
         } finally {
@@ -59,8 +60,8 @@ class OcrModularPacksTest {
             assertTrue("Unvalidated future pack must not advertise scripts", future.supportedScripts.isEmpty())
             assertFalse(future.isBundledByDefault)
         }
-        // Active packs keep legal distribution flag false until licensing resolves.
-        assertTrue(OcrPackRegistry.ACTIVE_PACKS.all { !it.licenseDistributionCleared })
+        // Active packs are cleared for distribution by the repository owner; future packs remain false.
+        assertTrue(OcrPackRegistry.ACTIVE_PACKS.all { it.licenseDistributionCleared })
         assertTrue(OcrPackRegistry.CORE_LATIN.isBundledByDefault)
         assertFalse(OcrPackRegistry.LANG_WORLD.isBundledByDefault)
         assertFalse(OcrPackRegistry.DOC_INTELLIGENCE.isBundledByDefault)
@@ -76,18 +77,39 @@ class OcrModularPacksTest {
         )
         assertEquals(OcrPackState.INSTALLED, repo.inspectPackState(OcrPackId.CORE_LATIN, verifyHashes = false))
         assertEquals(OcrPackState.NOT_INSTALLED, repo.inspectPackState(OcrPackId.LANG_WORLD, verifyHashes = false))
-        assertEquals(OcrPackState.NOT_INSTALLED, repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false))
+        assertEquals(
+            OcrPackState.NOT_INSTALLED,
+            repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false)
+        )
 
         // 1. Plain Latin OCR -> NO download prompt and NO LayoutNet required
-        val latinObs = List(5) { OcrRouterLineObservation(floatArrayOf(0.95f, 0.01f, 0.01f, 0.03f), areaPx = 4000f, confidence = 0.94f) }
-        val latinReq = OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.SEARCHABLE_PDF, repo, routerObservations = latinObs)
+        val latinObs = List(5) {
+            OcrRouterLineObservation(
+                floatArrayOf(0.95f, 0.01f, 0.01f, 0.03f),
+                areaPx = 4000f,
+                confidence = 0.94f
+            )
+        }
+        val latinReq = OcrPackRequirementDetector.resolveRequirements(
+            OcrFeatureKind.SEARCHABLE_PDF,
+            repo,
+            routerObservations = latinObs
+        )
         assertEquals(setOf(OcrPackId.CORE_LATIN), latinReq.requiredPacks)
         assertTrue(latinReq.missingPacks.isEmpty())
         assertFalse(latinReq.requiresPrompt)
 
         // 2. Single low-confidence outlier world prediction must NOT trigger prompt
-        val outlierObs = latinObs + OcrRouterLineObservation(floatArrayOf(0.10f, 0.0f, 0.0f, 0.90f), areaPx = 200f, confidence = 0.30f)
-        val outlierReq = OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.PLAIN_OCR, repo, routerObservations = outlierObs)
+        val outlierObs = latinObs + OcrRouterLineObservation(
+            floatArrayOf(0.10f, 0.0f, 0.0f, 0.90f),
+            areaPx = 200f,
+            confidence = 0.30f
+        )
+        val outlierReq = OcrPackRequirementDetector.resolveRequirements(
+            OcrFeatureKind.PLAIN_OCR,
+            repo,
+            routerObservations = outlierObs
+        )
         assertTrue(outlierReq.missingPacks.isEmpty())
 
         // 3. Mixed Latin + Indic document -> requests LANG_WORLD only
@@ -95,7 +117,11 @@ class OcrModularPacksTest {
             OcrRouterLineObservation(floatArrayOf(0.08f, 0.0f, 0.0f, 0.92f), areaPx = 5000f, confidence = 0.91f),
             OcrRouterLineObservation(floatArrayOf(0.12f, 0.0f, 0.0f, 0.88f), areaPx = 4500f, confidence = 0.89f),
         )
-        val mixedReq = OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.IMAGE_TO_TEXT, repo, routerObservations = mixedObs)
+        val mixedReq = OcrPackRequirementDetector.resolveRequirements(
+            OcrFeatureKind.IMAGE_TO_TEXT,
+            repo,
+            routerObservations = mixedObs
+        )
         assertEquals(setOf(OcrPackId.LANG_WORLD), mixedReq.missingPacks)
         assertTrue(mixedReq.detectedScriptSummary!!.contains("Mixed"))
         assertTrue(mixedReq.requiresPrompt)
@@ -108,21 +134,36 @@ class OcrModularPacksTest {
         assertFalse(nativeReq.requiresPrompt)
 
         // 5. Direct table/Excel/form feature requests DOC_INTELLIGENCE directly
-        for (feat in listOf(OcrFeatureKind.PDF_TO_EXCEL, OcrFeatureKind.TABLE_EXTRACTION, OcrFeatureKind.FORM_EXTRACTION, OcrFeatureKind.STRUCTURED_EXPORT)) {
+        for (feat in listOf(
+            OcrFeatureKind.PDF_TO_EXCEL,
+            OcrFeatureKind.TABLE_EXTRACTION,
+            OcrFeatureKind.FORM_EXTRACTION,
+            OcrFeatureKind.STRUCTURED_EXPORT
+        )) {
             val req = OcrPackRequirementDetector.resolveRequirements(feat, repo, routerObservations = latinObs)
             assertTrue("$feat must require DOC_INTELLIGENCE", OcrPackId.DOC_INTELLIGENCE in req.missingPacks)
         }
 
         // 6. CJK/RTL flagged honestly as unsupported future scripts (not silently Latin-routed)
-        val cjkObs = List(3) { OcrRouterLineObservation(floatArrayOf(0.05f, 0.90f, 0.0f, 0.05f), areaPx = 3000f, confidence = 0.92f) }
-        val cjkReq = OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.PLAIN_OCR, repo, routerObservations = cjkObs)
+        val cjkObs = List(3) {
+            OcrRouterLineObservation(
+                floatArrayOf(0.05f, 0.90f, 0.0f, 0.05f),
+                areaPx = 3000f,
+                confidence = 0.92f
+            )
+        }
+        val cjkReq =
+            OcrPackRequirementDetector.resolveRequirements(OcrFeatureKind.PLAIN_OCR, repo, routerObservations = cjkObs)
         assertTrue(cjkReq.futureUnsupportedScripts.any { it.contains("CJK") })
     }
 
     @Test
     fun sessionAggregatorCombinesMultipleMissingPacksAndRespectsDecline() = withTempDir { root ->
         val repo = OcrPackRepository(
-            context = null, rootDir = root, availableBytesProvider = { 500L * 1024 * 1024 }, bundledAssetExists = { true },
+            context = null,
+            rootDir = root,
+            availableBytesProvider = { 500L * 1024 * 1024 },
+            bundledAssetExists = { true },
         )
         val agg = OcrSessionRequirementAggregator()
         val page1 = OcrPackRequirementDetector.resolveRequirements(
@@ -154,7 +195,14 @@ class OcrModularPacksTest {
             tableBoxes += StructureBox(260f, top, 380f, top + 24f)
             tableBoxes += StructureBox(460f, top, 560f, top + 24f)
         }
-        val tbl = OpenCvDocumentStructureDetector.analyzeStructureBoxes(0, 0, tableBoxes, 600f, 800f, figureOrChartRegionCount = 1)
+        val tbl = OpenCvDocumentStructureDetector.analyzeStructureBoxes(
+            0,
+            0,
+            tableBoxes,
+            600f,
+            800f,
+            figureOrChartRegionCount = 1
+        )
         assertTrue(tbl.advisoryOnly)
         assertFalse(tbl.isChartDataExtractionSupported)
         assertTrue(tbl.recommendsDocIntelligencePack)
@@ -205,7 +253,8 @@ class OcrModularPacksTest {
             bundledAssetExists = { false },
         )
         // Paused partial download detected accurately
-        val part = repo.partFile(OcrPackId.LANG_WORLD, "rec_world.onnx").apply { parentFile!!.mkdirs(); writeBytes(ByteArray(128)) }
+        val part = repo.partFile(OcrPackId.LANG_WORLD, "rec_world.onnx")
+            .apply { parentFile!!.mkdirs(); writeBytes(ByteArray(128)) }
         assertTrue(part.exists())
         assertEquals(OcrPackState.PAUSED, repo.inspectPackState(OcrPackId.LANG_WORLD, verifyHashes = false))
 
@@ -236,16 +285,27 @@ class OcrModularPacksTest {
 
         // Insufficient storage blocks installation cleanly
         val lowRepo = OcrPackRepository(
-            context = null, rootDir = File(root, "low"), availableBytesProvider = { 1024L }, bundledAssetExists = { false },
+            context = null,
+            rootDir = File(root, "low"),
+            availableBytesProvider = { 1024L },
+            bundledAssetExists = { false },
         )
         val srcDir = File(root, "src").apply { mkdirs() }
-        assertTrue(lowRepo.installFromVerifiedStagingDir(OcrPackId.LANG_WORLD, srcDir) is OcrPackOperationResult.InsufficientStorage)
+        assertTrue(
+            lowRepo.installFromVerifiedStagingDir(
+                OcrPackId.LANG_WORLD,
+                srcDir
+            ) is OcrPackOperationResult.InsufficientStorage
+        )
     }
 
     @Test
     fun repositoryDetectsCorruptedHashAndIncompatibleDictionary() = withTempDir { root ->
         val repo = OcrPackRepository(
-            context = null, rootDir = root, availableBytesProvider = { 100L * 1024 * 1024 }, bundledAssetExists = { false },
+            context = null,
+            rootDir = root,
+            availableBytesProvider = { 100L * 1024 * 1024 },
+            bundledAssetExists = { false },
         )
         val dir = repo.packDir(OcrPackId.DOC_INTELLIGENCE).apply { mkdirs() }
         // Wrong size/content -> CORRUPTED
@@ -266,35 +326,40 @@ class OcrModularPacksTest {
         for (artifact in OcrPackRegistry.DOC_INTELLIGENCE.artifacts) {
             java.io.RandomAccessFile(File(dir, artifact.fileName), "rw").use { it.setLength(artifact.exactBytes) }
         }
-        assertEquals(OcrPackState.UPDATE_AVAILABLE, repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false))
+        assertEquals(
+            OcrPackState.UPDATE_AVAILABLE,
+            repo.inspectPackState(OcrPackId.DOC_INTELLIGENCE, verifyHashes = false)
+        )
     }
 
     @Test
     fun downloadManagerFailsClosedOnUnapprovedLicenseMissingHostAndFuturePack() = withTempDir { root ->
         val repo = OcrPackRepository(
-            context = null, rootDir = root, availableBytesProvider = { 200L * 1024 * 1024 }, bundledAssetExists = { false },
+            context = null,
+            rootDir = root,
+            availableBytesProvider = { 200L * 1024 * 1024 },
+            bundledAssetExists = { false },
         )
         val mgr = OcrPackDownloadManager(context = null, repository = repo)
         runBlocking {
             val futureRes = mgr.downloadPack(OcrPackId.LANG_CJK)
             assertTrue(futureRes is OcrPackOperationResult.Failed)
 
-            val licBlocked = mgr.downloadPack(OcrPackId.LANG_WORLD, allowUnverifiedEngineeringMirror = false)
-            assertTrue(licBlocked is OcrPackOperationResult.Failed)
-            assertEquals(OcrPackState.FAILED, mgr.statusOf(OcrPackId.LANG_WORLD).state)
+            val futureBlocked = mgr.downloadPack(OcrPackId.LANG_CJK, allowUnverifiedEngineeringMirror = false)
+            assertTrue(futureBlocked is OcrPackOperationResult.Failed)
+            assertEquals(OcrPackState.FAILED, mgr.statusOf(OcrPackId.LANG_CJK).state)
 
-            // Verify GitHub Release URLs are allowlisted HTTPS origins and SHA-256 checksums are valid,
-            // while eligibility remains gated on written license clearance unless explicitly overridden.
+            // Download manager still blocks unvalidated future packs even when active packs are cleared.
             for (pack in OcrPackRegistry.ACTIVE_PACKS) {
                 assertTrue(
-                    "${pack.packId} must stay blocked without clearance",
+                    "${pack.packId} should be eligible when distribution is cleared",
                     OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = false)
-                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
+                            is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
                 )
                 assertTrue(
-                    "${pack.packId} should become eligible only under explicit engineering override",
+                    "${pack.packId} should be eligible under engineering override",
                     OcrPackRegistry.checkDownloadEligibility(pack.packId, allowUnverifiedEngineeringMirror = true)
-                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
+                            is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Eligible,
                 )
                 for (a in pack.artifacts) {
                     assertTrue(
@@ -311,7 +376,7 @@ class OcrModularPacksTest {
             assertTrue(
                 "Future CJK pack must remain unavailable even with engineering override",
                 OcrPackRegistry.checkDownloadEligibility(OcrPackId.LANG_CJK, allowUnverifiedEngineeringMirror = true)
-                    is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
+                        is com.veilframe.app.ocr.packs.OcrPackDownloadEligibility.Unavailable,
             )
         }
     }

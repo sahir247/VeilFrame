@@ -139,7 +139,7 @@ class OcrNativeOcriaDeviceTest {
         try {
             assertEquals(OcrBackendKind.ML_KIT_ACTIVE, OcrBackendCoordinator.defaultBackend())
             assertFalse(OcrBackendCoordinator.MIGRATION_GATES_PASSED)
-            assertFalse(OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED)
+            assertTrue(OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED)
             assertEquals(0, OcrBackendCoordinator.activeRefCountForTest())
 
             val balanced = OcrMemoryBudget.computeThreadPlan(

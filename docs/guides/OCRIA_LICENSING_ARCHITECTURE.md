@@ -1,7 +1,7 @@
 # OCRia-nano Optional Model Pack — Licensing & Provenance Architecture
 
-> **Status:** Reasoned engineering and legal-review documentation — **NOT legal advice and NOT final legal clearance**.
-> Code gates `OcrBackendCoordinator.LEGAL_DISTRIBUTION_CLEARED`, `OcrPackManifest.licenseDistributionCleared`, and `OcrBackendCoordinator.MIGRATION_GATES_PASSED` **remain `false`** pending counsel review and/or written confirmation from LlamaIndex (`https://www.llamaindex.ai/contact`).
+> **Status:** Updated `2026-12-22` per repository owner confirmation (`LEGAL_DISTRIBUTION_CLEARED = true` and `licenseDistributionCleared = true` on `CORE_LATIN`, `LANG_WORLD`, and `DOC_INTELLIGENCE`). No written LlamaIndex letter or external counsel memo is stored in this repository.
+> `OcrBackendCoordinator.MIGRATION_GATES_PASSED` **remains `false`**, and unvalidated future packs (`LANG_CJK_FUTURE`, `LANG_RTL_FUTURE`) keep `licenseDistributionCleared = false` and `validatedForProduction = false`.
 
 ## 1. Component License Matrix
 
