@@ -316,8 +316,10 @@ class ImageStudioDialogController(
 
     fun showBlurDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
         val initialScope = editState.blurScope.takeIf { it != ImageBlurScope.NONE } ?: ImageBlurScope.BACKGROUND
-        var draftMask: Bitmap? by mutableStateOf(editState.blurBrushMask?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) })
-        var draftSubjectCutout: Bitmap? = editState.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) }
+        var draftMask: Bitmap? by mutableStateOf(editState.blurBrushMask?.takeUnless { it.isRecycled }
+            ?.let { Bitmap.createBitmap(it) })
+        var draftSubjectCutout: Bitmap? =
+            editState.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) }
         var isExtractingSubject = false
         var lastBlurScope = initialScope
         var lastBlurType = editState.blurType
