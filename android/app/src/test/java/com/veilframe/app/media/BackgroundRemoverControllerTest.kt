@@ -52,7 +52,8 @@ class BackgroundRemoverControllerTest {
     fun `test initial mode is HYBRID with appropriate badges`() {
         assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.currentMode)
         assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.uiState.mode)
-        assertEquals("Hybrid (Smart Auto)", controller.uiState.activeModelName)
+        assertEquals("Hybrid (Auto)", controller.uiState.activeModelName)
+        assertEquals("U²-Net-P only", controller.uiState.activeModelBadge)
     }
 
     @Test
@@ -81,7 +82,8 @@ class BackgroundRemoverControllerTest {
 
         controller.selectMode(BackgroundRemoverController.RembgMode.HYBRID)
         assertEquals(BackgroundRemoverController.RembgMode.HYBRID, controller.currentMode)
-        assertEquals("Hybrid (Smart Auto)", controller.uiState.activeModelName)
+        assertEquals("Hybrid (Auto)", controller.uiState.activeModelName)
+        assertEquals("U²-Net-P only", controller.uiState.activeModelBadge)
     }
 
     @Test

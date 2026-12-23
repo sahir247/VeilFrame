@@ -112,6 +112,7 @@ class BackgroundRemoverController(
     private var originalMatte: RembgAlphaMatte? = null
     private var originalInfo: RembgSourceInfo? = null
     private var originalStrokes: List<CutoutStroke> = emptyList()
+    private var lastMattingSummary: com.veilframe.app.cv.segmentation.rembg.RembgMattingSummary? = null
     private var originalExportJob: Job? = null
 
     private fun invalidateOriginalExport() {
@@ -120,6 +121,7 @@ class BackgroundRemoverController(
         originalMatte = null
         originalInfo = null
         originalStrokes = emptyList()
+        lastMattingSummary = null
     }
 
     private fun releaseSourceImage() {
@@ -634,7 +636,13 @@ class BackgroundRemoverController(
                         val result = if (mode == RembgMode.LIFT_AND_SHIFT) {
                             ColorOsMattingPlugin.process(activity, source, trim = false, onProgress = progress)
                         } else {
-                            remover.removeBackground(source, effectiveModel, trim = false, onProgress = progress)
+                            remover.removeBackground(
+                                source,
+                                effectiveModel,
+                                trim = false,
+                                allowHybridRouting = (mode == RembgMode.HYBRID),
+                                onProgress = progress,
+                            )
                         }
                         pending.set(result)
                         result
@@ -655,6 +663,7 @@ class BackgroundRemoverController(
                                 resultBitmap = newResult
                                 originalMatte = result.originalMatte
                                 originalInfo = result.sourceInfo.takeIf { result.originalMatte != null }
+                                lastMattingSummary = result.mattingSummary
                                 pending.compareAndSet(result, null)
                                 if (prevRaw !== newRaw && prevRaw !== newResult) prevRaw?.let(cutoutLeases::retire)
                                 if (prevRes !== newResult && prevRes !== newRaw && prevRes !== prevRaw) prevRes?.let(cutoutLeases::retire)
@@ -706,8 +715,8 @@ class BackgroundRemoverController(
             .setMessage(
                 "• Lift & Shift (Cutout)\n" +
                     "Hardware-accelerated neural subject separation running on-device via LiteRT GPU/CPU.\n\n" +
-                    "• Hybrid (Smart Auto)\n" +
-                    "Uses MODNet for portraits when installed, and bundled U²-Net-P otherwise.\n\n" +
+                    "• Hybrid (Auto)\n" +
+                    "Detects humans and objects first: uses MODNet for portraits (when downloaded) and bundled U²-Net-P for objects/animals. Both models fuse per-region when a photo contains people and objects. Falls back to U²-Net-P only when MODNet is not installed.\n\n" +
                     "• U²-Net-P (Bundled)\n" +
                     "Fast on-device saliency model for products and general subjects; no download required.\n\n" +
                     "• MODNet (HD Portrait)\n" +
@@ -980,10 +989,11 @@ class BackgroundRemoverController(
         return false
     }
 
-    private fun confirmOriginalResolutionExport() {
+    private fun confirmOriginalResolutionExport(offerStandardOption: Boolean = false) {
         val source = sourceImage ?: return
         val matte = originalMatte ?: return
         val info = originalInfo ?: return
+        val stdBmp = resultBitmap
         val generation = sourceGeneration
         val strokes = originalStrokes
         val jpeg = exportFormat == RembgExportFormat.JPG
@@ -998,22 +1008,41 @@ class BackgroundRemoverController(
             CutoutBackdrop.BLACK -> "Black backdrop."
             else -> "Transparent backdrop."
         }
-        val dimensionsLabel = if (trim) "Transparent borders are cropped before backdrop compositing."
-        else "Full image dimensions are preserved."
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(if (jpeg) "Original-resolution JPEG" else "Original-resolution PNG")
-            .setMessage(
-                "Export original colors from ${info.width}×${info.height} with the neural matte" +
-                    (if (strokes.isNotEmpty()) " and recorded brush edits (edges rendered at original resolution)." else ".") +
-                    " $dimensionsLabel $backgroundLabel",
+        val dimensionsLabel = if (trim) "Transparent borders are cropped before compositing."
+        else "Full dimensions are preserved."
+        val pngSizeNote = if (!jpeg) {
+            "\n\nNote: Lossless transparent PNG preserves alpha and every pixel, so it is typically 2–5× larger than a compressed JPEG photo. Choose JPG with a solid backdrop for a smaller file."
+        } else ""
+        val standardSummary = if (offerStandardOption && stdBmp != null) {
+            "Standard (${stdBmp.width}×${stdBmp.height}): faster export, smaller file.\n" +
+                "Original (${info.width}×${info.height}): full source colors" +
+                (if (strokes.isNotEmpty()) " with brush edits replayed at full resolution." else ".") +
+                "\n\n$dimensionsLabel $backgroundLabel$pngSizeNote"
+        } else {
+            "Export original colors from ${info.width}×${info.height} with the neural matte" +
+                (if (strokes.isNotEmpty()) " and recorded brush edits (edges rendered at original resolution)." else ".") +
+                " $dimensionsLabel $backgroundLabel$pngSizeNote"
+        }
+        val builder = MaterialAlertDialogBuilder(activity)
+            .setTitle(
+                if (offerStandardOption) "Choose export resolution"
+                else if (jpeg) "Original-resolution JPEG" else "Original-resolution PNG",
             )
+            .setMessage(standardSummary)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Export") { _, _ ->
+            .setPositiveButton(
+                if (offerStandardOption) "Original (${info.width}×${info.height})" else "Export",
+            ) { _, _ ->
                 if (source === sourceImage && matte === originalMatte && strokes === originalStrokes && generation == sourceGeneration) {
                     exportOriginalResolution(source, info, matte, generation, trim, backdrop, strokes, jpeg)
                 }
             }
-            .showWithTypography()
+        if (offerStandardOption && stdBmp != null) {
+            builder.setNeutralButton("Standard (${stdBmp.width}×${stdBmp.height})") { _, _ ->
+                exportStandardResolution()
+            }
+        }
+        builder.showWithTypography()
     }
 
     private fun exportOriginalResolution(
@@ -1201,9 +1230,13 @@ class BackgroundRemoverController(
         if (originalMatte != null && info != null && raw != null &&
             (raw.width != info.width || raw.height != info.height || originalStrokes.isNotEmpty())
         ) {
-            confirmOriginalResolutionExport()
+            confirmOriginalResolutionExport(offerStandardOption = true)
             return
         }
+        exportStandardResolution()
+    }
+
+    private fun exportStandardResolution() {
         val bmp = resultBitmap ?: run {
             Toast.makeText(
                 activity,
@@ -1328,11 +1361,41 @@ class BackgroundRemoverController(
                 if (isLiftShiftReady) "Ready (LiteRT)" else "Download needed",
                 if (isLiftShiftReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
             )
-            RembgMode.HYBRID -> Triple(
-                "Hybrid (Smart Auto)",
-                if (isModNetReady) "Studio ready" else "Bundled engine",
-                if (isModNetReady) VfStatusTone.SUCCESS else VfStatusTone.INFO,
-            )
+            RembgMode.HYBRID -> {
+                val summary = lastMattingSummary
+                when {
+                    summary == null -> Triple(
+                        "Hybrid (Auto)",
+                        if (isModNetReady) "MODNet + U²-Net-P" else "U²-Net-P only",
+                        if (isModNetReady) VfStatusTone.SUCCESS else VfStatusTone.INFO,
+                    )
+                    summary.detectorFailed -> Triple(
+                        "Hybrid → ${if (summary.primaryModel == RembgModel.MODNET) "MODNet" else "U²-Net-P"}",
+                        "Detector fallback",
+                        VfStatusTone.WARNING,
+                    )
+                    summary.usedModels.size > 1 -> Triple(
+                        "Hybrid · MODNet + U²-Net-P",
+                        "${summary.humanCount} person · ${summary.objectCount} obj",
+                        VfStatusTone.SUCCESS,
+                    )
+                    summary.routedToObjectModel -> Triple(
+                        "Hybrid → U²-Net-P",
+                        if (summary.objectCount > 0) "${summary.objectCount} object" else "No person found",
+                        VfStatusTone.INFO,
+                    )
+                    summary.primaryModel == RembgModel.MODNET -> Triple(
+                        "Hybrid → MODNet",
+                        "${summary.humanCount} person",
+                        VfStatusTone.SUCCESS,
+                    )
+                    else -> Triple(
+                        "Hybrid → U²-Net-P",
+                        if (isModNetReady) "Auto" else "MODNet not installed",
+                        VfStatusTone.INFO,
+                    )
+                }
+            }
             RembgMode.U2NETP -> Triple(
                 "U²-Net-P (Bundled)",
                 "Ready (Bundled)",
@@ -1362,6 +1425,10 @@ class BackgroundRemoverController(
             splitFraction = splitFraction,
             hasOriginalMatte = originalMatte != null && originalInfo != null,
             canExportOriginalRes = originalExportJob?.isActive != true && processingJob?.isActive != true,
+            originalWidth = originalInfo?.width ?: 0,
+            originalHeight = originalInfo?.height ?: 0,
+            standardWidth = resultBitmap?.width ?: 0,
+            standardHeight = resultBitmap?.height ?: 0,
             brushMode = brushMode,
             brushRadiusPx = brushRadiusPx,
             canUndo = canUndo,

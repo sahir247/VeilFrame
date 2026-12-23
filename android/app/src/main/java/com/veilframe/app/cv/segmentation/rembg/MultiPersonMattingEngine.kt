@@ -46,6 +46,19 @@ object MultiPersonMattingEngine {
         val isHuman: Boolean
     )
 
+    data class MattingOutput(
+        val mask: Bitmap,
+        val summary: RembgMattingSummary
+    )
+
+    private data class DetectionOutcome(
+        val subjects: List<SalientSubject>,
+        val failed: Boolean
+    )
+
+    private fun modelFromType(modelType: Int): RembgModel =
+        if (modelType == NcnnMattingNative.MODEL_TYPE_MODNET) RembgModel.MODNET else RembgModel.U2NETP
+
     /**
      * Executes the subject-aware matting pipeline.
      */
@@ -54,14 +67,29 @@ object MultiPersonMattingEngine {
         rgbaBitmap: Bitmap,
         modelType: Int,
         useGpu: Boolean = false,
+        allowModelRouting: Boolean = true,
         checkpoint: () -> Unit = {}
-    ): Bitmap? {
+    ): Bitmap? = processDetailed(context, rgbaBitmap, modelType, useGpu, allowModelRouting, checkpoint)?.mask
+
+    /**
+     * Executes the subject-aware matting pipeline and reports which model(s) actually ran,
+     * detected subject counts, RoI refinement count, and whether subject detection fell back.
+     */
+    fun processDetailed(
+        context: Context,
+        rgbaBitmap: Bitmap,
+        modelType: Int,
+        useGpu: Boolean = false,
+        allowModelRouting: Boolean = true,
+        checkpoint: () -> Unit = {}
+    ): MattingOutput? {
         checkpoint()
         val width = rgbaBitmap.width
         val height = rgbaBitmap.height
 
         // 1. Detect all salient subjects (humans, animals, furniture, objects)
-        val allSubjects = detectSalientSubjects(context, rgbaBitmap)
+        val detection = detectSalientSubjects(context, rgbaBitmap)
+        val allSubjects = detection.subjects
         checkpoint()
         val personSubjects = allSubjects.filter { it.category == SubjectCategory.PERSON }
         val nonPersonSubjects = allSubjects.filter { it.category != SubjectCategory.PERSON }
@@ -78,15 +106,21 @@ object MultiPersonMattingEngine {
         Log.i(
             TAG,
             "Detected ${allRoIs.size} subject(s) in frame (${width}x${height}): " +
-                    "${personBoxes.size} human(s), ${objectBoxes.size} object/animal entity(s)"
+                    "${personBoxes.size} human(s), ${objectBoxes.size} object/animal entity(s), detectorFailed=${detection.failed}"
         )
 
-        // 2. Intelligent Model-Smart Routing:
+        // 2. Hybrid Model-Smart Routing (only when caller explicitly enables routing):
         // MODNet is strictly a portrait matting model trained only on humans. When applied to animals
         // or inanimate objects (e.g. chairs, cars, bears), it severely erodes or drops structural parts.
         // U^2-Net-P was specifically trained on DUTS Salient Object Detection (SOD) and excels at objects.
+        // If detection failed, do NOT assume "no humans" — keep the primary model and report fallback.
         var effectiveModelType = modelType
-        if (modelType == NcnnMattingNative.MODEL_TYPE_MODNET && personBoxes.isEmpty()) {
+        var routedToObjectModel = false
+        if (allowModelRouting &&
+            !detection.failed &&
+            modelType == NcnnMattingNative.MODEL_TYPE_MODNET &&
+            personBoxes.isEmpty()
+        ) {
             val u2netpReady = if (!NcnnMattingNative.isModelLoaded(NcnnMattingNative.MODEL_TYPE_U2NETP)) {
                 NcnnMattingNative.nativeInit(
                     context.assets,
@@ -101,13 +135,16 @@ object MultiPersonMattingEngine {
             }
             if (u2netpReady) {
                 effectiveModelType = NcnnMattingNative.MODEL_TYPE_U2NETP
+                routedToObjectModel = true
                 Log.i(
                     TAG,
                     "No human subjects detected (${allRoIs.size} non-human entity(s)). " +
-                            "Intelligently routing to Salient Object Detection (U^2-Net-P) to preserve full subject geometry."
+                            "Hybrid routing to Salient Object Detection (U^2-Net-P) to preserve full subject geometry."
                 )
             }
         }
+
+        val usedModels = linkedSetOf(modelFromType(effectiveModelType))
 
         checkpoint()
         // 3. Global Base Matting Pass
@@ -121,24 +158,38 @@ object MultiPersonMattingEngine {
         try {
             checkpoint()
             // 4. Multi-Subject Focused RoI Passes
+            var roiPassesRun = 0
             val totalArea = width.toFloat() * height.toFloat()
             if (allRoIs.size >= 2) {
                 Log.i(TAG, "Multi-subject scene confirmed (${allRoIs.size} subjects). Running Subject-Level HD Matting...")
-                fuseSubjectRois(context, rgbaBitmap, baseMask, allRoIs, effectiveModelType, useGpu, checkpoint)
+                roiPassesRun = fuseSubjectRois(
+                    context, rgbaBitmap, baseMask, allRoIs, effectiveModelType, useGpu, allowModelRouting, usedModels, checkpoint
+                )
             } else if (allRoIs.size == 1) {
                 val roi = allRoIs[0]
                 val boxArea = roi.box.width() * roi.box.height()
                 // If the single subject occupies a sub-region (< 45% of image), run dedicated RoI pass for fine details
                 if (boxArea / totalArea < 0.45f) {
                     Log.i(TAG, "Sub-region subject detected (${(boxArea / totalArea * 100).toInt()}% of frame). Running RoI refinement...")
-                    fuseSubjectRois(context, rgbaBitmap, baseMask, allRoIs, effectiveModelType, useGpu, checkpoint)
+                    roiPassesRun = fuseSubjectRois(
+                        context, rgbaBitmap, baseMask, allRoIs, effectiveModelType, useGpu, allowModelRouting, usedModels, checkpoint
+                    )
                 }
             }
 
             // 5. In-tree OpenCV Morphological, Noise Filtering & Edge Continuity Refinement
             checkpoint()
-            val refinedMask = refineWithOpenCv(baseMask, rgbaBitmap, isObjectOrAnimal = personBoxes.isEmpty())
-            return refinedMask
+            val refinedMask = refineWithOpenCv(baseMask, rgbaBitmap, isObjectOrAnimal = !detection.failed && personBoxes.isEmpty())
+            val summary = RembgMattingSummary(
+                primaryModel = modelFromType(effectiveModelType),
+                usedModels = usedModels,
+                humanCount = personBoxes.size,
+                objectCount = objectBoxes.size,
+                roiPassesRun = roiPassesRun,
+                routedToObjectModel = routedToObjectModel,
+                detectorFailed = detection.failed,
+            )
+            return MattingOutput(refinedMask, summary)
         } catch (failure: Throwable) {
             if (!baseMask.isRecycled) baseMask.recycle()
             throw failure
@@ -148,17 +199,22 @@ object MultiPersonMattingEngine {
     /**
      * Detects humans, faces, animals, and objects using the bundled in-tree PiiNcnnEngine.
      */
-    private fun detectSalientSubjects(context: Context, bitmap: Bitmap): List<SalientSubject> {
+    private fun detectSalientSubjects(context: Context, bitmap: Bitmap): DetectionOutcome {
         return try {
             val piiEngine = PiiNcnnEngine(context)
             try {
-                piiEngine.detectSalientSubjects(bitmap, confThreshold = 0.25f, iouThreshold = 0.45f)
+                DetectionOutcome(
+                    subjects = piiEngine.detectSalientSubjects(bitmap, confThreshold = 0.25f, iouThreshold = 0.45f),
+                    failed = false
+                )
             } finally {
                 piiEngine.close()
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (t: Throwable) {
             Log.w(TAG, "Salient subject detection failed: ${t.message}. Falling back to global matting.")
-            emptyList()
+            DetectionOutcome(subjects = emptyList(), failed = true)
         }
     }
 
@@ -205,10 +261,13 @@ object MultiPersonMattingEngine {
         subjectRois: List<SubjectRoI>,
         effectiveModelType: Int,
         useGpu: Boolean,
+        allowModelRouting: Boolean,
+        usedModels: MutableSet<RembgModel>,
         checkpoint: () -> Unit
-    ) {
+    ): Int {
         val srcW = sourceBitmap.width
         val srcH = sourceBitmap.height
+        var roiPassesRun = 0
 
         for ((idx, roi) in subjectRois.withIndex()) {
             checkpoint()
@@ -234,12 +293,14 @@ object MultiPersonMattingEngine {
                 continue
             }
 
-            // Select optimal model for this specific RoI
-            val roiModelType = if (roi.isHuman && effectiveModelType == NcnnMattingNative.MODEL_TYPE_MODNET) {
+            // Select optimal model for this specific RoI (route across models only in Hybrid mode)
+            val roiModelType = if (!allowModelRouting) {
+                effectiveModelType
+            } else if (roi.isHuman && effectiveModelType == NcnnMattingNative.MODEL_TYPE_MODNET) {
                 NcnnMattingNative.MODEL_TYPE_MODNET
             } else {
                 // Ensure U2-Net-P is loaded for object / animal RoIs
-                if (!NcnnMattingNative.isModelLoaded(NcnnMattingNative.MODEL_TYPE_U2NETP)) {
+                val ready = if (!NcnnMattingNative.isModelLoaded(NcnnMattingNative.MODEL_TYPE_U2NETP)) {
                     NcnnMattingNative.nativeInit(
                         context.assets,
                         "models/u2netp/u2netp.ncnn.param",
@@ -248,8 +309,10 @@ object MultiPersonMattingEngine {
                         useGpu,
                         true
                     )
+                } else {
+                    true
                 }
-                NcnnMattingNative.MODEL_TYPE_U2NETP
+                if (ready) NcnnMattingNative.MODEL_TYPE_U2NETP else effectiveModelType
             }
 
             Log.i(TAG, "Processing Subject #$idx (${roi.label}) RoI: [$cropLeft, $cropTop, $cropW, $cropH] with modelType=$roiModelType")
@@ -262,6 +325,8 @@ object MultiPersonMattingEngine {
 
                 if (subjectMask != null) {
                     mergeAlphaRegion(baseMask, subjectMask, cropLeft, cropTop, checkpoint = checkpoint)
+                    usedModels += modelFromType(roiModelType)
+                    roiPassesRun++
                 }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -274,6 +339,7 @@ object MultiPersonMattingEngine {
                 subjectMask?.recycle()
             }
         }
+        return roiPassesRun
     }
 
     /**

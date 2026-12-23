@@ -26,8 +26,9 @@ class CelBackgroundRemover(
         trim: Boolean = false,
         tightenEdges: Boolean = false,
         featherEdges: Boolean = false,
+        allowHybridRouting: Boolean = false,
         onProgress: suspend (RembgProgress) -> Unit = {},
-    ): RembgResult = removeBackground(RembgImageSource.Bytes(imageBytes), model, trim, tightenEdges, featherEdges, onProgress)
+    ): RembgResult = removeBackground(RembgImageSource.Bytes(imageBytes), model, trim, tightenEdges, featherEdges, allowHybridRouting, onProgress)
 
     internal suspend fun removeBackground(
         imageSource: RembgImageSource,
@@ -35,6 +36,7 @@ class CelBackgroundRemover(
         trim: Boolean = false,
         tightenEdges: Boolean = false,
         featherEdges: Boolean = false,
+        allowHybridRouting: Boolean = false,
         onProgress: suspend (RembgProgress) -> Unit = {},
     ): RembgResult = withContext(Dispatchers.Default) {
         ensureActive()
@@ -80,7 +82,7 @@ class CelBackgroundRemover(
             onProgress(RembgProgress(55, "Running neural matting…"))
             ensureActive()
 
-            maskBitmap = NcnnMattingTransactions.run(checkpoint) {
+            val mattingOutput = NcnnMattingTransactions.run(checkpoint) {
                 // Keep initialization, routing and every ROI pass in one ownership interval.
                 val isLoaded = NcnnMattingNative.isModelLoaded(modelType)
                 if (!isLoaded) {
@@ -106,8 +108,19 @@ class CelBackgroundRemover(
                         throw IllegalStateException("Failed to initialize NCNN neural matting engine for ${model.displayName}")
                     }
                 }
-                MultiPersonMattingEngine.process(context, rgbaBitmap, modelType, useGpu = true, checkpoint = checkpoint)
-                    ?: throw IllegalStateException("Native neural matting returned null mask for ${model.displayName}")
+                MultiPersonMattingEngine.processDetailed(
+                    context = context,
+                    rgbaBitmap = rgbaBitmap,
+                    modelType = modelType,
+                    useGpu = true,
+                    allowModelRouting = allowHybridRouting,
+                    checkpoint = checkpoint
+                ) ?: throw IllegalStateException("Native neural matting returned null mask for ${model.displayName}")
+            }
+            maskBitmap = mattingOutput.mask
+            val summary = mattingOutput.summary
+            if (summary.detectorFailed) {
+                warnings += "Subject detector unavailable; ran global ${summary.primaryModel.displayName} pass without smart routing."
             }
 
             onProgress(RembgProgress(80, "Building cutout…"))
@@ -121,7 +134,7 @@ class CelBackgroundRemover(
             } else null
             cutoutBitmap = applyFullResolutionColors(colors, maskBitmap, checkpoint)
             if (originalMatte != null && (colors.width!=sourceInfo.width || colors.height!=sourceInfo.height))
-                warnings.add(0, "Memory-limited preview. Original-resolution PNG/JPEG is available in More options.")
+                warnings.add(0, "Memory-limited preview (${colors.width}×${colors.height}). Original ${sourceInfo.width}×${sourceInfo.height} available when saving.")
             if (colors !== sourceBitmap) colors.recycle()
             compositeSource = null
             maskBitmap.recycle()
@@ -132,7 +145,7 @@ class CelBackgroundRemover(
 
             onProgress(RembgProgress(100, "Done"))
             ensureActive()
-            val result = RembgResult(cutoutBitmap, sourceInfo, model, warnings, originalMatte)
+            val result = RembgResult(cutoutBitmap, sourceInfo, summary.primaryModel, warnings, originalMatte, summary)
             cutoutBitmap = null
             result
         } finally {

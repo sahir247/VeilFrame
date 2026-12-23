@@ -795,7 +795,12 @@ private fun BgRemoverActionToolbar(
                         if (state.hasOriginalMatte) {
                             HorizontalDivider()
                             DropdownMenuItem(
-                                text = { Text("Save original-resolution image") },
+                                text = {
+                                    val dims = if (state.originalWidth > 0 && state.originalHeight > 0) {
+                                        " (${state.originalWidth}×${state.originalHeight})"
+                                    } else ""
+                                    Text("Export original resolution$dims")
+                                },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_action_save), null) },
                                 enabled = state.canExportOriginalRes,
                                 onClick = {
