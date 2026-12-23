@@ -522,8 +522,8 @@ class PredictiveBackNavigationRegressionTest {
             lightBinding.layoutToolWorkflow.scrollTool,
             lightBinding.layoutImageStudio.root,
             lightBinding.layoutVideoStudio.root,
-            lightBinding.layoutMarkdownViewer.layoutMarkdownRoot,
-            lightBinding.layoutImageQuality.layoutImageQualityRoot
+            lightBinding.composeMarkdownViewer,
+            lightBinding.composeImageQuality
         )
         eagerRoots.forEach { view ->
             val bg = view.background
@@ -554,8 +554,8 @@ class PredictiveBackNavigationRegressionTest {
             amoledBinding.layoutToolWorkflow.scrollTool,
             amoledBinding.layoutImageStudio.root,
             amoledBinding.layoutVideoStudio.root,
-            amoledBinding.layoutMarkdownViewer.layoutMarkdownRoot,
-            amoledBinding.layoutImageQuality.layoutImageQualityRoot
+            amoledBinding.composeMarkdownViewer,
+            amoledBinding.composeImageQuality
         )
         eagerRoots.forEach { view ->
             val bg = view.background

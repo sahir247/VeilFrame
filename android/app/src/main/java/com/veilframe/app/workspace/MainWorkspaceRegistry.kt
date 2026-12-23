@@ -150,7 +150,7 @@ class MainWorkspaceRegistry(
         val scope = activity.lifecycleScope
         markdownViewerController = MarkdownViewerController(
             activity = activity,
-            binding = binding.layoutMarkdownViewer,
+            composeView = binding.composeMarkdownViewer,
             onNavigateBack = { navigationController.navigateBackFromWorkspace() },
             onOpenMarkdownFileRequest = { launchers.launchMarkdownPicker() },
             onSaveAsMarkdownRequest = { suggestedName, content ->
@@ -200,9 +200,10 @@ class MainWorkspaceRegistry(
 
         imageQualityController = ImageQualityController(
             activity = activity,
-            binding = binding.layoutImageQuality,
+            composeView = binding.composeImageQuality,
             scope = scope,
-            onPickImageRequest = { launchers.launchQualityPicker() },
+            onPickPhotosRequest = { launchers.launchQualityPicker() },
+            onPickFilesRequest = { launchers.launchQualityFilePicker() },
             onShareReportRequest = { reportText ->
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"

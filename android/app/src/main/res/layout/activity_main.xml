@@ -225,11 +225,16 @@
         tools:ignore="DuplicateIncludedIds" />
 
     <!-- ================================================================= -->
-    <!-- 6. MARKDOWN VIEWER WORKSPACE                                      -->
+    <!-- 6. MARKDOWN VIEWER WORKSPACE (Compose M3 Expressive)              -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutMarkdownViewer"
-        layout="@layout/layout_markdown_viewer" />
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeMarkdownViewer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 7. IMAGE UPSCALER WORKSPACE (AI Super-Resolution & Tiled Inference) -->
@@ -292,11 +297,16 @@
         android:layout="@layout/layout_background_remover" />
 
     <!-- ================================================================= -->
-    <!-- 12. IMAGE QUALITY WORKSPACE                                       -->
+    <!-- 12. IMAGE QUALITY WORKSPACE (Compose M3 Expressive)               -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutImageQuality"
-        layout="@layout/layout_image_quality" />
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeImageQuality"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 13. PROVENANCE & VERIFY WORKSPACE                                 -->

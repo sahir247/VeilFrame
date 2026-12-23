@@ -102,8 +102,8 @@ object MainShellUiBinder {
                 binding.layoutMediaCleanerCompose,
                 binding.layoutImageStudio.root,
                 binding.layoutVideoStudio.root,
-                binding.layoutMarkdownViewer.root,
-                binding.layoutImageQuality.root
+                binding.composeMarkdownViewer,
+                binding.composeImageQuality
             ).forEach { root ->
                 WorkspaceInsets.apply(
                     root = root,

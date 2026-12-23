@@ -28,10 +28,13 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
     // Corners in source bitmap pixel coordinates: [0: TL, 1: TR, 2: BR, 3: BL]
     private val corners = mutableListOf<PointF>()
     private var activeCornerIndex = -1
+    private var selectedCornerIndex = -1
 
     /** Monotonic interaction revision; asynchronous detection must not overwrite user input. */
     var interactionRevision: Long = 0L
         private set
+
+    var onCornerTouched: ((Int) -> Unit)? = null
 
     private val touchRadius = dpToPx(40f)
     private val handleOuterRadius = dpToPx(14f)
@@ -100,6 +103,24 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         }
     }
 
+    fun setSelectedCorner(index: Int) {
+        selectedCornerIndex = if (index in 0..3) index else -1
+        invalidate()
+    }
+
+    /** Moves one corner by a normalized fraction of the source image (non-gesture `#15` support). */
+    fun nudgeCorner(index: Int, dxFraction: Float, dyFraction: Float): Boolean {
+        val bmp = sourceBitmap ?: return false
+        if (index !in 0..3 || corners.size != 4) return false
+        interactionRevision++
+        selectedCornerIndex = index
+        val c = corners[index]
+        c.x = (c.x + bmp.width * dxFraction).coerceIn(0f, bmp.width.toFloat())
+        c.y = (c.y + bmp.height * dyFraction).coerceIn(0f, bmp.height.toFloat())
+        invalidate()
+        return true
+    }
+
     fun resetToFullImage() {
         val bmp = sourceBitmap ?: return
         interactionRevision++
@@ -164,8 +185,9 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
 
         // Draw corner handles
         for ((idx, pt) in viewCorners.withIndex()) {
-            val rOuter = if (idx == activeCornerIndex) handleOuterRadius * 1.35f else handleOuterRadius
-            val rInner = if (idx == activeCornerIndex) handleInnerRadius * 1.35f else handleInnerRadius
+            val highlighted = idx == activeCornerIndex || idx == selectedCornerIndex
+            val rOuter = if (highlighted) handleOuterRadius * 1.35f else handleOuterRadius
+            val rInner = if (highlighted) handleInnerRadius * 1.35f else handleInnerRadius
             canvas.drawCircle(pt.x, pt.y, rOuter, handleOuterPaint)
             canvas.drawCircle(pt.x, pt.y, rInner, handleInnerPaint)
         }
@@ -199,6 +221,8 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
                 if (closestIdx != -1) {
                     interactionRevision++
                     activeCornerIndex = closestIdx
+                    selectedCornerIndex = closestIdx
+                    onCornerTouched?.invoke(closestIdx)
                     parent?.requestDisallowInterceptTouchEvent(true)
                     invalidate()
                     return true

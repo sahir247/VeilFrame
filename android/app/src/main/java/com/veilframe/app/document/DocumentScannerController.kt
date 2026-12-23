@@ -1476,30 +1476,20 @@ class DocumentScannerController(
             return
         }
 
-        val dlgBinding = com.veilframe.app.databinding.DialogDocumentCropEditorBinding
-            .inflate(activity.layoutInflater)
-        val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(
-            activity,
-            com.veilframe.app.R.style.ThemeOverlay_VeilFrame_MaterialAlertDialog
-        )
-            .setView(dlgBinding.root)
-            .create()
-
         val initialCorners = page.corners?.map { PointF(it.x.toFloat(), it.y.toFloat()) }
-        dlgBinding.docInteractiveCropView.setSource(origBmp, initialCorners)
-
         val generation = sessionGeneration
-        val cropView = dlgBinding.docInteractiveCropView
         var detectionTicket = 0L
         var detectionJob: Job? = null
-        fun ownsDialog(): Boolean = dialog.isShowing && generation == sessionGeneration &&
+        lateinit var handle: com.veilframe.app.ui.compose.scanner.DocumentCropEditorHandle
+
+        fun ownsDialog(): Boolean = handle.dialog.isShowing && generation == sessionGeneration &&
             session.currentPage === page && session.pages.any { it === page }
-        fun requestDetection(explicit: Boolean) {
+
+        fun requestDetection(explicit: Boolean, cropView: com.veilframe.app.ui.views.InteractiveDocumentCropView) {
             val ticket = ++detectionTicket
             val revision = cropView.interactionRevision
             detectionJob?.cancel()
-            dlgBinding.btnCropAutoDetect.isEnabled = false
-            dlgBinding.btnCropAutoDetect.text = "Detecting…"
+            handle.updateDetecting(true)
             detectionJob = scope.launch {
                 val detected = detectCornersFromBitmap(origBmp)
                 if (!ownsDialog() || ticket != detectionTicket) return@launch
@@ -1511,46 +1501,42 @@ class DocumentScannerController(
                         Toast.makeText(activity, "Could not detect document boundaries", Toast.LENGTH_SHORT).show()
                     }
                 }
-                dlgBinding.btnCropAutoDetect.isEnabled = true
-                dlgBinding.btnCropAutoDetect.text = "Auto Detect"
+                handle.updateDetecting(false)
             }
         }
 
-        dlgBinding.btnCropAutoDetect.setOnClickListener { requestDetection(true) }
-
-        dlgBinding.btnCropResetFull.setOnClickListener {
-            dlgBinding.docInteractiveCropView.resetToFullImage()
-        }
-
-        dlgBinding.btnCropCancel.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        dlgBinding.btnCropApply.setOnClickListener {
-            val sourceCorners = dlgBinding.docInteractiveCropView.getCornersInSource()
-            if (ownsDialog() && sourceCorners.size == 4) {
-                val cvCorners = sourceCorners.map { Point(it.x.toDouble(), it.y.toDouble()) }
-                if (!isValidDocumentCrop(cvCorners, origBmp.width, origBmp.height)) {
-                    Toast.makeText(activity, "Crop corners must form a non-crossing document boundary", Toast.LENGTH_LONG).show()
-                    return@setOnClickListener
+        handle = com.veilframe.app.ui.compose.scanner.showDocumentCropEditorComposeDialog(
+            context = activity,
+            sourceBitmap = origBmp,
+            initialCorners = initialCorners,
+            onAutoDetect = { cropView -> requestDetection(true, cropView) },
+            onApply = { sourceCorners ->
+                if (ownsDialog() && sourceCorners.size == 4) {
+                    val cvCorners = sourceCorners.map { Point(it.x.toDouble(), it.y.toDouble()) }
+                    if (!isValidDocumentCrop(cvCorners, origBmp.width, origBmp.height)) {
+                        Toast.makeText(activity, "Crop corners must form a non-crossing document boundary", Toast.LENGTH_LONG).show()
+                        return@showDocumentCropEditorComposeDialog false
+                    }
+                    page.corners = cvCorners
+                    renderCurrentPage {
+                        Toast.makeText(activity, "Crop adjusted", Toast.LENGTH_SHORT).show()
+                    }
+                    persistSession()
+                    updateUi()
                 }
-                page.corners = cvCorners
-                renderCurrentPage {
-                    Toast.makeText(activity, "Crop adjusted", Toast.LENGTH_SHORT).show()
-                }
-                persistSession()
-                updateUi()
+                true
+            },
+            onDismiss = {
+                detectionTicket++
+                detectionJob?.cancel()
+            },
+        )
+        if (initialCorners == null) {
+            activity.window.decorView.post {
+                val cropView = handle.cropView() ?: return@post
+                if (ownsDialog()) requestDetection(false, cropView)
             }
-            dialog.dismiss()
         }
-
-        dialog.setOnDismissListener {
-            detectionTicket++
-            detectionJob?.cancel()
-        }
-        dialog.show()
-        dialog.window?.decorView?.let(ThemeSettingsManager::applyTypography)
-        if (initialCorners == null) requestDetection(false)
     }
 
     private fun applyFilterToCurrentPage(mode: DocumentScanner.DocumentMode, preset: String = "None") {

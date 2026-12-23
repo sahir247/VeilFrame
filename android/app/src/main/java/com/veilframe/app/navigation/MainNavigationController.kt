@@ -134,7 +134,7 @@ class MainNavigationController(
         ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.root
         ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.root
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
-        ScreenState.MARKDOWN_VIEWER -> binding.layoutMarkdownViewer.layoutMarkdownRoot
+        ScreenState.MARKDOWN_VIEWER -> binding.composeMarkdownViewer
         ScreenState.QR_STUDIO -> workspaceHost.qrStudioRoot
         ScreenState.TOOLS -> binding.hostTools
         ScreenState.LIBRARY -> binding.hostLibrary
@@ -144,7 +144,7 @@ class MainNavigationController(
         ScreenState.DOCUMENT_SCANNER_EDITOR,
         ScreenState.DOCUMENT_SCANNER_EXPORT -> workspaceHost.docScannerRoot
         ScreenState.BACKGROUND_REMOVER -> workspaceHost.backgroundRemoverRoot
-        ScreenState.IMAGE_QUALITY -> binding.layoutImageQuality.layoutImageQualityRoot
+        ScreenState.IMAGE_QUALITY -> binding.composeImageQuality
         ScreenState.MOTION_LAB -> workspaceHost.motionLabRoot
         ScreenState.PROVENANCE -> workspaceHost.provenanceRoot
         ScreenState.PDF_SIGNATURE -> workspaceHost.pdfSignatureRoot
@@ -628,8 +628,8 @@ class MainNavigationController(
             binding.layoutVideoStudio.scrollVideoStudio.visibility = View.GONE
             resetAndHideToolView(binding.layoutVideoStudio.root)
         }
-        if (activeView != binding.layoutMarkdownViewer.layoutMarkdownRoot && preserveView != binding.layoutMarkdownViewer.layoutMarkdownRoot) {
-            resetAndHideToolView(binding.layoutMarkdownViewer.layoutMarkdownRoot)
+        if (activeView != binding.composeMarkdownViewer && preserveView != binding.composeMarkdownViewer) {
+            resetAndHideToolView(binding.composeMarkdownViewer)
         }
         workspaceHost.hideInactive(activeView, preserveView)
         if (activeView != binding.hostTools && preserveView != binding.hostTools) {
@@ -638,8 +638,8 @@ class MainNavigationController(
         if (activeView != binding.hostLibrary && preserveView != binding.hostLibrary) {
             resetAndHideToolView(binding.hostLibrary)
         }
-        if (activeView != binding.layoutImageQuality.layoutImageQualityRoot && preserveView != binding.layoutImageQuality.layoutImageQualityRoot) {
-            resetAndHideToolView(binding.layoutImageQuality.layoutImageQualityRoot)
+        if (activeView != binding.composeImageQuality && preserveView != binding.composeImageQuality) {
+            resetAndHideToolView(binding.composeImageQuality)
         }
     }
 
@@ -924,7 +924,7 @@ class MainNavigationController(
 
     fun showMarkdownViewerScreen() = openWorkspaceScreen(
         targetScreen = ScreenState.MARKDOWN_VIEWER,
-        resolveTargetView = { binding.layoutMarkdownViewer.layoutMarkdownRoot }
+        resolveTargetView = { binding.composeMarkdownViewer }
     )
 
     fun showImageUpscalerScreen() = openSecondaryWorkspaceScreen(ScreenState.IMAGE_UPSCALER, SecondaryWorkspace.IMAGE_UPSCALER)
@@ -957,7 +957,7 @@ class MainNavigationController(
 
     fun showImageQualityScreen() = openWorkspaceScreen(
         targetScreen = ScreenState.IMAGE_QUALITY,
-        resolveTargetView = { binding.layoutImageQuality.layoutImageQualityRoot }
+        resolveTargetView = { binding.composeImageQuality }
     )
 
     fun showProvenanceScreen() = openSecondaryWorkspaceScreen(ScreenState.PROVENANCE, SecondaryWorkspace.PROVENANCE)
