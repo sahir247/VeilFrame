@@ -55,10 +55,7 @@ object ShellThemeStyler {
         // so neither navigation mode can show a raised/off-palette band.
         binding.appBarLayout.setBackgroundColor(canvas)
         binding.toolbarHome.setBackgroundColor(canvas)
-        binding.toolbarTool.setBackgroundColor(canvas)
         binding.btnSettings.iconTint = ColorStateList.valueOf(onSurface)
-        binding.btnToolSettings.iconTint = ColorStateList.valueOf(onSurface)
-        binding.btnBackToHome.iconTint = ColorStateList.valueOf(onSurface)
         // The Compose Settings sheet manages its own internal header/typography colors.
         binding.containerSettings.setBackgroundColor(canvas)
     }

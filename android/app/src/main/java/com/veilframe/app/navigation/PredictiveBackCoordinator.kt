@@ -204,11 +204,6 @@ internal class PredictiveBackCoordinator(
                 }
 
                 val chrome = resolveChrome(sourceScreen, destScreen)
-                val extraViews = if (sourceScreen != ScreenState.TOOL && destScreen != ScreenState.TOOL) {
-                    listOf(binding.toolbarTool)
-                } else {
-                    emptyList()
-                }
                 val trackedViews = buildList {
                     add(outgoingSurface)
                     add(destinationSurface)
@@ -216,7 +211,6 @@ internal class PredictiveBackCoordinator(
                     addAll(chrome.slidingOutgoingChrome)
                     addAll(chrome.sharedAboveContentChrome)
                     addAll(chrome.zeroElevationDuringPreview)
-                    addAll(extraViews)
                 }.distinct()
 
                 val session = BackSession(
@@ -239,9 +233,6 @@ internal class PredictiveBackCoordinator(
                     state = TransitionState.PREVIEWING
                 )
                 activeSession = session
-                if (sourceScreen != ScreenState.TOOL && destScreen != ScreenState.TOOL) {
-                    binding.toolbarTool.visibility = View.GONE
-                }
                 WorkspaceSurfaceRenderer.prepareSessionSurfaces(session, binding.rootCoordinator)
             }
         }

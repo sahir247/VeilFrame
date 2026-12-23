@@ -2,13 +2,9 @@ package com.veilframe.app.tools
 
 import android.content.Intent
 import android.net.Uri
-import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import com.veilframe.app.R
-import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.*
 import com.veilframe.app.media.AndroidMediaBackend
 import com.veilframe.app.media.ImageStudioController
 import com.veilframe.app.media.VideoStudioController
@@ -32,7 +28,6 @@ import java.util.Locale
  */
 class ToolExecutionController(
     private val activity: AppCompatActivity,
-    private val binding: ActivityMainBinding,
     private val sessionManager: ToolSessionManager,
     private val safStorageManager: SafStorageManager,
     private val scope: CoroutineScope,
@@ -90,7 +85,6 @@ class ToolExecutionController(
         sessionManager.updateCleanerProgress(0, "", indeterminate = false)
         sessionManager.updateJobState(JobState.CANCELLED, "Processing cancelled by user.")
         onLog("[USER] Execution cancelled by user.")
-        binding.progressIndicator.isIndeterminate = false
         sessionManager.updatePrimaryActionDock(state)
     }
 
@@ -132,15 +126,6 @@ class ToolExecutionController(
             return
         }
 
-        binding.btnExecute.text = "Cancel processing"
-        binding.btnExecute.setIconResource(R.drawable.ic_action_clear)
-        binding.btnExportResult.isEnabled = false
-        binding.btnShareResult.isEnabled = false
-        binding.cardResultSummary.visibility = View.GONE
-        binding.btnResultPreview.visibility = View.GONE
-        binding.progressIndicator.visibility = View.VISIBLE
-        binding.progressIndicator.isIndeterminate = true
-        binding.tvProgressDetails.text = ""
         sessionManager.updateCleanerProgress(0, "", indeterminate = true)
 
         val mode = sessionManager.currentToolMode
@@ -163,7 +148,6 @@ class ToolExecutionController(
                     } catch (failure: Exception) {
                         if (!ownsExecution(generation, mode, owner)) return@launch
                         sessionManager.updateJobState(JobState.FAILED, "Bundle failed: ${failure.message}")
-                        binding.progressIndicator.isIndeterminate = false
                         Toast.makeText(activity, "Bundle generation failed: ${failure.message}", Toast.LENGTH_LONG)
                             .show()
                     }
@@ -189,7 +173,6 @@ class ToolExecutionController(
                     } catch (failure: Exception) {
                         if (!ownsExecution(generation, mode, owner)) return@launch
                         sessionManager.updateJobState(JobState.FAILED, "Processing failed: ${failure.message}")
-                        binding.progressIndicator.isIndeterminate = false
                         Toast.makeText(activity, "Processing failed: ${failure.message}", Toast.LENGTH_LONG).show()
                     }
                 }
@@ -237,7 +220,6 @@ class ToolExecutionController(
             } catch (failure: Exception) {
                 if (!ownsExecution(generation, mode, owner)) return@launch
                 sessionManager.updateJobState(JobState.FAILED, "Folder inventory failed: ${failure.message}")
-                binding.progressIndicator.isIndeterminate = false
                 sessionManager.updatePrimaryActionDock(state)
             }
         }
@@ -298,7 +280,6 @@ class ToolExecutionController(
                             activity.runOnUiThread {
                                 if (owns() && state.jobState == JobState.PROCESSING) {
                                     state.statusMessage = "Bundled $included files ($currentFile)..."
-                                    binding.tvStatusText.text = state.statusMessage
                                     sessionManager.syncCleanerComposeState()
                                 }
                             }
@@ -328,26 +309,11 @@ class ToolExecutionController(
                     JobState.COMPLETE,
                     "Bundle ready: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})"
                 )
-                binding.progressIndicator.isIndeterminate = false
-                binding.progressIndicator.progress = 100
-                binding.tvProgressDetails.text = "100% complete"
-
-                binding.cardResultSummary.visibility = View.VISIBLE
-                binding.tvResultTitle.text = outputFile.name
-                binding.tvResultDetails.text = detailsLine
-                val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals(
-                    "markdown",
-                    ignoreCase = true
-                )
-                binding.btnResultPreview.visibility = if (isMd) View.VISIBLE else View.GONE
 
                 onLog("[OK] Package generated: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})")
                 onLog("[AI] $tokenLabel | Included files: ${bundleResult.includedFiles} | Format: $formatKey")
                 onLog(if (bundleConfig.maskSecrets) "[PRIVACY] Heuristic masking applied; review for missed credentials before sharing." else "[PRIVACY] Secret masking disabled; review all content before sharing.")
                 onLog("[EXPORT] Output ready for saving or sharing.")
-                binding.btnExecute.isEnabled = true
-                binding.btnExportResult.isEnabled = true
-                binding.btnShareResult.isEnabled = true
             }
         } finally {
             // withContext can cancel after IO has atomically published the file, before Main sees it.
@@ -517,19 +483,10 @@ class ToolExecutionController(
                         JobState.COMPLETE,
                         "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})"
                     )
-                    binding.progressIndicator.isIndeterminate = false
-                    binding.progressIndicator.progress = 100
-                    binding.tvProgressDetails.text = "100% complete"
-
-                    binding.cardResultSummary.visibility = View.VISIBLE
-                    binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text = batchVidDetails
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} videos processed; $metadataOnlyFallbackCount used metadata-only fallback (no temporal noise filter).")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
                     sessionManager.updatePrimaryActionDock(state)
-                    binding.btnExportResult.isEnabled = true
-                    binding.btnShareResult.isEnabled = true
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -625,33 +582,15 @@ class ToolExecutionController(
                                 safStorageManager.formatBytes(outputFile.length())
                             })"
                         )
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.progressIndicator.progress = 100
-                        binding.tvProgressDetails.text = "100% complete"
-
-                        binding.cardResultSummary.visibility = View.VISIBLE
-                        binding.tvResultTitle.text = outputFile.name
-                        binding.tvResultDetails.text =
-                            if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "${
-                                safStorageManager.formatBytes(outputFile.length())
-                            } • ${outputFile.extension.uppercase()} • Metadata-only fallback; temporal noise filter not applied" else "${
-                                safStorageManager.formatBytes(
-                                    outputFile.length()
-                                )
-                            } • ${outputFile.extension.uppercase()} • Video transcoded; camera PRNU removal not independently verified"
 
                         onLog(if (processed.status == com.veilframe.app.privacy.VideoSanitizationStatus.METADATA_ONLY_FALLBACK) "[WARN] Metadata-only fallback completed; requested temporal noise filter was not applied." else "[OK] Video transcode completed; camera PRNU removal was not independently verified.")
                         onLog("[EXPORT] Output ready for saving or sharing.")
                         sessionManager.updatePrimaryActionDock(state)
-                        binding.btnExportResult.isEnabled = true
-                        binding.btnShareResult.isEnabled = true
                     }
                 } else {
                     withContext(Dispatchers.Main) {
                         if (!owns()) return@withContext
                         sessionManager.updateJobState(JobState.FAILED, "Video sanitization failed.")
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.cardResultSummary.visibility = View.GONE
                         onLog("[ERR] Video engine reported failure.")
                         sessionManager.updatePrimaryActionDock(state)
                     }
@@ -853,19 +792,10 @@ class ToolExecutionController(
                         JobState.COMPLETE,
                         "Batch ready: ${finalFile.name} (${safStorageManager.formatBytes(finalFile.length())})"
                     )
-                    binding.progressIndicator.isIndeterminate = false
-                    binding.progressIndicator.progress = 100
-                    binding.tvProgressDetails.text = "100% complete"
-
-                    binding.cardResultSummary.visibility = View.VISIBLE
-                    binding.tvResultTitle.text = finalFile.name
-                    binding.tvResultDetails.text = batchImgDetails
 
                     onLog("[OK] Batch completed: $successCount/${candidateFiles.size} images scrubbed successfully.")
                     onLog("[EXPORT] Output ready for saving or sharing: ${finalFile.name}")
                     sessionManager.updatePrimaryActionDock(state)
-                    binding.btnExportResult.isEnabled = true
-                    binding.btnShareResult.isEnabled = true
                 }
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
@@ -982,14 +912,6 @@ class ToolExecutionController(
                             JobState.COMPLETE,
                             "Image purified: ${outputFile.name} (${safStorageManager.formatBytes(outputFile.length())})"
                         )
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.progressIndicator.progress = 100
-                        binding.tvProgressDetails.text = "100% complete"
-
-                        binding.cardResultSummary.visibility = View.VISIBLE
-                        binding.tvResultTitle.text = outputFile.name
-                        binding.tvResultDetails.text =
-                            "${safStorageManager.formatBytes(outputFile.length())} • ${outputFile.extension.uppercase()} • Image processed; camera PRNU not independently verified"
 
                         onLog(
                             "[OK] Image processing completed: ${outputFile.name} (${
@@ -1001,15 +923,11 @@ class ToolExecutionController(
                         onLog("[PRNU] Camera sensor fingerprint removal was not independently verified.")
                         onLog("[EXPORT] Output ready for saving or sharing.")
                         sessionManager.updatePrimaryActionDock(state)
-                        binding.btnExportResult.isEnabled = true
-                        binding.btnShareResult.isEnabled = true
                     }
                 } else {
                     withContext(Dispatchers.Main) {
                         if (!owns()) return@withContext
                         sessionManager.updateJobState(JobState.FAILED, "Image sanitization failed.")
-                        binding.progressIndicator.isIndeterminate = false
-                        binding.cardResultSummary.visibility = View.GONE
                         onLog("[ERR] Image cleaner reported failure.")
                         sessionManager.updatePrimaryActionDock(state)
                     }
@@ -1081,7 +999,6 @@ class ToolExecutionController(
                             activity.runOnUiThread {
                                 if (owns() && state.jobState == JobState.SCANNING) {
                                     state.statusMessage = "Scanned $count files ($currentFile)..."
-                                    binding.tvStatusText.text = state.statusMessage
                                     sessionManager.syncCleanerComposeState()
                                 }
                             }
@@ -1119,18 +1036,6 @@ class ToolExecutionController(
                         safStorageManager.formatBytes(outputFile.length())
                     })"
                 )
-                binding.progressIndicator.isIndeterminate = false
-                binding.progressIndicator.progress = 100
-                binding.tvProgressDetails.text = state.progressDetailsText
-
-                binding.cardResultSummary.visibility = View.VISIBLE
-                binding.tvResultTitle.text = outputFile.name
-                binding.tvResultDetails.text = detailsLine
-                val isMd = outputFile.extension.equals("md", ignoreCase = true) || outputFile.extension.equals(
-                    "markdown",
-                    ignoreCase = true
-                )
-                binding.btnResultPreview.visibility = if (isMd) View.VISIBLE else View.GONE
 
                 onLog("[${if (partial) "WARN" else "OK"}] Audit report created: ${outputFile.name} ($scanSummary)")
                 if (partial) onLog("[WARN] ${scanResult.statusReason ?: "Some checks could not be completed"}")
@@ -1142,8 +1047,6 @@ class ToolExecutionController(
                 }
                 onLog("[EXPORT] Output ready for saving or sharing.")
                 sessionManager.updatePrimaryActionDock(state)
-                binding.btnExportResult.isEnabled = true
-                binding.btnShareResult.isEnabled = true
             }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { if (!published) artifact?.delete() }

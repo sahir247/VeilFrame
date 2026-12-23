@@ -40,8 +40,6 @@ object VfFeedback {
 
     private fun resolveSafeAnchor(view: View): View? {
         val root = view.rootView ?: return null
-        val dock = root.findViewById<View?>(com.veilframe.app.R.id.cardCleanerActionDock)
-        if (dock != null && dock.visibility == View.VISIBLE && dock.height > 0) return dock
         val nav = root.findViewById<View?>(com.veilframe.app.R.id.bottomNavigation)
         if (nav != null && nav.visibility == View.VISIBLE && nav.height > 0) return nav
         return null

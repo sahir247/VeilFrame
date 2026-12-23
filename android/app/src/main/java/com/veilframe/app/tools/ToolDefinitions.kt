@@ -67,6 +67,7 @@ data class ToolSessionState(
     var isFolderSelected: Boolean = false,
     var targetFileCount: Int = 0,
     var targetTotalBytes: Long = 0L,
+    var targetDetailsOverride: String? = null,
     var primaryOptionIndex: Int = 0,
     var formatOptionIndex: Int = 0,
     var switch1Checked: Boolean = false,

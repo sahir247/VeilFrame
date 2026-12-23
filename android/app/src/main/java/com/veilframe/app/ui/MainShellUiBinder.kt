@@ -1,30 +1,21 @@
 package com.veilframe.app.ui
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
-import android.view.View
-import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.widget.NestedScrollView
-import com.veilframe.app.databinding.*
-import com.veilframe.app.navigation.MainNavigationController
-import com.veilframe.app.navigation.ScreenState
+import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.ui.insets.WorkspaceInsets
 import com.veilframe.app.ui.motion.ExpressiveMotion
-import com.veilframe.app.ui.motion.MotionSpec
 import com.veilframe.app.util.AppVersionProvider
 import com.veilframe.app.workspace.WorkspaceHost
 import java.io.File
-import kotlin.math.abs
-import androidx.core.view.isVisible
 
 /**
  * Encapsulates shell-level ViewTree setup and external sharing intents for [com.veilframe.app.MainActivity]:
@@ -78,25 +69,10 @@ object MainShellUiBinder {
 
             binding.appBarLayout.setPadding(navBarLeft, statusBarTop, navBarRight, 0)
             binding.containerSettings.setPadding(navBarLeft, statusBarTop, navBarRight, maxOf(navBarBottom, imeBottom))
-            binding.cardCleanerActionDock.setPadding(
-                navBarLeft,
-                binding.cardCleanerActionDock.paddingTop,
-                navBarRight,
-                maxOf(navBarBottom, imeBottom),
-            )
             // Material navigation views consume their own padding insets. Do not
             // overwrite their original padding or apply the same insets again.
 
             tabInsets.update(statusBarTop, navBarBottom, navBarLeft, navBarRight, imeBottom)
-            WorkspaceInsets.apply(
-                root = binding.scrollTool,
-                statusBarTop = statusBarTop,
-                navBarBottom = navBarBottom,
-                imeBottom = imeBottom,
-                navBarLeft = navBarLeft,
-                navBarRight = navBarRight,
-                contract = WorkspaceInsets.SCROLLED_APPBAR.copy(padLeft = true, padRight = true)
-            )
 
             listOf(
                 binding.layoutMediaCleanerCompose,
@@ -128,61 +104,7 @@ object MainShellUiBinder {
     }
 
     fun bindInteractiveBounceViews(binding: ActivityMainBinding) {
-        val interactiveBounceViews = listOf(
-            binding.btnSettings,
-            binding.btnToolSettings,
-            binding.btnPickFolder,
-            binding.btnPickFile,
-            binding.btnClearTarget,
-            binding.btnChangeTarget,
-            binding.btnToggleConsole,
-            binding.btnExecute,
-            binding.btnExportResult,
-            binding.btnShareResult,
-            binding.btnResultSave,
-            binding.btnResultShare,
-            binding.btnResultPreview
-        )
-        interactiveBounceViews.forEach { ExpressiveMotion.applyTouchBounce(it) }
-    }
-
-    fun setupToolScrollDockBehavior(
-        binding: ActivityMainBinding,
-        resources: Resources,
-        navigationController: MainNavigationController
-    ) {
-        val thresholdPx = MotionSpec.DOCK_THRESHOLD_DP * resources.displayMetrics.density
-        var lastScrollY = 0
-
-        binding.scrollTool.setOnScrollChangeListener(
-            NestedScrollView.OnScrollChangeListener { sv, _, scrollY, _, _ ->
-                if (navigationController.currentScreen != ScreenState.TOOL) return@OnScrollChangeListener
-                if (abs(scrollY - lastScrollY) < MotionSpec.SCROLL_DEADZONE_PX) return@OnScrollChangeListener
-                lastScrollY = scrollY
-
-                val child = sv.getChildAt(0) ?: return@OnScrollChangeListener
-                val scrollBottom = scrollY + sv.height
-                val distanceToBottom = child.height - scrollBottom
-                val progress = (1.0f - (distanceToBottom / thresholdPx)).coerceIn(0.0f, 1.0f)
-                if (binding.cardResultSummary.isVisible) {
-                    ExpressiveMotion.updateDockProgress(
-                        floatingDock = binding.cardCleanerActionDock,
-                        dockedActions = binding.btnResultSave,
-                        progress = progress
-                    )
-                } else {
-                    binding.cardPrivacySummary.alpha = 1f
-                    // Keep the native M3 DockedToolbarLayout anchored and opaque during config scroll.
-                    binding.cardCleanerActionDock.alpha = 1f
-                    binding.cardCleanerActionDock.scaleX = 1f
-                    binding.cardCleanerActionDock.scaleY = 1f
-                    binding.cardCleanerActionDock.translationY = 0f
-                    if (!binding.cardCleanerActionDock.isVisible) {
-                        binding.cardCleanerActionDock.visibility = View.VISIBLE
-                    }
-                }
-            }
-        )
+        ExpressiveMotion.applyTouchBounce(binding.btnSettings)
     }
 
     fun shareStudioFile(

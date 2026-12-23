@@ -1,13 +1,12 @@
 package com.veilframe.app.tools
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
-import com.veilframe.app.R
-import com.veilframe.app.databinding.*
 import com.veilframe.app.logging.ConsoleLogController
 import com.veilframe.app.storage.SafStorageManager
+import java.util.Locale
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,21 +14,18 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.coroutines.coroutineContext
 
 /**
- * Coordinates single-file mounting and SAF directory indexing for generic tool workspaces
+ * Coordinates single-file mounting and SAF directory indexing for generic Compose tool workspaces
  * (Video Cleaner, Image Cleaner, Folder Scanner, AI Bundle).
  */
 class ToolTargetSelectionCoordinator(
     private val context: Context,
-    private val binding: ActivityMainBinding,
     private val safStorageManager: SafStorageManager,
     private val toolSessionManager: ToolSessionManager,
     private val toolExecutionController: ToolExecutionController,
     private val consoleLogController: ConsoleLogController,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
 ) {
     private var genericTargetIndexJob: Job? = null
 
@@ -58,37 +54,34 @@ class ToolTargetSelectionCoordinator(
         state.selectedPathDisplay = safStorageManager.getDisplayName(uri)
         state.targetFileCount = 1
         state.targetTotalBytes = safStorageManager.queryFileSize(uri)
+        state.targetDetailsOverride = null
 
         val ext = state.selectedPathDisplay.substringAfterLast('.', "").lowercase(Locale.ROOT)
         resolveFormatChipIndex(toolSessionManager.currentToolMode, ext)?.let { chipIdx ->
-            toolSessionManager.selectChipByIndex(binding.chipGroupFormat, chipIdx)
+            state.formatOptionIndex = chipIdx
         }
-        state.formatOptionIndex = toolSessionManager.getSelectedFormatIndex()
 
         toolSessionManager.updateTargetCardUI(state)
         toolSessionManager.updatePrivacySummaryUI()
         toolSessionManager.updatePrimaryActionDock(state)
         consoleLogController.log(
-            "[TARGET] Mounted file: ${state.selectedPathDisplay} (${safStorageManager.formatBytes(state.targetTotalBytes)})"
+            "[TARGET] Mounted file: ${state.selectedPathDisplay} (${safStorageManager.formatBytes(state.targetTotalBytes)})",
         )
     }
 
-    @SuppressLint("SetTextI18n")
     fun handleFolderSelected(uri: Uri) {
         val state = beginGenericTargetSelection()
         state.selectedUri = uri
         state.isFolderSelected = true
         state.selectedPathDisplay = safStorageManager.getDisplayName(uri)
+        state.targetDetailsOverride = "Indexing directory contents…"
 
         val mode = toolSessionManager.currentToolMode
         if (mode == ToolMode.VIDEO_CLEANER || mode == ToolMode.IMAGE_CLEANER) {
-            toolSessionManager.selectChipByIndex(binding.chipGroupFormat, 0)
             state.formatOptionIndex = 0
         }
 
         toolSessionManager.updateTargetCardUI(state)
-        binding.tvTargetDetails.text = "Indexing directory contents..."
-        binding.tvTargetDetails.setTextColor(context.getColor(R.color.vf_accent_amber))
 
         val owner = ToolTargetOwner(state)
         genericTargetIndexJob = scope.launch(Dispatchers.IO) {
@@ -142,16 +135,13 @@ class ToolTargetSelectionCoordinator(
                 }
                 state.targetFileCount = count
                 state.targetTotalBytes = totalBytes
-                binding.tvTargetDetails.text = "$count indexed files • ${safStorageManager.formatBytes(totalBytes)}" +
+                state.targetDetailsOverride = "$count indexed files • ${safStorageManager.formatBytes(totalBytes)}" +
                     if (incomplete) " • Partial index" else " • Ready"
-                binding.tvTargetDetails.setTextColor(
-                    context.getColor(if (incomplete) R.color.vf_accent_amber else R.color.vf_accent_green)
-                )
                 toolSessionManager.updatePrivacySummaryUI()
                 toolSessionManager.updatePrimaryActionDock(state)
                 consoleLogController.log(
                     "[TARGET] Mounted directory: ${state.selectedPathDisplay} ($count indexed files, ${safStorageManager.formatBytes(totalBytes)})" +
-                        if (incomplete) " — index incomplete" else ""
+                        if (incomplete) " — index incomplete" else "",
                 )
             }
         }

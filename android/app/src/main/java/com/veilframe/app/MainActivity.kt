@@ -87,7 +87,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var bundleReviewCoordinator: BundleReviewDialogCoordinator
     private lateinit var targetSelectionCoordinator: ToolTargetSelectionCoordinator
 
-    private var isConsoleExpanded: Boolean = false
     private var homeScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
     private var toolsScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
     private var libraryScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
@@ -245,14 +244,8 @@ class MainActivity : AppCompatActivity() {
     private fun initSubControllers() {
         safStorageManager = SafStorageManager(this)
         consoleLogController = ConsoleLogController(
-            context = this,
-            tvConsoleLog = binding.tvConsoleLog,
-            scrollConsole = binding.scrollConsole,
-            btnCopyLogs = binding.btnCopyLogs,
-            btnClearLogs = binding.btnClearLogs,
-            btnExpandLogs = binding.btnExpandLogs,
-            onLogUpdated = { newLog -> toolSessionManager.currentState.consoleLogs = newLog }
-        ).apply { init() }
+            onLogUpdated = { newLog -> toolSessionManager.currentState.consoleLogs = newLog },
+        )
 
         workspaceRegistry = MainWorkspaceRegistry(
             activity = this,
@@ -297,15 +290,12 @@ class MainActivity : AppCompatActivity() {
 
         toolSessionManager = ToolSessionManager(
             activity = this,
-            binding = binding,
             safStorageManager = safStorageManager,
             onLog = { msg -> consoleLogController.log(msg) },
-            onOpenFilePicker = { openFilePickerForCurrentTool() }
-        ).apply { init() }
+        )
 
         toolExecutionController = ToolExecutionController(
             activity = this,
-            binding = binding,
             sessionManager = toolSessionManager,
             safStorageManager = safStorageManager,
             scope = lifecycleScope,
@@ -326,7 +316,6 @@ class MainActivity : AppCompatActivity() {
             pdfSuiteCoordinator = pdfSuiteCoordinator
         )
         navigationController.init()
-        MainShellUiBinder.setupToolScrollDockBehavior(binding, resources, navigationController)
 
         appUpdateManager = AppUpdateManager(
             activity = this,
@@ -399,46 +388,20 @@ class MainActivity : AppCompatActivity() {
 
         targetSelectionCoordinator = ToolTargetSelectionCoordinator(
             context = this,
-            binding = binding,
             safStorageManager = safStorageManager,
             toolSessionManager = toolSessionManager,
             toolExecutionController = toolExecutionController,
             consoleLogController = consoleLogController,
-            scope = lifecycleScope
+            scope = lifecycleScope,
         )
     }
 
     private fun setupListeners() {
         binding.btnSettings.setOnClickListener { openSettingsOverlay() }
-        binding.btnToolSettings.setOnClickListener { openSettingsOverlay() }
 
         MainShellUiBinder.bindInteractiveBounceViews(binding)
 
         bindRootComposeTabs()
-
-        binding.btnPickFolder.setOnClickListener { launchers.launchFolderPicker() }
-        binding.btnPickFile.setOnClickListener { openFilePickerForCurrentTool() }
-        binding.btnClearTarget.setOnClickListener { targetSelectionCoordinator.clearSelectedTargetWithCancel() }
-        binding.btnChangeTarget.setOnClickListener { openFilePickerForCurrentTool() }
-
-        binding.btnToggleConsole.setOnClickListener {
-            isConsoleExpanded = !isConsoleExpanded
-            binding.layoutConsoleBody.visibility = if (isConsoleExpanded) View.VISIBLE else View.GONE
-            binding.btnToggleConsole.setIconResource(
-                if (isConsoleExpanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more
-            )
-        }
-
-        binding.btnResultSave.setOnClickListener { bundleReviewCoordinator.launchExportCurrentArtifact() }
-        binding.btnResultShare.setOnClickListener { bundleReviewCoordinator.launchShareCurrentArtifact() }
-        binding.btnResultPreview.setOnClickListener {
-            val file = toolSessionManager.currentState.lastGeneratedFile
-            if (file != null && file.exists()) openMarkdownViewer(file)
-        }
-
-        binding.btnExecute.setOnClickListener { toolExecutionController.executeSelectedMode() }
-        binding.btnExportResult.setOnClickListener { bundleReviewCoordinator.launchExportCurrentArtifact() }
-        binding.btnShareResult.setOnClickListener { bundleReviewCoordinator.launchShareCurrentArtifact() }
 
         binding.composeMediaCleaner.apply {
             setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

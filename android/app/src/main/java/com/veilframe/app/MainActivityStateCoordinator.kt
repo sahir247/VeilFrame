@@ -351,9 +351,10 @@ object MainActivityStateCoordinator {
             ScreenState.TOOLS -> nav.showToolsScreen()
             ScreenState.LIBRARY -> nav.showLibraryScreen()
             ScreenState.TOOL -> {
-                activity.toolSessionManager.configureToolUI(toolMode)
-                activity.toolSessionManager.restoreToolState(activity.toolSessionManager.currentState)
-                nav.showToolScreen()
+                nav.showToolScreen {
+                    activity.toolSessionManager.configureToolUI(toolMode)
+                    activity.toolSessionManager.restoreToolState(activity.toolSessionManager.currentState)
+                }
             }
             ScreenState.IMAGE_STUDIO -> registry.openImageStudio()
             ScreenState.VIDEO_STUDIO -> registry.openVideoStudio()

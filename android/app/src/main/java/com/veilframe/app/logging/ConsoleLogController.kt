@@ -1,108 +1,61 @@
 package com.veilframe.app.logging
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.view.View
-import androidx.core.widget.NestedScrollView
-import android.widget.TextView
-import android.widget.Toast
-import com.google.android.material.button.MaterialButton
-import com.veilframe.app.R
+import android.os.Handler
+import android.os.Looper
 
 /**
- * Controller managing the embedded forensic telemetry console log view.
- * Handles thread-safe message appending, autoscrolling, copying to clipboard,
- * clearing buffer, and expanding/collapsing height.
+ * Pure bounded in-memory forensic telemetry buffer (64 KB cap).
+ * Used by the System Diagnostics / Live Console dialogs and mirrored to Compose cleaner tools.
  */
 class ConsoleLogController(
-    private val context: Context,
-    private val tvConsoleLog: TextView,
-    private val scrollConsole: NestedScrollView,
-    private val btnCopyLogs: View?,
-    private val btnClearLogs: View?,
-    private val btnExpandLogs: MaterialButton?,
-    private val onLogUpdated: ((String) -> Unit)? = null
+    private val onLogUpdated: ((String) -> Unit)? = null,
 ) {
-    private var isLogsExpanded: Boolean = false
-
-    fun init() {
-        btnCopyLogs?.setOnClickListener {
-            val text = tvConsoleLog.text.toString()
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            val clip = ClipData.newPlainText("VeilFrame Console Logs", text)
-            clipboard.setPrimaryClip(clip)
-            Toast.makeText(context, "Telemetry logs copied to clipboard", Toast.LENGTH_SHORT).show()
-        }
-
-        btnClearLogs?.setOnClickListener {
-            val cleared = "[SYS] Telemetry buffer cleared.\n[SYS] Ready."
-            tvConsoleLog.text = cleared
-            onLogUpdated?.invoke(cleared)
-            Toast.makeText(context, "Console logs cleared", Toast.LENGTH_SHORT).show()
-        }
-
-        btnExpandLogs?.let { btn ->
-            btn.setOnClickListener {
-                isLogsExpanded = !isLogsExpanded
-                val targetHeightDp = if (isLogsExpanded) 320 else 140
-                val density = context.resources.displayMetrics.density
-                scrollConsole.layoutParams.height = (targetHeightDp * density).toInt()
-                scrollConsole.requestLayout()
-                btn.setIconResource(if (isLogsExpanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
-                log(if (isLogsExpanded) "[UI] Telemetry console expanded." else "[UI] Telemetry console compact.")
-            }
-        }
-    }
-
-    private val maxLogLength = 65536 // 64 KB memory cap
+    private val lock = Any()
+    private val maxLogLength = 65536
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var buffer: String = ""
 
     fun log(message: String) {
-        val action = Runnable {
-            val current = tvConsoleLog.text.toString()
-            val combined = if (current.isEmpty()) message else "$current\n$message"
+        val updated = synchronized(lock) {
+            val combined = if (buffer.isEmpty()) message else "$buffer\n$message"
             val bounded = if (combined.length > maxLogLength) {
                 combined.takeLast(maxLogLength).substringAfter('\n', "")
             } else {
                 combined
             }
-            tvConsoleLog.text = bounded
-            onLogUpdated?.invoke(bounded)
-            scrollConsole.post {
-                scrollConsole.fullScroll(View.FOCUS_DOWN)
-            }
+            buffer = bounded
+            bounded
         }
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            action.run()
-        } else {
-            tvConsoleLog.post(action)
-        }
+        dispatchUpdated(updated)
     }
 
     fun setLogs(logs: String) {
-        val action = Runnable {
-            val bounded = if (logs.length > maxLogLength) {
-                logs.takeLast(maxLogLength).substringAfter('\n', "")
-            } else {
-                logs
-            }
-            tvConsoleLog.text = bounded
-            scrollConsole.post {
-                scrollConsole.fullScroll(View.FOCUS_DOWN)
-            }
-        }
-        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
-            action.run()
+        val bounded = if (logs.length > maxLogLength) {
+            logs.takeLast(maxLogLength).substringAfter('\n', "")
         } else {
-            tvConsoleLog.post(action)
+            logs
+        }
+        synchronized(lock) {
+            buffer = bounded
         }
     }
 
-    fun getLogs(): String = tvConsoleLog.text.toString()
+    fun getLogs(): String = synchronized(lock) { buffer }
 
     fun clear() {
         val cleared = "[SYS] Telemetry buffer cleared.\n[SYS] Ready."
-        setLogs(cleared)
-        onLogUpdated?.invoke(cleared)
+        synchronized(lock) {
+            buffer = cleared
+        }
+        dispatchUpdated(cleared)
+    }
+
+    private fun dispatchUpdated(value: String) {
+        val cb = onLogUpdated ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            cb(value)
+        } else {
+            mainHandler.post { cb(value) }
+        }
     }
 }

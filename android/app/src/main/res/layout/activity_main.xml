@@ -81,93 +81,6 @@
                         app:iconTint="?attr/colorOnSurface" />
                 </LinearLayout>
             </com.google.android.material.appbar.MaterialToolbar>
-
-            <!-- Dedicated Tool Header Bar (unified with workspace MaterialToolbars) -->
-            <com.google.android.material.appbar.MaterialToolbar
-                android:id="@+id/toolbarTool"
-                android:layout_width="match_parent"
-                android:layout_height="?attr/actionBarSize"
-                android:paddingStart="4dp"
-                android:paddingEnd="8dp"
-                android:background="?android:attr/colorBackground"
-                android:visibility="gone"
-                app:contentInsetStart="0dp"
-                app:contentInsetEnd="0dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnBackToHome"
-                        style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:singleLine="true"
-                        android:maxLines="1"
-                        android:contentDescription="@string/ui_back_to_home_dashboard"
-                        app:icon="@drawable/ic_arrow_back"
-                        app:iconTint="?attr/colorOnSurface" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:layout_marginStart="4dp"
-                        android:layout_marginEnd="8dp"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tvToolTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/ui_code_bundler"
-                            android:textAppearance="@style/TextAppearance.VeilFrame.Title.Workspace"
-                            android:textColor="?attr/colorOnSurface"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-
-                        <TextView
-                            android:id="@+id/tvToolSubtitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/ui_package_source_code_for_llm_analysis"
-                            android:textAppearance="?attr/textAppearanceBodySmall"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:maxLines="1"
-                            android:ellipsize="end" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/tvToolStatusBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:accessibilityLiveRegion="polite"
-                        android:background="@drawable/bg_badge_pill"
-                        android:paddingStart="10dp"
-                        android:paddingEnd="10dp"
-                        android:paddingTop="4dp"
-                        android:paddingBottom="4dp"
-                        android:text="@string/ui_ready"
-                        android:textColor="@color/vf_accent_green"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
-
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnToolSettings"
-                        style="@style/Widget.VeilFrame.IconButton.Toolbar"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:contentDescription="@string/ui_appearance_and_customization_settings"
-                        app:icon="@drawable/ic_settings"
-                        app:iconTint="?attr/colorOnSurface" />
-                </LinearLayout>
-            </com.google.android.material.appbar.MaterialToolbar>
         </FrameLayout>
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -184,14 +97,7 @@
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <!-- ================================================================= -->
-    <!-- 2. DEDICATED TOOL WORKFLOW SCREEN                                 -->
-    <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutToolWorkflow"
-        layout="@layout/layout_tool_workflow" />
-
-    <!-- ================================================================= -->
-    <!-- 2B. COMPOSE M3 EXPRESSIVE VIDEO & IMAGE CLEANER WORKSPACE         -->
+    <!-- 2. COMPOSE M3 EXPRESSIVE VIDEO & IMAGE CLEANER WORKSPACE          -->
     <!-- Single opaque surface eliminates header/dock/chip open jitter.    -->
     <!-- ================================================================= -->
     <FrameLayout
@@ -439,87 +345,6 @@
         android:clickable="true"
         android:focusable="true"
         android:visibility="gone" />
-
-    <!-- ================================================================= -->
-    <!-- ================================================================= -->
-    <!-- 3. NATIVE M3 EXPRESSIVE DOCKED TOOLBAR (Tool Mode Only)           -->
-    <!-- ================================================================= -->
-    <com.google.android.material.dockedtoolbar.DockedToolbarLayout
-        android:id="@+id/cardCleanerActionDock"
-        style="@style/Widget.Material3.DockedToolbar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:elevation="2dp"
-        android:fitsSystemWindows="false"
-        app:backgroundTint="?attr/colorSurfaceContainer"
-        app:paddingBottomSystemWindowInsets="false"
-        app:paddingTopSystemWindowInsets="false"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:id="@+id/bottomActionDock"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnExecute"
-                style="@style/Widget.VeilFrame.Button.Primary"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:includeFontPadding="true"
-                app:iconGravity="textStart"
-                android:text="@string/ui_execute"
-                app:icon="@drawable/ic_action_play"
-                app:iconSize="18dp" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnExportResult"
-                style="@style/Widget.VeilFrame.Button.Action"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:ellipsize="end"
-                android:enabled="false"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:includeFontPadding="true"
-                app:iconGravity="textStart"
-                android:text="@string/ui_save"
-                app:icon="@drawable/ic_action_save"
-                app:iconTint="?attr/colorPrimary"
-                app:iconSize="18dp"
-                android:visibility="gone" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnShareResult"
-                style="@style/Widget.VeilFrame.Button.Action"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:ellipsize="end"
-                android:enabled="false"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:includeFontPadding="true"
-                app:iconGravity="textStart"
-                android:text="@string/ui_share"
-                app:icon="@drawable/ic_action_share"
-                app:iconTint="?attr/colorPrimary"
-                app:iconSize="18dp"
-                android:visibility="gone" />
-        </LinearLayout>
-    </com.google.android.material.dockedtoolbar.DockedToolbarLayout>
 
     <!-- ================================================================= -->
     <!-- SHELL ADAPTIVE NAVIGATION (Rail for >=600dp, Bar for <600dp)      -->

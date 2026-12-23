@@ -130,7 +130,7 @@ class MainNavigationController(
     }
 
     fun getActiveViewForScreen(screen: ScreenState = currentScreen): View? = when (screen) {
-        ScreenState.TOOL -> if (binding.layoutMediaCleanerCompose.isVisible) binding.layoutMediaCleanerCompose else binding.scrollTool
+        ScreenState.TOOL -> binding.layoutMediaCleanerCompose
         ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.root
         ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.root
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
@@ -345,10 +345,6 @@ class MainNavigationController(
         activity.onBackPressedDispatcher.addCallback(activity, backCallback)
         updateBackCallbackState()
 
-        binding.btnBackToHome.setOnClickListener {
-            performBackNavigation { showHomeScreen() }
-        }
-
         configureNavigationBar(binding.bottomNavigation)
         configureNavigationBar(binding.navigationRail)
         binding.rootCoordinator.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> refreshAdaptiveChrome() }
@@ -519,7 +515,7 @@ class MainNavigationController(
             when (destination) {
                 ScreenState.TOOLS -> showToolsScreen()
                 ScreenState.LIBRARY -> showLibraryScreen()
-                ScreenState.TOOL -> showToolScreen((activity as? MainActivity)?.isComposeCleanerMode() == true) {}
+                ScreenState.TOOL -> showToolScreen {}
                 ScreenState.IMAGE_UPSCALER -> showImageUpscalerScreen()
                 ScreenState.IMAGE_STUDIO -> showImageStudioScreen()
                 ScreenState.VIDEO_STUDIO -> showVideoStudioScreen()
@@ -618,7 +614,6 @@ class MainNavigationController(
     private fun hideAllToolViewsExcept(activeView: View?, preserveView: View? = null) {
         NavigationMotionController.cancelActiveTransition()
         androidx.transition.TransitionManager.endTransitions(binding.rootCoordinator)
-        if (activeView != binding.scrollTool && preserveView != binding.scrollTool) resetAndHideToolView(binding.scrollTool)
         if (activeView != binding.layoutMediaCleanerCompose && preserveView != binding.layoutMediaCleanerCompose) resetAndHideToolView(binding.layoutMediaCleanerCompose)
         if (activeView != binding.layoutImageStudio.root && preserveView != binding.layoutImageStudio.root) {
             binding.layoutImageStudio.scrollImageStudio.visibility = View.GONE
@@ -701,9 +696,6 @@ class MainNavigationController(
                     hideAllToolViewsExcept(activeExceptTarget)
                     binding.appBarLayout.visibility = View.VISIBLE
                     binding.toolbarHome.visibility = View.VISIBLE
-                    binding.toolbarTool.visibility = View.GONE
-                    binding.cardCleanerActionDock.visibility = View.GONE
-                    binding.bottomActionDock.visibility = View.GONE
                     binding.toolbarHome.alpha = 1f
                     setAdaptiveNavigationVisibility(true)
                 }
@@ -711,9 +703,6 @@ class MainNavigationController(
         } else {
             binding.appBarLayout.visibility = View.VISIBLE
             binding.toolbarHome.visibility = View.VISIBLE
-            binding.toolbarTool.visibility = View.GONE
-            binding.cardCleanerActionDock.visibility = View.GONE
-            binding.bottomActionDock.visibility = View.GONE
             setAdaptiveNavigationVisibility(true)
             hideAllToolViewsExcept(activeExceptTarget)
             if (targetScreen == ScreenState.HOME) {
@@ -790,7 +779,6 @@ class MainNavigationController(
     ) {
         val epoch = ++transitionEpoch
         val targetScreen = currentScreen
-        val isStandardTool = (targetView == binding.scrollTool)
         val fromView = getRootOrWorkspaceView(previousScreen)
         val allowMotion = !suppressNextTransitionAnimation &&
             fromView !== targetView &&
@@ -799,7 +787,7 @@ class MainNavigationController(
             !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(fromView) &&
             !WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(targetView)
 
-        if (!isStandardTool && !allowMotion) {
+        if (!allowMotion) {
             binding.appBarLayout.visibility = View.GONE
         }
 
@@ -811,7 +799,7 @@ class MainNavigationController(
                 NavigationMotionController.hideTool(
                     homeView = targetView,
                     toolView = fromView,
-                    toolbarHome = if (isStandardTool) binding.toolbarTool else null,
+                    toolbarHome = null,
                     bottomNav = null,
                     chrome = chrome
                 ) {
@@ -821,7 +809,7 @@ class MainNavigationController(
                         binding.hostHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
-                    binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
+                    binding.appBarLayout.visibility = View.GONE
                 }
             } else {
                 hideAllToolViewsExcept(targetView, preserveView = fromView)
@@ -839,11 +827,11 @@ class MainNavigationController(
                         binding.hostHome.visibility = View.GONE
                     }
                     setAdaptiveNavigationVisibility(false)
-                    binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
+                    binding.appBarLayout.visibility = View.GONE
                 }
             }
         } else {
-            binding.appBarLayout.visibility = if (isStandardTool) View.VISIBLE else View.GONE
+            binding.appBarLayout.visibility = View.GONE
             binding.toolbarHome.visibility = View.GONE
             setAdaptiveNavigationVisibility(false)
             binding.hostHome.visibility = View.GONE
@@ -874,10 +862,6 @@ class MainNavigationController(
         beforeRecord()
         recordNavigationTo(targetScreen)
 
-        binding.toolbarTool.visibility = View.GONE
-        binding.cardCleanerActionDock.visibility = View.GONE
-        binding.bottomActionDock.visibility = View.GONE
-
         val targetView = resolveTargetView()
         beforeTransition()
         transitionToTool(targetView, onPrepare)
@@ -895,19 +879,14 @@ class MainNavigationController(
         beforeTransition = beforeTransition
     )
 
-    fun showToolScreen() = showToolScreen(false) {}
-
-    fun showToolScreen(useComposeCleaner: Boolean = false, prepareMode: () -> Unit) {
+    fun showToolScreen(prepareMode: () -> Unit = {}) {
         if (!suppressNextTransitionAnimation && !isRestoringState) predictiveBack.normalizeActiveTransition(commitPendingIfCommitting = true)
         onPauseVideoPlayback()
         if (currentScreen == ScreenState.TOOL && !isNavigatingBack) onSaveActiveToolState()
         prepareMode()
         recordNavigationTo(ScreenState.TOOL)
         binding.toolbarHome.visibility = View.GONE
-        binding.toolbarTool.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
-        binding.cardCleanerActionDock.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
-        binding.bottomActionDock.visibility = if (useComposeCleaner) View.GONE else View.VISIBLE
-        transitionToTool(if (useComposeCleaner) binding.layoutMediaCleanerCompose else binding.scrollTool)
+        transitionToTool(binding.layoutMediaCleanerCompose)
     }
 
     fun showImageStudioScreen() = openWorkspaceScreen(
