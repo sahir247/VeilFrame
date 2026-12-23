@@ -75,8 +75,7 @@ class BugAuditRegressionTest {
         )
 
         val dialog = ShadowDialog.getLatestDialog()
-        val cancelBtn = dialog.findViewById<android.view.View>(R.id.btnProgressCancel)
-        cancelBtn.performClick()
+        progressDialog.triggerCancelButtonAction()
 
         assertEquals(1, cancelCalls)
         assertFalse(dialog.isShowing)

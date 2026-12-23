@@ -164,13 +164,16 @@
         android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- QR STUDIO WORKSPACE (Artistic Vector & Offline Scanner)           -->
+    <!-- QR STUDIO WORKSPACE (Compose M3 Expressive)                       -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubQrStudio"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeQrStudio"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_qr_studio" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 8. TOOLS CATALOGUE WORKSPACE (Compose M3 Expressive)              -->
@@ -233,13 +236,16 @@
         android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 13. PROVENANCE & VERIFY WORKSPACE                                 -->
+    <!-- 13. PROVENANCE & VERIFY WORKSPACE (Compose M3 Expressive)         -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubProvenance"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeProvenance"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_provenance" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 14. MOTION LAB WORKSPACE (Compose M3 Expressive)                  -->

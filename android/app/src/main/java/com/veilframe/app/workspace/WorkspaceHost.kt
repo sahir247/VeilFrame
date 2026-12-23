@@ -5,8 +5,6 @@ import androidx.annotation.MainThread
 import com.veilframe.app.databinding.ActivityMainBinding
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.veilframe.app.databinding.LayoutProvenanceBinding
-import com.veilframe.app.databinding.LayoutQrStudioBinding
 import com.veilframe.app.ui.insets.WorkspaceInsets
 
 /**
@@ -40,7 +38,7 @@ class WorkspaceHost(
     var onDocScannerInflated: ((ComposeView) -> Unit)? = null,
     var onBackgroundRemoverInflated: ((ComposeView) -> Unit)? = null,
     var onMotionLabInflated: ((ComposeView) -> Unit)? = null,
-    var onProvenanceInflated: ((LayoutProvenanceBinding) -> Unit)? = null,
+    var onProvenanceInflated: ((ComposeView) -> Unit)? = null,
     var onPdfSignatureInflated: ((ComposeView) -> Unit)? = null,
     var onPdfUnlockInflated: ((ComposeView) -> Unit)? = null,
     var onPdfStudioInflated: ((ComposeView) -> Unit)? = null,
@@ -50,7 +48,7 @@ class WorkspaceHost(
     var onPdfFlattenInflated: ((ComposeView) -> Unit)? = null,
     var onPdfImpositionInflated: ((ComposeView) -> Unit)? = null,
     var onPdfQuickToolInflated: ((ComposeView) -> Unit)? = null,
-    var onQrStudioInflated: ((LayoutQrStudioBinding) -> Unit)? = null
+    var onQrStudioInflated: ((ComposeView) -> Unit)? = null
 ) {
     data class InsetCache(
         val statusBarTop: Int = 0,
@@ -73,7 +71,7 @@ class WorkspaceHost(
         private set
     var motionLabView: ComposeView? = null
         private set
-    var provenanceBinding: LayoutProvenanceBinding? = null
+    var provenanceView: ComposeView? = null
         private set
     var pdfSignatureView: ComposeView? = null
         private set
@@ -93,14 +91,14 @@ class WorkspaceHost(
         private set
     var pdfQuickToolView: ComposeView? = null
         private set
-    var qrStudioBinding: LayoutQrStudioBinding? = null
+    var qrStudioView: ComposeView? = null
         private set
 
     val imageUpscalerRoot: View? get() = imageUpscalerView
     val docScannerRoot: View? get() = docScannerView
     val backgroundRemoverRoot: View? get() = backgroundRemoverView
     val motionLabRoot: View? get() = motionLabView
-    val provenanceRoot: View? get() = provenanceBinding?.root
+    val provenanceRoot: View? get() = provenanceView
     val pdfSignatureRoot: View? get() = pdfSignatureView
     val pdfUnlockRoot: View? get() = pdfUnlockView
     val pdfStudioRoot: View? get() = pdfStudioView
@@ -110,17 +108,17 @@ class WorkspaceHost(
     val pdfFlattenRoot: View? get() = pdfFlattenView
     val pdfImpositionRoot: View? get() = pdfImpositionView
     val pdfQuickToolRoot: View? get() = pdfQuickToolView
-    val qrStudioRoot: View? get() = qrStudioBinding?.root
+    val qrStudioRoot: View? get() = qrStudioView
 
     val isImageUpscalerInflated: Boolean get() = imageUpscalerView != null
     val isDocScannerInflated: Boolean get() = docScannerView != null
     val isBackgroundRemoverInflated: Boolean get() = backgroundRemoverView != null
     val isMotionLabInflated: Boolean get() = motionLabView != null
-    val isProvenanceInflated: Boolean get() = provenanceBinding != null
+    val isProvenanceInflated: Boolean get() = provenanceView != null
     val isPdfSignatureInflated: Boolean get() = pdfSignatureView != null
     val isPdfUnlockInflated: Boolean get() = pdfUnlockView != null
     val isPdfStudioInflated: Boolean get() = pdfStudioView != null
-    val isQrStudioInflated: Boolean get() = qrStudioBinding != null
+    val isQrStudioInflated: Boolean get() = qrStudioView != null
     val isPdfWatermarkInflated: Boolean get() = pdfWatermarkView != null
     val isPdfExtractTextInflated: Boolean get() = pdfExtractTextView != null
     val isPdfExtractPagesInflated: Boolean get() = pdfExtractPagesView != null
@@ -217,24 +215,16 @@ class WorkspaceHost(
     }
 
     @MainThread
-    fun getOrInflateProvenance(): LayoutProvenanceBinding {
-        if (provenanceBinding == null) {
-            val stub = binding.stubProvenance
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutProvenanceRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutProvenanceBinding.bind(view)
-                provenanceBinding = b
-                applyInsetsToDefault(b.root)
-                onProvenanceInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflateProvenance(): ComposeView {
+        if (provenanceView == null) {
+            val view = binding.composeProvenance
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            provenanceView = view
+            applyInsetsToDefault(view)
+            onProvenanceInflated?.invoke(view)
         }
-        return provenanceBinding!!
+        return provenanceView!!
     }
 
     @MainThread
@@ -355,24 +345,16 @@ class WorkspaceHost(
     }
 
     @MainThread
-    fun getOrInflateQrStudio(): LayoutQrStudioBinding {
-        if (qrStudioBinding == null) {
-            val stub = binding.stubQrStudio
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutQrStudioRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutQrStudioBinding.bind(view)
-                qrStudioBinding = b
-                applyInsetsToDefault(b.root)
-                onQrStudioInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflateQrStudio(): ComposeView {
+        if (qrStudioView == null) {
+            val view = binding.composeQrStudio
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            qrStudioView = view
+            applyInsetsToDefault(view)
+            onQrStudioInflated?.invoke(view)
         }
-        return qrStudioBinding!!
+        return qrStudioView!!
     }
 
     fun getOrInflate(workspace: SecondaryWorkspace): View = when (workspace) {
@@ -380,7 +362,7 @@ class WorkspaceHost(
         SecondaryWorkspace.DOCUMENT_SCANNER -> getOrInflateDocScanner()
         SecondaryWorkspace.BACKGROUND_REMOVER -> getOrInflateBackgroundRemover()
         SecondaryWorkspace.MOTION_LAB -> getOrInflateMotionLab()
-        SecondaryWorkspace.PROVENANCE -> getOrInflateProvenance().root
+        SecondaryWorkspace.PROVENANCE -> getOrInflateProvenance()
         SecondaryWorkspace.PDF_SIGNATURE -> getOrInflatePdfSignature()
         SecondaryWorkspace.PDF_UNLOCK -> getOrInflatePdfUnlock()
         SecondaryWorkspace.PDF_STUDIO -> getOrInflatePdfStudio()
@@ -390,7 +372,7 @@ class WorkspaceHost(
         SecondaryWorkspace.PDF_FLATTEN -> getOrInflatePdfFlatten()
         SecondaryWorkspace.PDF_IMPOSITION -> getOrInflatePdfImposition()
         SecondaryWorkspace.PDF_QUICK_TOOL -> getOrInflatePdfQuickTool()
-        SecondaryWorkspace.QR_STUDIO -> getOrInflateQrStudio().root
+        SecondaryWorkspace.QR_STUDIO -> getOrInflateQrStudio()
     }
 
     @MainThread
@@ -483,7 +465,7 @@ class WorkspaceHost(
         docScannerView?.let { applyInsetsToDefault(it) }
         backgroundRemoverView?.let { applyInsetsToDefault(it) }
         motionLabView?.let { applyInsetsToDefault(it) }
-        provenanceBinding?.root?.let { applyInsetsToDefault(it) }
+        provenanceView?.let { applyInsetsToDefault(it) }
         pdfSignatureView?.let { applyInsetsToDefault(it) }
         pdfUnlockView?.let { applyInsetsToDefault(it) }
         pdfStudioView?.let { applyInsetsToDefault(it) }
@@ -493,7 +475,7 @@ class WorkspaceHost(
         pdfFlattenView?.let { applyInsetsToDefault(it) }
         pdfImpositionView?.let { applyInsetsToDefault(it) }
         pdfQuickToolView?.let { applyInsetsToDefault(it) }
-        qrStudioBinding?.root?.let { applyInsetsToDefault(it) }
+        qrStudioView?.let { applyInsetsToDefault(it) }
     }
 
     private fun applyInsetsToScrolledAppbar(view: View) {
@@ -528,7 +510,7 @@ class WorkspaceHost(
         docScannerView = null
         backgroundRemoverView = null
         motionLabView = null
-        provenanceBinding = null
+        provenanceView = null
         pdfSignatureView = null
         pdfUnlockView = null
         pdfStudioView = null
@@ -538,6 +520,6 @@ class WorkspaceHost(
         pdfFlattenView = null
         pdfImpositionView = null
         pdfQuickToolView = null
-        qrStudioBinding = null
+        qrStudioView = null
     }
 }

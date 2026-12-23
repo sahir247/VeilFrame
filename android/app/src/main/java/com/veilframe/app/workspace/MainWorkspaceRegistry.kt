@@ -10,8 +10,6 @@ import com.veilframe.app.MainActivity
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.databinding.ActivityMainBinding
 import androidx.compose.ui.platform.ComposeView
-import com.veilframe.app.databinding.LayoutProvenanceBinding
-import com.veilframe.app.databinding.LayoutQrStudioBinding
 import com.veilframe.app.document.DocumentScannerController
 import com.veilframe.app.launchers.MainActivityLaunchers
 import com.veilframe.app.logging.ConsoleLogController
@@ -263,10 +261,10 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initProvenance(provBinding: LayoutProvenanceBinding) {
+    private fun initProvenance(composeView: ComposeView) {
         provenanceController = ProvenanceController(
             activity = activity,
-            binding = provBinding,
+            composeView = composeView,
             safStorageManager = safStorageManager,
             scope = activity.lifecycleScope,
             onPickFileRequest = { launchers.launchProvenancePicker() },
@@ -300,11 +298,11 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initQrStudio(qrBinding: LayoutQrStudioBinding) {
+    private fun initQrStudio(composeView: ComposeView) {
         val vm = ViewModelProvider(activity)[QrStudioViewModel::class.java]
         qrStudioController = QrStudioController(
             activity = activity,
-            binding = qrBinding,
+            composeView = composeView,
             vm = vm,
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }
         )

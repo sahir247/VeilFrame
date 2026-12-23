@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,7 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
-import com.veilframe.app.databinding.LayoutProvenanceBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
@@ -92,7 +92,7 @@ private data class ProvenanceUiState(
  */
 class ProvenanceController(
     private val activity: AppCompatActivity,
-    private val binding: LayoutProvenanceBinding,
+    private val composeView: ComposeView,
     private val safStorageManager: SafStorageManager,
     private val scope: CoroutineScope,
     private val onPickFileRequest: () -> Unit,
@@ -111,7 +111,7 @@ class ProvenanceController(
     override fun discardAndReleaseAllResources() = reset()
 
     fun init() {
-        binding.composeProvenance.apply {
+        composeView.apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 VeilFrameExpressiveTheme(context = activity) {

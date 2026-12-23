@@ -13,6 +13,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.Composable
 import com.google.android.material.snackbar.Snackbar
 import com.veilframe.app.MainActivity
 import com.veilframe.app.qr.scanner.PayloadParser
@@ -28,7 +29,7 @@ import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 // =========================================================================
 // 6. SCANNER UI SETUP (Compose M3 Expressive + CameraX PreviewView)
 // =========================================================================
-internal fun QrStudioController.bindScannerUI() {
+internal fun QrStudioController.initScaleGestureDetector() {
     scaleGestureDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             val cam = activeCamera ?: return false
@@ -39,55 +40,51 @@ internal fun QrStudioController.bindScannerUI() {
             return true
         }
     })
+}
 
-    binding.composeQrScan.apply {
-        setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent {
-            VeilFrameExpressiveTheme(context = activity) {
-                QrScannerComposeScreen(
-                    state = scannerUiState,
-                    onAttachPreviewView = { pv ->
-                        attachedPreviewView = pv
-                        if (currentMode == Mode.SCAN && activeCamera != null) {
-                            boundPreview?.setSurfaceProvider(pv.surfaceProvider)
-                        }
-                    },
-                    onDetachPreviewView = {
-                        attachedPreviewView = null
-                    },
-                    scaleGestureDetectorProvider = { scaleGestureDetector },
-                    onToggleTorch = { toggleTorch() },
-                    onSelectZoom = { setCameraZoom(it) },
-                    onPickFromGallery = { (activity as? MainActivity)?.launchers?.launchQrGalleryDecode() },
-                    onAllowCamera = { (activity as? MainActivity)?.launchers?.launchQrCameraPermission() },
-                    onOpenSettings = {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", activity.packageName, null)
-                        }
-                        activity.startActivity(intent)
-                    },
-                    onRetryCamera = { checkPermissionState() },
-                    onTogglePasswordVisibility = {
-                        isPasswordMasked = !isPasswordMasked
-                        val action = currentScannedAction
-                        scannerUiState = scannerUiState.copy(
-                            isPasswordMasked = isPasswordMasked,
-                            resultSummary = action?.let { QrStudioController.formatActionSummary(it, isPasswordMasked) }.orEmpty(),
-                        )
-                    },
-                    onScanAnother = {
-                        isScanningPaused = false
-                        activeQrScanner?.resumeAnalysis()
-                        scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
-                        updateCameraUiState(CameraUiState.READY)
-                    },
-                    onExecuteResultAction = {
-                        currentScannedAction?.let { executeAction(it) }
-                    },
-                )
+@Composable
+internal fun QrStudioController.ScannerContent() {
+    QrScannerComposeScreen(
+        state = scannerUiState,
+        onAttachPreviewView = { pv ->
+            attachedPreviewView = pv
+            if (currentMode == Mode.SCAN && activeCamera != null) {
+                boundPreview?.setSurfaceProvider(pv.surfaceProvider)
             }
-        }
-    }
+        },
+        onDetachPreviewView = {
+            attachedPreviewView = null
+        },
+        scaleGestureDetectorProvider = { scaleGestureDetector },
+        onToggleTorch = { toggleTorch() },
+        onSelectZoom = { setCameraZoom(it) },
+        onPickFromGallery = { (activity as? MainActivity)?.launchers?.launchQrGalleryDecode() },
+        onAllowCamera = { (activity as? MainActivity)?.launchers?.launchQrCameraPermission() },
+        onOpenSettings = {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", activity.packageName, null)
+            }
+            activity.startActivity(intent)
+        },
+        onRetryCamera = { checkPermissionState() },
+        onTogglePasswordVisibility = {
+            isPasswordMasked = !isPasswordMasked
+            val action = currentScannedAction
+            scannerUiState = scannerUiState.copy(
+                isPasswordMasked = isPasswordMasked,
+                resultSummary = action?.let { QrStudioController.formatActionSummary(it, isPasswordMasked) }.orEmpty(),
+            )
+        },
+        onScanAnother = {
+            isScanningPaused = false
+            activeQrScanner?.resumeAnalysis()
+            scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
+            updateCameraUiState(CameraUiState.READY)
+        },
+        onExecuteResultAction = {
+            currentScannedAction?.let { executeAction(it) }
+        },
+    )
 }
 
 internal fun QrStudioController.updateCameraUiState(state: CameraUiState) {
@@ -316,6 +313,6 @@ internal fun QrStudioController.executeAction(action: QrAction) {
     try {
         QrActionExecutor.execute(activity, action)
     } catch (e: Exception) {
-        Snackbar.make(binding.root, "Unable to execute action: " + e.message, Snackbar.LENGTH_SHORT).show()
+        Snackbar.make(composeView, "Unable to execute action: " + e.message, Snackbar.LENGTH_SHORT).show()
     }
 }

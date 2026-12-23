@@ -33,9 +33,19 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -53,7 +63,6 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputLayout
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
-import com.veilframe.app.databinding.LayoutQrStudioBinding
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.qr.AnimatedMediaHelper
 import com.veilframe.app.qr.QrStyle
@@ -91,12 +100,12 @@ import java.util.concurrent.Executors
  */
 class QrStudioController(
     internal val activity: AppCompatActivity,
-    val binding: LayoutQrStudioBinding,
+    val composeView: ComposeView,
     internal val vm: QrStudioViewModel,
     internal val onNavigateBack: () -> Unit
 ) : ToolWorkStateContract {
 
-    val root: View get() = binding.root
+    val root: View get() = composeView
 
     enum class Mode {
         GENERATE,
@@ -193,7 +202,7 @@ class QrStudioController(
                 if (raw != null) {
                     handleScanResult(raw)
                 } else {
-                    Snackbar.make(binding.root, "No QR code found in image", Snackbar.LENGTH_SHORT).show()
+                    Snackbar.make(composeView, "No QR code found in image", Snackbar.LENGTH_SHORT).show()
                 }
             }
         }
@@ -327,61 +336,17 @@ class QrStudioController(
     init {
         // The ViewModel is the in-memory draft owner. Do not serialize QR payloads or
         // Wi-Fi passwords through Android's automatic child-view state saving.
-        binding.root.isSaveFromParentEnabled = false
-        VeilFrameInteraction.bindWorkspace(binding.root)
-        bindHeaderAndModeSwitcher()
-        bindComposeDesignWorkspace()
-        bindScannerUI()
+        composeView.isSaveFromParentEnabled = false
+        VeilFrameInteraction.bindWorkspace(composeView)
+        initScaleGestureDetector()
+        bindUnifiedComposeWorkspace()
         observeNotifications()
     }
 
     // =========================================================================
-    // 4. HEADER & MODE SWITCHER (Compose M3 Expressive)
+    // 4. UNIFIED COMPOSE M3 EXPRESSIVE WORKSPACE (Header + Design + Scanner)
     // =========================================================================
-    private fun bindHeaderAndModeSwitcher() {
-        binding.composeQrHeader.apply {
-            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent {
-                val qrUiState = vm.state.collectAsState().value
-                com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = activity) {
-                    com.veilframe.app.ui.compose.qr.QrStudioHeader(
-                        isScannerMode = isScannerModeState.value,
-                        onBack = { onNavigateBack() },
-                        onResetAppearance = {
-                            vm.resetAppearance()
-                            Toast.makeText(activity, "Appearance reset; content and media kept", Toast.LENGTH_SHORT).show()
-                        },
-                        onClearDraft = {
-                            discardAndReleaseAllResources()
-                            Toast.makeText(activity, "Draft cleared", Toast.LENGTH_SHORT).show()
-                        },
-                        isExporting = qrUiState.isExporting,
-                        onSelectScanner = { scanner -> switchMode(if (scanner) Mode.SCAN else Mode.GENERATE) },
-                    )
-                }
-            }
-        }
-    }
-
-    fun switchMode(mode: Mode) {
-        if (currentMode == mode) return
-        currentMode = mode
-        isScannerModeState.value = (mode == Mode.SCAN)
-        if (mode == Mode.GENERATE) {
-            binding.composeQrDesign.visibility = View.VISIBLE
-            binding.composeQrScan.visibility = View.GONE
-            stopCamera()
-        } else {
-            binding.composeQrDesign.visibility = View.GONE
-            binding.composeQrScan.visibility = View.VISIBLE
-            checkPermissionState()
-        }
-    }
-
-    // =========================================================================
-    // 5. COMPOSE M3 EXPRESSIVE DESIGN WORKSPACE
-    // =========================================================================
-    private fun bindComposeDesignWorkspace() {
+    private fun bindUnifiedComposeWorkspace() {
         val actions = com.veilframe.app.ui.compose.qr.QrStudioActions(
             onNavigateBack = onNavigateBack,
             onReset = {
@@ -423,18 +388,60 @@ class QrStudioController(
             onSaveAnimatedSvg = { vm.saveAnimatedSvg() },
             onShare = { vm.share() },
         )
-        binding.composeQrDesign.apply {
-            setViewCompositionStrategy(androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+
+        composeView.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
+                val qrUiState = vm.state.collectAsState().value
+                val scannerMode = isScannerModeState.value
                 com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme(context = activity) {
-                    com.veilframe.app.ui.compose.qr.QrStudioDesignScreen(
-                        vm = vm,
-                        actions = actions,
-                        sessionEpoch = sessionEpochState.intValue,
-                        isVisible = !isScannerModeState.value,
-                    )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        com.veilframe.app.ui.compose.qr.QrStudioHeader(
+                            isScannerMode = scannerMode,
+                            onBack = { onNavigateBack() },
+                            onResetAppearance = {
+                                vm.resetAppearance()
+                                Toast.makeText(activity, "Appearance reset; content and media kept", Toast.LENGTH_SHORT).show()
+                            },
+                            onClearDraft = {
+                                discardAndReleaseAllResources()
+                                Toast.makeText(activity, "Draft cleared", Toast.LENGTH_SHORT).show()
+                            },
+                            isExporting = qrUiState.isExporting,
+                            onSelectScanner = { scanner -> switchMode(if (scanner) Mode.SCAN else Mode.GENERATE) },
+                        )
+                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            AnimatedContent(
+                                targetState = scannerMode,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "qr_studio_mode",
+                            ) { isScan ->
+                                if (isScan) {
+                                    ScannerContent()
+                                } else {
+                                    com.veilframe.app.ui.compose.qr.QrStudioDesignScreen(
+                                        vm = vm,
+                                        actions = actions,
+                                        sessionEpoch = sessionEpochState.intValue,
+                                        isVisible = true,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+
+    fun switchMode(mode: Mode) {
+        if (currentMode == mode) return
+        currentMode = mode
+        isScannerModeState.value = (mode == Mode.SCAN)
+        if (mode == Mode.GENERATE) {
+            stopCamera()
+        } else {
+            checkPermissionState()
         }
     }
 
@@ -447,13 +454,13 @@ class QrStudioController(
                         lastAnnouncedScanReady = isScanValid
                     }
                     state.repairNotice?.let { notice ->
-                        Snackbar.make(binding.root, "Auto-Repair: $notice", Snackbar.LENGTH_LONG)
+                        Snackbar.make(composeView, "Auto-Repair: $notice", Snackbar.LENGTH_LONG)
                             .setAction("Undo") { vm.undoAutoRepair() }
                             .show()
                         vm.clearRepairNotice()
                     }
                     state.saveResult?.let { msg ->
-                        val snackbar = Snackbar.make(binding.root, msg, Snackbar.LENGTH_LONG)
+                        val snackbar = Snackbar.make(composeView, msg, Snackbar.LENGTH_LONG)
                         val uriToView = state.lastSavedUri
                         if (uriToView != null) {
                             snackbar.setAction("View") {
@@ -472,7 +479,7 @@ class QrStudioController(
                         vm.clearSaveResult()
                     }
                     state.errorMessage?.let { msg ->
-                        Snackbar.make(binding.root, msg, Snackbar.LENGTH_SHORT).show()
+                        Snackbar.make(composeView, msg, Snackbar.LENGTH_SHORT).show()
                     }
                 }
             }
