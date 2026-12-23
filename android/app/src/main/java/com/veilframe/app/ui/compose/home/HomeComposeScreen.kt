@@ -1,11 +1,13 @@
 package com.veilframe.app.ui.compose.home
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -51,6 +54,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
+import com.veilframe.app.ui.compose.components.vfPressScale
 
 enum class HomeIntakeKind { PHOTO, VIDEO, DOCUMENT, MARKDOWN, PDF, OTHER }
 
@@ -101,7 +106,6 @@ fun HomeComposeScreen(
     onSeeAllTools: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
-    val fastEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     LaunchedEffect(scrollToTopSignal) {
         if (scrollToTopSignal > 0) scrollState.animateScrollTo(0)
     }
@@ -120,10 +124,13 @@ fun HomeComposeScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // 1. Primary Task: Start with a file (single functional surface)
+            val motion = MaterialTheme.motionScheme
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = MaterialTheme.shapes.extraLarge,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = motion.defaultSpatialSpec()),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -179,31 +186,27 @@ fun HomeComposeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                shape = MaterialShapes.Cookie9Sided.toShape(),
-                                modifier = Modifier.size(52.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    AnimatedContent(
-                                        targetState = intake.isLoadingMetadata,
-                                        transitionSpec = {
-                                            fadeIn(fastEffectsSpec) togetherWith fadeOut(fastEffectsSpec)
-                                        },
-                                        label = "home_intake_icon",
-                                    ) { loading ->
-                                        if (loading) {
-                                            LoadingIndicator(modifier = Modifier.size(26.dp))
-                                        } else {
-                                            Icon(
-                                                painter = painterResource(intake.iconRes),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(24.dp),
-                                            )
-                                        }
+                            if (intake.isLoadingMetadata) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    shape = MaterialShapes.Circle.toShape(),
+                                    modifier = Modifier.size(52.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        LoadingIndicator(modifier = Modifier.size(26.dp))
                                     }
                                 }
+                            } else {
+                                VfMorphingIconBadge(
+                                    iconRes = intake.iconRes,
+                                    active = !intake.isLoadingMetadata,
+                                    size = 52.dp,
+                                    iconSize = 24.dp,
+                                    inactivePolygon = MaterialShapes.Circle,
+                                    activePolygon = MaterialShapes.Cookie9Sided,
+                                    rotateOnActive = 8f,
+                                )
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -250,8 +253,8 @@ fun HomeComposeScreen(
 
                         AnimatedVisibility(
                             visible = intake.actions.isNotEmpty(),
-                            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
-                            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                            enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                            exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
                         ) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val primary = intake.actions.firstOrNull()
@@ -396,14 +399,18 @@ private fun HomePickerTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = onClick,
+        interactionSource = interactionSource,
         shapes = ButtonDefaults.shapes(
             shape = MaterialTheme.shapes.large,
-            pressedShape = MaterialTheme.shapes.medium,
+            pressedShape = MaterialTheme.shapes.extraLarge,
         ),
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp),
-        modifier = modifier.heightIn(min = 76.dp),
+        modifier = modifier
+            .vfPressScale(interactionSource, pressedScale = 0.94f)
+            .heightIn(min = 76.dp),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -5,6 +5,10 @@ package com.veilframe.app.ui.compose.library
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -163,6 +167,7 @@ fun LibraryComposeScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val motion = MaterialTheme.motionScheme
         val dualPane = maxWidth >= 840.dp
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -187,7 +192,11 @@ fun LibraryComposeScreen(
                 }
 
                 // Partial index disclosure
-                AnimatedVisibility(visible = state.indexIncomplete) {
+                AnimatedVisibility(
+                    visible = state.indexIncomplete,
+                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         VfStatusBadge(
                             label = "Some storage volumes could not be indexed",
@@ -199,7 +208,11 @@ fun LibraryComposeScreen(
                 }
 
                 // Durable Undo banner (independent of Snackbar timeout/replacement — Audit #03)
-                AnimatedVisibility(visible = state.pendingUndos.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = state.pendingUndos.isNotEmpty(),
+                    enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+                    exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+                ) {
                     val latest = state.pendingUndos.lastOrNull()
                     if (latest != null) {
                         Surface(
@@ -295,7 +308,7 @@ fun LibraryComposeScreen(
                             ) { index, scan ->
                                 SegmentedListItem(
                                     onClick = { onResumeScan(scan.sessionId) },
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                     shapes = ListItemDefaults.segmentedShapes(index = index, count = state.scans.size),
                                     colors = ListItemDefaults.segmentedColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -371,7 +384,7 @@ fun LibraryComposeScreen(
                             ) { index, item ->
                                 SegmentedListItem(
                                     onClick = { inspectedExport = item },
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                     shapes = ListItemDefaults.segmentedShapes(index = index, count = state.exports.size),
                                     colors = ListItemDefaults.segmentedColors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

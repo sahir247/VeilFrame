@@ -4,10 +4,12 @@ package com.veilframe.app.ui.compose.quality
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -355,7 +357,13 @@ private fun QualityPreviewPane(
 
 @Composable
 private fun QualityMetricsSection(state: ImageQualityUiState) {
-    if (!state.hasMetrics) return
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = state.hasMetrics,
+        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -438,5 +446,7 @@ private fun QualityMetricsSection(state: ImageQualityUiState) {
                 }
             }
         }
+    }
+    }
     }
 }

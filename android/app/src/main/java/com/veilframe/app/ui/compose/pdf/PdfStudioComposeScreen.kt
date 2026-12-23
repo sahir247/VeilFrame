@@ -2,6 +2,10 @@
 
 package com.veilframe.app.ui.compose.pdf
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,6 +33,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SearchBar
@@ -39,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -226,7 +232,16 @@ fun PdfStudioComposeScreen(
                     }
                 }
 
-                if (sections.isEmpty()) {
+                val motion = MaterialTheme.motionScheme
+                AnimatedContent(
+                    targetState = sections.isEmpty() to selectedSection,
+                    transitionSpec = {
+                        fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                    },
+                    modifier = Modifier.weight(1f),
+                    label = "pdf_hub_sections_transition",
+                ) { (isEmpty, _) ->
+                if (isEmpty) {
                     VfEmptyState(
                         title = "No matching PDF tools",
                         body = "Try another keyword or reset the active category filter.",
@@ -247,7 +262,9 @@ fun PdfStudioComposeScreen(
                             val pairs = sections.chunked(2)
                             items(pairs.size) { rowIdx ->
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(placementSpec = motion.defaultSpatialSpec()),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
@@ -270,11 +287,13 @@ fun PdfStudioComposeScreen(
                                     title = section.label,
                                     ops = ops,
                                     onOpenOperation = onOpenOperation,
+                                    modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                 )
                             }
                         }
                         item(key = "pdf_studio_bottom") { Spacer(Modifier.height(16.dp)) }
                     }
+                }
                 }
             }
         }
@@ -323,7 +342,11 @@ private fun PdfSectionGroup(
                             } else {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             },
-                            shape = MaterialTheme.shapes.medium,
+                            shape = if (isFeaturedVerify) {
+                                MaterialShapes.Cookie9Sided.toShape()
+                            } else {
+                                MaterialTheme.shapes.medium
+                            },
                             modifier = Modifier.size(40.dp),
                         ) {
                             Icon(

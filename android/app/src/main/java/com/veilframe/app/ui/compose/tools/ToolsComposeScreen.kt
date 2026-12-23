@@ -1,5 +1,11 @@
 package com.veilframe.app.ui.compose.tools
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,11 +27,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
@@ -34,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSearchBarState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,6 +64,7 @@ import com.veilframe.app.navigation.WorkspaceStatus
 import com.veilframe.app.ui.compose.components.VfEmptyState
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.vfPressScale
 
 /**
  * Pure Jetpack Compose + Material 3 Expressive (`1.5.0-beta02`) Tools & Operations catalogue.
@@ -66,6 +76,7 @@ fun ToolsComposeScreen(
     scrollToTopSignal: Int,
     onOpenOperation: (ToolOperation) -> Unit,
 ) {
+    val motion = MaterialTheme.motionScheme
     val searchBarState = rememberSearchBarState()
     val textFieldState = rememberTextFieldState()
     var selectedCategory by rememberSaveable { mutableStateOf<WorkspaceCategory?>(null) }
@@ -164,7 +175,20 @@ fun ToolsComposeScreen(
                 }
             }
 
-            if (results.isEmpty()) {
+            val viewMode = when {
+                results.isEmpty() -> 0
+                useCompactList -> 1
+                else -> 2
+            }
+            AnimatedContent(
+                targetState = Triple(viewMode, selectedCategory, query.isNotBlank()),
+                transitionSpec = {
+                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                },
+                modifier = Modifier.weight(1f),
+                label = "tools_results_transition",
+            ) { (mode, _, isQueryActive) ->
+            if (mode == 0) {
                 if (crossCategoryMatches.isNotEmpty()) {
                     VfEmptyState(
                         title = "No matches in ${selectedCategory?.title.orEmpty()}",
@@ -185,18 +209,18 @@ fun ToolsComposeScreen(
                         },
                     )
                 }
-            } else if (useCompactList) {
+            } else if (mode == 1) {
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (query.isNotBlank()) {
+                    if (isQueryActive) {
                         itemsIndexed(items = results, key = { _, o -> o.id }) { index, op ->
                             SegmentedListItem(
                                 onClick = { onOpenOperation(op) },
-                                modifier = Modifier.animateItem(),
+                                modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                 shapes = ListItemDefaults.segmentedShapes(index = index, count = results.size),
                                 colors = ListItemDefaults.segmentedColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -304,7 +328,7 @@ fun ToolsComposeScreen(
                     state = listState,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     WorkspaceCategory.entries.forEach { cat ->
                         val items = grouped[cat].orEmpty()
@@ -341,21 +365,34 @@ fun ToolsComposeScreen(
                     item(key = "gend_pad") { Spacer(Modifier.height(16.dp)) }
                 }
             }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ToolGridItem(
     op: ToolOperation,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val badgeShape = when (op.category.ordinal % 5) {
+        0 -> MaterialShapes.Cookie9Sided.toShape()
+        1 -> MaterialShapes.SoftBurst.toShape()
+        2 -> MaterialShapes.Clover4Leaf.toShape()
+        3 -> MaterialShapes.Gem.toShape()
+        else -> MaterialShapes.Sunny.toShape()
+    }
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
-        modifier = modifier.heightIn(min = 96.dp),
+        modifier = modifier
+            .vfPressScale(interactionSource, pressedScale = 0.96f)
+            .heightIn(min = 96.dp),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -366,19 +403,18 @@ private fun ToolGridItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.size(40.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, badgeShape),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(op.iconRes),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(op.iconRes),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
                 if (op.status == WorkspaceStatus.ALPHA) {
                     Text(
