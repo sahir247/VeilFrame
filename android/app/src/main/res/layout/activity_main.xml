@@ -321,13 +321,16 @@
         android:layout="@layout/layout_provenance" />
 
     <!-- ================================================================= -->
-    <!-- 14. MOTION LAB WORKSPACE (optical-flow interpolation, Alpha)      -->
+    <!-- 14. MOTION LAB WORKSPACE (Compose M3 Expressive)                  -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubMotionLab"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeMotionLab"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_motion_lab" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 15. PDF SIGNATURE VALIDATION WORKSPACE (Compose M3 Expressive)    -->

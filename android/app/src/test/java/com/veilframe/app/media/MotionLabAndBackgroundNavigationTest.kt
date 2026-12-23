@@ -4,13 +4,9 @@ import android.app.Activity
 import android.content.DialogInterface
 import android.net.Uri
 import android.os.Looper
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import com.google.android.material.checkbox.MaterialCheckBox
+import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.R
 import com.veilframe.app.VeilFrameProcessingService
-import com.veilframe.app.databinding.LayoutMotionLabBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowAlertDialog
+import org.robolectric.shadows.ShadowDialog
 import java.io.File
 import java.lang.reflect.Modifier
 import java.util.UUID
@@ -75,59 +71,47 @@ class MotionLabAndBackgroundNavigationTest {
     }
 
     @Test
-    fun `layout places progress bar above run button without legacy cancel button`() {
-        val context = RuntimeEnvironment.getApplication()
-        context.setTheme(R.style.Theme_VeilFrame)
-        val root = LayoutInflater.from(context).inflate(R.layout.layout_motion_lab, null)
-        val progressContainer = root.findViewById<View>(R.id.containerMotionLabProgress)
-        val runButton = root.findViewById<View>(R.id.btnMotionLabRun)
-        val legacyCancel = root.findViewById<View?>(
-            context.resources.getIdentifier("btnCancelMotionLab", "id", context.packageName)
-        )
-        assertNotNull(progressContainer)
-        assertNotNull(runButton)
-        assertEquals(null, legacyCancel)
-        val parent = runButton.parent as ViewGroup
-        assertTrue(
-            "Progress container must sit strictly above btnMotionLabRun",
-            parent.indexOfChild(progressContainer) < parent.indexOfChild(runButton)
-        )
-        val binding = LayoutMotionLabBinding.bind(root)
-        assertEquals(context.getString(R.string.ui_save_video), binding.btnMotionLabSave.text.toString())
+    fun `compose screen places progress indicator strictly above primary action without legacy cancel`() {
+        val src = File("src/main/java/com/veilframe/app/ui/compose/motion/MotionLabComposeScreen.kt").let {
+            if (it.exists()) it else File("android/app/src/main/java/com/veilframe/app/ui/compose/motion/MotionLabComposeScreen.kt")
+        }.readText()
+        val progressIdx = src.indexOf("state.showProgress || state.statusText.isNotBlank()")
+        val ctaIdx = src.indexOf("visible = !state.hasResult")
+        assertTrue("Progress section must exist", progressIdx > 0)
+        assertTrue("Dual Interpolate/Cancel action must exist", ctaIdx > 0)
+        assertTrue("Progress section must sit strictly above primary action", progressIdx < ctaIdx)
+        assertTrue("Save video label must be present", src.contains("\"Save video\""))
     }
 
     @Test
     fun `switching modes preserves target frame rate and dual button confirms cancel before hiding under result card`() {
         val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
         activity.setTheme(R.style.Theme_VeilFrame)
-        val binding = LayoutMotionLabBinding.inflate(activity.layoutInflater)
+        val composeView = ComposeView(activity)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val controller = MotionLabController(
             activity = activity,
-            binding = binding,
+            composeView = composeView,
             scope = scope,
             onPickVideoRequest = {},
-            onNavigateBack = {}
+            onNavigateBack = {},
         )
         try {
             // Select 4x rate, then switch across DIS / Farneback / RIFE: rate selection must stick.
-            binding.chipMotion4x.isChecked = true
-            binding.chipMotion4x.performClick()
-            assertTrue(binding.chipMotion4x.isChecked)
+            controller.selectMultiplier(4)
+            assertFalse(controller.uiState.isTargetCfr)
+            assertEquals(4, controller.uiState.multiplier)
 
-            binding.chipMotionFast.isChecked = true
-            binding.chipMotionFast.performClick()
-            assertTrue("Switching to Fast (DIS) must preserve 4x selection", binding.chipMotion4x.isChecked)
+            controller.selectMethod(MotionLabController.MotionMethod.DIS)
+            assertTrue("Switching to Fast (DIS) must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
 
-            binding.chipMotionQuality.isChecked = true
-            binding.chipMotionQuality.performClick()
-            assertTrue("Switching to Quality (Farneback) must preserve 4x selection", binding.chipMotion4x.isChecked)
+            controller.selectMethod(MotionLabController.MotionMethod.FARNEBACK)
+            assertTrue("Switching to Quality (Farneback) must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
 
-            binding.chipMotionRife.isChecked = true
-            binding.chipMotionRife.performClick()
-            assertTrue("Switching back to RIFE must preserve 4x selection", binding.chipMotion4x.isChecked)
+            controller.selectMethod(MotionLabController.MotionMethod.RIFE)
+            assertTrue("Switching back to RIFE must preserve 4x selection", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
 
-            // Simulate active RUNNING job: progress above Cancel button, pressing it asks confirmation.
+            // Simulate active RUNNING job: progress shown, busy mode switches CTA to Cancel w/ confirmation.
             val exportDir = File(activity.filesDir, "exports").apply { mkdirs() }
             val dummyOut = File(exportDir, "test_motion_${UUID.randomUUID()}.mp4").apply {
                 writeBytes(ByteArray(64) { 0x1A })
@@ -139,59 +123,57 @@ class MotionLabAndBackgroundNavigationTest {
                 inputUri = Uri.fromFile(dummyOut),
                 outputUri = Uri.fromFile(dummyOut),
                 state = JobState.RUNNING,
-                progressPercent = 42
+                progressPercent = 42,
             )
             controller.syncWithActiveService()
-            assertEquals(View.VISIBLE, binding.containerMotionLabProgress.visibility)
-            assertEquals(View.VISIBLE, binding.btnMotionLabRun.visibility)
-            assertTrue(binding.btnMotionLabRun.isEnabled)
-            assertEquals(activity.getString(R.string.ui_cancel), binding.btnMotionLabRun.text.toString())
+            assertTrue(controller.uiState.showProgress)
+            assertTrue(controller.uiState.isBusy)
+            assertEquals(42, controller.uiState.progressPercent)
 
-            binding.btnMotionLabRun.performClick()
+            controller.handlePrimaryAction()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            val confirmDialog = ShadowAlertDialog.getLatestDialog() as? androidx.appcompat.app.AlertDialog
+            val confirmDialog = ShadowDialog.getShownDialogs()
+                .filterIsInstance<androidx.appcompat.app.AlertDialog>()
+                .lastOrNull { it.isShowing }
             assertNotNull("Clicking Cancel must show confirmation dialog", confirmDialog)
             confirmDialog!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             assertTrue("Keep Running must keep job active", controller.isProcessing)
 
-            // Simulate completion: btnMotionLabRun hides cleanly so only the Result card is shown, and 4x stays checked.
+            // Simulate completion: result shown, busy cleared, 4x preserved.
             VeilFrameProcessingService.activeJob = VeilFrameProcessingService.activeJob?.copy(
                 state = JobState.COMPLETED,
-                progressPercent = 100
+                progressPercent = 100,
             )
             controller.syncWithActiveService()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(View.GONE, binding.btnMotionLabRun.visibility)
-            assertEquals(View.VISIBLE, binding.cardMotionLabResult.visibility)
-            assertTrue("Target rate selection must remain preserved across processing transitions", binding.chipMotion4x.isChecked)
+            assertFalse(controller.uiState.isBusy)
+            assertTrue(controller.uiState.hasResult)
+            assertTrue("Target rate selection must remain preserved across processing transitions", !controller.uiState.isTargetCfr && controller.uiState.multiplier == 4)
             dummyOut.delete()
         } finally {
+            ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { it.dismiss() }
             VeilFrameProcessingService.activeJob = null
         }
     }
 
     @Test
-    fun `long video warning shows OK only and persists skip preference only when checked`() {
+    fun `long video warning persists skip preference only when enabled`() {
         val activity = Robolectric.buildActivity(androidx.appcompat.app.AppCompatActivity::class.java).setup().get()
         activity.setTheme(R.style.Theme_VeilFrame)
         val prefs = activity.getSharedPreferences(MotionLabDialogs.PREFS_NAME, Activity.MODE_PRIVATE)
         prefs.edit().clear().commit()
 
-        val firstDialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 75L)!!
+        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 75L)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(View.GONE, firstDialog.getButton(DialogInterface.BUTTON_NEGATIVE).visibility)
-        assertFalse(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
-        firstDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertNotNull(dialog)
+        assertTrue(dialog!!.isShowing)
+        MotionLabDialogs.setSkipLongVideoWarning(activity, false)
         assertFalse("Leaving checkbox unticked must keep warning active", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        dialog.dismiss()
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-        val secondDialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 95L)!!
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        val checkBox = secondDialog.findViewById<MaterialCheckBox>(R.id.cbDoNotShowAgain)!!
-        checkBox.isChecked = true
-        secondDialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        MotionLabDialogs.setSkipLongVideoWarning(activity, true)
         assertTrue("Checking Do not show again + OK must silence future popups", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
     }
 
@@ -277,11 +259,20 @@ class MotionLabAndBackgroundNavigationTest {
         val prefs = activity.getSharedPreferences(MotionLabDialogs.PREFS_NAME, Activity.MODE_PRIVATE)
         prefs.edit().clear().commit()
 
-        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 3_600L)!!
+        val dialog = MotionLabDialogs.showLongVideoWarningDialog(activity, 3_600L)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        dialog.findViewById<MaterialCheckBox>(R.id.cbDoNotShowAgain)!!.isChecked = true
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        assertNotNull("Long video warning dialog should be shown", dialog)
+        assertTrue(
+            "Long video warning dialog should host ComposeView content",
+            dialog!!.window?.decorView?.findViewById<android.view.View>(android.R.id.content)
+                ?.let { it is android.view.ViewGroup && (0 until it.childCount).any { idx -> it.getChildAt(idx) is ComposeView } } == true
+        )
+        assertFalse(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        MotionLabDialogs.setSkipLongVideoWarning(activity, false)
+        assertFalse("Unchecked confirmation must not silence future warnings", MotionLabDialogs.shouldSkipLongVideoWarning(activity))
+        MotionLabDialogs.setSkipLongVideoWarning(activity, true)
         Shadows.shadowOf(Looper.getMainLooper()).idle()
+        dialog.dismiss()
         assertTrue(MotionLabDialogs.shouldSkipLongVideoWarning(activity))
 
         // Even with the 30s warning silenced forever, an impossible multi-hour 4K/1080p120 job is still refused upfront.

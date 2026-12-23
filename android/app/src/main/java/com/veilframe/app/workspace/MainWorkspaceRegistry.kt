@@ -11,7 +11,6 @@ import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
-import com.veilframe.app.databinding.LayoutMotionLabBinding
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.databinding.LayoutProvenanceBinding
 import com.veilframe.app.databinding.LayoutQrStudioBinding
@@ -242,10 +241,10 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initMotionLab(motionBinding: LayoutMotionLabBinding) {
+    private fun initMotionLab(composeView: ComposeView) {
         motionLabController = MotionLabController(
             activity = activity,
-            binding = motionBinding,
+            composeView = composeView,
             scope = activity.lifecycleScope,
             onPickVideoRequest = { launchers.launchMotionLabPicker() },
             onNavigateBack = { navigationController.navigateBackFromWorkspace() }

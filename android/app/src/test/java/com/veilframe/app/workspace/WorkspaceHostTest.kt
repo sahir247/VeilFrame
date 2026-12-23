@@ -186,7 +186,7 @@ class WorkspaceHostTest {
         )
 
         // Inflate after insets are set
-        val motionRoot = host.getOrInflateMotionLab().root
+        val motionRoot = host.getOrInflateMotionLab()
         assertTrue("Motion Lab should receive bottom insets", motionRoot.paddingBottom >= 48)
         assertTrue("Motion Lab should receive top insets", motionRoot.paddingTop >= 64)
 

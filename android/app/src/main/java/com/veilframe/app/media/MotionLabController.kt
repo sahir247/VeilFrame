@@ -7,6 +7,16 @@ import android.provider.MediaStore
 import android.util.Log
 import android.view.View
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.veilframe.app.ui.compose.motion.MotionLabCallbacks
+import com.veilframe.app.ui.compose.motion.MotionLabComposeScreen
+import com.veilframe.app.ui.compose.motion.MotionLabUiState
+import com.veilframe.app.ui.compose.motion.MotionRateChipUi
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import com.arthenica.ffmpegkit.ReturnCode
@@ -14,7 +24,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 import com.veilframe.app.databinding.DialogVideoTrimBinding
-import com.veilframe.app.databinding.LayoutMotionLabBinding
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -51,7 +60,7 @@ import kotlin.math.roundToInt
  */
 class MotionLabController(
     private val activity: Activity,
-    private val binding: LayoutMotionLabBinding,
+    private val composeView: ComposeView,
     private val scope: CoroutineScope,
     private val onPickVideoRequest: () -> Unit,
     private val onNavigateBack: () -> Unit,
@@ -100,9 +109,53 @@ class MotionLabController(
     @Volatile private var cancelRequested = false
     private val results=MotionResultOwner(resultLeases)
     private val outputFile: File? get()=results.currentFile
+    internal var uiState by mutableStateOf(MotionLabUiState())
+        private set
 
     private fun retireOutput() = results.discard()
 
+    internal fun selectMethod(next: MotionMethod) {
+        method = next
+        syncRateChipsForMethod()
+        if (next == MotionMethod.RIFE) {
+            val rifeManager = RifeModelManager(activity)
+            if (!rifeManager.isModelReady()) {
+                showRifeDownloadDialog {}
+            }
+        }
+        updateControlStates()
+    }
+
+    internal fun selectCfr() {
+        isTarget60fps = true
+        multiplier = 2
+        updateControlStates()
+    }
+
+    internal fun selectMultiplier(value: Int) {
+        isTarget60fps = false
+        multiplier = value
+        updateControlStates()
+    }
+
+    internal fun handlePrimaryAction() {
+        if (isProcessing) {
+            showCancelConfirmationDialog()
+            return
+        }
+        if (outputFile != null && outputFile?.exists() == true) {
+            saveToGallery()
+            return
+        }
+        if (method == MotionMethod.RIFE) {
+            val rifeManager = RifeModelManager(activity)
+            if (!rifeManager.isModelReady()) {
+                showRifeDownloadDialog { runInterpolation() }
+                return
+            }
+        }
+        runInterpolation()
+    }
 
     init {
         wire()
@@ -110,82 +163,29 @@ class MotionLabController(
     }
 
     private fun wire() {
-        binding.btnMotionLabBack.setOnClickListener { onNavigateBack() }
-        binding.btnMotionLabPick.setOnClickListener { if (!isProcessing) onPickVideoRequest() }
-        binding.btnMotionLabRun.setOnClickListener {
-            if (isProcessing) {
-                showCancelConfirmationDialog()
-                return@setOnClickListener
-            }
-
-            if (outputFile != null && outputFile?.exists() == true) {
-                saveToGallery()
-                return@setOnClickListener
-            }
-
-            if (method == MotionMethod.RIFE) {
-                val rifeManager = RifeModelManager(activity)
-                if (!rifeManager.isModelReady()) {
-                    showRifeDownloadDialog {
-                        runInterpolation()
-                    }
-                    return@setOnClickListener
+        val callbacks = MotionLabCallbacks(
+            onBack = onNavigateBack,
+            onPickVideo = { if (!isProcessing) onPickVideoRequest() },
+            onTrimVideo = { if (!isProcessing) openTrimDialog() },
+            onSelectMethod = ::selectMethod,
+            onSelectCfr = ::selectCfr,
+            onSelect2x = { selectMultiplier(2) },
+            onSelect4x = { selectMultiplier(4) },
+            onOpenModels = { if (!isProcessing) openModelSelectorDialog() },
+            onPrimaryAction = ::handlePrimaryAction,
+            onDiscardResult = ::discardCurrentWork,
+            onSaveResult = ::saveToGallery,
+        )
+        composeView.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    MotionLabComposeScreen(state = uiState, cb = callbacks)
                 }
             }
-            runInterpolation()
-        }
-        binding.btnMotionLabDiscard.setOnClickListener {
-            discardCurrentWork()
-        }
-        binding.btnMotionLabSave.setOnClickListener {
-            saveToGallery()
-        }
-        binding.chipMotion60fps.setOnClickListener {
-            isTarget60fps = true
-            multiplier = 2
-            updateControlStates()
-        }
-        binding.chipMotion2x.setOnClickListener {
-            isTarget60fps = false
-            multiplier = 2
-            updateControlStates()
-        }
-        binding.chipMotion4x.setOnClickListener {
-            isTarget60fps = false
-            multiplier = 4
-            updateControlStates()
-        }
-        binding.chipMotionRife.setOnClickListener {
-            method = MotionMethod.RIFE
-            syncRateChipsForMethod()
-            val rifeManager = RifeModelManager(activity)
-            if (!rifeManager.isModelReady()) {
-                showRifeDownloadDialog {
-                    // Ready for interpolation
-                }
-            }
-            updateControlStates()
-        }
-        binding.chipMotionFast.setOnClickListener {
-            method = MotionMethod.DIS
-            syncRateChipsForMethod()
-            updateControlStates()
-        }
-        binding.chipMotionQuality.setOnClickListener {
-            method = MotionMethod.FARNEBACK
-            syncRateChipsForMethod()
-            updateControlStates()
         }
         syncRateChipsForMethod()
-        binding.btnMotionLabTrim.setOnClickListener { if (!isProcessing) openTrimDialog() }
-        binding.btnMotionSwitchModel.setOnClickListener {
-            if (!isProcessing) openModelSelectorDialog()
-        }
-        binding.cardMotionActiveModel.setOnClickListener {
-            if (!isProcessing) openModelSelectorDialog()
-        }
         updateControlStates()
-        // Insets: applied centrally by MainActivity's single listener (Phase-1 contract).
     }
 
     override fun hasPickedMedia(): Boolean = sourceUri != null
@@ -193,7 +193,7 @@ class MotionLabController(
 
     fun discardCurrentWork() {
         retireOutput()
-        binding.cardMotionLabResult.visibility = View.GONE
+        uiState = uiState.copy(hasResult = false, resultInfo = "")
         updateControlStates()
         Toast.makeText(activity, "Work discarded", Toast.LENGTH_SHORT).show()
     }
@@ -228,13 +228,17 @@ class MotionLabController(
         isTarget60fps = true
         multiplier = 2
         method = MotionMethod.RIFE
-        binding.chipMotion60fps.isChecked = true
-        binding.chipMotionRife.isChecked = true
+        uiState = uiState.copy(
+            hasSource = false,
+            sourceSummary = "No video selected",
+            showProgress = false,
+            hasResult = false,
+            resultInfo = "",
+            statusText = "",
+            progressPercent = 0,
+            progressIndeterminate = true,
+        )
         syncRateChipsForMethod()
-        binding.containerMotionLabProgress.visibility = View.GONE
-        binding.cardMotionLabResult.visibility = View.GONE
-        binding.btnMotionLabTrim.visibility = View.GONE
-        binding.tvMotionLabSource.text = "No video selected"
         updateControlStates()
     }
 
@@ -274,11 +278,14 @@ class MotionLabController(
         retireOutput()
         val cancelledGeneration=sourceGeneration
         scope.launch(Dispatchers.Main) {
-            if(cancelledGeneration!=sourceGeneration || activeJobId!=null ||
-                activity.isDestroyed || activity.isFinishing) return@launch
-            binding.containerMotionLabProgress.visibility = View.GONE
-            binding.cardMotionLabResult.visibility = View.GONE
-            binding.tvMotionLabStatus.text = "Cancelled"
+            if (cancelledGeneration != sourceGeneration || activeJobId != null ||
+                activity.isDestroyed || activity.isFinishing
+            ) return@launch
+            uiState = uiState.copy(
+                showProgress = false,
+                hasResult = false,
+                statusText = "Cancelled",
+            )
             updateControlStates()
         }
     }
@@ -287,75 +294,42 @@ class MotionLabController(
         val busy = isProcessing
         val hasSource = sourceUri != null
         val hasResult = outputFile != null && outputFile?.exists() == true
-
-        // 1. Source & Trim Controls
-        binding.btnMotionLabPick.isEnabled = !busy
-        binding.btnMotionLabPick.alpha = if (!busy) 1.0f else 0.4f
-
-        binding.btnMotionLabTrim.isEnabled = !busy && hasSource
-        binding.btnMotionLabTrim.alpha = if (!busy && hasSource) 1.0f else 0.4f
-
-        // 2. Method & Dynamic Rate Chips
-        binding.chipMotionRife.isEnabled = !busy
-        binding.chipMotionFast.isEnabled = !busy
-        binding.chipMotionQuality.isEnabled = !busy
         syncRateChipsForMethod()
 
-        // 3. Dynamic Action Button (Interpolate -> Cancel during job; hidden when Result card is shown)
-        when {
-            busy -> {
-                binding.btnMotionLabRun.visibility = View.VISIBLE
-                binding.btnMotionLabRun.isEnabled = true
-                binding.btnMotionLabRun.alpha = 1.0f
-                binding.btnMotionLabRun.setText(R.string.ui_cancel)
-                binding.btnMotionLabRun.setIconResource(R.drawable.ic_close)
-            }
-            hasResult -> {
-                binding.btnMotionLabRun.visibility = View.GONE
-            }
-            hasSource -> {
-                binding.btnMotionLabRun.visibility = View.VISIBLE
-                binding.btnMotionLabRun.isEnabled = true
-                binding.btnMotionLabRun.alpha = 1.0f
-                binding.btnMotionLabRun.setText(R.string.ui_interpolate)
-                binding.btnMotionLabRun.icon = null
-            }
-            else -> {
-                binding.btnMotionLabRun.visibility = View.VISIBLE
-                binding.btnMotionLabRun.isEnabled = false
-                binding.btnMotionLabRun.alpha = 0.4f
-                binding.btnMotionLabRun.setText(R.string.ui_interpolate)
-                binding.btnMotionLabRun.icon = null
-            }
-        }
-
-        // 4. Active RIFE Model Card
         val isRife = method == MotionMethod.RIFE
-        binding.cardMotionActiveModel.visibility = if (isRife) View.VISIBLE else View.GONE
-        if (isRife) {
-            val rifeManager = RifeModelManager(activity)
-            val selected = rifeManager.getSelectedModel()
-            binding.textMotionActiveModelName.text = selected.displayName
-            val isDownloaded = rifeManager.isModelDownloaded(selected)
+        val rifeManager = if (isRife) RifeModelManager(activity) else null
+        val selected = rifeManager?.getSelectedModel()
+        val isDownloaded = if (rifeManager != null && selected != null) rifeManager.isModelDownloaded(selected) else false
+        val details = if (rifeManager != null && selected != null) {
             val statusSuffix = activity.getString(
-                if (isDownloaded) R.string.ui_motion_ready else R.string.ui_motion_download_needed
+                if (isDownloaded) R.string.ui_motion_ready else R.string.ui_motion_download_needed,
             )
             val vfrBadge = activity.getString(
-                if (rifeManager.supportsVfrInterpolation(selected)) {
-                    R.string.ui_motion_vfr_supported
-                } else {
-                    R.string.ui_motion_vfr_fixed_only
-                }
+                if (rifeManager.supportsVfrInterpolation(selected)) R.string.ui_motion_vfr_supported
+                else R.string.ui_motion_vfr_fixed_only,
             )
-            binding.textMotionActiveModelDetails.text = activity.getString(
+            activity.getString(
                 R.string.ui_motion_model_details_fmt,
                 selected.sizeFormatted,
                 selected.requiredPadding,
                 vfrBadge,
-                statusSuffix
+                statusSuffix,
             )
-            binding.btnMotionSwitchModel.isEnabled = !busy
+        } else {
+            ""
         }
+
+        uiState = uiState.copy(
+            hasSource = hasSource,
+            method = method,
+            isTargetCfr = isTarget60fps,
+            multiplier = multiplier,
+            isBusy = busy,
+            hasResult = hasResult,
+            activeModelName = selected?.displayName.orEmpty(),
+            activeModelDetails = details,
+            activeModelReady = isDownloaded,
+        )
     }
 
     fun setSource(uri: Uri) = setSourceInternal(uri, restoringCompleted = false)
@@ -422,8 +396,7 @@ class MotionLabController(
             }
         } catch (e: Exception) {
             Log.e(TAG, "setSource failed", e)
-            binding.tvMotionLabSource.text = "Could not read that video: ${e.message}"
-            binding.btnMotionLabTrim.visibility = View.GONE
+            uiState = uiState.copy(sourceSummary = "Could not read that video: ${e.message}")
             updateControlStates()
         }
     }
@@ -445,10 +418,13 @@ class MotionLabController(
         videoDurationMs = durationMs
         sourceFps = initialFpsHint
         sourceIsVfr = false
-        binding.cardMotionLabResult.visibility = View.GONE
-        binding.btnMotionLabTrim.visibility = View.VISIBLE
         val initialHint = MotionLabCadencePlanner.SourceCadenceInfo(initialFpsHint, isVfr = false, sampledFrameCount = 0)
-        binding.tvMotionLabSource.text = "$name · ${MotionLabCadencePlanner.formatCadenceSummary(durationS, initialHint)}"
+        uiState = uiState.copy(
+            hasSource = true,
+            hasResult = false,
+            resultInfo = "",
+            sourceSummary = "$name · ${MotionLabCadencePlanner.formatCadenceSummary(durationS, initialHint)}",
+        )
         syncRateChipsForMethod()
         updateControlStates()
 
@@ -461,7 +437,9 @@ class MotionLabController(
                 probed.measuredFps?.let { sourceFps = it }
                 sourceIsVfr = probed.isVfr
                 val merged = probed.copy(measuredFps = sourceFps)
-                binding.tvMotionLabSource.text = "$name · ${MotionLabCadencePlanner.formatCadenceSummary(durationS, merged)}"
+                uiState = uiState.copy(
+                    sourceSummary = "$name · ${MotionLabCadencePlanner.formatCadenceSummary(durationS, merged)}",
+                )
                 syncRateChipsForMethod()
                 updateControlStates()
             }
@@ -490,7 +468,7 @@ class MotionLabController(
     } catch (_: Exception) { uri.lastPathSegment }
 
     private fun setStatus(text: String) {
-        scope.launch(Dispatchers.Main) { binding.tvMotionLabStatus.text = text }
+        scope.launch(Dispatchers.Main) { uiState = uiState.copy(statusText = text) }
     }
 
     private fun setProgress(done: Int, total: Int) {
@@ -499,10 +477,10 @@ class MotionLabController(
             MotionLabForegroundService.updateProgress(activity, "Synthesising frames ($done/$total)", pct)
         }
         scope.launch(Dispatchers.Main) {
-            binding.progressMotionLab.isIndeterminate = false
-            if (total > 0) {
-                binding.progressMotionLab.setProgressCompat(pct, true)
-            }
+            uiState = uiState.copy(
+                progressIndeterminate = total <= 0,
+                progressPercent = if (total > 0) pct else uiState.progressPercent,
+            )
         }
     }
 
@@ -687,9 +665,11 @@ class MotionLabController(
         if (isProcessing || sourceUri != inputUri) return
         val generation = ++sourceGeneration
         isTrimming = true
-        binding.containerMotionLabProgress.visibility = View.VISIBLE
-        binding.progressMotionLab.isIndeterminate = true
-        binding.tvMotionLabStatus.text = "Trimming clip via FFmpeg…"
+        uiState = uiState.copy(
+            showProgress = true,
+            progressIndeterminate = true,
+            statusText = "Trimming clip via FFmpeg…",
+        )
         updateControlStates()
 
         job = scope.launch(Dispatchers.IO) {
@@ -755,7 +735,7 @@ class MotionLabController(
                     if (generation == sourceGeneration) {
                         job = null
                         isTrimming = false
-                        binding.containerMotionLabProgress.visibility = View.GONE
+                        uiState = uiState.copy(showProgress = false)
                         updateControlStates()
                     }
                 }
@@ -817,7 +797,7 @@ class MotionLabController(
             MotionLabDiskBudget.requireUpfrontJobFit(activity.cacheDir, exportDir, estimatedJobBytes)
         } catch (storageFailure: IllegalStateException) {
             val message = storageFailure.message ?: "Insufficient free storage for Motion Lab"
-            binding.tvMotionLabStatus.text = message
+            uiState = uiState.copy(statusText = message)
             updateControlStates()
             MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.vf_insufficient_storage)
@@ -832,16 +812,19 @@ class MotionLabController(
         try {
             CvRuntime.requireAvailable()
         } catch (e: Exception) {
-            binding.tvMotionLabStatus.text = "CV Runtime unavailable: ${e.message}"
+            uiState = uiState.copy(statusText = "CV Runtime unavailable: ${e.message}")
             updateControlStates()
             Toast.makeText(activity, "CV Runtime unavailable: ${e.message}", Toast.LENGTH_LONG).show()
             return
         }
 
-        binding.containerMotionLabProgress.visibility = View.VISIBLE
-        binding.cardMotionLabResult.visibility = View.GONE
-        binding.progressMotionLab.isIndeterminate = true
-        binding.tvMotionLabStatus.text = "Starting Motion Lab in foreground service…"
+        uiState = uiState.copy(
+            showProgress = true,
+            hasResult = false,
+            progressIndeterminate = true,
+            progressPercent = 0,
+            statusText = "Starting Motion Lab in foreground service…",
+        )
 
         val jobId = UUID.randomUUID()
         activeJobId = jobId
@@ -902,17 +885,14 @@ class MotionLabController(
                         setSourceInternal(currentJob.inputUri,restoringCompleted=true)
                     }
                     activeJobId = currentJob.id
-                    binding.containerMotionLabProgress.visibility = View.VISIBLE
-                    binding.cardMotionLabResult.visibility = View.GONE
                     val pct = currentJob.progressPercent
-                    if (pct > 0) {
-                        binding.progressMotionLab.isIndeterminate = false
-                        binding.progressMotionLab.setProgressCompat(pct, true)
-                        binding.tvMotionLabStatus.text = "Synthesising frames ($pct%)…"
-                    } else {
-                        binding.progressMotionLab.isIndeterminate = true
-                        binding.tvMotionLabStatus.text = "Processing in background…"
-                    }
+                    uiState = uiState.copy(
+                        showProgress = true,
+                        hasResult = false,
+                        progressIndeterminate = pct <= 0,
+                        progressPercent = pct.coerceIn(0, 100),
+                        statusText = if (pct > 0) "Synthesising frames ($pct%)…" else "Processing in background…",
+                    )
                     attachJobCallback(currentJob.id)
                     updateControlStates()
                 }
@@ -925,19 +905,22 @@ class MotionLabController(
                             setSourceInternal(currentJob.inputUri, restoringCompleted = true)
                         }
                         if(!results.adopt(outFile)) return
-                        binding.containerMotionLabProgress.visibility = View.GONE
-                        binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = outFile.length() / (1024.0 * 1024.0)
-                        binding.tvMotionLabResultInfo.text =
-                            "Interpolation complete · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
+                        uiState = uiState.copy(
+                            showProgress = false,
+                            hasResult = true,
+                            resultInfo = "Interpolation complete · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports",
+                        )
                         updateControlStates()
                     }
                 }
                 com.veilframe.app.media.JobState.FAILED -> {
                     if (activeJobId == currentJob.id) {
                         activeJobId = null
-                        binding.containerMotionLabProgress.visibility = View.GONE
-                        binding.tvMotionLabStatus.text = "Failed: ${currentJob.errorMessage ?: "Processing failed"}"
+                        uiState = uiState.copy(
+                            showProgress = false,
+                            statusText = "Failed: ${currentJob.errorMessage ?: "Processing failed"}",
+                        )
                         updateControlStates()
                     }
                 }
@@ -957,9 +940,11 @@ class MotionLabController(
                 if (jobId == expectedJobId) {
                     scope.launch(Dispatchers.Main) {
                         if (activeJobId != jobId || activity.isDestroyed || activity.isFinishing) return@launch
-                        binding.tvMotionLabStatus.text = status
-                        binding.progressMotionLab.isIndeterminate = false
-                        binding.progressMotionLab.setProgressCompat(percent, true)
+                        uiState = uiState.copy(
+                            statusText = status,
+                            progressIndeterminate = false,
+                            progressPercent = percent.coerceIn(0, 100),
+                        )
                     }
                 }
             }
@@ -971,19 +956,19 @@ class MotionLabController(
                         if (activeJobId != jobId || activity.isDestroyed || activity.isFinishing) return@launch
                         activeJobId = null
                         if (!results.adopt(out)) {
-                            binding.containerMotionLabProgress.visibility = View.GONE
-                            binding.tvMotionLabStatus.text = "Motion output unavailable"
+                            uiState = uiState.copy(showProgress = false, statusText = "Motion output unavailable")
                             updateControlStates()
                             return@launch
                         }
-                        binding.containerMotionLabProgress.visibility = View.GONE
-                        binding.cardMotionLabResult.visibility = View.VISIBLE
                         val mb = out.length() / (1024.0 * 1024.0)
                         val targetFpsStr = if (isTarget60fps) "${dynamicCfrTargetFps.roundToInt()} fps (CFR)" else "${multiplier}× frames · source cadence"
                         val outResolution = MotionLabCadencePlanner.readOutputResolution(out)
                         val resSuffix = if (outResolution != null) " · $outResolution" else ""
-                        binding.tvMotionLabResultInfo.text =
-                            "Interpolation complete · $targetFpsStr$resSuffix · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports"
+                        uiState = uiState.copy(
+                            showProgress = false,
+                            hasResult = true,
+                            resultInfo = "Interpolation complete · $targetFpsStr$resSuffix · ${String.format(Locale.US, "%.1f", mb)} MB · saved to Library exports",
+                        )
                         updateControlStates()
                     }
                 }
@@ -994,8 +979,7 @@ class MotionLabController(
                     scope.launch(Dispatchers.Main) {
                         if (activeJobId != jobId || activity.isDestroyed || activity.isFinishing) return@launch
                         activeJobId = null
-                        binding.containerMotionLabProgress.visibility = View.GONE
-                        binding.tvMotionLabStatus.text = "Failed: $error"
+                        uiState = uiState.copy(showProgress = false, statusText = "Failed: $error")
                         updateControlStates()
                         Toast.makeText(activity, "Motion Lab: $error", Toast.LENGTH_LONG).show()
                     }
@@ -1005,31 +989,13 @@ class MotionLabController(
     }
 
     private fun syncRateChipsForMethod() {
-        // Dynamically compute target rates from source FPS & VFR cadence without ever
-        // forcing rate changes when switching between RIFE, Fast (DIS), and Quality.
         val rateState = MotionLabCadencePlanner.computeRateOptions(
             sourceFps = sourceFps,
             isVfr = sourceIsVfr,
-            isProcessing = isProcessing
+            isProcessing = isProcessing,
         )
         dynamicCfrTargetFps = rateState.cfrTargetFps
 
-        fun applyChipSpec(chip: com.google.android.material.chip.Chip, spec: MotionLabCadencePlanner.RateChipSpec) {
-            if (chip.text?.toString() != spec.label) {
-                chip.text = spec.label
-            }
-            if (chip.isEnabled != spec.enabled) {
-                chip.isEnabled = spec.enabled
-            }
-            chip.alpha = if (spec.enabled) 1f else .38f
-        }
-
-        applyChipSpec(binding.chipMotion60fps, rateState.cfrChip)
-        applyChipSpec(binding.chipMotion2x, rateState.x2Chip)
-        applyChipSpec(binding.chipMotion4x, rateState.x4Chip)
-
-        // Never alter the user's selected rate simply because controls are disabled while
-        // processing; only step down when not busy and the source's own FPS exceeds 120 fps.
         if (!isProcessing) {
             if (!isTarget60fps && multiplier == 4 && !rateState.x4Chip.enabled) {
                 if (rateState.x2Chip.enabled) {
@@ -1044,10 +1010,12 @@ class MotionLabController(
             }
         }
 
-        when {
-            !isTarget60fps && multiplier == 4 -> if (!binding.chipMotion4x.isChecked) binding.chipMotion4x.isChecked = true
-            !isTarget60fps && multiplier == 2 -> if (!binding.chipMotion2x.isChecked) binding.chipMotion2x.isChecked = true
-            else -> if (!binding.chipMotion60fps.isChecked) binding.chipMotion60fps.isChecked = true
-        }
+        uiState = uiState.copy(
+            cfrChip = MotionRateChipUi(rateState.cfrChip.label, rateState.cfrChip.enabled),
+            x2Chip = MotionRateChipUi(rateState.x2Chip.label, rateState.x2Chip.enabled),
+            x4Chip = MotionRateChipUi(rateState.x4Chip.label, rateState.x4Chip.enabled),
+            isTargetCfr = isTarget60fps,
+            multiplier = multiplier,
+        )
     }
 }

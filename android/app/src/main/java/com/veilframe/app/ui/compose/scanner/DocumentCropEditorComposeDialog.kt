@@ -11,6 +11,7 @@ import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
 import com.veilframe.app.ui.views.InteractiveDocumentCropView
 
 private val CORNER_SHORT_LABELS = listOf("TL", "TR", "BR", "BL")
@@ -87,7 +89,7 @@ internal fun showDocumentCropEditorComposeDialog(
     onApply: (List<PointF>) -> Boolean,
     onDismiss: () -> Unit,
 ): DocumentCropEditorHandle {
-    val dialog = Dialog(context).apply {
+    val dialog = ComponentDialog(context).apply {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setOnDismissListener { onDismiss() }
     }
@@ -127,6 +129,7 @@ internal fun showDocumentCropEditorComposeDialog(
         }
     }
 
+    attachVeilFrameDialogOwners(dialog, context)
     dialog.setContentView(composeView)
     dialog.window?.apply {
         setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))

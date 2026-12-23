@@ -1,14 +1,23 @@
 package com.veilframe.app.media
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
-import android.view.LayoutInflater
-import android.widget.TextView
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AlertDialog
-import com.google.android.material.checkbox.MaterialCheckBox
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.motion.MotionLongVideoWarningContent
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
+import com.veilframe.app.ui.dialogs.showWithTypography
 
 /**
  * Dialog builders for Motion Lab's long-video (>30s) notice and cancel confirmation.
@@ -22,31 +31,51 @@ internal object MotionLabDialogs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_SKIP_LONG_VIDEO_WARNING, false)
 
-    fun showLongVideoWarningDialog(activity: Activity, durationS: Long): AlertDialog? {
-        if (activity.isFinishing || activity.isDestroyed) return null
-        val dialogView = LayoutInflater.from(activity).inflate(R.layout.dialog_motion_long_video_warning, null)
-        val cbDoNotShow = dialogView.findViewById<MaterialCheckBox>(R.id.cbDoNotShowAgain)
-        val tvMessage = dialogView.findViewById<TextView>(R.id.tvWarningMessage)
-        tvMessage.text = activity.getString(R.string.ui_motion_long_video_message, durationS)
+    internal fun setSkipLongVideoWarning(context: Context, skip: Boolean) {
+        if (skip) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_SKIP_LONG_VIDEO_WARNING, true)
+                .apply()
+        }
+    }
 
-        return MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.ui_motion_long_video_warning_title)
-            .setView(dialogView)
-            .setCancelable(false)
-            .setPositiveButton(R.string.ui_ok) { _, _ ->
-                if (cbDoNotShow.isChecked) {
-                    activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean(KEY_SKIP_LONG_VIDEO_WARNING, true)
-                        .apply()
+    fun showLongVideoWarningDialog(activity: Activity, durationS: Long): Dialog? {
+        if (activity.isFinishing || activity.isDestroyed) return null
+        val message = activity.getString(R.string.ui_motion_long_video_message, durationS)
+        val dialog = ComponentDialog(activity).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setCancelable(false)
+        }
+        val composeView = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    MotionLongVideoWarningContent(
+                        message = message,
+                        onConfirm = { doNotShowAgain ->
+                            setSkipLongVideoWarning(activity, doNotShowAgain)
+                            dialog.dismiss()
+                        },
+                    )
                 }
             }
-            .showWithTypography()
+        }
+        attachVeilFrameDialogOwners(dialog, activity)
+        dialog.setContentView(composeView)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+        }
+        dialog.show()
+        return dialog
     }
 
     fun showCancelConfirmationDialog(
         activity: Activity,
-        onConfirmCancel: () -> Unit
+        onConfirmCancel: () -> Unit,
     ): AlertDialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
         return MaterialAlertDialogBuilder(activity)

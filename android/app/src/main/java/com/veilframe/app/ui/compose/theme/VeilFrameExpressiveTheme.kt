@@ -27,6 +27,9 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.google.android.material.color.DynamicColors
 import com.veilframe.app.R
 import com.veilframe.app.settings.ThemeSettingsManager
@@ -156,6 +159,28 @@ fun createVeilFrameComposeView(
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
     setContent {
         VeilFrameExpressiveTheme(context = context, content = content)
+    }
+}
+
+/**
+ * Installs Compose view-tree owners on a standalone [android.app.Dialog]'s decor view so
+ * [ComposeView] attaches cleanly on device and in Robolectric tests without crashing.
+ */
+fun attachVeilFrameDialogOwners(dialog: android.app.Dialog, context: Context) {
+    val decor = dialog.window?.decorView ?: return
+    val lifecycleOwner = (context as? androidx.lifecycle.LifecycleOwner)
+        ?: (dialog as? androidx.lifecycle.LifecycleOwner)
+    val viewModelStoreOwner = context as? androidx.lifecycle.ViewModelStoreOwner
+    val savedStateOwner = (context as? androidx.savedstate.SavedStateRegistryOwner)
+        ?: (dialog as? androidx.savedstate.SavedStateRegistryOwner)
+    if (lifecycleOwner != null) {
+        decor.setViewTreeLifecycleOwner(lifecycleOwner)
+    }
+    if (viewModelStoreOwner != null) {
+        decor.setViewTreeViewModelStoreOwner(viewModelStoreOwner)
+    }
+    if (savedStateOwner != null) {
+        decor.setViewTreeSavedStateRegistryOwner(savedStateOwner)
     }
 }
 
