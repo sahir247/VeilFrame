@@ -10,7 +10,6 @@ import com.veilframe.app.MainActivity
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
-import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import com.veilframe.app.databinding.LayoutMotionLabBinding
 import androidx.compose.ui.platform.ComposeView
@@ -229,10 +228,10 @@ class MainWorkspaceRegistry(
         }
     }
 
-    private fun initDocScanner(docBinding: LayoutDocumentScannerBinding) {
+    private fun initDocScanner(composeView: ComposeView) {
         docScannerController = DocumentScannerController(
             activity = activity,
-            binding = docBinding,
+            composeView = composeView,
             safStorageManager = safStorageManager,
             scope = activity.lifecycleScope,
             onTakePhotoRequest = { docScannerController.openCameraViewfinder() },

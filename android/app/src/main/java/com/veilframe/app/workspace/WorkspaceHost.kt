@@ -4,7 +4,6 @@ import android.view.View
 import androidx.annotation.MainThread
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
-import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import com.veilframe.app.databinding.LayoutMotionLabBinding
 import androidx.compose.ui.platform.ComposeView
@@ -41,7 +40,7 @@ enum class SecondaryWorkspace {
 class WorkspaceHost(
     private val binding: ActivityMainBinding,
     var onImageUpscalerInflated: ((LayoutImageUpscalerBinding) -> Unit)? = null,
-    var onDocScannerInflated: ((LayoutDocumentScannerBinding) -> Unit)? = null,
+    var onDocScannerInflated: ((ComposeView) -> Unit)? = null,
     var onBackgroundRemoverInflated: ((LayoutBackgroundRemoverBinding) -> Unit)? = null,
     var onMotionLabInflated: ((LayoutMotionLabBinding) -> Unit)? = null,
     var onProvenanceInflated: ((LayoutProvenanceBinding) -> Unit)? = null,
@@ -71,7 +70,7 @@ class WorkspaceHost(
 
     var imageUpscalerBinding: LayoutImageUpscalerBinding? = null
         private set
-    var docScannerBinding: LayoutDocumentScannerBinding? = null
+    var docScannerView: ComposeView? = null
         private set
     var backgroundRemoverBinding: LayoutBackgroundRemoverBinding? = null
         private set
@@ -101,7 +100,7 @@ class WorkspaceHost(
         private set
 
     val imageUpscalerRoot: View? get() = imageUpscalerBinding?.root
-    val docScannerRoot: View? get() = docScannerBinding?.root
+    val docScannerRoot: View? get() = docScannerView
     val backgroundRemoverRoot: View? get() = backgroundRemoverBinding?.root
     val motionLabRoot: View? get() = motionLabBinding?.root
     val provenanceRoot: View? get() = provenanceBinding?.root
@@ -117,7 +116,7 @@ class WorkspaceHost(
     val qrStudioRoot: View? get() = qrStudioBinding?.root
 
     val isImageUpscalerInflated: Boolean get() = imageUpscalerBinding != null
-    val isDocScannerInflated: Boolean get() = docScannerBinding != null
+    val isDocScannerInflated: Boolean get() = docScannerView != null
     val isBackgroundRemoverInflated: Boolean get() = backgroundRemoverBinding != null
     val isMotionLabInflated: Boolean get() = motionLabBinding != null
     val isProvenanceInflated: Boolean get() = provenanceBinding != null
@@ -190,24 +189,16 @@ class WorkspaceHost(
     }
 
     @MainThread
-    fun getOrInflateDocScanner(): LayoutDocumentScannerBinding {
-        if (docScannerBinding == null) {
-            val stub = binding.stubDocumentScanner
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutDocumentScannerRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutDocumentScannerBinding.bind(view)
-                docScannerBinding = b
-                applyInsetsToDefault(b.root)
-                onDocScannerInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflateDocScanner(): ComposeView {
+        if (docScannerView == null) {
+            val view = binding.composeDocumentScanner
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            docScannerView = view
+            applyInsetsToDefault(view)
+            onDocScannerInflated?.invoke(view)
         }
-        return docScannerBinding!!
+        return docScannerView!!
     }
 
     @MainThread
@@ -413,7 +404,7 @@ class WorkspaceHost(
 
     fun getOrInflate(workspace: SecondaryWorkspace): View = when (workspace) {
         SecondaryWorkspace.IMAGE_UPSCALER -> getOrInflateImageUpscaler().root
-        SecondaryWorkspace.DOCUMENT_SCANNER -> getOrInflateDocScanner().root
+        SecondaryWorkspace.DOCUMENT_SCANNER -> getOrInflateDocScanner()
         SecondaryWorkspace.BACKGROUND_REMOVER -> getOrInflateBackgroundRemover().root
         SecondaryWorkspace.MOTION_LAB -> getOrInflateMotionLab().root
         SecondaryWorkspace.PROVENANCE -> getOrInflateProvenance().root
@@ -516,7 +507,7 @@ class WorkspaceHost(
         )
         // Apply to any already inflated secondary workspaces
         imageUpscalerBinding?.root?.let { applyInsetsToDefault(it) }
-        docScannerBinding?.root?.let { applyInsetsToDefault(it) }
+        docScannerView?.let { applyInsetsToDefault(it) }
         backgroundRemoverBinding?.root?.let { applyInsetsToDefault(it) }
         motionLabBinding?.root?.let { applyInsetsToDefault(it) }
         provenanceBinding?.root?.let { applyInsetsToDefault(it) }
@@ -561,7 +552,7 @@ class WorkspaceHost(
         hideInactive(null)
         activeWorkspace = null
         imageUpscalerBinding = null
-        docScannerBinding = null
+        docScannerView = null
         backgroundRemoverBinding = null
         motionLabBinding = null
         provenanceBinding = null

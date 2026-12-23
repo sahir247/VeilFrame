@@ -22,12 +22,22 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
-import androidx.recyclerview.widget.RecyclerView
-import androidx.recyclerview.widget.ListAdapter
-import androidx.recyclerview.widget.DiffUtil
+import androidx.camera.view.PreviewView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import com.veilframe.app.ui.compose.scanner.DocumentScannerCallbacks
+import com.veilframe.app.ui.compose.scanner.DocumentScannerComposeScreen
+import com.veilframe.app.ui.compose.scanner.DocumentScannerUiState
+import com.veilframe.app.ui.compose.scanner.FocusRingEvent
+import com.veilframe.app.ui.compose.scanner.ScannerFilterOption
+import com.veilframe.app.ui.compose.scanner.ScannerThumbnailUiItem
+import com.veilframe.app.ui.compose.scanner.ScannerWmPosition
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.views.DocumentQuadOverlayView
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraMetadata
@@ -63,10 +73,8 @@ import com.veilframe.app.cv.core.CvJob
 import com.veilframe.app.cv.core.CvResult
 import com.veilframe.app.cv.document.DocumentScanner
 import com.veilframe.app.cv.document.QuadStabilizer
-import com.veilframe.app.databinding.LayoutDocumentScannerBinding
 import com.veilframe.app.ui.compose.pdf.showDocumentExportComposeSheet
 import com.veilframe.app.storage.SafStorageManager
-import com.veilframe.app.ui.motion.VeilFrameInteraction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,7 +117,7 @@ data class ScanResult(
  */
 class DocumentScannerController(
     private val activity: AppCompatActivity,
-    private val binding: LayoutDocumentScannerBinding,
+    private val composeView: ComposeView,
     private val safStorageManager: SafStorageManager,
     private val scope: CoroutineScope,
     private val onTakePhotoRequest: () -> Unit,
@@ -151,17 +159,19 @@ class DocumentScannerController(
     private var cameraProvider: ProcessCameraProvider? = null
     private var imageCapture: ImageCapture? = null
     private var ownedCameraCases: List<UseCase> = emptyList()
-    private val previewLoader = ScannerPagePreviewLoader(scope, binding.ivDocPagePreview)
+    private var previewLoader: ScannerPagePreviewLoader? = null
+    private var cameraPreviewView: PreviewView? = null
+    private var quadOverlayView: DocumentQuadOverlayView? = null
     private val attemptedRecoveryRenders = mutableSetOf<String>()
     private var camera: Camera? = null
     private var isFlashOn = false
     private var isBackCamera = true
     private var currentZoomRatio = 1.0f
+    private var focusRingSeq = 0L
     private var scaleGestureDetector: ScaleGestureDetector? = null
     private val cameraExecutor: java.util.concurrent.ExecutorService =
         com.veilframe.app.cv.core.CvRuntime.cameraExecutor
-    private var isSyncingFilterChips = false
-    private var isSyncingAdjustments = false
+    private var uiState by mutableStateOf(DocumentScannerUiState())
 
     // FairScan optical measures & camera intrinsics
     private var cameraIntrinsics: CameraIntrinsics? = null
@@ -186,160 +196,7 @@ class DocumentScannerController(
 
     @SuppressLint("ClickableViewAccessibility")
     fun init() {
-        // B4: thermal awareness for the sustained viewfinder pipeline.
         registerThermalGovernor()
-
-        binding.toolbarDocScanner.setNavigationOnClickListener {
-            onNavigateBack()
-        }
-
-        // Empty state buttons
-        binding.btnDocEmptyCamera.setOnClickListener {
-            openCameraViewfinder()
-        }
-
-        binding.btnDocEmptyImport.setOnClickListener {
-            onChoosePhotosRequest()
-        }
-
-        // Bottom action dock buttons
-        binding.btnDocAddCamera.setOnClickListener {
-            openCameraViewfinder()
-        }
-
-        binding.btnDocAddPhotos.setOnClickListener {
-            onChoosePhotosRequest()
-        }
-
-        binding.btnDocAutoDetect.setOnClickListener {
-            runAutoCropOnCurrentPage()
-        }
-
-        binding.btnDocExportPdf.setOnClickListener {
-            showExportOptionsDialog()
-        }
-
-        // Page manager strip actions
-        binding.btnDocPageMoveLeft.setOnClickListener {
-            val curr = session.activePageIndex
-            if (curr > 0) {
-                session.movePage(curr, curr - 1)
-                persistSession()
-                updateUi()
-            }
-        }
-
-        binding.btnDocPageMoveRight.setOnClickListener {
-            val curr = session.activePageIndex
-            if (curr < session.pageCount - 1) {
-                session.movePage(curr, curr + 1)
-                persistSession()
-                updateUi()
-            }
-        }
-
-        binding.btnDocPageRotate.setOnClickListener {
-            session.rotatePage(session.activePageIndex, 90, activity)
-            renderCurrentPage()
-        }
-
-        binding.btnDocPageCrop.setOnClickListener {
-            showCropEditorDialog()
-        }
-
-        binding.ivDocPagePreview.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    view.parent?.requestDisallowInterceptTouchEvent(true)
-                    previewLoader.showBefore(session.currentPage, show = true) { visible ->
-                        binding.tvDocBeforeBadge.visibility = if (visible) View.VISIBLE else View.GONE
-                    }
-                    true
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    previewLoader.showBefore(null, show = false) {
-                        binding.tvDocBeforeBadge.visibility = View.GONE
-                    }
-                    view.parent?.requestDisallowInterceptTouchEvent(false)
-                    if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                        view.performClick()
-                    }
-                    true
-                }
-                else -> true
-            }
-        }
-
-        binding.btnDocPageDuplicate.setOnClickListener {
-            val duplicate = session.duplicatePage(session.activePageIndex, activity)
-            if (duplicate == null) {
-                Toast.makeText(activity, "Original image unavailable; page not duplicated", Toast.LENGTH_LONG).show()
-                return@setOnClickListener
-            }
-            // Schedule a separate render if the original has no current in-memory
-            // appearance. Do not call getDisplayBitmap or render on Main.
-            if (duplicate.renderedVersion != duplicate.editVersion) renderPage(duplicate)
-            else persistSession()
-            updateUi()
-            Toast.makeText(activity, "Page duplicated", Toast.LENGTH_SHORT).show()
-        }
-
-        binding.btnDocPageResetCrop.setOnClickListener {
-            resetCropOnCurrentPage()
-        }
-
-        binding.btnDocPageDelete.setOnClickListener {
-            val pageId = session.currentPage?.id ?: return@setOnClickListener
-            val sessionId = session.id
-            val count = session.pageCount
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(
-                activity, com.veilframe.app.R.style.ThemeOverlay_VeilFrame_MaterialAlertDialog,
-            )
-                .setTitle(if (count == 1) "Delete this scan?" else "Remove this page?")
-                .setMessage(if (count == 1) "Removing the last page also deletes the saved scan from Library."
-                    else "This page and its edits will be removed from the scan.")
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(if (count == 1) "Delete scan" else "Remove page") { _, _ ->
-                    if (session.id == sessionId && session.currentPage?.id == pageId && session.pageCount == count) {
-                        removeCurrentPage()
-                    }
-                }.show()
-        }
-
-        // Camera overlay controls
-        binding.btnDocCamClose.setOnClickListener {
-            closeCameraViewfinder()
-        }
-
-        binding.btnDocCamFlash.setOnClickListener {
-            toggleFlash()
-        }
-
-        binding.btnDocCamFlip.setOnClickListener {
-            isBackCamera = !isBackCamera
-            isFlashOn = false
-            binding.btnDocCamFlash.setIconResource(R.drawable.ic_flash_off)
-            bindCameraUseCases()
-        }
-
-        binding.btnDocCamImport.setOnClickListener {
-            onChoosePhotosRequest()
-        }
-
-        binding.btnDocCamShutter.setOnClickListener {
-            takeCameraScan()
-        }
-
-        binding.btnDocCamDone.setOnClickListener {
-            closeCameraViewfinder()
-        }
-
-        // Camera zoom presets
-        binding.btnDocZoomHalf.setOnClickListener { setCameraZoom(0.5f) }
-        binding.btnDocZoom1x.setOnClickListener { setCameraZoom(1.0f) }
-        binding.btnDocZoom2x.setOnClickListener { setCameraZoom(2.0f) }
-
-        // Camera pinch-to-zoom & tap-to-focus gesture detectors
         scaleGestureDetector = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val cam = camera ?: return false
@@ -347,154 +204,170 @@ class DocumentScannerController(
                 val nextZoom = (zoomState.zoomRatio * detector.scaleFactor).coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
                 cam.cameraControl.setZoomRatio(nextZoom)
                 currentZoomRatio = nextZoom
-                updateZoomButtons(nextZoom)
+                uiState = uiState.copy(zoomRatio = nextZoom)
                 return true
             }
         })
 
-        binding.docCameraPreviewView.setOnTouchListener { v, event ->
-            scaleGestureDetector?.onTouchEvent(event)
-            if (event.action == MotionEvent.ACTION_UP && scaleGestureDetector?.isInProgress != true) {
-                handleTapToFocus(event.x, event.y)
-                v.performClick()
-            }
-            true
-        }
-
-        // Filter & Palette chips
-        binding.chipGroupDocFilters.setOnCheckedStateChangeListener { _, checkedIds ->
-            if (isSyncingFilterChips || isSyncingAdjustments) return@setOnCheckedStateChangeListener
-            if (checkedIds.isNotEmpty()) {
-                val (mode, preset) = when (checkedIds[0]) {
-                    R.id.chipFilterOriginal -> DocumentScanner.DocumentMode.ORIGINAL to "None"
-                    R.id.chipFilterEnhanced -> DocumentScanner.DocumentMode.ENHANCED to "None"
-                    R.id.chipFilterBw -> DocumentScanner.DocumentMode.BLACK_AND_WHITE to "None"
-                    R.id.chipFilterGrayscale -> DocumentScanner.DocumentMode.GRAYSCALE to "None"
-                    R.id.chipFilterReceipt -> DocumentScanner.DocumentMode.RECEIPT to "None"
-                    R.id.chipFilterIdDoc -> DocumentScanner.DocumentMode.ID_DOCUMENT to "None"
-                    R.id.chipFilterSepia -> DocumentScanner.DocumentMode.ORIGINAL to "Sepia"
-                    R.id.chipFilterVintage -> DocumentScanner.DocumentMode.ORIGINAL to "Vintage"
-                    R.id.chipFilterCool -> DocumentScanner.DocumentMode.ORIGINAL to "Cool"
-                    R.id.chipFilterWarm -> DocumentScanner.DocumentMode.ORIGINAL to "Warm"
-                    else -> DocumentScanner.DocumentMode.ENHANCED to "None"
+        val callbacks = DocumentScannerCallbacks(
+            onBack = onNavigateBack,
+            onExport = { if (!session.isEmpty && restoringSessionId == null) showExportOptionsDialog() },
+            onOpenCamera = ::openCameraViewfinder,
+            onImportPhotos = onChoosePhotosRequest,
+            onAutoCrop = ::runAutoCropOnCurrentPage,
+            onSelectPage = { index ->
+                if (restoringSessionId == null) {
+                    session.selectPage(index)
+                    persistSession()
+                    updateUi()
                 }
-                applyFilterToCurrentPage(mode, preset)
-            }
-        }
-
-        // Inline Image Studio: Fine Tuning Sliders
-        val applySlidersToPage = {
-            val page = session.currentPage
-            if (page != null && !isSyncingAdjustments) {
-                page.exposureStops = binding.sliderDocExposure.value.toDouble()
-                page.contrast = binding.sliderDocContrast.value.toDouble()
-                page.saturation = binding.sliderDocSaturation.value.toDouble()
-                page.warmth = binding.sliderDocWarmth.value.toDouble()
-                page.adjustSharpen = binding.sliderDocSharpen.value.toDouble()
-                page.adjustDenoise = binding.sliderDocDenoise.value.toDouble()
-                renderCurrentPage()
-            }
-        }
-
-        val sliderTouchListener = object : com.google.android.material.slider.Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) {}
-            override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
-                applySlidersToPage()
-            }
-        }
-
-        binding.sliderDocExposure.addOnSliderTouchListener(sliderTouchListener)
-        binding.sliderDocContrast.addOnSliderTouchListener(sliderTouchListener)
-        binding.sliderDocSaturation.addOnSliderTouchListener(sliderTouchListener)
-        binding.sliderDocWarmth.addOnSliderTouchListener(sliderTouchListener)
-        binding.sliderDocSharpen.addOnSliderTouchListener(sliderTouchListener)
-        binding.sliderDocDenoise.addOnSliderTouchListener(sliderTouchListener)
-
-        // Inline Image Studio: Watermark & Stamp Controls
-        val applyWatermarkToPage = {
-            val page = session.currentPage
-            if (page != null && !isSyncingAdjustments) {
-                page.watermarkText = binding.etDocWatermarkText.text?.toString()?.trim() ?: ""
-                val resolvedPosition = when (binding.chipGroupDocWmPosition.checkedChipId) {
-                    R.id.chipDocPosCenter -> "center"
-                    R.id.chipDocPosTopRight -> "top-right"
-                    R.id.chipDocPosTopLeft -> "top-left"
-                    R.id.chipDocPosBottomLeft -> "bottom-left"
-                    else -> "bottom-right"
+            },
+            onMoveLeft = {
+                val curr = session.activePageIndex
+                if (curr > 0) {
+                    session.movePage(curr, curr - 1)
+                    persistSession()
+                    updateUi()
                 }
-                page.watermarkPosition = resolvedPosition
-                page.watermarkSize = binding.sliderDocWmSize.value.toInt()
-                page.watermarkOpacity = binding.sliderDocWmOpacity.value / 100f
+            },
+            onMoveRight = {
+                val curr = session.activePageIndex
+                if (curr < session.pageCount - 1) {
+                    session.movePage(curr, curr + 1)
+                    persistSession()
+                    updateUi()
+                }
+            },
+            onRotate = {
+                session.rotatePage(session.activePageIndex, 90, activity)
                 renderCurrentPage()
+            },
+            onOpenCropEditor = ::showCropEditorDialog,
+            onResetCrop = ::resetCropOnCurrentPage,
+            onDuplicatePage = {
+                val duplicate = session.duplicatePage(session.activePageIndex, activity)
+                if (duplicate == null) {
+                    Toast.makeText(activity, "Original image unavailable; page not duplicated", Toast.LENGTH_LONG).show()
+                } else {
+                    if (duplicate.renderedVersion != duplicate.editVersion) renderPage(duplicate)
+                    else persistSession()
+                    updateUi()
+                    Toast.makeText(activity, "Page duplicated", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onDeletePage = ::confirmDeleteCurrentPage,
+            onPreviewCompare = { show ->
+                previewLoader?.showBefore(if (show) session.currentPage else null, show) { visible ->
+                    uiState = uiState.copy(showingBefore = visible)
+                }
+            },
+            onSelectFilter = { opt -> applyFilterToCurrentPage(opt.mode, opt.preset) },
+            onCommitAdjustments = { exp, con, sat, warmth, sharpen, denoise ->
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
+                page.exposureStops = exp.toDouble()
+                page.contrast = con.toDouble()
+                page.saturation = sat.toDouble()
+                page.warmth = warmth.toDouble()
+                page.adjustSharpen = sharpen.toDouble()
+                page.adjustDenoise = denoise.toDouble()
+                renderCurrentPage()
+            },
+            onWatermarkTextChange = { text ->
+                uiState = uiState.copy(watermarkText = text)
+            },
+            onCommitWatermark = { text, pos, size, opacityPct ->
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
+                page.watermarkText = text.trim()
+                page.watermarkPosition = pos.id
+                page.watermarkSize = size.toInt()
+                page.watermarkOpacity = opacityPct / 100f
+                uiState = uiState.copy(
+                    watermarkText = page.watermarkText,
+                    watermarkPosition = pos,
+                    watermarkSize = size,
+                    watermarkOpacity = opacityPct,
+                )
+                renderCurrentPage()
+            },
+            onResetAdjustments = {
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
+                page.mode = DocumentScanner.DocumentMode.ENHANCED
+                page.filterPreset = "None"
+                page.exposureStops = 0.0
+                page.contrast = 1.0
+                page.saturation = 1.0
+                page.warmth = 0.0
+                page.adjustSharpen = 0.0
+                page.adjustDenoise = 0.0
+                page.watermarkText = ""
+                page.watermarkPosition = "bottom-right"
+                page.watermarkSize = 28
+                page.watermarkOpacity = 0.6f
+                updateUi()
+                renderCurrentPage {
+                    Toast.makeText(activity, "Adjustments reset", Toast.LENGTH_SHORT).show()
+                }
+            },
+            onPreviewImageReady = { imageView ->
+                previewLoader = ScannerPagePreviewLoader(scope, imageView)
+                updateSelectedPreview()
+            },
+            onCloseCamera = ::closeCameraViewfinder,
+            onToggleFlash = ::toggleFlash,
+            onFlipCamera = {
+                isBackCamera = !isBackCamera
+                isFlashOn = false
+                uiState = uiState.copy(isFlashOn = false)
+                bindCameraUseCases()
+            },
+            onShutter = ::takeCameraScan,
+            onSetZoom = ::setCameraZoom,
+            onCameraPreviewReady = { previewView ->
+                cameraPreviewView = previewView
+                previewView.setOnTouchListener { v, event ->
+                    scaleGestureDetector?.onTouchEvent(event)
+                    if (event.action == MotionEvent.ACTION_UP && scaleGestureDetector?.isInProgress != true) {
+                        handleTapToFocus(event.x, event.y)
+                        v.performClick()
+                    }
+                    true
+                }
+                if (uiState.isCameraOpen && cameraProvider != null) {
+                    bindCameraUseCases()
+                }
+            },
+            onQuadOverlayReady = { overlay -> quadOverlayView = overlay },
+        )
+
+        composeView.apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    DocumentScannerComposeScreen(state = uiState, cb = callbacks)
+                }
             }
         }
-
-        val wmSliderTouchListener = object : com.google.android.material.slider.Slider.OnSliderTouchListener {
-            override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) {}
-            override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
-                applyWatermarkToPage()
-            }
-        }
-        binding.sliderDocWmSize.addOnSliderTouchListener(wmSliderTouchListener)
-        binding.sliderDocWmOpacity.addOnSliderTouchListener(wmSliderTouchListener)
-
-        binding.chipGroupDocWmPosition.setOnCheckedStateChangeListener { _, _ ->
-            if (!isSyncingAdjustments) applyWatermarkToPage()
-        }
-
-        binding.chipDocWmConfidential.setOnClickListener {
-            binding.etDocWatermarkText.setText("CONFIDENTIAL")
-            applyWatermarkToPage()
-        }
-        binding.chipDocWmCopy.setOnClickListener {
-            binding.etDocWatermarkText.setText("COPY")
-            applyWatermarkToPage()
-        }
-        binding.chipDocWmDraft.setOnClickListener {
-            binding.etDocWatermarkText.setText("DRAFT")
-            applyWatermarkToPage()
-        }
-        binding.chipDocWmDoNotShare.setOnClickListener {
-            binding.etDocWatermarkText.setText("DO NOT SHARE")
-            applyWatermarkToPage()
-        }
-
-        binding.etDocWatermarkText.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                applyWatermarkToPage()
-                true
-            } else false
-        }
-        binding.etDocWatermarkText.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus && !isSyncingAdjustments) {
-                applyWatermarkToPage()
-            }
-        }
-
-        binding.btnDocResetAdjustments.setOnClickListener {
-            val page = session.currentPage ?: return@setOnClickListener
-            page.mode = DocumentScanner.DocumentMode.ENHANCED
-            page.filterPreset = "None"
-            page.exposureStops = 0.0
-            page.contrast = 1.0
-            page.saturation = 1.0
-            page.warmth = 0.0
-            page.adjustSharpen = 0.0
-            page.adjustDenoise = 0.0
-            page.watermarkText = ""
-            page.watermarkPosition = "bottom-right"
-            page.watermarkSize = 28
-            page.watermarkOpacity = 0.6f
-            updateUi()
-            renderCurrentPage {
-                Toast.makeText(activity, "Adjustments reset", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        // Universal interaction tactile bounce
-        VeilFrameInteraction.bindWorkspace(binding.root)
-
         updateUi()
+    }
+
+    private fun confirmDeleteCurrentPage() {
+        val pageId = session.currentPage?.id ?: return
+        val sessionId = session.id
+        val count = session.pageCount
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(
+            activity, com.veilframe.app.R.style.ThemeOverlay_VeilFrame_MaterialAlertDialog,
+        )
+            .setTitle(if (count == 1) "Delete this scan?" else "Remove this page?")
+            .setMessage(
+                if (count == 1) "Removing the last page also deletes the saved scan from Library."
+                else "This page and its edits will be removed from the scan.",
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(if (count == 1) "Delete scan" else "Remove page") { _, _ ->
+                if (session.id == sessionId && session.currentPage?.id == pageId && session.pageCount == count) {
+                    removeCurrentPage()
+                }
+            }.show()
     }
 
     private fun removeCurrentPage() {
@@ -529,10 +402,7 @@ class DocumentScannerController(
         registerThermalGovernor()
         retireCameraBinding()
         val expectedSession = viewfinderSessionId.get()
-        binding.btnDocCamShutter.isEnabled = false
-        binding.containerDocMainFlow.visibility = View.GONE
-        binding.containerDocCamera.visibility = View.VISIBLE
-        updateCameraDoneBadge()
+        uiState = uiState.copy(isCameraOpen = true, shutterEnabled = false, pageCount = session.pageCount)
 
         startScannerStateCollection()
 
@@ -540,13 +410,13 @@ class DocumentScannerController(
         cameraProviderFuture.addListener({
             if (viewfinderSessionId.get() != expectedSession ||
                 activity.isFinishing || activity.isDestroyed ||
-                binding.containerDocCamera.visibility != View.VISIBLE
+                !uiState.isCameraOpen
             ) {
                 return@addListener
             }
             try {
                 cameraProvider = cameraProviderFuture.get()
-                bindCameraUseCases()
+                if (cameraPreviewView != null) bindCameraUseCases()
             } catch (e: Exception) {
                 android.util.Log.e("VeilFrame.DocScanner", "CameraX provider initialization failed", e)
             }
@@ -558,10 +428,11 @@ class DocumentScannerController(
     private fun closeCameraViewfinder(refreshUi: Boolean) {
         retireCameraBinding()
         cameraProvider = null
+        cameraPreviewView = null
+        quadOverlayView?.clear()
+        quadOverlayView = null
         stopScannerStateCollection()
-        binding.docQuadOverlayView.clear()
-        binding.containerDocCamera.visibility = View.GONE
-        binding.containerDocMainFlow.visibility = View.VISIBLE
+        uiState = uiState.copy(isCameraOpen = false, shutterEnabled = false, focusRing = null)
         if (refreshUi) updateUi()
     }
 
@@ -569,7 +440,8 @@ class DocumentScannerController(
         pageJobs.cancelAll()
         closeCameraViewfinder(refreshUi = false)
         checkpointObserver?.cancel()
-        previewLoader.clear()
+        previewLoader?.clear()
+        previewLoader = null
         unregisterThermalGovernor()
     }
 
@@ -582,7 +454,7 @@ class DocumentScannerController(
         quadStabilizer.reset()
         lastStabState = QuadStabilizer.State.SEARCHING
         isCapturing = false
-        binding.btnDocCamShutter.isEnabled = false
+        uiState = uiState.copy(shutterEnabled = false)
         runCatching { camera?.cameraControl?.enableTorch(false) }
         val cases = ownedCameraCases
         ownedCameraCases = emptyList()
@@ -598,7 +470,7 @@ class DocumentScannerController(
             canUseFocusDistance = false
             lastFocusDistanceDiopters = null
             isFlashOn = false
-            binding.btnDocCamFlash.setIconResource(R.drawable.ic_flash_off)
+            uiState = uiState.copy(isFlashOn = false)
         }
     }
 
@@ -626,7 +498,7 @@ class DocumentScannerController(
         val preview = Preview.Builder()
             .setResolutionSelector(ratio43)
             .build().also {
-                it.setSurfaceProvider(binding.docCameraPreviewView.surfaceProvider)
+                cameraPreviewView?.surfaceProvider?.let(it::setSurfaceProvider)
             }
 
         val imageCaptureBuilder = ImageCapture.Builder()
@@ -696,7 +568,7 @@ class DocumentScannerController(
             imageCapture = capture
             updateCameraCharacteristics(Camera2CameraInfo.from(cam.cameraInfo))
             setCameraZoom(currentZoomRatio)
-            binding.btnDocCamShutter.isEnabled = true
+            uiState = uiState.copy(shutterEnabled = true)
         } catch (fallbackEx: Exception) {
             retireCameraBinding()
             Toast.makeText(activity, "Camera binding error: ${fallbackEx.message}", Toast.LENGTH_SHORT).show()
@@ -737,38 +609,18 @@ class DocumentScannerController(
     }
 
     private fun updateZoomButtons(ratio: Float) {
-        val activeColor = android.graphics.Color.WHITE
-        val inactiveColor = 0xB3FFFFFF.toInt()
-        binding.btnDocZoomHalf.setTextColor(if (ratio < 0.8f) activeColor else inactiveColor)
-        binding.btnDocZoom1x.setTextColor(if (ratio in 0.8f..1.5f) activeColor else inactiveColor)
-        binding.btnDocZoom2x.setTextColor(if (ratio > 1.5f) activeColor else inactiveColor)
+        uiState = uiState.copy(zoomRatio = ratio)
     }
 
     private fun handleTapToFocus(x: Float, y: Float) {
         val cam = camera ?: return
-        val factory = binding.docCameraPreviewView.meteringPointFactory
+        val factory = cameraPreviewView?.meteringPointFactory ?: return
         val point = factory.createPoint(x, y)
         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
             .setAutoCancelDuration(3, TimeUnit.SECONDS)
             .build()
         cam.cameraControl.startFocusAndMetering(action)
-
-        // Show animated focus ring centered at touch coordinate
-        binding.ivDocCamFocusRing.apply {
-            this.x = x - (width / 2f)
-            this.y = y - (height / 2f)
-            alpha = 1.0f
-            scaleX = 1.3f
-            scaleY = 1.3f
-            visibility = View.VISIBLE
-            animate()
-                .scaleX(1.0f)
-                .scaleY(1.0f)
-                .alpha(0.0f)
-                .setDuration(600)
-                .withEndAction { visibility = View.GONE }
-                .start()
-        }
+        uiState = uiState.copy(focusRing = FocusRingEvent(id = ++focusRingSeq, xPx = x, yPx = y))
     }
 
     private fun startScannerStateCollection() {
@@ -776,34 +628,21 @@ class DocumentScannerController(
         scannerJob = scope.launch(Dispatchers.Main) {
             scannerState.collect { result ->
                 if (!acceptsCamera(result.cameraGeneration)) return@collect
-                binding.docQuadOverlayView.setCorners(
+                quadOverlayView?.setCorners(
                     corners = result.corners,
                     sourceWidth = result.frameWidth,
                     sourceHeight = result.frameHeight,
                     frameId = result.frameId,
                 )
-                val (iconRes, iconTintRes, statusText) = when (result.stabilizerState) {
-                    QuadStabilizer.State.STABLE -> Triple(
-                        R.drawable.ic_check_circle,
-                        R.color.vf_accent_green,
-                        "Ready — tap shutter"
-                    )
-                    QuadStabilizer.State.TRACKING -> Triple(
-                        R.drawable.ic_search,
-                        R.color.vf_accent_blue,
-                        "Document detected — hold still"
-                    )
-                    QuadStabilizer.State.SEARCHING -> Triple(
-                        R.drawable.ic_crop,
-                        R.color.vf_text_secondary,
-                        "Align document inside frame"
-                    )
+                val statusText = when (result.stabilizerState) {
+                    QuadStabilizer.State.STABLE -> "Ready — tap shutter"
+                    QuadStabilizer.State.TRACKING -> "Document detected — hold still"
+                    QuadStabilizer.State.SEARCHING -> "Align document inside frame"
                 }
-                binding.ivDocCamStatusIcon.setImageResource(iconRes)
-                binding.ivDocCamStatusIcon.imageTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(activity, iconTintRes)
+                uiState = uiState.copy(
+                    stabilizerState = result.stabilizerState,
+                    cameraStatusText = statusText,
                 )
-                binding.tvDocCamStatus.text = statusText
             }
         }
     }
@@ -902,7 +741,7 @@ class DocumentScannerController(
 
                 if (becameStable) {
                     withContext(Dispatchers.Main) {
-                        if (acceptsCamera(currentSession)) binding.docQuadOverlayView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        if (acceptsCamera(currentSession)) quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     }
                 }
 
@@ -928,7 +767,7 @@ class DocumentScannerController(
                     android.util.Log.w("VeilFrame.DocScanner", "Frame analysis failed", t)
                 }
                 withContext(Dispatchers.Main) {
-                    if (acceptsCamera(currentSession)) binding.docQuadOverlayView.clear()
+                    if (acceptsCamera(currentSession)) quadOverlayView?.clear()
                 }
             } finally {
                 releaseFrameResources()
@@ -958,7 +797,7 @@ class DocumentScannerController(
         val cam = camera ?: return
         isFlashOn = !isFlashOn
         cam.cameraControl.enableTorch(isFlashOn)
-        binding.btnDocCamFlash.setIconResource(if (isFlashOn) R.drawable.ic_flash_on else R.drawable.ic_flash_off)
+        uiState = uiState.copy(isFlashOn = isFlashOn)
     }
 
     private fun takeCameraScan() {
@@ -969,13 +808,13 @@ class DocumentScannerController(
         val documentId = session.id
         fun acceptsCapture(): Boolean = acceptsCamera(cameraGeneration) &&
             sessionGeneration == documentGeneration && session.id == documentId
-        binding.btnDocCamShutter.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        quadOverlayView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         isCapturing = true
-        binding.btnDocCamShutter.isEnabled = false
+        uiState = uiState.copy(shutterEnabled = false)
 
         fun finishCapture() {
             isCapturing = false
-            binding.btnDocCamShutter.isEnabled = imageCapture != null
+            uiState = uiState.copy(shutterEnabled = imageCapture != null)
         }
 
         try {
@@ -1025,7 +864,7 @@ class DocumentScannerController(
     }
 
     private fun updateCameraDoneBadge() {
-        binding.btnDocCamDone.contentDescription = "Done (${session.pageCount})"
+        uiState = uiState.copy(pageCount = session.pageCount)
     }
 
     // =========================================================================
@@ -1220,10 +1059,7 @@ class DocumentScannerController(
         restoringSessionId = sessionId
         restoringPageIndex = pageIndex
         closeCameraViewfinder()
-        binding.btnDocEmptyCamera.isEnabled = false
-        binding.btnDocEmptyImport.isEnabled = false
-        binding.cardDocActionDock.isEnabled = false
-        binding.btnDocExportPdf.isEnabled = false
+        uiState = uiState.copy(isBusy = true)
         importJob?.cancel()
         restoreJob?.cancel()
         restoreJob = scope.launch(Dispatchers.IO) {
@@ -1238,9 +1074,7 @@ class DocumentScannerController(
                 restoringSessionId = null
                 restoringPageIndex = null
                 androidx.lifecycle.ViewModelProvider(activity)[ScannerRecreationStore::class.java].clearIf(sessionId)
-                binding.btnDocEmptyCamera.isEnabled = true
-                binding.btnDocEmptyImport.isEnabled = true
-                binding.cardDocActionDock.isEnabled = true
+                uiState = uiState.copy(isBusy = false)
                 if (loaded != null && !loaded.isEmpty) {
                     session.replaceAllPages(loaded.pages)
                     session.id = loaded.id
@@ -1649,308 +1483,92 @@ class DocumentScannerController(
     }
 
     private fun updateSelectedPreview() {
-        val page = session.currentPage ?: run { previewLoader.clear(); return }
+        val page = session.currentPage ?: run {
+            previewLoader?.clear()
+            uiState = uiState.copy(pageIndicator = "", showingBefore = false)
+            return
+        }
         val indicator = activity.getString(R.string.doc_page_indicator, session.activePageIndex + 1, session.pageCount)
-        previewLoader.show(session.id, page) { status ->
+        val loader = previewLoader
+        if (loader == null) {
             val resolution = if (page.importedSourcePixels > 0) " • Reduced import resolution" else ""
-            binding.tvDocPageIndicator.text = indicator + resolution + if (status.isEmpty()) "" else " • $status"
+            uiState = uiState.copy(pageIndicator = indicator + resolution)
+            return
+        }
+        loader.show(session.id, page) { status ->
+            val resolution = if (page.importedSourcePixels > 0) " • Reduced import resolution" else ""
+            uiState = uiState.copy(pageIndicator = indicator + resolution + if (status.isEmpty()) "" else " • $status")
         }
     }
 
     private fun updateUi() {
         if (session.isEmpty) {
-            binding.containerDocEmptyState.visibility = View.VISIBLE
-            binding.containerDocPreview.visibility = View.GONE
-            binding.btnDocExportPdf.isEnabled = false
-            binding.cardDocActionDock.visibility = View.GONE
-            previewLoader.clear()
-            thumbnailAdapter?.submitList(emptyList())
-        } else {
-            binding.containerDocEmptyState.visibility = View.GONE
-            binding.containerDocPreview.visibility = View.VISIBLE
-            binding.btnDocExportPdf.isEnabled = true
-            binding.cardDocActionDock.visibility = View.VISIBLE
-
-            val currentPage = session.currentPage
-            updateSelectedPreview()
-            // Restored pages may have a valid original but no committed render (e.g.
-            // interruption during an edit). Regenerate once on first selection, not
-            // on every UI refresh or failure. Existing live edit jobs own other pages.
-            if (restoringSessionId == null && currentPage != null && currentPage.originalBitmapCache == null &&
-                (currentPage.persistedRenderVersion != currentPage.editVersion || currentPage.processedImagePath == null) &&
-                attemptedRecoveryRenders.add(currentPage.id)) {
-                renderPage(currentPage)
-            }
-
-            // Sync inline Image Studio controls
-            isSyncingFilterChips = true
-            isSyncingAdjustments = true
-            try {
-                if (currentPage != null) {
-                    when (currentPage.filterPreset) {
-                        "Sepia" -> binding.chipFilterSepia.isChecked = true
-                        "Vintage" -> binding.chipFilterVintage.isChecked = true
-                        "Cool" -> binding.chipFilterCool.isChecked = true
-                        "Warm" -> binding.chipFilterWarm.isChecked = true
-                        else -> {
-                            when (currentPage.mode) {
-                                DocumentScanner.DocumentMode.ORIGINAL -> binding.chipFilterOriginal.isChecked = true
-                                DocumentScanner.DocumentMode.BLACK_AND_WHITE -> binding.chipFilterBw.isChecked = true
-                                DocumentScanner.DocumentMode.GRAYSCALE -> binding.chipFilterGrayscale.isChecked = true
-                                DocumentScanner.DocumentMode.RECEIPT -> binding.chipFilterReceipt.isChecked = true
-                                DocumentScanner.DocumentMode.ID_DOCUMENT -> binding.chipFilterIdDoc.isChecked = true
-                                else -> binding.chipFilterEnhanced.isChecked = true
-                            }
-                        }
-                    }
-
-                    // Sync sliders
-                    binding.sliderDocExposure.value = currentPage.exposureStops.toFloat().coerceIn(-2f, 2f)
-                    binding.sliderDocContrast.value = currentPage.contrast.toFloat().coerceIn(0.5f, 2f)
-                    binding.sliderDocSaturation.value = currentPage.saturation.toFloat().coerceIn(0f, 2f)
-                    binding.sliderDocWarmth.value = currentPage.warmth.toFloat().coerceIn(-1f, 1f)
-                    binding.sliderDocSharpen.value = currentPage.adjustSharpen.toFloat().coerceIn(0f, 2f)
-                    binding.sliderDocDenoise.value = currentPage.adjustDenoise.toFloat().coerceIn(0f, 10f)
-
-                    // Sync watermark
-                    if (binding.etDocWatermarkText.text?.toString() != currentPage.watermarkText) {
-                        binding.etDocWatermarkText.setText(currentPage.watermarkText)
-                    }
-                    when (currentPage.watermarkPosition.lowercase()) {
-                        "center" -> binding.chipDocPosCenter.isChecked = true
-                        "top-right" -> binding.chipDocPosTopRight.isChecked = true
-                        "top-left" -> binding.chipDocPosTopLeft.isChecked = true
-                        "bottom-left" -> binding.chipDocPosBottomLeft.isChecked = true
-                        else -> binding.chipDocPosBottomRight.isChecked = true
-                    }
-                    binding.sliderDocWmSize.value = currentPage.watermarkSize.toFloat().coerceIn(12f, 72f)
-                    val normDocWmOpacity = if (currentPage.watermarkOpacity > 1.0f) currentPage.watermarkOpacity / 100f else currentPage.watermarkOpacity
-                    binding.sliderDocWmOpacity.value = (normDocWmOpacity * 100f).coerceIn(10f, 100f)
-                }
-            } finally {
-                isSyncingFilterChips = false
-                isSyncingAdjustments = false
-            }
-
-            // Enable/disable navigation buttons based on current index
-            binding.btnDocPageMoveLeft.isEnabled = (session.activePageIndex > 0)
-            binding.btnDocPageMoveRight.isEnabled = (session.activePageIndex < session.pageCount - 1)
-
-            // Populate visual horizontal thumbnail strip
-            renderThumbnailStrip()
+            previewLoader?.clear()
+            uiState = uiState.copy(
+                pageCount = 0,
+                activePageIndex = 0,
+                pageIndicator = "",
+                showingBefore = false,
+                canMoveLeft = false,
+                canMoveRight = false,
+                thumbnails = emptyList(),
+            )
+            return
         }
-    }
 
-    private var thumbnailAdapter: DocumentThumbnailAdapter? = null
+        val currentPage = session.currentPage
+        updateSelectedPreview()
+        if (restoringSessionId == null && currentPage != null && currentPage.originalBitmapCache == null &&
+            (currentPage.persistedRenderVersion != currentPage.editVersion || currentPage.processedImagePath == null) &&
+            attemptedRecoveryRenders.add(currentPage.id)
+        ) {
+            renderPage(currentPage)
+        }
+
+        val normOpacity = if (currentPage != null && currentPage.watermarkOpacity > 1.0f) {
+            currentPage.watermarkOpacity / 100f
+        } else {
+            currentPage?.watermarkOpacity ?: 0.6f
+        }
+        uiState = uiState.copy(
+            pageCount = session.pageCount,
+            activePageIndex = session.activePageIndex,
+            canMoveLeft = session.activePageIndex > 0,
+            canMoveRight = session.activePageIndex < session.pageCount - 1,
+            filterOption = currentPage?.let { ScannerFilterOption.fromPage(it.mode, it.filterPreset) }
+                ?: ScannerFilterOption.ENHANCED,
+            exposureStops = currentPage?.exposureStops?.toFloat()?.coerceIn(-2f, 2f) ?: 0f,
+            contrast = currentPage?.contrast?.toFloat()?.coerceIn(0.5f, 2f) ?: 1f,
+            saturation = currentPage?.saturation?.toFloat()?.coerceIn(0f, 2f) ?: 1f,
+            warmth = currentPage?.warmth?.toFloat()?.coerceIn(-1f, 1f) ?: 0f,
+            sharpen = currentPage?.adjustSharpen?.toFloat()?.coerceIn(0f, 2f) ?: 0f,
+            denoise = currentPage?.adjustDenoise?.toFloat()?.coerceIn(0f, 10f) ?: 0f,
+            watermarkText = currentPage?.watermarkText.orEmpty(),
+            watermarkPosition = currentPage?.let { ScannerWmPosition.fromValue(it.watermarkPosition) }
+                ?: ScannerWmPosition.BOTTOM_RIGHT,
+            watermarkSize = currentPage?.watermarkSize?.toFloat()?.coerceIn(12f, 72f) ?: 28f,
+            watermarkOpacity = (normOpacity * 100f).coerceIn(10f, 100f),
+        )
+        renderThumbnailStrip()
+    }
 
     private fun renderThumbnailStrip() {
-        if (thumbnailAdapter == null) {
-            thumbnailAdapter = DocumentThumbnailAdapter(
-                onPageClick = { index ->
-                    if (restoringSessionId == null) {
-                        session.selectPage(index)
-                        persistSession()
-                        updateUi()
-                    }
-                },
-                onAddClick = {
-                    openCameraViewfinder()
-                }
-            )
-            binding.rvDocThumbnails.adapter = thumbnailAdapter
-        }
         val owner = session.id
         val active = session.activePageIndex
-        val rows = session.pages.mapIndexed { index, page ->
-            ScannerThumbnailRow(
-                sessionId = owner, pageId = page.id, index = index, selected = index == active,
-                renderedVersion = page.renderedVersion, persistedVersion = page.persistedRenderVersion,
-                cached = page.thumbnailBitmapCache?.takeUnless { it.isRecycled },
-                path = page.thumbnailPath ?: page.processedImagePath ?: page.originalImagePath
+        val items = session.pages.mapIndexed { index, page ->
+            ScannerThumbnailUiItem(
+                sessionId = owner,
+                pageId = page.id,
+                index = index,
+                selected = index == active,
+                renderedVersion = page.renderedVersion,
+                persistedVersion = page.persistedRenderVersion,
+                cachedBitmap = page.thumbnailBitmapCache?.takeUnless { it.isRecycled },
+                path = page.thumbnailPath ?: page.processedImagePath ?: page.originalImagePath,
             )
-        } + ScannerThumbnailRow(sessionId = owner, pageId = null, index = session.pageCount)
-        val adapter = thumbnailAdapter ?: return
-        val shouldScroll = adapter.currentList.firstOrNull { it.selected }?.pageId != rows.firstOrNull { it.selected }?.pageId
-        adapter.submitList(rows) {
-            if (shouldScroll && session.id == owner && session.activePageIndex == active &&
-                active in 0 until session.pageCount) {
-                binding.rvDocThumbnails.scrollToPosition(active)
-            }
         }
+        uiState = uiState.copy(thumbnails = items)
     }
-
-    private inner class DocumentThumbnailAdapter(
-        private val onPageClick: (Int) -> Unit,
-        private val onAddClick: () -> Unit
-    ) : ListAdapter<ScannerThumbnailRow, RecyclerView.ViewHolder>(ScannerThumbnailRowDiff) {
-
-        private val density = activity.resources.displayMetrics.density
-
-        override fun getItemViewType(position: Int): Int =
-            if (getItem(position).pageId != null) 0 else 1
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            return if (viewType == 0) {
-                val card = MaterialCardView(parent.context).apply {
-                    layoutParams = ViewGroup.MarginLayoutParams(
-                        (62 * density).toInt(),
-                        (82 * density).toInt()
-                    ).apply {
-                        setMargins(0, 0, (8 * density).toInt(), 0)
-                    }
-                    radius = 10 * density
-                    setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceVariant))
-                    isClickable = true
-                    isFocusable = true
-                }
-                val cardInner = LinearLayout(parent.context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    orientation = LinearLayout.VERTICAL
-                }
-                val ivThumb = ImageView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        (58 * density).toInt()
-                    )
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                }
-                val tvBadge = TextView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        (24 * density).toInt()
-                    )
-                    gravity = android.view.Gravity.CENTER
-                    textSize = 11f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                }
-                cardInner.addView(ivThumb)
-                cardInner.addView(tvBadge)
-                card.addView(cardInner)
-                ThemeSettingsManager.applyTypography(card)
-                PageViewHolder(card, ivThumb, tvBadge)
-            } else {
-                val addCard = MaterialCardView(parent.context).apply {
-                    layoutParams = ViewGroup.MarginLayoutParams(
-                        (62 * density).toInt(),
-                        (82 * density).toInt()
-                    )
-                    radius = 12 * density
-                    strokeWidth = 0
-                    cardElevation = 0f
-                    setCardBackgroundColor(MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorSurfaceContainer))
-                    isClickable = true
-                    isFocusable = true
-                }
-                val addInner = LinearLayout(parent.context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    gravity = android.view.Gravity.CENTER
-                    orientation = LinearLayout.VERTICAL
-                }
-                val addIcon = ImageView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        (24 * density).toInt(),
-                        (24 * density).toInt()
-                    )
-                    setImageResource(R.drawable.ic_camera)
-                    imageTintList = android.content.res.ColorStateList.valueOf(MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }
-                val addText = TextView(parent.context).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    )
-                    setText(R.string.doc_add_page_short)
-                    textSize = 10f
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD
-                    setTextColor(MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary))
-                }
-                addInner.addView(addIcon)
-                addInner.addView(addText)
-                addCard.addView(addInner)
-                addCard.contentDescription = activity.getString(R.string.doc_add_page_accessibility)
-                ThemeSettingsManager.applyTypography(addCard)
-                AddViewHolder(addCard)
-            }
-        }
-
-        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-            val row = getItem(position)
-            if (holder is PageViewHolder) {
-                holder.thumbnailJob?.cancel()
-                holder.thumbnailJob = null
-                holder.ivThumb.setImageDrawable(null)
-                val isSelected = row.selected
-                holder.card.strokeWidth = if (isSelected) (2.5f * density).toInt() else 0
-                if (isSelected) {
-                    holder.card.strokeColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
-                }
-                holder.card.contentDescription = activity.getString(R.string.doc_page_accessibility, position + 1)
-                holder.card.isSelected = isSelected
-                holder.ivThumb.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                val cached = row.cached?.takeUnless { it.isRecycled }
-                if (cached != null) holder.ivThumb.setImageBitmap(cached)
-                else {
-                    holder.ivThumb.setImageResource(R.drawable.ic_camera)
-                    if (!row.path.isNullOrBlank()) {
-                        holder.thumbnailJob = scope.launch(Dispatchers.Main) {
-                            val decoded = withContext(Dispatchers.IO) {
-                                ScannerThumbnailDecoder.decode(row.path)
-                            }
-                            val current = holder.bindingAdapterPosition
-                            if (current != RecyclerView.NO_POSITION && current < itemCount &&
-                                getItem(current) == row && decoded != null) {
-                                holder.ivThumb.setImageBitmap(decoded)
-                            } else decoded?.recycle()
-                        }
-                    }
-                }
-                holder.tvBadge.text = activity.getString(R.string.doc_page_number, position + 1)
-                holder.tvBadge.setTextColor(if (isSelected) MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary) else MaterialColors.getColor(binding.root, com.google.android.material.R.attr.colorOnSurface))
-                holder.card.setOnClickListener {
-                    val current = holder.bindingAdapterPosition
-                    if (current != RecyclerView.NO_POSITION && current < itemCount &&
-                        getItem(current).pageId == row.pageId && session.id == row.sessionId) {
-                        val live = session.pages.indexOfFirst { it.id == row.pageId }
-                        if (live >= 0) onPageClick(live)
-                    }
-                }
-            } else if (holder is AddViewHolder) {
-                holder.card.setOnClickListener {
-                    val current = holder.bindingAdapterPosition
-                    if (current != RecyclerView.NO_POSITION && current < itemCount &&
-                        getItem(current).pageId == null && session.id == row.sessionId) onAddClick()
-                }
-            }
-        }
-
-        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
-            if (holder is PageViewHolder) {
-                holder.thumbnailJob?.cancel()
-                holder.thumbnailJob = null
-                holder.ivThumb.setImageDrawable(null)
-            }
-            super.onViewRecycled(holder)
-        }
-    }
-
-    private class PageViewHolder(
-        val card: MaterialCardView,
-        val ivThumb: ImageView,
-        val tvBadge: TextView
-    ) : RecyclerView.ViewHolder(card) {
-        var thumbnailJob: Job? = null
-    }
-
-    private class AddViewHolder(
-        val card: MaterialCardView
-    ) : RecyclerView.ViewHolder(card)
 
     private fun imageProxyToBitmap(image: ImageProxy): Bitmap? {
         val planes = image.planes
@@ -2034,9 +1652,7 @@ class DocumentScannerController(
         restoreJob?.cancel()
         restoringSessionId = null
         restoringPageIndex = null
-        binding.btnDocEmptyCamera.isEnabled = true
-        binding.btnDocEmptyImport.isEnabled = true
-        binding.cardDocActionDock.isEnabled = true
+        uiState = uiState.copy(isBusy = false)
         exportJob?.cancel()
         cancelProcessing()
         // Existing autosaved documents remain recoverable; a fresh session must not
@@ -2046,7 +1662,7 @@ class DocumentScannerController(
         session.title = "Scanned Document"
         session.createdAt = System.currentTimeMillis()
         closeCameraViewfinder()
-        binding.docQuadOverlayView.clear()
+        quadOverlayView?.clear()
         updateUi()
     }
 

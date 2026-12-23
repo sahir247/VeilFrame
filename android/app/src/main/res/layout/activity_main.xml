@@ -279,13 +279,16 @@
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <!-- ================================================================= -->
-    <!-- 10. DOCUMENT SCANNER WORKSPACE                                    -->
+    <!-- 10. DOCUMENT SCANNER WORKSPACE (Compose M3 Expressive)            -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubDocumentScanner"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeDocumentScanner"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_document_scanner" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 11. BACKGROUND REMOVER WORKSPACE                                  -->
