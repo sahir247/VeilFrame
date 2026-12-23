@@ -197,13 +197,16 @@
         android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 11. BACKGROUND REMOVER WORKSPACE                                  -->
+    <!-- 11. BACKGROUND REMOVER WORKSPACE (Compose M3 Expressive)          -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubBackgroundRemover"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeBackgroundRemover"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_background_remover" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 12. IMAGE QUALITY WORKSPACE (Compose M3 Expressive)               -->

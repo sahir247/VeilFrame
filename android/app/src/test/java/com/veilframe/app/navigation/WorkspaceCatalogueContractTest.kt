@@ -97,20 +97,17 @@ class WorkspaceCatalogueContractTest {
     }
 
     @Test
-    fun `background remover layout guarantees export button visibility on mobile viewports`() {
-        val targetFile = resolveRepoFile("src/main/res/layout/layout_background_remover.xml")
-        assertTrue("layout_background_remover.xml must exist", targetFile.exists())
-        val xmlContent = targetFile.readText()
-        assertTrue(xmlContent.contains("@+id/btnBgToolbarExport"))
-        val dockIndex = xmlContent.indexOf("id=\"@+id/cardBgActionDock\"")
-        assertTrue(dockIndex != -1)
-        val dockTag = xmlContent.substring(dockIndex, xmlContent.indexOf(">", dockIndex))
-        assertTrue(dockTag.contains("android:layout_width=\"match_parent\""))
-        val saveIndex = xmlContent.indexOf("id=\"@+id/btnBgSavePng\"")
-        assertTrue(saveIndex != -1)
-        val saveTag = xmlContent.substring(saveIndex, xmlContent.indexOf(">", saveIndex))
-        assertTrue(saveTag.contains("android:layout_width=\"0dp\""))
-        assertTrue(saveTag.contains("android:layout_weight="))
+    fun `background remover compose screen guarantees export button visibility and accessible split controls`() {
+        val targetFile = resolveRepoFile("src/main/java/com/veilframe/app/ui/compose/rembg/BackgroundRemoverComposeScreen.kt")
+        assertTrue("BackgroundRemoverComposeScreen.kt must exist", targetFile.exists())
+        val content = targetFile.readText()
+        assertTrue(content.contains("fun BackgroundRemoverComposeScreen("))
+        assertTrue(content.contains("onClick = callbacks.onSave"))
+        assertTrue(content.contains(".weight(1f)"))
+        assertTrue(content.contains("\"Original\" to 1f"))
+        assertTrue(content.contains("\"50/50\" to 0.5f"))
+        assertTrue(content.contains("\"Cutout\" to 0f"))
+        assertTrue(content.contains("onResetSplitZoom"))
     }
 
     @Test

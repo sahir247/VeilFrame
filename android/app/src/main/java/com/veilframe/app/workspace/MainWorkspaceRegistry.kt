@@ -9,7 +9,6 @@ import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.MainActivity
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.LayoutBackgroundRemoverBinding
 import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.databinding.LayoutProvenanceBinding
@@ -251,17 +250,17 @@ class MainWorkspaceRegistry(
         )
     }
 
-    private fun initBackgroundRemover(bgBinding: LayoutBackgroundRemoverBinding) {
+    private fun initBackgroundRemover(composeView: ComposeView) {
         backgroundRemoverController = BackgroundRemoverController(
             activity = activity,
-            binding = bgBinding,
+            composeView = composeView,
             scope = activity.lifecycleScope,
             onPickImageRequest = { launchers.launchBgRemoverPicker() },
             onExportPngRequest = { file, owned ->
                 val mime = safStorageManager.getExportMimeType(file)
                 launchers.launchBgRemoverExport(file, mime, owned)
             },
-            onNavigateBack = { navigationController.navigateBackFromWorkspace() }
+            onNavigateBack = { navigationController.navigateBackFromWorkspace() },
         ).apply { init() }
     }
 
