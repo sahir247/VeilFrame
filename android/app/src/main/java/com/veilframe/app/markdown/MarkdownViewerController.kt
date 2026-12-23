@@ -405,6 +405,17 @@ class MarkdownViewerController(
         editorFieldValue.selection.end,
     )
 
+    internal fun setEditorContentForTest(text: String, selectionStart: Int, selectionEnd: Int) {
+        val s = selectionStart.coerceIn(0, text.length)
+        val e = selectionEnd.coerceIn(0, text.length)
+        editorFieldValue = TextFieldValue(text = text, selection = TextRange(s, e))
+        if (state.isEditMode) {
+            state.rawMarkdown = text
+            state.isModified = true
+        }
+        syncUiState()
+    }
+
     internal fun restoreDraft(draft: MarkdownDraft) {
         beginDocument(true)
         state.documentUri = draft.uri
