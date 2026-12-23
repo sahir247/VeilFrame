@@ -163,6 +163,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         val resampleRngMode: RngMode = RngMode.SYSTEM_UNSEEDED,
         val resampleDitherMode: ResampleDitherMode = ResampleDitherMode.FLOYD_STEINBERG,
         val resampleMinVersion: Int = 6,
+        val resampleColoredDither: Boolean = false,
         val backdropColor: Int? = null,
         val backdropCornerRadius: Float = 0.0f,
         val backdropImage: Bitmap? = null,
@@ -1224,7 +1225,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
                 backdropCornerRadius = s.resampleBackdropCornerRadius,
                 rngMode = s.resampleRngMode,
                 ditherMode = s.resampleDitherMode,
-                minVersion = s.resampleMinVersion
+                minVersion = s.resampleMinVersion,
+                coloredDither = s.resampleColoredDither
             ),
             backdropStyle = BackdropStyle(
                 color = s.backdropColor,
@@ -1979,6 +1981,11 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateResampleDitherMode(mode: ResampleDitherMode) {
         editDraft { it.copy(resampleDitherMode = mode) }
+        regenerate(debounceMs = 0)
+    }
+
+    fun updateResampleColoredDither(enabled: Boolean) {
+        editDraft { it.copy(resampleColoredDither = enabled) }
         regenerate(debounceMs = 0)
     }
 

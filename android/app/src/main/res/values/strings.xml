@@ -1080,7 +1080,7 @@
     <string name="ui_dsj_matrix">DSJ Matrix</string>
     <string name="ui_image_mask">Image Mask</string>
     <string name="ui_composite">Composite</string>
-    <string name="ui_image_resample">Image Resample</string>
+    <string name="ui_image_resample">Dither</string>
     <string name="ui_random_rect">Random Rect</string>
     <string name="ui_function_radial">Function Radial</string>
     <string name="ui_parametric_wave">Parametric Wave</string>
@@ -1228,14 +1228,14 @@
     <string name="ui_sample_tone">Sample Tone</string>
     <string name="ui_standard_tone">Standard Tone</string>
     <string name="ui_reseed">Reseed</string>
-    <string name="ui_resample_color">Resample Color</string>
+    <string name="ui_resample_color">Dither Color</string>
     <string name="ui_floyd_steinberg_halftone">Floyd-Steinberg Halftone</string>
     <string name="ui_floyd_steinberg_halftone_info">Floyd-Steinberg halftone info</string>
     <string name="ui_detail_grid_min_qr_version">Detail Grid (Min QR Version)</string>
     <string name="ui_detail_grid_resolution_info">Detail grid resolution info</string>
     <string name="ui_v6_41x41">V6 (41x41)</string>
     <string name="ui_deterministic_rng">Deterministic RNG</string>
-    <string name="ui_resample_backdrop">Resample Backdrop</string>
+    <string name="ui_resample_backdrop">Dither Backdrop</string>
     <string name="ui_remove">Remove</string>
     <string name="ui_backdrop_fit">Backdrop Fit</string>
     <string name="ui_radius">Radius</string>

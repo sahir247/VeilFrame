@@ -148,7 +148,7 @@ internal val STYLE_ITEMS = listOf(
     QrStyle.BASIC to "Basic",
     QrStyle.IMAGE to "Image Mask",
     QrStyle.IMAGE_FILL to "Image Fill",
-    QrStyle.IMAGE_RESAMPLE to "Resample",
+    QrStyle.IMAGE_RESAMPLE to "Dither",
     QrStyle.BUBBLE to "Bubble",
     QrStyle.D25 to "2.5D Iso",
     QrStyle.DSJ to "DSJ Cross",

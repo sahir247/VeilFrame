@@ -167,7 +167,7 @@ object QrStyleRegistry {
         ),
         QrStyle.IMAGE_RESAMPLE to QrStyleDefinition(
             style = QrStyle.IMAGE_RESAMPLE,
-            displayName = "Image Resample",
+            displayName = "Dither",
             defaultModuleShape = ModuleShape.SQUARE,
             defaultFinderStyle = FinderStyle.CLASSIC,
             requiresBackgroundImage = false,

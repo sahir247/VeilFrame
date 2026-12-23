@@ -382,17 +382,19 @@ internal fun QrStyleTab(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile(
-                                    label = "Data color",
-                                    colorInt = state.resampleDataColor ?: state.foreground,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        actions.onPickColor(state.resampleDataColor ?: state.foreground, state.background, true) {
-                                            vm.updateResampleDataColor(it)
-                                        }
-                                    },
-                                    onClear = if (state.resampleDataColor != null) { { vm.updateResampleDataColor(null) } } else null,
-                                )
+                                if (!(state.resampleColoredDither && hasSourceMedia)) {
+                                    QrColorSwatchTile(
+                                        label = "Data color",
+                                        colorInt = state.resampleDataColor ?: state.foreground,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            actions.onPickColor(state.resampleDataColor ?: state.foreground, state.background, true) {
+                                                vm.updateResampleDataColor(it)
+                                            }
+                                        },
+                                        onClear = if (state.resampleDataColor != null) { { vm.updateResampleDataColor(null) } } else null,
+                                    )
+                                }
                                 if (hasResampleBackdrop) {
                                     QrColorSwatchTile(
                                         label = "Backdrop tint",
@@ -408,11 +410,19 @@ internal fun QrStyleTab(
                                 }
                             }
                             QrOptionToggleRow(
+                                title = "Coloured dither",
+                                subtitle = "Keeps photo hues inside scannable luminance bounds",
+                                checked = state.resampleColoredDither,
+                                index = 0,
+                                count = 3,
+                                onCheckedChange = { vm.updateResampleColoredDither(it) },
+                            )
+                            QrOptionToggleRow(
                                 title = "Floyd-Steinberg dithering",
                                 subtitle = "Off uses stochastic EF pattern",
                                 checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
-                                index = 0,
-                                count = 2,
+                                index = 1,
+                                count = 3,
                                 onCheckedChange = {
                                     vm.updateResampleDitherMode(if (it) ResampleDitherMode.FLOYD_STEINBERG else ResampleDitherMode.STOCHASTIC_EF)
                                 },
@@ -420,8 +430,8 @@ internal fun QrStyleTab(
                             QrOptionToggleRow(
                                 title = "Deterministic RNG",
                                 checked = state.resampleRngMode == RngMode.DETERMINISTIC,
-                                index = 1,
-                                count = 2,
+                                index = 2,
+                                count = 3,
                                 onCheckedChange = {
                                     vm.updateResampleRngMode(if (it) RngMode.DETERMINISTIC else RngMode.SYSTEM_UNSEEDED)
                                 },

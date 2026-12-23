@@ -283,9 +283,9 @@ internal fun QrColorsMediaTab(
                 )
                 val note = when {
                     !styleDef.supportsAnimatedSource && state.animatedFrames.size > 1 ->
-                        "${styleDef.displayName} uses animated Logo only; switch to Image Mask, Fill, or Resample for full-canvas video."
+                        "${styleDef.displayName} uses animated Logo only; switch to Image Mask, Fill, or Dither for full-canvas video."
                     !styleDef.supportsAnimatedSource ->
-                        "Animated Logo works on all styles. Pick Image Mask / Fill / Resample for video backdrops."
+                        "Animated Logo works on all styles. Pick Image Mask / Fill / Dither for video backdrops."
                     hasAnyAnim ->
                         "Loaded ${maxOf(state.animatedFrames.size, state.logoAnimatedFrames.size)} frame(s) (${state.previewAnimatedFrames.size} in preview loop)."
                     else -> "Import a GIF, WebP, or short video to loop inside the QR code."
