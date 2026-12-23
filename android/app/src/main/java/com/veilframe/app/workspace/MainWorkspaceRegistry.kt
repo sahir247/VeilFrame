@@ -163,7 +163,7 @@ class MainWorkspaceRegistry(
 
         imageStudioController = ImageStudioController(
             activity = activity,
-            binding = binding.layoutImageStudio,
+            composeView = binding.composeImageStudio,
             safManager = safDestinationManager,
             scope = scope,
             onPickImageRequest = { launchers.launchImgStudioPicker() },

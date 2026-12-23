@@ -520,7 +520,7 @@ class PredictiveBackNavigationRegressionTest {
             lightBinding.hostTools,
             lightBinding.hostLibrary,
             lightBinding.layoutMediaCleanerCompose,
-            lightBinding.layoutImageStudio.root,
+            lightBinding.composeImageStudio,
             lightBinding.layoutVideoStudio.root,
             lightBinding.composeMarkdownViewer,
             lightBinding.composeImageQuality
@@ -552,7 +552,7 @@ class PredictiveBackNavigationRegressionTest {
             amoledBinding.hostTools,
             amoledBinding.hostLibrary,
             amoledBinding.layoutMediaCleanerCompose,
-            amoledBinding.layoutImageStudio.root,
+            amoledBinding.composeImageStudio,
             amoledBinding.layoutVideoStudio.root,
             amoledBinding.composeMarkdownViewer,
             amoledBinding.composeImageQuality

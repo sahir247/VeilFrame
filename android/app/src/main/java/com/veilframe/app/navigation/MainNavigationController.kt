@@ -131,7 +131,7 @@ class MainNavigationController(
 
     fun getActiveViewForScreen(screen: ScreenState = currentScreen): View? = when (screen) {
         ScreenState.TOOL -> binding.layoutMediaCleanerCompose
-        ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.root
+        ScreenState.IMAGE_STUDIO -> binding.composeImageStudio
         ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.root
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
         ScreenState.MARKDOWN_VIEWER -> binding.composeMarkdownViewer
@@ -170,7 +170,6 @@ class MainNavigationController(
             view
         }
         when (screen) {
-            ScreenState.IMAGE_STUDIO -> binding.layoutImageStudio.scrollImageStudio.visibility = View.VISIBLE
             ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE
             else -> Unit
         }
@@ -615,9 +614,8 @@ class MainNavigationController(
         NavigationMotionController.cancelActiveTransition()
         androidx.transition.TransitionManager.endTransitions(binding.rootCoordinator)
         if (activeView != binding.layoutMediaCleanerCompose && preserveView != binding.layoutMediaCleanerCompose) resetAndHideToolView(binding.layoutMediaCleanerCompose)
-        if (activeView != binding.layoutImageStudio.root && preserveView != binding.layoutImageStudio.root) {
-            binding.layoutImageStudio.scrollImageStudio.visibility = View.GONE
-            resetAndHideToolView(binding.layoutImageStudio.root)
+        if (activeView != binding.composeImageStudio && preserveView != binding.composeImageStudio) {
+            resetAndHideToolView(binding.composeImageStudio)
         }
         if (activeView != binding.layoutVideoStudio.root && preserveView != binding.layoutVideoStudio.root) {
             binding.layoutVideoStudio.scrollVideoStudio.visibility = View.GONE
@@ -891,8 +889,7 @@ class MainNavigationController(
 
     fun showImageStudioScreen() = openWorkspaceScreen(
         targetScreen = ScreenState.IMAGE_STUDIO,
-        resolveTargetView = { binding.layoutImageStudio.root },
-        onPrepare = { binding.layoutImageStudio.scrollImageStudio.visibility = View.VISIBLE }
+        resolveTargetView = { binding.composeImageStudio }
     )
 
     fun showVideoStudioScreen() = openWorkspaceScreen(

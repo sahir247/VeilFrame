@@ -116,11 +116,16 @@
     </FrameLayout>
 
     <!-- ================================================================= -->
-    <!-- 4. IMAGE STUDIO WORKSPACE                                         -->
+    <!-- 4. IMAGE STUDIO WORKSPACE (Compose M3 Expressive)                 -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutImageStudio"
-        layout="@layout/layout_image_studio" />
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeImageStudio"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 5. VIDEO STUDIO WORKSPACE (Visual Trimmer & Video Compressor)     -->
