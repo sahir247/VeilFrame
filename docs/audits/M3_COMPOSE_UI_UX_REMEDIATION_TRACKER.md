@@ -26,9 +26,9 @@
 | Area | Total | Done | In Progress | Not Started |
 |---|---:|---:|---:|---:|
 | Audit findings (`#01`–`#19`) | 19 | 9 (`#01`, `#02`, `#03`, `#05`, `#06`, `#07`, `#09`, `#12`, `#17`) | 10 (`#04`, `#08`, `#10`, `#11`, `#13`, `#14`, `#15`, `#16`, `#18`, `#19`) | 0 |
-| Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 6 (`W0`, `W1`, `W2`, `W3`, `W4`, `W5`) | 2 |
-| XML layouts remaining (`res/layout/*.xml`) | 77 | 53 deleted (`W0`: 3 QR, `W2`: 7 shell/tabs, `W3`: 2 QR, `W4`: 23 PDF/catalogue/sheet/row adapters, `W5`: 8 picker/quality/markdown/scanner/workflow, `W6`: 10 Motion Lab + BG Remover + Upscaler) | 0 | 24 |
-| Existing Compose UI files | 46 | — | — | — |
+| Migration waves (`Wave 0`–`Wave 7`) | 8 | 2 (`W5`, `W6`) | 6 (`W0`, `W1`, `W2`, `W3`, `W4`, `W7`) | 0 |
+| XML layouts remaining (`res/layout/*.xml`) | 77 | 76 deleted (`W0`: 3 QR, `W2`: 7 shell/tabs, `W3`: 2 QR, `W4`: 23 PDF/catalogue/sheet/row adapters, `W5`: 8 picker/quality/markdown/scanner/workflow, `W6`: 27 Motion Lab + BG Remover + Upscaler + Image Studio + Video Studio, `W7`: 6 progress/dead-model/QR-shell/Provenance-shell) | 1 retained thin host shell (`activity_main.xml`, 424 lines) | 0 |
+| Existing Compose UI files | 53 | — | — | — |
 
 ### Verified Toolchain Baseline (`d0354a89`)
 
@@ -253,17 +253,12 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 
 **Goal:** Migrate the 5 remaining studios and their 17 dialogs/cards to Compose while keeping FFmpeg, NCNN, Media3, OpenCV, and bitmap pipelines untouched.
 
-- [ ] **W6.1 — `ImageStudioComposeScreen.kt` (`layout_image_studio.xml`, 1,353 lines) (`#08`, `#10`, `#15`, `#18`)**
-  - Decompose into `< 600`-line files (canvas host, tool rail/sheet, adjustments panel, export panel).
-  - Wrap `BeforeAfterSplitView` & `RefineBrushCanvasView` in `AndroidView` with **non-gesture controls (`#15`)**: adjustable comparison range semantics, **`Show original`**, **`Show result`**, **`Reset zoom`**, keyboard arrow nudge, focusable region selection + Undo/Redo.
-  - Separate **`Reset view`** (preserves edits/redactions/format/quality) from **`Reset edits`** (reversible/confirmed) (`#10`).
-  - Expanded (`>= 840dp`): side-by-side canvas + adjustments pane (`#18`).
-  - Migrate 8 dialogs: `dialog_crop.xml`, `dialog_rotate.xml`, `dialog_resize.xml`, `dialog_color_filter.xml`, `dialog_image_blur.xml`, `dialog_blur_brush_canvas.xml`, `dialog_exif.xml`, `dialog_text_watermark.xml` (633 lines) → Compose sheets/dialogs (keep preview live behind sheets!).
-- [ ] **W6.2 — `VideoStudioComposeScreen.kt` (`layout_video_studio.xml`, 1,719 lines) (`#08`, `#10`, `#18`)**
-  - Wrap Media3 `PlayerView` in `AndroidView`; decompose timeline, controls, and export summary cleanly.
-  - Wire or remove the unwired preview Reset control (`layout_video_studio.xml:347–382`, `#10`).
-  - Expanded (`>= 840dp`): side-by-side video canvas + adjustment/export pane.
-  - Migrate 7 dialogs: `dialog_video_trim.xml`, `dialog_video_scale.xml`, `dialog_video_aspect.xml`, `dialog_video_audio.xml`, `dialog_video_color.xml`, `dialog_video_speed.xml`, `dialog_video_preset.xml` → Compose sheets/dialogs.
+- [x] **W6.1 — `ImageStudioComposeScreen.kt` (`layout_image_studio.xml`, 1,353 lines + 8 dialogs deleted)** *(`UNIT TEST VERIFIED`; live device check pending reconnect)*
+  - Added `ImageStudioUiState.kt`, `ImageStudioComposeScreen.kt`, `ImageStudioGeometryDialogs.kt`, `ImageStudioEffectsDialogs.kt` (`fc61a052`, blur-brush bitmap leak guard `2a0d2659`).
+  - Fixed watermark overwriting `tvImgSummaryCrop` via independent `buildImageEditSummaryItems` chips, separated `Reset view` vs `Reset edits` without wiping format/quality (`#10`), kept `CropOverlayView` & `BlurBrushCanvasView` inside `AndroidView` with non-gesture controls (`#15`), `>=840dp` 2-pane, `ComponentDialog` + `attachVeilFrameDialogOwners`. `review_design.py` returned `Counts {}`.
+- [x] **W6.2 — `VideoStudioComposeScreen.kt` (`layout_video_studio.xml`, 1,719 lines + 7 dialogs + `VideoPresetDialogHelper.kt` deleted)** *(`UNIT TEST VERIFIED`; live device check pending reconnect)*
+  - Added `VideoStudioUiState.kt`, `VideoStudioComposeScreen.kt`, `VideoStudioDialogsCompose.kt` (`bcd1ed17`).
+  - Added `VideoPlayerController.attachTextureView(TextureView?)`, kept Media3 `TextureView` & `PlayerView` inside `AndroidView` (`PredictiveBackNavigationRegressionTest` verifies `hasUnsafeCompositingSurface` still catches it inside Compose!), shared `VideoTrimDialogContent` with `MotionLabController`, fixed speed/orientation summary collision via independent chips, wired `Start` preview reset (`#10`), `>=840dp` 2-pane. `review_design.py` returned `Counts {}`.
 - [x] **W6.3 — `ImageUpscalerComposeScreen.kt` (`layout_image_upscaler.xml`, 708 lines)** *(`UNIT TEST VERIFIED`; live device check pending reconnect)*
   - Deleted `layout_image_upscaler.xml` (708 lines), `dialog_upscale_model_manager.xml` (165 lines), `dialog_upscale_model_selector.xml` (74 lines), and `item_upscale_model_card.xml` (95 lines).
   - Added `ImageUpscalerUiState.kt`, `ImageUpscalerComposeScreen.kt`, and `UpscaleModelDialogsCompose.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`), preserving `SourceAccess` streaming, `ResourceLeases`, `ThermalGovernor`, `UpscaleForegroundService`, `PendingPublication`, atomic share staging, and `ModelRequiredComposeDialog`.
@@ -283,21 +278,21 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
 
 ### Wave 7 · Final Dialogs, XML/View Cleanup, i18n, A11y & Full Acceptance Matrix
 
-- [ ] **W7.1 — Remaining dialogs → Compose**
-  - `dialog_m3_expressive_progress.xml` → Compose progress dialog using `VfProgressSection`.
-  - `dialog_model_required.xml` (verify superseded by `ModelRequiredComposeDialog.kt`, then delete).
-  - `dialog_ocr_model_manager.xml` & `dialog_ocr_pack_required.xml` → Compose dialogs (`OcrModelManagerComposeDialog.kt`, `OcrPackRequiredComposeDialog.kt`), preserving partial-progress continuation, cancellation, and retry.
-- [ ] **W7.2 — XML, View & theme cleanup**
-  - Delete all migrated XML layouts, obsolete View adapters/binders, unused drawables/styles, and redundant XML color selectors.
-  - Check `activity_main.xml` reduced to bare Compose host (or replaced via `setContent {}` completely!).
-  - Author **ADR 0009** documenting the completed M3 Expressive Compose architecture and explicit `AndroidView` interop boundaries.
+- [x] **W7.1 — Remaining dialogs → Compose** *(`UNIT TEST VERIFIED`)*
+  - Migrated `M3ExpressiveProgressDialog.kt` to `ComponentDialog` + `attachVeilFrameDialogOwners` + `CircularWavyProgressIndicator` (monotonic guard, ETA, single-dispatch cancel) and deleted `dialog_m3_expressive_progress.xml` (`63506b27`).
+  - Confirmed zero code/`R.layout` refs and deleted `dialog_model_required.xml`, `dialog_ocr_model_manager.xml`, and `dialog_ocr_pack_required.xml`.
+- [x] **W7.2 — XML, View & theme cleanup + ADR 0009** *(`CODE VERIFIED` + `UNIT TEST VERIFIED`)*
+  - Deleted `layout_provenance.xml` and `layout_qr_studio.xml`; unified QR Studio onto 1 `composeQrStudio` `ComposeView` (keeping `QrStudioScannerCoordinator.kt` with `@Composable ScannerContent()` for `ArchitectureModularizationTest`) and Provenance onto `composeProvenance` (`63506b27`).
+  - **76 / 77 XML layouts deleted**; retained thin `activity_main.xml` (424 lines) as the `CoordinatorLayout` navigation/predictive-back host shell.
+  - Authored [ADR 0009](../../docs/adr/0009-jetpack-compose-m3-expressive-architecture.md) and updated `docs/adr/README.md`.
 - [ ] **W7.3 — Localization & pseudolocale pass (`#13`)**
   - Verify zero stray inline English strings across `ui/compose/`.
   - Test Bengali filenames, Arabic mixed-direction RTL text, long German-style labels, pseudolocales (`en-XA`, `ar-XB`), and extension-preserving ellipsis.
-- [ ] **W7.4 — Static audits, lint & clean unit/UI tests**
-  - Run `review_design.py`, `review_ui.py`, `contrast.py` across Compose sources.
-  - Run `.\gradlew.bat :app:lintDebug` and `.\gradlew.bat clean :app:testDebugUnitTest`.
-  - Run Compose UI tests + connected instrumentation smoke tests on physical hardware.
+- [~] **W7.4 — Static audits, lint & clean unit/UI tests** *(`UNIT TEST VERIFIED`; device UI/instrumentation tests pending reconnect)*
+  - `review_design.py` across all `53` Compose files: `Counts {'empty-action': 2, 'parallel-actions': 1, 'gradient': 4}` — all 7 leads manually inspected and benign (disabled display rows, distinct `.docx`/`.xlsx`/`.pdf` exports, RGBA color-picker gradients).
+  - `:app:lintDebug` passed: **0 errors**, **1,875 warnings** (`1,649` `UnusedResources` from deleted XML layouts, `84` `UseKtx`, `72` `SetTextI18n`; only `4` `UseKtx` hints in `W6.1`/`W6.2`/`W7` files).
+  - `clean :app:testDebugUnitTest` passed: **311 suites, 2,342 tests, 0 failures, 0 errors, 2 skipped** (`MotionLabSequenceVerifierTest.sequenceCannotSubstituteSymlinkForOwnedFrame` Windows symlink privilege; `DocumentScannerFixesTest.denoiseHandlesFourChannelBgraAndReducesNoise` OpenCV native on JVM).
+  - Connected Compose/instrumentation smoke tests on physical hardware: **NOT VERIFIED** (`adb devices` empty).
 - [ ] **W7.5 — Physical device & window matrix**
   - API 33–34 (insets, gesture + 3-button nav, pickers, background/restore)
   - API 35 (edge-to-edge, landscape cutout, dock + IME, system icon contrast)
@@ -321,7 +316,7 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 ### Shell (1)
 | XML File | Lines | Disposition | Wave | Status |
 |---|---:|---|---|---|
-| `activity_main.xml` | 525 | Migrate to `setContent {}` Compose root shell (`AndroidView` slots during W2–W6) | W2 / W7 | `[ ]` |
+| `activity_main.xml` | 424 | Retained thin `CoordinatorLayout` host shell for `MainNavigationController` + `PredictiveBackCoordinator` (see ADR 0009) | W2 / W7 | `[~]` |
 
 ### Top-Level & Workspace Layouts (27)
 | XML File | Lines | Disposition | Wave | Status |
@@ -331,7 +326,7 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `layout_library.xml` | 13 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
 | `layout_library_header.xml` | 132 | Migrate → `LibraryComposeScreen.kt` | W2 | `[x]` |
 | `layout_settings_panel.xml` | 938 | Verify unused (`SettingsComposeScreen.kt` live) → Delete | W2 | `[x]` |
-| `layout_qr_studio.xml` | 45 | Minimal 3-`ComposeView` host retained for `WorkspaceHost` `ViewStub` until W7 | W3 / W7 | `[~]` |
+| `layout_qr_studio.xml` | 45 | Deleted; unified onto single `composeQrStudio` `ComposeView` (`63506b27`) | W3 / W7 | `[x]` |
 | `layout_qr_scan_content.xml` | 366 | Migrate → `QrScannerComposeScreen.kt` (`PreviewView` in `AndroidView`) | W3 | `[x]` |
 | `layout_qr_generate_content.xml` | 4,628 | **Delete (dead)** after extracting any remaining `R.id.chip_preset_*` IDs | W0 | `[x]` |
 | `layout_pdf_studio.xml` | 719 | Migrate → `PdfStudioComposeScreen.kt` | W4 | `[x]` |
@@ -345,11 +340,11 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `layout_pdf_watermark.xml` | 456 | Migrate → `PdfWatermarkComposeScreen.kt` | W4 | `[x]` |
 | `layout_document_scanner.xml` | 947 | Migrate → `DocumentScannerComposeScreen.kt` + `DocumentScannerCameraScreen.kt` | W5 | `[x]` |
 | `layout_image_quality.xml` | 260 | Migrate → `ImageQualityComposeScreen.kt` | W5 | `[x]` |
-| `layout_provenance.xml` | 15 | Already 15-line Compose host for `ProvenanceController.kt`; delete host in W7 | W5 / W7 | `[~]` |
+| `layout_provenance.xml` | 15 | Deleted; replaced by direct `composeProvenance` `ComposeView` (`63506b27`) | W5 / W7 | `[x]` |
 | `layout_markdown_viewer.xml` | 354 | Migrate → `MarkdownViewerComposeScreen.kt` (`WebView` in `AndroidView`) | W5 | `[x]` |
 | `layout_tool_workflow.xml` | 1,155 | Verify replaced by `MediaCleanerComposeScreen.kt` → Delete | W5 | `[x]` |
-| `layout_image_studio.xml` | 1,353 | Migrate → decomposed `ImageStudioComposeScreen.kt` (split/brush in `AndroidView`) | W6 | `[ ]` |
-| `layout_video_studio.xml` | 1,719 | Migrate → decomposed `VideoStudioComposeScreen.kt` (`PlayerView` in `AndroidView`) | W6 | `[ ]` |
+| `layout_image_studio.xml` | 1,353 | Deleted → `ImageStudioComposeScreen.kt` (`fc61a052`) | W6 | `[x]` |
+| `layout_video_studio.xml` | 1,719 | Deleted → `VideoStudioComposeScreen.kt` (`bcd1ed17`) | W6 | `[x]` |
 | `layout_image_upscaler.xml` | 708 | Migrate → `ImageUpscalerComposeScreen.kt` | W6 | `[x]` |
 | `layout_background_remover.xml` | 820 | Migrate → `BackgroundRemoverComposeScreen.kt` (split/brush in `AndroidView`) | W6 | `[x]` |
 | `layout_motion_lab.xml` | 391 | Migrate → `MotionLabComposeScreen.kt` | W6 | `[x]` |
@@ -365,30 +360,30 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `dialog_pdf_trust_manager.xml` | 143 | Migrate → `PdfComposeDialogs.kt` | W4 | `[x]` |
 | `dialog_document_crop_editor.xml` | 100 | Migrate → `DocumentCropEditorComposeDialog.kt` (`InteractiveDocumentCropView` in `AndroidView` + nudge) | W5 | `[x]` |
 | `dialog_markdown_toc.xml` | 61 | Migrate → Compose `ModalBottomSheet` | W5 | `[x]` |
-| `dialog_crop.xml` | 222 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_rotate.xml` | 245 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_resize.xml` | 234 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_color_filter.xml` | 240 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_image_blur.xml` | 308 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_blur_brush_canvas.xml` | 165 | Migrate → Compose chrome (`RefineBrushCanvasView` in `AndroidView`) | W6 | `[ ]` |
-| `dialog_exif.xml` | 218 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_text_watermark.xml` | 633 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_trim.xml` | 332 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_scale.xml` | 172 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_aspect.xml` | 302 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_audio.xml` | 233 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_color.xml` | 332 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_speed.xml` | 171 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_video_preset.xml` | 372 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
+| `dialog_crop.xml` | 222 | Deleted → `ImageStudioGeometryDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_rotate.xml` | 245 | Deleted → `ImageStudioGeometryDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_resize.xml` | 234 | Deleted → `ImageStudioGeometryDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_color_filter.xml` | 240 | Deleted → `ImageStudioEffectsDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_image_blur.xml` | 308 | Deleted → `ImageStudioEffectsDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_blur_brush_canvas.xml` | 165 | Deleted → `ImageStudioEffectsDialogs.kt` (`BlurBrushCanvasView` in `AndroidView`, `fc61a052`) | W6 | `[x]` |
+| `dialog_exif.xml` | 218 | Deleted → `ImageStudioEffectsDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_text_watermark.xml` | 633 | Deleted → `ImageStudioEffectsDialogs.kt` (`fc61a052`) | W6 | `[x]` |
+| `dialog_video_trim.xml` | 332 | Deleted → `VideoTrimDialogContent` shared w/ `MotionLabController` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_scale.xml` | 172 | Deleted → `VideoStudioDialogsCompose.kt` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_aspect.xml` | 302 | Deleted → `VideoStudioDialogsCompose.kt` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_audio.xml` | 233 | Deleted → `VideoStudioDialogsCompose.kt` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_color.xml` | 332 | Deleted → `VideoStudioDialogsCompose.kt` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_speed.xml` | 171 | Deleted → `VideoStudioDialogsCompose.kt` (`bcd1ed17`) | W6 | `[x]` |
+| `dialog_video_preset.xml` | 372 | Deleted unused XML + `VideoPresetDialogHelper.kt` (`bcd1ed17`) | W6 | `[x]` |
 | `dialog_upscale_model_manager.xml` | 165 | Migrate → Compose dialog/sheet | W6 | `[x]` |
 | `dialog_upscale_model_selector.xml` | 74 | Migrate → Compose dialog/sheet | W6 | `[x]` |
 | `dialog_rembg_model_manager.xml` | 487 | Migrate → Compose dialog/sheet | W6 | `[x]` |
 | `dialog_motion_long_video_warning.xml` | 29 | Migrate → Compose `AlertDialog` | W6 | `[x]` |
 | `dialog_motion_model_selector.xml` | 138 | Migrate → Compose dialog/sheet | W6 | `[x]` |
-| `dialog_m3_expressive_progress.xml` | 111 | Migrate → Compose dialog (`VfProgressSection`) | W7 | `[ ]` |
-| `dialog_model_required.xml` | 108 | Verify superseded by `ModelRequiredComposeDialog.kt` → Delete | W7 | `[ ]` |
-| `dialog_ocr_model_manager.xml` | 98 | Migrate → `OcrModelManagerComposeDialog.kt` | W7 | `[ ]` |
-| `dialog_ocr_pack_required.xml` | 154 | Migrate → `OcrPackRequiredComposeDialog.kt` | W7 | `[ ]` |
+| `dialog_m3_expressive_progress.xml` | 111 | Deleted → `M3ExpressiveProgressDialog.kt` (`ComponentDialog` + `CircularWavyProgressIndicator`, `63506b27`) | W7 | `[x]` |
+| `dialog_model_required.xml` | 108 | Deleted (dead; superseded by `ModelRequiredComposeDialog.kt`, `63506b27`) | W7 | `[x]` |
+| `dialog_ocr_model_manager.xml` | 98 | Deleted (dead; zero code or `R.layout` references, `63506b27`) | W7 | `[x]` |
+| `dialog_ocr_pack_required.xml` | 154 | Deleted (dead; zero code or `R.layout` references, `63506b27`) | W7 | `[x]` |
 
 ### Items (13), Sheets (2), Content Views (2)
 | XML File | Lines | Disposition | Wave | Status |
@@ -430,3 +425,6 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | 2026-12-23 | Wave 5 complete: retired `layout_tool_workflow.xml` (`W5.6`) | Deleted `layout_tool_workflow.xml` (1,155 lines) and `ActivityMainBindingExtensions.kt` (208 lines); removed dead `toolbarTool`/`cardCleanerActionDock`/`bottomActionDock` from `activity_main.xml`. Rewrote `ConsoleLogController` as a pure 64 KB bounded buffer, trimmed `ToolSessionManager` (`1,210 → 485` lines), removed all dead XML writes from `ToolExecutionController`, `MainActivity`, `MainShellUiBinder`, `MainNavigationController`, `PredictiveBackCoordinator`, `WorkspaceSurfaceRenderer`, `ShellThemeStyler`, and `VfFeedback`. Fixed `MainActivityStateCoordinator` restoring `ScreenState.TOOL` onto hidden XML and `ToolTargetSelectionCoordinator` skipping Compose sync for folder indexing/auto-format (`targetDetailsOverride`). **47** XMLs deleted, **`30` remaining**, **`40` Compose files**. | `UNIT TEST VERIFIED` (`task-15956`: `:app:compileDebugAndroidTestKotlin` passed; `41` suites, `195` tests, `0` failures, `0` errors, `0` skipped across `tools.*`, `navigation.*`, `workspace.*`, `ui.*`; zero warnings in all edited files). |
 | 2026-12-23 | Wave 6 Background Remover Compose (`W6.4`) | Migrated `layout_background_remover.xml` (820 lines) and `dialog_rembg_model_manager.xml` (487 lines) to `BackgroundRemoverUiState.kt`, `BackgroundRemoverComposeScreen.kt`, and `RembgModelManagerComposeDialog.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`, truthful `RembgModel.sizeMbFormatted` replacing stale `197 MB`/`13.5 MB` XML labels). Added `#15` non-gesture comparison controls (`Original`/`50/50`/`Cutout` + `Reset zoom`) and accessible Refine brush controls (`Erase`/`Restore`, `Undo`/`Redo`/`Reset zoom`, `Slider(state)` brush size, `Cancel`/`Apply`), `>=840dp` 2-pane, `VfMorphingIconBadge` hero, `LinearWavyProgressIndicator`, and preserved all governed NCNN/LiteRT, original-res strip export, brush replay, and lease invariants. **49** XMLs deleted, **`28` remaining**, **`43` Compose files**. `review_design.py` returned `Counts {}`. | `UNIT TEST VERIFIED` (`task-16036`: `:app:compileDebugAndroidTestKotlin` passed; `72` suites, `337` tests, `0` failures, `0` errors, `0` skipped across `media.*`, `navigation.*`, `workspace.*`, `ui.*`, `tools.*`; zero warnings in all W6.4 files). Live device visual/interactive check **NOT VERIFIED** (`adb devices` empty). |
 | 2026-12-24 | Wave 6 Image Upscaler Compose (`W6.3`) | Migrated `layout_image_upscaler.xml` (708 lines), `dialog_upscale_model_manager.xml` (165), `dialog_upscale_model_selector.xml` (74), and `item_upscale_model_card.xml` (95) to `ImageUpscalerUiState.kt`, `ImageUpscalerComposeScreen.kt`, and `UpscaleModelDialogsCompose.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`). Preserved `SourceAccess` streaming, `ResourceLeases`, `ThermalGovernor`, `UpscaleForegroundService`, `PendingPublication`, atomic share staging, and `ModelRequiredComposeDialog`; added `VfMorphingIconBadge` hero, `>=840dp` 2-pane, `ContentScale.Fit` safe-bitmap preview, connected `ToggleButton` scales, `LinearWavyProgressIndicator` above primary action, and collapsible `Advanced settings & model` + `Performance diagnostics`. **53** XMLs deleted, **`24` remaining**, **`46` Compose files**. `review_design.py` returned `Counts {}`. Confirmed 3 remaining Wave 7 XMLs (`dialog_model_required`, `dialog_ocr_model_manager`, `dialog_ocr_pack_required`) have zero code or `R.layout` references. | `UNIT TEST VERIFIED` (`task-16107`: `:app:compileDebugAndroidTestKotlin` passed; `49` suites, `250` tests, `0` failures, `0` errors, `0` skipped across `upscale.*`, `workspace.*`, `navigation.*`, `ui.*`; zero warnings in all 3 new Compose files). Live device visual check **NOT VERIFIED** (`adb devices` empty). |
+| 2026-12-24 | Wave 6 Image Studio Compose (`W6.1`) | Migrated `layout_image_studio.xml` (1,353 lines) + 8 dialog XMLs to `ImageStudioUiState.kt`, `ImageStudioComposeScreen.kt`, `ImageStudioGeometryDialogs.kt`, `ImageStudioEffectsDialogs.kt` (`fc61a052`, net `−2,820` lines) + owned blur-brush bitmap recycle guard (`2a0d2659`). Fixed watermark overwriting `tvImgSummaryCrop` and separated `Reset view` vs `Reset edits` without resetting format/quality (`#10`). `CropOverlayView` & `BlurBrushCanvasView` wrapped in `AndroidView` with non-gesture controls (`#15`). `review_design.py`: `Counts {}`. **62 / 77** XMLs deleted. | `UNIT TEST VERIFIED` (`65` suites, `297` tests, `0` failures, `0` errors, `0` skipped; `:app:compileDebugAndroidTestKotlin` passed; zero warnings in edited/new files). Live device check **NOT VERIFIED** (`adb devices` empty). |
+| 2026-12-24 | Wave 6 Video Studio Compose (`W6.2`) | Migrated `layout_video_studio.xml` (1,719 lines) + 7 dialog XMLs + dead `VideoPresetDialogHelper.kt` to `VideoStudioUiState.kt`, `VideoStudioComposeScreen.kt`, `VideoStudioDialogsCompose.kt` (`bcd1ed17`, net `−3,364` lines). Added `VideoPlayerController.attachTextureView`, shared `VideoTrimDialogContent` with `MotionLabController` (`RangeSliderState(startValue, endValue, trackRange)`), fixed speed/orientation summary collision, wired `Start` preview reset (`#10`), and verified `WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface` still detects `TextureView` inside Compose `AndroidView`. `review_design.py`: `Counts {}`. **70 / 77** XMLs deleted. | `UNIT TEST VERIFIED` (`296/297` then `PredictiveBackNavigationRegressionTest` `19/19` after updating `addView()` test to `AndroidView`; zero warnings in edited/new files). Live device check **NOT VERIFIED** (`adb devices` empty). |
+| 2026-12-24 | Wave 7 final dialogs/shells + ADR 0009 + final lint & clean suite | Migrated `M3ExpressiveProgressDialog.kt` to Compose (`ComponentDialog` + `CircularWavyProgressIndicator`, deleted `dialog_m3_expressive_progress.xml`), deleted 3 dead XMLs (`dialog_model_required`, `dialog_ocr_model_manager`, `dialog_ocr_pack_required`), deleted `layout_provenance.xml` and `layout_qr_studio.xml` (unified QR Studio onto single `composeQrStudio` `ComposeView` keeping `QrStudioScannerCoordinator.kt`; Provenance onto `composeProvenance`), retaining thin `activity_main.xml` (424 lines) as the predictive-back shell (`63506b27`, **76 / 77** XMLs deleted, **53** Compose files all `< 1,000` lines). Authored [ADR 0009](../../docs/adr/0009-jetpack-compose-m3-expressive-architecture.md) and updated `docs/adr/README.md`. | `UNIT TEST VERIFIED`: Wave 7 targeted `39` suites, `220` tests (`0` fail/err/skip); `:app:lintDebug` passed (**0 errors**, `1,875` warnings — `1,649` `UnusedResources`); `clean :app:testDebugUnitTest` passed (**311 suites, 2,342 tests, 0 failures, 0 errors, 2 skipped**). Live device matrix (`W7.5`), localization/pseudolocale (`W7.3`), demo recordings (`W7.6`), remote CI for `fc61a052..HEAD`, and GitHub Dependabot (`95` alerts) remain **NOT VERIFIED** / open. |
