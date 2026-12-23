@@ -120,8 +120,8 @@ class MotionModelSelectorDialog(
         dlg.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            setDimAmount(0.55f)
+            // ModalBottomSheet supplies its own Compose scrim; avoid stacking a window dim behind it.
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         }
         dlg.show()
     }

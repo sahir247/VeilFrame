@@ -158,7 +158,7 @@ enum class WorkspaceRoute(
         title = "Motion Lab",
         description = "Optical-flow frame interpolation — render 2×/4× smoother motion from any video",
         category = WorkspaceCategory.CREATE_EDIT,
-        status = WorkspaceStatus.ALPHA,
+        status = WorkspaceStatus.STABLE,
         aliases = listOf("optical flow", "motion", "interpolation", "slow motion", "frame rate", "fps", "frames", "smooth"),
         iconRes = R.drawable.ic_speed
     ),
