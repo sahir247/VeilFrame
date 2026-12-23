@@ -1,63 +1,35 @@
 package com.veilframe.app.media
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
-import android.provider.OpenableColumns
 import android.util.Log
-import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import com.arthenica.ffmpegkit.FFmpegKit
-import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.slider.Slider
-import com.veilframe.app.R
-import com.veilframe.app.databinding.DialogVideoAspectBinding
-import com.veilframe.app.databinding.DialogVideoAudioBinding
-import com.veilframe.app.databinding.DialogVideoColorBinding
-import com.veilframe.app.databinding.DialogVideoScaleBinding
-import com.veilframe.app.databinding.DialogVideoSpeedBinding
-import com.veilframe.app.databinding.DialogVideoTrimBinding
-import com.veilframe.app.databinding.LayoutVideoStudioBinding
-import com.veilframe.app.media.preview.VideoColorFilterHelper
-import com.veilframe.app.ui.dock.FloatingActionState
-import com.veilframe.app.ui.dock.FloatingDockStateController
-import com.veilframe.app.ui.motion.ExpressiveMotion
-import com.veilframe.app.ui.motion.MotionSpec
-import com.veilframe.app.ui.motion.MorphDialogController
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.motion.ReframeTarget
 import com.veilframe.app.cv.motion.VideoPiiRedactionEngine
 import com.veilframe.app.cv.motion.VideoReframeEngine
-import com.veilframe.app.privacy.PiiClass
-import com.veilframe.app.privacy.PiiNcnnEngine
-import com.veilframe.app.privacy.PiiRedactionDialog
 import com.veilframe.app.privacy.PiiRedactableItem
+import com.veilframe.app.privacy.PiiRedactionDialog
 import com.veilframe.app.privacy.PiiRedactionStyle
 import com.veilframe.app.ui.dialogs.M3ExpressiveProgressDialog
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 
-
-internal fun VideoStudioController.applySmartAutoReframeInternal(originView: View? = null) {
+internal fun VideoStudioController.applySmartAutoReframeInternal(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
     val item = currentItem ?: run {
         Toast.makeText(activity, "Please select a video first", Toast.LENGTH_SHORT).show()
         return
     }
-
     val srcW = item.width.takeIf { it > 0 } ?: 1920
     val srcH = item.height.takeIf { it > 0 } ?: 1080
     VideoReframeDialog.show(
@@ -66,20 +38,16 @@ internal fun VideoStudioController.applySmartAutoReframeInternal(originView: Vie
         sourceHeight = srcH,
         currentAspectLabel = editState.aspect,
         hasActiveReframe = editState.aspect.startsWith("Smart Auto-Reframe"),
-        onSelectTarget = { target ->
-            executeSmartAutoReframe(item, target)
-        },
+        onSelectTarget = { target -> executeSmartAutoReframe(item, target) },
         onClearReframe = {
             reframeJob?.cancel()
             editState.aspect = "Original"
             editState.dynamicCropFilter = null
             currentItem?.editState?.copyFrom(editState)
-            updateReframeButtonState()
             applyAspectRatioPreview()
             refreshStats()
-            updateEditSummary()
             Toast.makeText(activity, "Smart Auto-Reframe cleared", Toast.LENGTH_SHORT).show()
-        }
+        },
     )
 }
 
@@ -91,22 +59,15 @@ internal fun VideoStudioController.executeSmartAutoReframe(item: StudioVideoItem
     editState.aspect = "Smart Auto-Reframe (${target.ratioLabel})"
     editState.dynamicCropFilter = null
     currentItem?.editState?.copyFrom(editState)
-    updateReframeButtonState()
     applyAspectRatioPreview()
     refreshStats()
-    updateEditSummary()
-    if (isFloatingDockReady) {
-        floatingDockController.onEditApplied()
-    }
 
     reframeJob?.cancel()
-    binding.layoutVidProgress.visibility = View.VISIBLE
-    binding.tvVidProgressStatus.text = "Analyzing subject trajectory for ${target.ratioLabel} Auto-Reframe…"
+    uiState = uiState.copy(isProcessing = true, processingStatus = "Analyzing subject trajectory for ${target.ratioLabel}…")
 
     reframeJob = launchVideoRead(listOf(item.file)) {
         try {
-            check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
-
+            check(item.file.isFile && item.file.length() > 0) { "Staged video missing; select it again" }
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(item.file.absolutePath)
@@ -120,24 +81,30 @@ internal fun VideoStudioController.executeSmartAutoReframe(item: StudioVideoItem
                     durationMs = spanMs,
                     fps = 30.0,
                     sampleIntervalMs = 500L,
-                    startMs = startMs
+                    startMs = startMs,
                 )
                 if (trajectory.isNotEmpty() && isActive && activeGeneration == gen) {
                     val cropFilter = VideoReframeEngine.generateFfmpegCropFilter(
                         trajectory = trajectory,
                         origW = item.width.takeIf { it > 0 } ?: 1920,
                         origH = item.height.takeIf { it > 0 } ?: 1080,
-                        targetAspect = target.aspect
+                        targetAspect = target.aspect,
                     )
                     editState.dynamicCropFilter = cropFilter
                     currentItem?.editState?.copyFrom(editState)
-                    Log.i(TAG, "Smart Auto-Reframe (${target.ratioLabel}) dynamic crop ready: $cropFilter")
                     withContext(Dispatchers.Main) {
                         if (activeGeneration != gen) return@withContext
-                        binding.layoutVidProgress.visibility = View.GONE
-                        updateReframeButtonState()
-                        updateEditSummary()
+                        reframeJob = null
+                        uiState = uiState.copy(processingStatus = "")
+                        syncUiState()
                         Toast.makeText(activity, "Smart Auto-Reframe (${target.ratioLabel}) trajectory ready", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        if (activeGeneration != gen) return@withContext
+                        reframeJob = null
+                        uiState = uiState.copy(processingStatus = "")
+                        syncUiState()
                     }
                 }
             } finally {
@@ -147,34 +114,22 @@ internal fun VideoStudioController.executeSmartAutoReframe(item: StudioVideoItem
             Log.w(TAG, "Trajectory generation failed, falling back to static ${target.ratioLabel} crop", e)
             withContext(Dispatchers.Main) {
                 if (activeGeneration != gen) return@withContext
-                binding.layoutVidProgress.visibility = View.GONE
+                reframeJob = null
                 editState.dynamicCropFilter = null
-                updateEditSummary()
+                uiState = uiState.copy(processingStatus = "")
+                syncUiState()
             }
         }
     }
 }
 
-internal fun VideoStudioController.updateReframeButtonState() {
-    if (editState.aspect.startsWith("Smart Auto-Reframe")) {
-        binding.btnVidAutoReframe.setIconResource(R.drawable.ic_check_circle)
-        binding.btnVidAutoReframe.text = "${editState.aspect} • Edit"
-    } else {
-        binding.btnVidAutoReframe.setIconResource(R.drawable.ic_aspect_ratio)
-        binding.btnVidAutoReframe.text = "Smart AI Auto-Reframe"
-    }
-}
-
-internal fun VideoStudioController.toggleStabilizationInternal(originView: View? = null) {
+internal fun VideoStudioController.toggleStabilizationInternal(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
     val item = currentItem ?: run {
         Toast.makeText(activity, "Please select a video first", Toast.LENGTH_SHORT).show()
         return
     }
-
     val dialogGeneration = activeGeneration
     val baked = editState.isStabilizationBaked
-    Log.d(TAG, "Opening Pro 2-Pass EIS dialog (FFmpeg libvidstab)")
-
     VideoEisDialog.show(
         context = activity,
         initialConfig = editState.eisConfig,
@@ -189,16 +144,13 @@ internal fun VideoStudioController.toggleStabilizationInternal(originView: View?
             if (activeGeneration == dialogGeneration && currentItem === item && !editState.isStabilizationBaked) {
                 editState.isStabilized = false
                 currentItem?.editState?.copyFrom(editState)
-                updateStabilizeButtonState()
                 refreshStats()
-                updateEditSummary()
                 Toast.makeText(activity, "Stabilization disabled", Toast.LENGTH_SHORT).show()
             }
         },
-        canDisable = !baked
+        canDisable = !baked,
     )
 }
-
 
 internal fun VideoStudioController.executeImmediateStabilization(item: StudioVideoItem, config: VideoEisConfig) {
     if (stabilizationJob?.isActive == true) {
@@ -212,7 +164,7 @@ internal fun VideoStudioController.executeImmediateStabilization(item: StudioVid
     val progressDialog = M3ExpressiveProgressDialog(activity)
     progressDialog.show(
         title = "Video EIS Stabilization",
-        initialStatus = "Step 1/2: Analyzing camera motion (vidstabdetect)...",
+        initialStatus = "Step 1/2: Analyzing camera motion (vidstabdetect)…",
         isIndeterminate = false,
         cancelable = true,
         onCancel = {
@@ -220,18 +172,17 @@ internal fun VideoStudioController.executeImmediateStabilization(item: StudioVid
             jobToCancel?.cancel()
             videoSessionRegistry.cancel(jobToCancel)
             stabilizationJob = null
-        }
+        },
     )
 
-    val tempStabilizedFile = File(activity.cacheDir, "vf_stabilized_${java.util.UUID.randomUUID()}.mp4")
+    val tempStabilizedFile = File(activity.cacheDir, "vf_stabilized_${UUID.randomUUID()}.mp4")
 
     stabilizationJob = launchVideoRead(listOf(item.file)) {
         var outputHandedToComparison = false
         val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
         ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
         try {
-            check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
-
+            check(item.file.isFile && item.file.length() > 0) { "Staged video missing; select it again" }
             val result = MediaProcessor.video.stabilizeVideoStandalone(
                 srcFile = item.file,
                 outFile = tempStabilizedFile,
@@ -244,7 +195,7 @@ internal fun VideoStudioController.executeImmediateStabilization(item: StudioVid
                             progressDialog.updateProgress(pct, "$phaseLabel ($pct%)")
                         }
                     }
-                }
+                },
             )
 
             withContext(Dispatchers.Main) {
@@ -261,53 +212,40 @@ internal fun VideoStudioController.executeImmediateStabilization(item: StudioVid
                             if (gen != activeGeneration || currentMediaIndex != sourceIndex ||
                                 selectedMediaList.getOrNull(sourceIndex) !== item
                             ) {
-                                // The review may outlive its original workspace.
                                 tempStabilizedFile.delete()
                             } else {
-                            val updatedItem = item.copy(
-                                file = tempStabilizedFile,
-                                originalBytes = tempStabilizedFile.length(),
-                                thumbnailBitmap=null
-                            )
-                            ownedVideoFiles.add(tempStabilizedFile)
-                            selectedMediaList[currentMediaIndex] = updatedItem
-                            binding.imgVidThumb.setImageDrawable(null)
-                            binding.imgVidPreview.setImageDrawable(null)
-                            binding.layoutVidThumbStrip.removeAllViews()
-                            item.thumbnailBitmap?.recycle()
-                            editState.isStabilized = true
-                            editState.isStabilizationBaked = true
-                            editState.eisConfig = config
-                            editState.stabilizationMarginPercent = config.zoomPercent.coerceAtLeast(0)
-                            updatedItem.editState.copyFrom(editState)
+                                val updatedItem = item.copy(
+                                    file = tempStabilizedFile,
+                                    originalBytes = tempStabilizedFile.length(),
+                                    thumbnailBitmap = null,
+                                )
+                                ownedVideoFiles.add(tempStabilizedFile)
+                                selectedMediaList[currentMediaIndex] = updatedItem
+                                thumbnailBitmapState = null
+                                item.thumbnailBitmap?.recycle()
+                                editState.isStabilized = true
+                                editState.isStabilizationBaked = true
+                                editState.eisConfig = config
+                                editState.stabilizationMarginPercent = config.zoomPercent.coerceAtLeast(0)
+                                updatedItem.editState.copyFrom(editState)
 
-                            playerController.setDataSource(Uri.fromFile(tempStabilizedFile))
-                            updateStabilizeButtonState()
-                            refreshStats()
-                            updateEditSummary()
-                            if (isFloatingDockReady) {
-                                floatingDockController.onEditApplied()
-                            }
-                            Toast.makeText(activity, "Stabilized footage applied to workspace!", Toast.LENGTH_SHORT).show()
-
+                                playerController.setDataSource(Uri.fromFile(tempStabilizedFile))
+                                refreshStats()
+                                Toast.makeText(activity, "Stabilized footage applied to workspace!", Toast.LENGTH_SHORT).show()
                             }
                         },
                         onDiscard = {
                             if (tempStabilizedFile.exists()) tempStabilizedFile.delete()
                             Toast.makeText(activity, "Stabilized footage discarded", Toast.LENGTH_SHORT).show()
-                        }
+                        },
                     )
                     outputHandedToComparison = true
                 } else {
                     if (tempStabilizedFile.exists()) tempStabilizedFile.delete()
-                    Toast.makeText(
-                        activity,
-                        "Stabilization failed: ${result.error ?: "Unknown error"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(activity, "Stabilization failed: ${result.error ?: "Unknown error"}", Toast.LENGTH_LONG).show()
                 }
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Immediate stabilization error", e)
@@ -319,27 +257,13 @@ internal fun VideoStudioController.executeImmediateStabilization(item: StudioVid
             }
         } finally {
             if (!outputHandedToComparison) tempStabilizedFile.delete()
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+            withContext(NonCancellable + Dispatchers.Main) {
                 if (progressDialog.isShowing) progressDialog.dismiss()
             }
         }
     }
 }
 
-internal fun VideoStudioController.updateStabilizeButtonState() {
-    if (editState.isStabilized) {
-        binding.btnVidStabilize.setIconResource(R.drawable.ic_check_circle)
-        binding.btnVidStabilize.text = "EIS: ${editState.eisConfig.shortSummary()}"
-    } else {
-        binding.btnVidStabilize.setIconResource(R.drawable.ic_focus_ring)
-        binding.btnVidStabilize.text = "Stabilize Footage"
-    }
-}
-
-/**
- * Scans video keyframes using [VideoPiiRedactionEngine] (UltraFace, YOLOv8n objects/screens,
- * WeChatQR + ML Kit barcodes, and ML Kit OCR text) and generates tracked temporal FFmpeg filters.
- */
 internal fun VideoStudioController.runVideoPiiRedactionInternal() {
     val item = currentItem ?: run {
         Toast.makeText(activity, "Please select a video first", Toast.LENGTH_SHORT).show()
@@ -354,8 +278,13 @@ internal fun VideoStudioController.runVideoPiiRedactionInternal() {
     val generation = activeGeneration
     MaterialAlertDialogBuilder(activity)
         .setTitle("Video PII scan coverage")
-        .setItems(arrayOf("Standard — sampled frames", "Dense — more samples",
-            "Every decoded frame — short clips, slower")) { _, index ->
+        .setItems(
+            arrayOf(
+                "Standard — sampled frames",
+                "Dense — more samples",
+                "Every decoded frame — short clips, slower",
+            ),
+        ) { _, index ->
             if (generation == activeGeneration && currentItem === item) {
                 val mode = when (index) {
                     0 -> VideoPiiRedactionEngine.ScanDensity.STANDARD
@@ -364,9 +293,13 @@ internal fun VideoStudioController.runVideoPiiRedactionInternal() {
                 }
                 MaterialAlertDialogBuilder(activity)
                     .setTitle("Scan coverage")
-                    .setMessage(if (mode == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME)
-                        "Sequentially streams every decoded frame without a full-video raster spool. Up to 216,000 frames and a bounded region budget; crowded or longer clips may need splitting. Detection can still miss targets; audio is not scanned."
-                        else "Samples frames rather than decoding every frame. Brief targets and detector failures can still be missed; audio is not scanned.")
+                    .setMessage(
+                        if (mode == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME) {
+                            "Sequentially streams every decoded frame without a full-video raster spool. Up to 216,000 frames and a bounded region budget; crowded or longer clips may need splitting. Detection can still miss targets; audio is not scanned."
+                        } else {
+                            "Samples frames rather than decoding every frame. Brief targets and detector failures can still be missed; audio is not scanned."
+                        },
+                    )
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Scan") { _, _ ->
                         if (generation == activeGeneration && currentItem === item) startVideoPiiScan(mode)
@@ -383,27 +316,26 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
     val scanProgressDialog = M3ExpressiveProgressDialog(activity)
     scanProgressDialog.show(
         title = "AI Video PII Scanning",
-        initialStatus = if (density == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME)
-            "Sequentially decoding the full source video…" else
-            "Scanning the full source video for faces, text, screens, plates & barcodes…",
+        initialStatus = if (density == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME) {
+            "Sequentially decoding the full source video…"
+        } else {
+            "Scanning the full source video for faces, text, screens, plates & barcodes…"
+        },
         isIndeterminate = false,
         cancelable = true,
         onCancel = {
             piiScanJob?.cancel()
             piiScanJob = null
-        }
+        },
     )
 
     piiScanJob = launchVideoRead(listOf(item.file)) {
         try {
-            check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
-
+            check(item.file.isFile && item.file.length() > 0) { "Staged video missing; select it again" }
             MediaProcessor.video.requireSingleVideoTrack(item.file)
             val retriever = MediaMetadataRetriever()
             val scanResult = try {
                 retriever.setDataSource(item.file.absolutePath)
-                // Standalone rendering bakes masks into the entire source, not the trim.
-                // Scan that exact timeline; applying trim-relative times to it leaks targets.
                 val sourceDuration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                     ?.toLongOrNull()?.takeIf { it > 0L }
                     ?: throw IllegalStateException("Could not determine source video duration")
@@ -425,14 +357,29 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                     val encodedH = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: item.height
                     val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
                     val (width, height) = VideoPiiRedactionEngine.displayDimensions(encodedW, encodedH, rotation)
-                    VideoPiiRedactionEngine.scanEveryDecodedFrame(activity, item.file, engine,
-                        sourceDuration, width, height, isCancelled = cancelled, onProgress = progress)
+                    VideoPiiRedactionEngine.scanEveryDecodedFrame(
+                        activity,
+                        item.file,
+                        engine,
+                        sourceDuration,
+                        width,
+                        height,
+                        isCancelled = cancelled,
+                        onProgress = progress,
+                    )
                 } else {
                     VideoPiiRedactionEngine.scanVideo(
-                        context = activity, retriever = retriever, piiEngine = engine,
-                        trimStartMs = 0L, trimEndMs = sourceDuration, fallbackWidth = item.width,
-                        fallbackHeight = item.height, includeOcrText = true, density = density,
-                        isCancelled = cancelled, onProgress = progress
+                        context = activity,
+                        retriever = retriever,
+                        piiEngine = engine,
+                        trimStartMs = 0L,
+                        trimEndMs = sourceDuration,
+                        fallbackWidth = item.width,
+                        fallbackHeight = item.height,
+                        includeOcrText = true,
+                        density = density,
+                        isCancelled = cancelled,
+                        onProgress = progress,
                     )
                 }
             } finally {
@@ -450,9 +397,7 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
 
                 if (scanResult.regions.isEmpty()) {
                     if (scanResult.isScanDegraded) {
-                        val failedList = if (scanResult.failedEngines.isNotEmpty()) {
-                            " (${scanResult.failedEngines.keys.joinToString(", ")})"
-                        } else ""
+                        val failedList = if (scanResult.failedEngines.isNotEmpty()) " (${scanResult.failedEngines.keys.joinToString(", ")})" else ""
                         val decodeInfo = if (scanResult.failedFrameExtractions > 0) " (${scanResult.failedFrameExtractions} frames failed decode)" else ""
                         val samplingInfo = if (scanResult.isSamplingCapped) " (sparse sampling: ~${scanResult.actualSampleIntervalMs} ms interval)" else ""
                         Toast.makeText(activity, "Video PII scan incomplete$failedList$decodeInfo$samplingInfo. 0 targets confirmed; existing redactions were kept.", Toast.LENGTH_LONG).show()
@@ -470,7 +415,7 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                         piiClass = region.piiClass,
                         label = region.label,
                         subtext = "$timeSpan • Box: [${region.rect.left.toInt()}, ${region.rect.top.toInt()}, ${region.rect.right.toInt()}, ${region.rect.bottom.toInt()}]",
-                        defaultChecked = true
+                        defaultChecked = true,
                     )
                 }
 
@@ -498,14 +443,14 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                 PiiRedactionDialog.showItemSelectionDialog(
                     context = activity,
                     title = if (scanResult.isEveryFrameScan) "Detected Video PII (${scanResult.regions.size} regions)"
-                        else "Detected Video PII (${scanResult.trackCount} tracks)",
+                    else "Detected Video PII (${scanResult.trackCount} tracks)",
                     subtitle = scanSubtitle,
                     items = items,
                     availableStyles = listOf(
                         PiiRedactionStyle.SOLID_BLACK,
                         PiiRedactionStyle.SOLID_WHITE,
                         PiiRedactionStyle.BLUR,
-                        PiiRedactionStyle.PIXELATE
+                        PiiRedactionStyle.PIXELATE,
                     ),
                     initialStyle = PiiRedactionStyle.SOLID_BLACK,
                     hasActiveRedactions = !editState.isPiiBaked && !editState.piiRedactionFilter.isNullOrBlank(),
@@ -521,7 +466,7 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                                 regions = selectedRegions,
                                 frameW = scanResult.frameWidth,
                                 frameH = scanResult.frameHeight,
-                                style = chosenStyle
+                                style = chosenStyle,
                             )
                         } catch (e: IllegalArgumentException) {
                             Toast.makeText(activity, "Cannot apply masks: ${e.message}", Toast.LENGTH_LONG).show()
@@ -531,13 +476,7 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                             Toast.makeText(activity, "No valid temporal regions generated", Toast.LENGTH_SHORT).show()
                             return@showItemSelectionDialog
                         }
-
-                        executeImmediateVideoPiiRedaction(
-                            item = item,
-                            filterChain = filterChain,
-                            style = chosenStyle,
-                            targetCount = selectedRegions.size
-                        )
+                        executeImmediateVideoPiiRedaction(item, filterChain, chosenStyle, selectedRegions.size)
                     },
                     onClear = {
                         if (activeGeneration != gen || currentItem !== item || editState.isPiiBaked) return@showItemSelectionDialog
@@ -545,14 +484,12 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                         editState.piiRedactionSummary = ""
                         editState.isPiiBaked = false
                         currentItem?.editState?.copyFrom(editState)
-                        updatePiiButtonState()
                         refreshStats()
-                        updateEditSummary()
                         Toast.makeText(activity, "Video PII redaction cleared", Toast.LENGTH_SHORT).show()
-                    }
+                    },
                 )
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Video PII scan failed: ${e.message}", e)
@@ -562,25 +499,18 @@ internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionE
                 }
             }
         } finally {
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+            withContext(NonCancellable + Dispatchers.Main) {
                 scanProgressDialog.dismiss()
             }
         }
     }
 }
 
-
-/**
- * Standalone Video PII Redaction execution:
- * Immediately applies the temporal redaction filters via FFmpegKit with Material 3 Expressive
- * progress feedback, replaces the preview player's data source with the redacted video,
- * and updates workspace state.
- */
 internal fun VideoStudioController.executeImmediateVideoPiiRedaction(
     item: StudioVideoItem,
     filterChain: String,
     style: PiiRedactionStyle,
-    targetCount: Int
+    targetCount: Int,
 ) {
     if (videoRedactionJob?.isActive == true) {
         videoRedactionJob?.cancel()
@@ -600,18 +530,17 @@ internal fun VideoStudioController.executeImmediateVideoPiiRedaction(
             jobToCancel?.cancel()
             videoSessionRegistry.cancel(jobToCancel)
             videoRedactionJob = null
-        }
+        },
     )
 
-    val tempRedactedFile = File(activity.cacheDir, "vf_redacted_${java.util.UUID.randomUUID()}.mp4")
+    val tempRedactedFile = File(activity.cacheDir, "vf_redacted_${UUID.randomUUID()}.mp4")
 
     videoRedactionJob = launchVideoRead(listOf(item.file)) {
         var outputHandedToWorkspace = false
         val ownerJob = requireNotNull(kotlin.coroutines.coroutineContext[Job])
         ownerJob.invokeOnCompletion { videoSessionRegistry.forget(ownerJob) }
         try {
-            check(item.file.isFile && item.file.length()>0) { "Staged video missing; select it again" }
-
+            check(item.file.isFile && item.file.length() > 0) { "Staged video missing; select it again" }
             val result = MediaProcessor.video.redactVideoStandalone(
                 srcFile = item.file,
                 outFile = tempRedactedFile,
@@ -624,7 +553,7 @@ internal fun VideoStudioController.executeImmediateVideoPiiRedaction(
                             progressDialog.updateProgress(pct, "$phaseLabel ($pct%)")
                         }
                     }
-                }
+                },
             )
 
             withContext(Dispatchers.Main) {
@@ -635,42 +564,30 @@ internal fun VideoStudioController.executeImmediateVideoPiiRedaction(
                     val updatedItem = item.copy(
                         file = tempRedactedFile,
                         originalBytes = tempRedactedFile.length(),
-                        thumbnailBitmap=null
+                        thumbnailBitmap = null,
                     )
                     ownedVideoFiles.add(tempRedactedFile)
                     selectedMediaList[currentMediaIndex] = updatedItem
-                    binding.imgVidThumb.setImageDrawable(null)
-                    binding.imgVidPreview.setImageDrawable(null)
-                    binding.layoutVidThumbStrip.removeAllViews()
+                    thumbnailBitmapState = null
                     item.thumbnailBitmap?.recycle()
                     outputHandedToWorkspace = true
                     editState.isPiiBaked = true
-                    editState.piiRedactionFilter = null // Baked directly into preview & base video!
+                    editState.piiRedactionFilter = null
                     editState.piiRedactionSummary = "$targetCount target(s) • ${style.label}"
                     updatedItem.editState.copyFrom(editState)
 
-                    // Immediately replace video preview with the redacted video!
                     playerController.setDataSource(Uri.fromFile(tempRedactedFile))
                     playerController.seekTo(0)
                     playerController.play()
 
-                    updatePiiButtonState()
                     refreshStats()
-                    updateEditSummary()
-                    if (isFloatingDockReady) {
-                        floatingDockController.onEditApplied()
-                    }
                     Toast.makeText(activity, "Selected masks applied. Review the full video before sharing; audio is unchanged.", Toast.LENGTH_LONG).show()
                 } else {
                     if (tempRedactedFile.exists()) tempRedactedFile.delete()
-                    Toast.makeText(
-                        activity,
-                        "Video redaction failed: ${result.error ?: "Unknown error"}",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(activity, "Video redaction failed: ${result.error ?: "Unknown error"}", Toast.LENGTH_LONG).show()
                 }
             }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             Log.e(TAG, "Immediate video redaction error", e)
@@ -682,20 +599,9 @@ internal fun VideoStudioController.executeImmediateVideoPiiRedaction(
             }
         } finally {
             if (!outputHandedToWorkspace) tempRedactedFile.delete()
-            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+            withContext(NonCancellable + Dispatchers.Main) {
                 progressDialog.dismiss()
             }
         }
     }
 }
-
-internal fun VideoStudioController.updatePiiButtonState() {
-    if (!editState.piiRedactionFilter.isNullOrBlank() || editState.isPiiBaked) {
-        binding.btnVidPiiRedact.setIconResource(R.drawable.ic_check_circle)
-        binding.btnVidPiiRedact.text = if (editState.isPiiBaked) "PII Masks Applied • Rescan" else "PII Masks • Edit / Clear"
-    } else {
-        binding.btnVidPiiRedact.setIconResource(R.drawable.ic_shield_video)
-        binding.btnVidPiiRedact.text = "Auto-Redact PII (AI)"
-    }
-}
-

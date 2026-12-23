@@ -397,7 +397,15 @@ class PredictiveBackNavigationRegressionTest {
         navController.showToolsScreen()
         navController.showVideoStudioScreen()
         Shadows.shadowOf(Looper.getMainLooper()).idle()
-        binding.layoutVideoStudio.videoTextureView.visibility = View.VISIBLE
+        val videoTexture = TextureView(activity).apply { visibility = View.VISIBLE }
+        binding.composeVideoStudio.setContent {
+            androidx.compose.ui.viewinterop.AndroidView(factory = { videoTexture })
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(
+            "Visible TextureView inside Compose AndroidView must trigger safe fallback",
+            WorkspaceSurfaceRenderer.hasUnsafeCompositingSurface(binding.composeVideoStudio)
+        )
 
         navController.backCallback.handleOnBackStarted(backEvent(0f, BackEventCompat.EDGE_LEFT))
         val videoSession = navController.getActiveBackSession()!!
@@ -406,7 +414,7 @@ class PredictiveBackNavigationRegressionTest {
             videoSession.isEdgeRevealSupported
         )
         navController.backCallback.handleOnBackProgressed(backEvent(0.6f, BackEventCompat.EDGE_LEFT))
-        assertEquals(0f, binding.layoutVideoStudio.root.translationX, 0.01f)
+        assertEquals(0f, binding.composeVideoStudio.translationX, 0.01f)
         assertFalse(binding.hostTools.isVisible)
     }
 
@@ -521,7 +529,7 @@ class PredictiveBackNavigationRegressionTest {
             lightBinding.hostLibrary,
             lightBinding.layoutMediaCleanerCompose,
             lightBinding.composeImageStudio,
-            lightBinding.layoutVideoStudio.root,
+            lightBinding.composeVideoStudio,
             lightBinding.composeMarkdownViewer,
             lightBinding.composeImageQuality
         )
@@ -553,7 +561,7 @@ class PredictiveBackNavigationRegressionTest {
             amoledBinding.hostLibrary,
             amoledBinding.layoutMediaCleanerCompose,
             amoledBinding.composeImageStudio,
-            amoledBinding.layoutVideoStudio.root,
+            amoledBinding.composeVideoStudio,
             amoledBinding.composeMarkdownViewer,
             amoledBinding.composeImageQuality
         )

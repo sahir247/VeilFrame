@@ -157,7 +157,7 @@ class MainWorkspaceRegistry(
         safDestinationManager = SafDestinationManager(activity)
         videoPlayerController = VideoPlayerController(
             context = activity,
-            textureView = binding.layoutVideoStudio.videoTextureView,
+            textureView = null,
             scope = scope
         )
 
@@ -179,7 +179,7 @@ class MainWorkspaceRegistry(
 
         videoStudioController = VideoStudioController(
             activity = activity,
-            binding = binding.layoutVideoStudio,
+            composeView = binding.composeVideoStudio,
             playerController = videoPlayerController,
             safManager = safDestinationManager,
             scope = scope,

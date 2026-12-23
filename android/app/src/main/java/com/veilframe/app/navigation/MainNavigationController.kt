@@ -132,7 +132,7 @@ class MainNavigationController(
     fun getActiveViewForScreen(screen: ScreenState = currentScreen): View? = when (screen) {
         ScreenState.TOOL -> binding.layoutMediaCleanerCompose
         ScreenState.IMAGE_STUDIO -> binding.composeImageStudio
-        ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.root
+        ScreenState.VIDEO_STUDIO -> binding.composeVideoStudio
         ScreenState.IMAGE_UPSCALER -> workspaceHost.imageUpscalerRoot
         ScreenState.MARKDOWN_VIEWER -> binding.composeMarkdownViewer
         ScreenState.QR_STUDIO -> workspaceHost.qrStudioRoot
@@ -168,10 +168,6 @@ class MainNavigationController(
             val view = getRootOrWorkspaceView(screen)
             WorkspaceSurfaceRenderer.ensureOpaqueBackground(view)
             view
-        }
-        when (screen) {
-            ScreenState.VIDEO_STUDIO -> binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE
-            else -> Unit
         }
         return root
     }
@@ -617,9 +613,8 @@ class MainNavigationController(
         if (activeView != binding.composeImageStudio && preserveView != binding.composeImageStudio) {
             resetAndHideToolView(binding.composeImageStudio)
         }
-        if (activeView != binding.layoutVideoStudio.root && preserveView != binding.layoutVideoStudio.root) {
-            binding.layoutVideoStudio.scrollVideoStudio.visibility = View.GONE
-            resetAndHideToolView(binding.layoutVideoStudio.root)
+        if (activeView != binding.composeVideoStudio && preserveView != binding.composeVideoStudio) {
+            resetAndHideToolView(binding.composeVideoStudio)
         }
         if (activeView != binding.composeMarkdownViewer && preserveView != binding.composeMarkdownViewer) {
             resetAndHideToolView(binding.composeMarkdownViewer)
@@ -894,8 +889,7 @@ class MainNavigationController(
 
     fun showVideoStudioScreen() = openWorkspaceScreen(
         targetScreen = ScreenState.VIDEO_STUDIO,
-        resolveTargetView = { binding.layoutVideoStudio.root },
-        onPrepare = { binding.layoutVideoStudio.scrollVideoStudio.visibility = View.VISIBLE }
+        resolveTargetView = { binding.composeVideoStudio }
     )
 
     fun showMarkdownViewerScreen() = openWorkspaceScreen(

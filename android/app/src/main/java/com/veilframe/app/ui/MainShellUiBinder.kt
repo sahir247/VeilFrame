@@ -77,7 +77,7 @@ object MainShellUiBinder {
             listOf(
                 binding.layoutMediaCleanerCompose,
                 binding.composeImageStudio,
-                binding.layoutVideoStudio.root,
+                binding.composeVideoStudio,
                 binding.composeMarkdownViewer,
                 binding.composeImageQuality
             ).forEach { root ->

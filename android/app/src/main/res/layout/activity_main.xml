@@ -128,12 +128,16 @@
         android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 5. VIDEO STUDIO WORKSPACE (Visual Trimmer & Video Compressor)     -->
+    <!-- 5. VIDEO STUDIO WORKSPACE (Compose M3 Expressive)                 -->
     <!-- ================================================================= -->
-    <include
-        android:id="@+id/layoutVideoStudio"
-        layout="@layout/layout_video_studio"
-        tools:ignore="DuplicateIncludedIds" />
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeVideoStudio"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- 6. MARKDOWN VIEWER WORKSPACE (Compose M3 Expressive)              -->

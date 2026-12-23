@@ -23,10 +23,11 @@ import com.arthenica.ffmpegkit.ReturnCode
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
-import com.veilframe.app.databinding.DialogVideoTrimBinding
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
+import com.veilframe.app.ui.compose.videostudio.VideoTrimDialogContent
+import androidx.activity.ComponentDialog
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -87,7 +88,7 @@ class MotionLabController(
 
     private var sourceUri: Uri? = null
     private var ownedTrimFile: File? = null
-    private var activeTrimDialog: androidx.appcompat.app.AlertDialog? = null
+    private var activeTrimDialog: ComponentDialog? = null
     private var sourceGeneration = 0L
     val currentSourceUri: Uri? get() = sourceUri
     private var videoDurationMs: Long = 0L
@@ -509,156 +510,55 @@ class MotionLabController(
 
     private fun openTrimDialog() {
         val currentUri = sourceUri ?: return
-        val dialogBinding = DialogVideoTrimBinding.inflate(activity.layoutInflater)
-        val dialog = MaterialAlertDialogBuilder(activity).setView(dialogBinding.root).create()
-
-        val trimPlayer = ExoPlayer.Builder(activity).build()
-        dialogBinding.trimPlayerView.player = trimPlayer
-        val mediaItem = MediaItem.fromUri(currentUri)
-        trimPlayer.setMediaItem(mediaItem)
-        trimPlayer.prepare()
-
-        val durSec = (videoDurationMs / 1000.0).toFloat().coerceAtLeast(1f)
-        val initialEndSec = durSec
-        updateRangeSliderSafely(dialogBinding.rangeSliderTrim, 0f, durSec, 0f, initialEndSec)
-
-        dialogBinding.tvTrimStartTime.text = "00:00.0"
-        dialogBinding.tvTrimEndTime.text = formatDuration((initialEndSec * 1000).toLong())
-        dialogBinding.tvTrimDuration.text = formatDuration((initialEndSec * 1000).toLong())
-        dialogBinding.tvTrimPlayheadPosition.text = "00:00.0"
-
-        var lastStartSec = 0f
-        var lastEndSec = initialEndSec
-
-        trimPlayer.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                dialogBinding.btnTrimPlayPause.setIconResource(
-                    if (isPlaying) R.drawable.ic_action_pause else R.drawable.ic_action_play
-                )
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                dialogBinding.trimBufferingBar.visibility =
-                    if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
-            }
-        })
-
-        // Live scrub seeking with visual preview
-        dialogBinding.rangeSliderTrim.addOnChangeListener { slider, _, fromUser ->
-            val sSec = slider.values[0]
-            val eSec = slider.values[1]
-            val sMs = (sSec * 1000).toLong()
-            val eMs = (eSec * 1000).toLong()
-            dialogBinding.tvTrimStartTime.text = formatDuration(sMs)
-            dialogBinding.tvTrimEndTime.text = formatDuration(eMs)
-            dialogBinding.tvTrimDuration.text = formatDuration((eMs - sMs).coerceAtLeast(0))
-
-            if (fromUser) {
-                if (Math.abs(sSec - lastStartSec) > 0.02f) {
-                    lastStartSec = sSec
-                    trimPlayer.pause()
-                    trimPlayer.seekTo(sMs)
-                    dialogBinding.tvTrimPlayheadPosition.text = formatDuration(sMs)
-                } else if (Math.abs(eSec - lastEndSec) > 0.02f) {
-                    lastEndSec = eSec
-                    trimPlayer.pause()
-                    trimPlayer.seekTo(eMs)
-                    dialogBinding.tvTrimPlayheadPosition.text = formatDuration(eMs)
+        val dlg = ComponentDialog(activity).apply { requestWindowFeature(android.view.Window.FEATURE_NO_TITLE) }
+        val trimPlayer = ExoPlayer.Builder(activity).build().apply {
+            setMediaItem(MediaItem.fromUri(currentUri))
+            prepare()
+        }
+        val composeView = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    VideoTrimDialogContent(
+                        player = trimPlayer,
+                        durationMs = videoDurationMs,
+                        initialStartMs = 0L,
+                        initialEndMs = videoDurationMs,
+                        middleDurationSec = WARN_DURATION_S.toFloat(),
+                        formatDuration = ::formatDuration,
+                        onApply = { sMs, eMs ->
+                            val sSec = sMs / 1000f
+                            val clipDurSec = (eMs - sMs) / 1000f
+                            if (clipDurSec < 0.5f) {
+                                Toast.makeText(activity, "Clip too short (minimum 0.5s)", Toast.LENGTH_SHORT).show()
+                            } else {
+                                dlg.dismiss()
+                                executeTrim(currentUri, sSec, clipDurSec)
+                            }
+                        },
+                        onReset = {
+                            trimPlayer.seekTo(0L)
+                        },
+                        onClose = { dlg.dismiss() },
+                    )
                 }
             }
         }
-
-        dialogBinding.btnTrimPlayPause.setOnClickListener {
-            if (trimPlayer.isPlaying) {
-                trimPlayer.pause()
-            } else {
-                val curPos = trimPlayer.currentPosition
-                val sMs = (dialogBinding.rangeSliderTrim.values[0] * 1000).toLong()
-                val eMs = (dialogBinding.rangeSliderTrim.values[1] * 1000).toLong()
-                if (curPos < sMs || curPos >= eMs) {
-                    trimPlayer.seekTo(sMs)
-                }
-                trimPlayer.play()
-            }
+        attachVeilFrameDialogOwners(dlg, activity)
+        dlg.setContentView(composeView)
+        dlg.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
         }
-
-        val tickerJob = scope.launch(Dispatchers.Main) {
-            while (isActive) {
-                if (trimPlayer.isPlaying) {
-                    val curPos = trimPlayer.currentPosition
-                    val sMs = (dialogBinding.rangeSliderTrim.values[0] * 1000).toLong()
-                    val eMs = (dialogBinding.rangeSliderTrim.values[1] * 1000).toLong()
-                    if (curPos >= eMs) {
-                        trimPlayer.seekTo(sMs)
-                    }
-                    dialogBinding.tvTrimPlayheadPosition.text = formatDuration(curPos)
-                }
-                delay(100L)
-            }
-        }
-
-        dialogBinding.chipTrimStory15.setOnClickListener {
-            val e = 15f.coerceAtMost(durSec)
-            dialogBinding.rangeSliderTrim.values = listOf(0f, e)
-            trimPlayer.seekTo(0L)
-            dialogBinding.tvTrimPlayheadPosition.text = formatDuration(0L)
-        }
-        dialogBinding.chipTrimStatus30.setOnClickListener {
-            val e = 30f.coerceAtMost(durSec)
-            dialogBinding.rangeSliderTrim.values = listOf(0f, e)
-            trimPlayer.seekTo(0L)
-            dialogBinding.tvTrimPlayheadPosition.text = formatDuration(0L)
-        }
-        dialogBinding.chipTrimMiddle.setOnClickListener {
-            val targetLen = WARN_DURATION_S.toFloat().coerceAtMost(durSec)
-            val midStart = ((durSec - targetLen) / 2f).coerceAtLeast(0f)
-            val midEnd = (midStart + targetLen).coerceAtMost(durSec)
-            dialogBinding.rangeSliderTrim.values = listOf(midStart, midEnd)
-            val seekMs = (midStart * 1000).toLong()
-            trimPlayer.seekTo(seekMs)
-            dialogBinding.tvTrimPlayheadPosition.text = formatDuration(seekMs)
-        }
-        dialogBinding.chipTrimFull.setOnClickListener {
-            val e = durSec
-            dialogBinding.rangeSliderTrim.values = listOf(0f, e)
-            trimPlayer.seekTo(0L)
-            dialogBinding.tvTrimPlayheadPosition.text = formatDuration(0L)
-        }
-
-        fun cleanup() {
-            tickerJob.cancel()
+        dlg.setOnDismissListener {
+            if (activeTrimDialog === dlg) activeTrimDialog = null
             trimPlayer.stop()
             trimPlayer.release()
-            dialogBinding.trimPlayerView.player = null
         }
-
-        dialog.setOnDismissListener {
-            if (activeTrimDialog === dialog) activeTrimDialog = null
-            cleanup()
-        }
-        dialogBinding.btnTrimClose.setOnClickListener { dialog.dismiss() }
-        dialogBinding.btnTrimCancel.setOnClickListener { dialog.dismiss() }
-        dialogBinding.btnTrimReset.setOnClickListener {
-            dialogBinding.rangeSliderTrim.values = listOf(0f, initialEndSec)
-            trimPlayer.seekTo(0L)
-            dialogBinding.tvTrimPlayheadPosition.text = formatDuration(0L)
-        }
-
-        dialogBinding.btnTrimApply.setOnClickListener {
-            val sSec = dialogBinding.rangeSliderTrim.values[0]
-            val eSec = dialogBinding.rangeSliderTrim.values[1]
-            val clipDurSec = eSec - sSec
-            if (clipDurSec < 0.5f) {
-                Toast.makeText(activity, "Clip too short (minimum 0.5s)", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            dialog.dismiss()
-            executeTrim(currentUri, sSec, clipDurSec)
-        }
-
-        activeTrimDialog = dialog
-        dialog.show()
+        activeTrimDialog = dlg
+        dlg.show()
     }
 
     private fun executeTrim(inputUri: Uri, startSec: Float, durationSec: Float) {
