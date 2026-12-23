@@ -3,7 +3,6 @@ package com.veilframe.app.workspace
 import android.view.View
 import androidx.annotation.MainThread
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import com.veilframe.app.databinding.LayoutProvenanceBinding
@@ -37,7 +36,7 @@ enum class SecondaryWorkspace {
  */
 class WorkspaceHost(
     private val binding: ActivityMainBinding,
-    var onImageUpscalerInflated: ((LayoutImageUpscalerBinding) -> Unit)? = null,
+    var onImageUpscalerInflated: ((ComposeView) -> Unit)? = null,
     var onDocScannerInflated: ((ComposeView) -> Unit)? = null,
     var onBackgroundRemoverInflated: ((ComposeView) -> Unit)? = null,
     var onMotionLabInflated: ((ComposeView) -> Unit)? = null,
@@ -66,7 +65,7 @@ class WorkspaceHost(
     var activeWorkspace: SecondaryWorkspace? = null
         private set
 
-    var imageUpscalerBinding: LayoutImageUpscalerBinding? = null
+    var imageUpscalerView: ComposeView? = null
         private set
     var docScannerView: ComposeView? = null
         private set
@@ -97,7 +96,7 @@ class WorkspaceHost(
     var qrStudioBinding: LayoutQrStudioBinding? = null
         private set
 
-    val imageUpscalerRoot: View? get() = imageUpscalerBinding?.root
+    val imageUpscalerRoot: View? get() = imageUpscalerView
     val docScannerRoot: View? get() = docScannerView
     val backgroundRemoverRoot: View? get() = backgroundRemoverView
     val motionLabRoot: View? get() = motionLabView
@@ -113,7 +112,7 @@ class WorkspaceHost(
     val pdfQuickToolRoot: View? get() = pdfQuickToolView
     val qrStudioRoot: View? get() = qrStudioBinding?.root
 
-    val isImageUpscalerInflated: Boolean get() = imageUpscalerBinding != null
+    val isImageUpscalerInflated: Boolean get() = imageUpscalerView != null
     val isDocScannerInflated: Boolean get() = docScannerView != null
     val isBackgroundRemoverInflated: Boolean get() = backgroundRemoverView != null
     val isMotionLabInflated: Boolean get() = motionLabView != null
@@ -166,24 +165,16 @@ class WorkspaceHost(
     }
 
     @MainThread
-    fun getOrInflateImageUpscaler(): LayoutImageUpscalerBinding {
-        if (imageUpscalerBinding == null) {
-            val stub = binding.stubImageUpscaler
-            val view = if (stub.parent != null) {
-                stub.inflate()
-            } else {
-                binding.root.findViewById<View>(com.veilframe.app.R.id.layoutImageUpscalerRoot)
-            }
-            if (view != null) {
-                view.visibility = View.GONE
-                val b = LayoutImageUpscalerBinding.bind(view)
-                imageUpscalerBinding = b
-                applyInsetsToDefault(b.root)
-                onImageUpscalerInflated?.invoke(b)
-                com.veilframe.app.settings.ThemeSettingsManager.applyTypography(b.root)
-            }
+    fun getOrInflateImageUpscaler(): ComposeView {
+        if (imageUpscalerView == null) {
+            val view = binding.composeImageUpscaler
+            view.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            view.visibility = View.GONE
+            imageUpscalerView = view
+            applyInsetsToDefault(view)
+            onImageUpscalerInflated?.invoke(view)
         }
-        return imageUpscalerBinding!!
+        return imageUpscalerView!!
     }
 
     @MainThread
@@ -385,7 +376,7 @@ class WorkspaceHost(
     }
 
     fun getOrInflate(workspace: SecondaryWorkspace): View = when (workspace) {
-        SecondaryWorkspace.IMAGE_UPSCALER -> getOrInflateImageUpscaler().root
+        SecondaryWorkspace.IMAGE_UPSCALER -> getOrInflateImageUpscaler()
         SecondaryWorkspace.DOCUMENT_SCANNER -> getOrInflateDocScanner()
         SecondaryWorkspace.BACKGROUND_REMOVER -> getOrInflateBackgroundRemover()
         SecondaryWorkspace.MOTION_LAB -> getOrInflateMotionLab()
@@ -488,7 +479,7 @@ class WorkspaceHost(
             navBarRight = navBarRight
         )
         // Apply to any already inflated secondary workspaces
-        imageUpscalerBinding?.root?.let { applyInsetsToDefault(it) }
+        imageUpscalerView?.let { applyInsetsToDefault(it) }
         docScannerView?.let { applyInsetsToDefault(it) }
         backgroundRemoverView?.let { applyInsetsToDefault(it) }
         motionLabView?.let { applyInsetsToDefault(it) }
@@ -533,7 +524,7 @@ class WorkspaceHost(
     fun onDestroy() {
         hideInactive(null)
         activeWorkspace = null
-        imageUpscalerBinding = null
+        imageUpscalerView = null
         docScannerView = null
         backgroundRemoverView = null
         motionLabView = null

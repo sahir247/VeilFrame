@@ -1,39 +1,64 @@
 package com.veilframe.app.upscale.ui
 
+import android.app.ActivityManager
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
-import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
-import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
-import com.veilframe.app.databinding.DialogUpscaleModelManagerBinding
-import com.veilframe.app.databinding.DialogUpscaleModelSelectorBinding
-import com.veilframe.app.databinding.ItemUpscaleModelCardBinding
-import com.veilframe.app.databinding.LayoutImageUpscalerBinding
-import com.veilframe.app.ui.motion.ExpressiveMotion
-import com.veilframe.app.ui.motion.MorphDialogController
+import com.veilframe.app.cv.core.MemInfoMemoryProbe
+import com.veilframe.app.media.MediaDecoder
 import com.veilframe.app.media.ModelDownloadBackgroundService
 import com.veilframe.app.media.ResourceLeases
+import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.runtime.ThermalGovernor
+import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
+import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
+import com.veilframe.app.ui.compose.upscale.ImageUpscalerCallbacks
+import com.veilframe.app.ui.compose.upscale.ImageUpscalerComposeScreen
+import com.veilframe.app.ui.compose.upscale.ImageUpscalerUiState
+import com.veilframe.app.ui.compose.upscale.UpscaleModelManagerContent
+import com.veilframe.app.ui.compose.upscale.UpscaleModelManagerRowUi
+import com.veilframe.app.ui.compose.upscale.UpscaleModelSelectorContent
+import com.veilframe.app.ui.compose.upscale.UpscaleSelectorOptionUi
+import com.veilframe.app.upscale.UpscaleForegroundService
 import com.veilframe.app.upscale.download.ModelDownloadManager
 import com.veilframe.app.upscale.inference.BitmapSource
+import com.veilframe.app.upscale.inference.HybridScalePlan
+import com.veilframe.app.upscale.inference.NcnnNative
+import com.veilframe.app.upscale.inference.PendingPublication
 import com.veilframe.app.upscale.inference.SourceAccess
+import com.veilframe.app.upscale.inference.ThermalShutdownException
 import com.veilframe.app.upscale.inference.UpscaleInferenceEngine
 import com.veilframe.app.upscale.inference.UpscaleInferenceParams
-import com.veilframe.app.upscale.inference.NcnnNative
 import com.veilframe.app.upscale.inference.UpscaleMemoryException
 import com.veilframe.app.upscale.inference.UpscaleOutput
 import com.veilframe.app.upscale.inference.UriRegionSource
@@ -44,34 +69,47 @@ import com.veilframe.app.upscale.model.UpscaleModelRepository
 import com.veilframe.app.upscale.model.UpscaleModelResolver
 import com.veilframe.app.upscale.preset.UpscalePreset
 import com.veilframe.app.upscale.preset.UpscalePresetRegistry
-import kotlinx.coroutines.*
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.core.graphics.createBitmap
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * Controller orchestrating the AI Image Upscaler UI, model management,
- * tiled super-resolution inference execution, and artifact export.
+ * Controller orchestrating the AI Image Upscaler M3 Expressive Compose UI, model management,
+ * tiled super-resolution inference execution, and atomic artifact export.
  */
 class ImageUpscalerController(
     private val activity: AppCompatActivity,
-    private val upscalerBinding: LayoutImageUpscalerBinding,
+    private val composeView: ComposeView,
     private val onBackRequested: () -> Unit,
     private val onPickImageRequested: () -> Unit,
-    private val onLog: (String) -> Unit = {}
-) : com.veilframe.app.navigation.ToolWorkStateContract {
+    private val onLog: (String) -> Unit = {},
+) : ToolWorkStateContract {
+
     companion object {
         private const val TAG = "VeilFrame.ImageUpscaler"
-
-        /** Hard output cap (~200 MP) — beyond this even band-streaming is refused. */
         private const val OUTPUT_PIXEL_CAP = 200_000_000L
-        // Only prune pre-session artifacts, once per process. Active artifacts may
-        // remain open for arbitrarily long exports or a long-lived workspace.
-        private val cachePruneStarted = java.util.concurrent.atomic.AtomicBoolean()
+        private val cachePruneStarted = AtomicBoolean()
         private val staleBefore = System.currentTimeMillis() - 24L * 60 * 60 * 1000
     }
 
@@ -81,22 +119,18 @@ class ImageUpscalerController(
 
     private val scope = CoroutineScope(Dispatchers.Main + Job())
 
-    // Active state
     var selectedUri: Uri? = null
         private set
 
-    /** Full-resolution source; null when the image streams from disk (F1). */
     private var sourceBitmap: Bitmap? = null
-
-    /** Sampled display preview (<=2048px) — the ImageView never holds 192 MB again. */
-    private var previewBitmap: Bitmap? = null
-
-    /** Always-present source accessor (in-memory or region-streaming). */
+    private var previewBitmap by mutableStateOf<Bitmap?>(null)
+    private var displayResultBitmap by mutableStateOf<Bitmap?>(null)
     private var sourceAccess: SourceAccess? = null
     private var sourceW: Int = 0
     private var sourceH: Int = 0
+    private var sourceInfoText: String = ""
+    private var isLoadingImage: Boolean = false
 
-    /** F2: result may live in RAM (InMemory) or as a streamed PNG file (Streamed). */
     private var resultOutput: UpscaleOutput? = null
     private val outputLeases = ResourceLeases<UpscaleOutput> { it.discardUnclaimed() }
     private var activePreset: UpscalePreset = UpscalePresetRegistry.PHOTO
@@ -107,9 +141,47 @@ class ImageUpscalerController(
     private var currentLoadJob: Job? = null
     @Volatile private var imageLoadGeneration: Long = 0L
     private var released = false
+    private var isCancelling: Boolean = false
+    private var isSharing: Boolean = false
+    private var isBenchmarking: Boolean = false
 
-    /** Detach immediately, but don't close/recycle until the last inference
-     * worker has actually exited, not merely received a cancellation request. */
+    private var badgeText: String = "Original"
+    private var badgeTone: VfStatusTone = VfStatusTone.INFO
+    private var progressIndeterminate: Boolean = true
+    private var progressPercent: Int = 0
+    private var progressStatus: String = ""
+    private var resultDetailsText: String = ""
+    private var diagHardware: String = ""
+    private var diagBackend: String = ""
+    private var diagProfile: String = ""
+    private var diagThroughput: String = "Throughput: Idle"
+
+    var onImportCustomModelRequested: (() -> Unit)? = null
+    var inferenceParams: UpscaleInferenceParams = UpscaleInferenceParams()
+
+    internal var uiState by mutableStateOf(ImageUpscalerUiState())
+        private set
+
+    private val callbacks = ImageUpscalerCallbacks(
+        onBack = { onBackRequested() },
+        onOpenModelManager = { showModelManagerDialog() },
+        onPickImage = { onPickImageRequested() },
+        onSelectScale = { selectScale(it) },
+        onExecuteOrCancel = {
+            when {
+                isCancelling -> Unit
+                sourceAccess == null -> onPickImageRequested()
+                isProcessing -> cancelActiveOperations()
+                else -> startUpscalingFlow()
+            }
+        },
+        onSave = { saveUpscaledImage() },
+        onShare = { shareUpscaledImage() },
+        onSelectPreset = { selectPreset(it) },
+        onOpenModelSelector = { showModelSelectorDialog() },
+        onRunBenchmark = { runBenchmark() },
+    )
+
     private fun retireSource() {
         val access = sourceAccess
         val bitmap = sourceBitmap
@@ -119,6 +191,7 @@ class ImageUpscalerController(
         previewBitmap = null
         sourceW = 0
         sourceH = 0
+        sourceInfoText = ""
         val worker = inferenceJob
         val dispose = {
             runCatching { access?.close() }
@@ -128,159 +201,97 @@ class ImageUpscalerController(
         if (worker != null && !worker.isCompleted) worker.invokeOnCompletion { dispose() }
         else dispose()
     }
-    private var suppressScaleListener: Boolean = false
-    private var isCancelling: Boolean = false
-    private var isSharing: Boolean = false
-
-    var onImportCustomModelRequested: (() -> Unit)? = null
-    var inferenceParams: UpscaleInferenceParams = UpscaleInferenceParams()
 
     private fun retireResult() {
-        val previous = resultOutput ?: return
+        val oldDisplay = displayResultBitmap
+        displayResultBitmap = null
+        val previous = resultOutput ?: run {
+            if (oldDisplay != null && oldDisplay !== previewBitmap && !oldDisplay.isRecycled) oldDisplay.recycle()
+            return
+        }
         resultOutput = null
+        if (oldDisplay != null && oldDisplay !== previewBitmap && oldDisplay !== previous.previewBitmap() && !oldDisplay.isRecycled) {
+            oldDisplay.recycle()
+        }
         outputLeases.retire(previous)
     }
 
     fun init() {
-        // F11: thermal awareness for the whole workspace session.
-        com.veilframe.app.runtime.ThermalGovernor.register(activity)
+        ThermalGovernor.register(activity)
 
-        // Audit fix (UP5): prune stale streamed outputs and shared exports across all three cache dirs
-        if (cachePruneStarted.compareAndSet(false, true)) scope.launch(Dispatchers.IO) {
-            val cutoff = staleBefore
-            listOf("upscale_outputs", "upscale_streaming", "shared_upscaled").forEach { dirName ->
-                runCatching {
-                    val dir = File(activity.cacheDir, dirName)
-                    dir.listFiles()?.forEach { f ->
-                        if (f.isFile && f.lastModified() < cutoff) f.delete()
+        if (cachePruneStarted.compareAndSet(false, true)) {
+            scope.launch(Dispatchers.IO) {
+                val cutoff = staleBefore
+                listOf("upscale_outputs", "upscale_streaming", "shared_upscaled").forEach { dirName ->
+                    runCatching {
+                        File(activity.cacheDir, dirName).listFiles()?.forEach { f ->
+                            if (f.isFile && f.lastModified() < cutoff) f.delete()
+                        }
                     }
                 }
             }
         }
 
-        // Apply Material 3 Expressive tactile touch bounce across all interactive controls
-        val interactiveBounceViews = listOf(
-            upscalerBinding.btnUpscalerBack,
-            upscalerBinding.btnUpscalerModelManager,
-            upscalerBinding.btnUpscalerPickImage,
-            upscalerBinding.cardUpscalerSelectImage,
-            upscalerBinding.btnUpscalerChangeImage,
-            upscalerBinding.btnUpscalerChangeModel,
-            upscalerBinding.btnUpscalerExecute,
-            upscalerBinding.btnUpscalerSave,
-            upscalerBinding.btnUpscalerShare,
-            upscalerBinding.layoutAdvancedHeader
-        )
-        interactiveBounceViews.forEach { ExpressiveMotion.applyTouchBounce(it) }
+        refreshDiagnosticsSummary()
+        syncUiState()
 
-        // Navigation back
-        upscalerBinding.btnUpscalerBack.setOnClickListener {
-            onBackRequested()
-        }
-
-        // Advanced Settings expand/collapse toggle
-        var isAdvancedExpanded = false
-        upscalerBinding.layoutAdvancedHeader.setOnClickListener {
-            isAdvancedExpanded = !isAdvancedExpanded
-            upscalerBinding.layoutAdvancedContent.visibility = if (isAdvancedExpanded) View.VISIBLE else View.GONE
-            upscalerBinding.imgAdvancedChevron.animate().rotation(if (isAdvancedExpanded) 180f else 0f).setDuration(160L).start()
-        }
-
-        // Model Manager Dialog button (morphs from button)
-        upscalerBinding.btnUpscalerModelManager.setOnClickListener {
-            showModelManagerDialog(upscalerBinding.btnUpscalerModelManager)
-        }
-
-        // Image pickers
-        upscalerBinding.btnUpscalerPickImage.setOnClickListener {
-            onPickImageRequested()
-        }
-        upscalerBinding.cardUpscalerSelectImage.setOnClickListener {
-            onPickImageRequested()
-        }
-        upscalerBinding.btnUpscalerChangeImage.setOnClickListener {
-            onPickImageRequested()
-        }
-
-        // Presets ChipGroup
-        setupPresets()
-
-        // Scale ToggleGroup
-        setupScales()
-
-        // Performance Diagnostics Panel
-        setupDiagnostics()
-
-        // Explicit Model Selector (morphs from change model button)
-        upscalerBinding.btnUpscalerChangeModel.setOnClickListener {
-            showModelSelectorDialog(upscalerBinding.btnUpscalerChangeModel)
-        }
-
-        // Execution button (morphs to required dialog if needed, or handles select / cancel)
-        upscalerBinding.btnUpscalerExecute.setOnClickListener {
-            when {
-                isCancelling -> { /* cancellation in progress, ignore duplicate clicks */ }
-                sourceAccess == null -> onPickImageRequested()
-                isProcessing -> cancelActiveOperations()
-                else -> startUpscalingFlow(upscalerBinding.btnUpscalerExecute)
+        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        composeView.setContent {
+            VeilFrameExpressiveTheme(context = activity) {
+                ImageUpscalerComposeScreen(
+                    state = uiState,
+                    previewBitmap = displayResultBitmap ?: previewBitmap,
+                    callbacks = callbacks,
+                )
             }
         }
-
-        // Save & Share buttons
-        upscalerBinding.btnUpscalerSave.setOnClickListener {
-            saveUpscaledImage()
-        }
-        upscalerBinding.btnUpscalerShare.setOnClickListener {
-            shareUpscaledImage()
-        }
-
-        syncScaleToggleWithModel(getResolvedModel())
-        updateUIState()
     }
 
-    private fun syncScaleToggleWithModel(model: UpscaleModel) {
-        val supported = model.supportedOutputScales
-        upscalerBinding.btnScale2x.visibility = if (2 in supported) View.VISIBLE else View.GONE
-        upscalerBinding.btnScale3x.visibility = if (3 in supported) View.VISIBLE else View.GONE
-        upscalerBinding.btnScale4x.visibility = if (4 in supported) View.VISIBLE else View.GONE
+    internal fun selectPreset(preset: UpscalePreset) {
+        activePreset = preset
+        if (preset != UpscalePresetRegistry.CUSTOM) {
+            explicitModel = null
+        }
+        val resolved = getResolvedModel()
+        if (targetScale !in resolved.supportedOutputScales) {
+            targetScale = resolved.supportedOutputScales.firstOrNull() ?: resolved.nativeScale
+        }
+        refreshDiagnosticsSummary()
+        syncUiState()
+        onLog("[UPSCALER] Selected preset: ${preset.name}")
+    }
 
-        upscalerBinding.btnScale2x.isEnabled = 2 in supported
-        upscalerBinding.btnScale3x.isEnabled = 3 in supported
-        upscalerBinding.btnScale4x.isEnabled = 4 in supported
-
-        if (targetScale !in supported) {
-            targetScale = supported.firstOrNull() ?: model.nativeScale
+    internal fun selectScale(requestedScale: Int) {
+        val model = runCatching { getResolvedModel() }.getOrNull()
+        if (model != null && requestedScale !in model.supportedOutputScales) {
+            targetScale = model.supportedOutputScales.firstOrNull() ?: model.nativeScale
+            Toast.makeText(
+                activity,
+                "${model.name} supports ${model.supportedOutputScales.joinToString("×, ")}× output.",
+                Toast.LENGTH_SHORT,
+            ).show()
+            syncUiState()
+            return
         }
-        val targetButtonId = when (targetScale) {
-            3 -> R.id.btnScale3x
-            4 -> R.id.btnScale4x
-            else -> R.id.btnScale2x
-        }
-        if (upscalerBinding.toggleGroupUpscalerScale.checkedButtonId != targetButtonId) {
-            suppressScaleListener = true
-            upscalerBinding.toggleGroupUpscalerScale.check(targetButtonId)
-            suppressScaleListener = false
-        }
+        targetScale = requestedScale
+        refreshDiagnosticsSummary()
+        syncUiState()
+        onLog("[UPSCALER] Target scale set to ${targetScale}×")
     }
 
     fun handleImageSelected(uri: Uri) {
-        // Cancel active inference or background download if running
-        if (isProcessing) {
-            cancelActiveOperations()
-        }
+        if (isProcessing) cancelActiveOperations()
         currentLoadJob?.cancel()
         val generation = ++imageLoadGeneration
-        upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
+        retireResult()
         retireSource()
 
         selectedUri = uri
-        retireResult()
-
-        // Visually reset results and indicate loading immediately
-        upscalerBinding.layoutUpscalerResults.visibility = View.GONE
-        upscalerBinding.tvUpscalerBadge.text = "LOADING..."
-        upscalerBinding.tvUpscalerBadge.setTextColor(activity.getColor(R.color.vf_accent_blue))
-        updateUIState()
+        isLoadingImage = true
+        resultDetailsText = ""
+        badgeText = "Loading…"
+        badgeTone = VfStatusTone.INFO
+        syncUiState()
 
         currentLoadJob = scope.launch(Dispatchers.IO) {
             var pendingPreview: Bitmap? = null
@@ -291,7 +302,6 @@ class ImageUpscalerController(
                 activity.contentResolver.openInputStream(uri)?.use { s ->
                     BitmapFactory.decodeStream(s, null, boundsOptions)
                 }
-
                 if (generation != imageLoadGeneration || !isActive) return@launch
 
                 val origW = boundsOptions.outWidth
@@ -311,11 +321,11 @@ class ImageUpscalerController(
                 val sourceBudget = heapBytes * 35 / 100
                 val fullBytes = origW.toLong() * origH.toLong() * 4L
 
-                // F1: the preview is ALWAYS sampled (<=2048px). The full bitmap
-                // is decoded only when it fits the source budget; otherwise the
-                // pipeline streams tiles from the Uri (UriRegionSource) and the
-                // 192 MB-class source bitmap never exists.
-                val preview = decodeSampledPreview(uri, 2048)
+                val preview = MediaDecoder.decodeSampled(
+                    activity.contentResolver,
+                    uri,
+                    MediaDecoder.PREVIEW_PIXEL_CAP,
+                )
                 pendingPreview = preview
                 if (preview == null || generation != imageLoadGeneration || !isActive) {
                     if (preview == null) {
@@ -342,46 +352,37 @@ class ImageUpscalerController(
                     }
                 }
                 pendingBitmap = fullBitmap
-                if (generation != imageLoadGeneration || !isActive) {
-                    return@launch
-                }
+                if (generation != imageLoadGeneration || !isActive) return@launch
 
                 val access: SourceAccess = if (fullBitmap != null) {
                     BitmapSource(fullBitmap)
                 } else {
                     UriRegionSource(activity, uri, origW, origH)
                 }
-
                 pendingAccess = access
                 val sizeBytes = getUriFileSize(uri)
+                val filename = getFileName(uri) ?: uri.lastPathSegment ?: "image"
+
                 withContext(Dispatchers.Main) {
                     if (generation != imageLoadGeneration || released) return@withContext
-                    // Publish the complete source atomically on Main.
                     sourceAccess = access
                     sourceBitmap = fullBitmap
                     previewBitmap = preview
                     sourceW = origW
                     sourceH = origH
+                    isLoadingImage = false
                     pendingAccess = null
                     pendingBitmap = null
                     pendingPreview = null
 
-                    upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                    upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                    upscalerBinding.layoutUpscalerResults.visibility = View.GONE
-                    upscalerBinding.imgUpscalerPreview.setImageBitmap(preview)
-                    upscalerBinding.tvUpscalerBadge.text = "ORIGINAL"
-                    upscalerBinding.tvUpscalerBadge.setTextColor(activity.getColor(R.color.vf_accent_blue))
-
                     val sizeFormatted = String.format(Locale.US, "%.1f MB", sizeBytes / (1024.0 * 1024.0))
-                    val filename = uri.lastPathSegment ?: "image"
-                    val streamingNote = if (fullBitmap == null) " • streamed" else ""
-                    upscalerBinding.tvUpscalerSourceInfo.text =
-                        "$filename • ${origW}×${origH} • $sizeFormatted$streamingNote"
+                    val streamingNote = if (fullBitmap == null) " · streamed" else ""
+                    sourceInfoText = "$filename · ${origW}×${origH} · $sizeFormatted$streamingNote"
+                    badgeText = "Original"
+                    badgeTone = VfStatusTone.INFO
 
-                    updateTargetDimensions()
-                    updateModelDisplay()
-                    updateUIState()
+                    refreshDiagnosticsSummary()
+                    syncUiState()
                     onLog("[UPSCALER] Loaded source image ${origW}×${origH} (in-memory=${fullBitmap != null})")
                 }
             } catch (e: Exception) {
@@ -406,36 +407,19 @@ class ImageUpscalerController(
         ++imageLoadGeneration
         currentLoadJob?.cancel()
         selectedUri = null
-        upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
-        retireSource()
+        isLoadingImage = false
         retireResult()
-
-        upscalerBinding.cardUpscalerSelectImage.visibility = View.VISIBLE
-        upscalerBinding.layoutUpscalerWorkspace.visibility = View.GONE
-        upscalerBinding.layoutUpscalerResults.visibility = View.GONE
-        upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
-        upscalerBinding.tvUpscalerBadge.text = "SELECT IMAGE"
-        upscalerBinding.tvUpscalerBadge.setTextColor(activity.getColor(R.color.vf_text_secondary))
-        updateUIState()
+        retireSource()
+        resultDetailsText = ""
+        badgeText = "Original"
+        badgeTone = VfStatusTone.INFO
+        syncUiState()
     }
 
-    /** F1/B5: sampled preview decode via the shared MediaDecoder policy. */
-    private fun decodeSampledPreview(uri: Uri, maxEdge: Int): Bitmap? {
-        return com.veilframe.app.media.MediaDecoder.decodeSampled(
-            activity.contentResolver,
-            uri,
-            com.veilframe.app.media.MediaDecoder.PREVIEW_PIXEL_CAP
-        )
-    }
-
-    private fun getUriFileSize(uri: Uri): Long {
-        return try {
-            activity.contentResolver.openFileDescriptor(uri, "r")?.use {
-                it.statSize
-            } ?: 0L
-        } catch (_: Exception) {
-            0L
-        }
+    private fun getUriFileSize(uri: Uri): Long = try {
+        activity.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+    } catch (_: Exception) {
+        0L
     }
 
     fun handleCustomModelImport(uri: Uri) {
@@ -450,7 +434,8 @@ class ImageUpscalerController(
                     }
                 }
                 explicitModel = model
-                updateModelDisplay()
+                refreshDiagnosticsSummary()
+                syncUiState()
                 onLog("[UPSCALER] Successfully imported custom model: ${model.name}")
                 Toast.makeText(activity, "Imported custom model: ${model.name}", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
@@ -466,285 +451,173 @@ class ImageUpscalerController(
         if (uri.scheme == "content") {
             activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (nameIndex != -1) {
-                        result = cursor.getString(nameIndex)
-                    }
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx != -1) result = cursor.getString(idx)
                 }
             }
         }
         if (result == null) {
             result = uri.path
             val cut = result?.lastIndexOf('/') ?: -1
-            if (cut != -1) {
-                result = result?.substring(cut + 1)
-            }
+            if (cut != -1) result = result?.substring(cut + 1)
         }
         return result
     }
 
-    private fun setupPresets() {
-        upscalerBinding.chipGroupUpscalerPresets.setOnCheckedStateChangeListener { _, checkedIds ->
-            if (checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
-            val preset = when (checkedIds.first()) {
-                R.id.chipPresetPhotoQuality -> UpscalePresetRegistry.PHOTO_QUALITY
-                R.id.chipPresetAnime -> UpscalePresetRegistry.ANIME
-                R.id.chipPresetIllustration -> UpscalePresetRegistry.ILLUSTRATION
-                R.id.chipPresetFast -> UpscalePresetRegistry.FAST
-                R.id.chipPresetStandard -> UpscalePresetRegistry.STANDARD
-                R.id.chipPresetCustom -> UpscalePresetRegistry.CUSTOM
-                else -> UpscalePresetRegistry.PHOTO
-            }
-            activePreset = preset
-            if (preset != UpscalePresetRegistry.CUSTOM) {
-                explicitModel = null
-            }
-            upscalerBinding.tvUpscalerPresetDesc.text = preset.description
-
-            val resolved = getResolvedModel()
-            syncScaleToggleWithModel(resolved)
-
-            updateTargetDimensions()
-            updateModelDisplay()
-            onLog("[UPSCALER] Selected preset: ${preset.name}")
-        }
-    }
-
-    private fun setupScales() {
-        upscalerBinding.toggleGroupUpscalerScale.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked || suppressScaleListener) return@addOnButtonCheckedListener
-            val requestedScale = when (checkedId) {
-                R.id.btnScale3x -> 3
-                R.id.btnScale4x -> 4
-                else -> 2
-            }
-            val model = runCatching { getResolvedModel() }.getOrNull()
-            if (model != null && requestedScale !in model.supportedOutputScales) {
-                syncScaleToggleWithModel(model)
-                Toast.makeText(
-                    activity,
-                    "${model.name} supports ${model.supportedOutputScales.joinToString("×, ")}× output.",
-                    Toast.LENGTH_SHORT
-                ).show()
-                return@addOnButtonCheckedListener
-            }
-            targetScale = requestedScale
-            updateTargetDimensions()
-            updateModelDisplay()
-            onLog("[UPSCALER] Target scale set to ${targetScale}×")
-        }
-    }
-
     private fun refreshDiagnosticsSummary() {
-        val actManager = activity.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-        val memInfo = android.app.ActivityManager.MemoryInfo().also { actManager?.getMemoryInfo(it) }
+        val actManager = activity.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memInfo = ActivityManager.MemoryInfo().also { actManager?.getMemoryInfo(it) }
         val availMb = memInfo.availMem / (1024 * 1024)
         val totalMb = memInfo.totalMem / (1024 * 1024)
         val cpuCores = Runtime.getRuntime().availableProcessors()
 
-        upscalerBinding.tvDiagHardware.text = "Device: ${Build.MANUFACTURER} ${Build.MODEL} • $cpuCores CPU cores (~${availMb}MB / ${totalMb}MB RAM)"
+        diagHardware = "Device: ${Build.MANUFACTURER} ${Build.MODEL} · $cpuCores CPU cores (~${availMb}MB / ${totalMb}MB RAM)"
         val activeModel = getResolvedModel()
-        val ncnnSelected = activeModel.type == com.veilframe.app.upscale.model.ModelType.AI_NCNN
-        if (ncnnSelected) {
+        if (activeModel.type == ModelType.AI_NCNN) {
             val vulkanAvailable = NcnnNative.isAvailable
             val gpuCount = if (vulkanAvailable) NcnnNative.getGpuCount() else 0
             val gpuName = if (gpuCount > 0) NcnnNative.getGpuDeviceName(0) ?: "GPU 0" else "CPU only"
-            upscalerBinding.tvDiagBackend.text = if (gpuCount > 0) {
-                "Active Backend: NCNN Vulkan ($gpuName, $gpuCount GPU detected)"
-            } else if (vulkanAvailable) {
-                "Active Backend: NCNN CPU (Vulkan library active, 0 discrete GPU)"
-            } else {
-                "Active Backend: NCNN CPU (Fallback / Host)"
+            diagBackend = when {
+                gpuCount > 0 -> "Active backend: NCNN Vulkan ($gpuName, $gpuCount GPU)"
+                vulkanAvailable -> "Active backend: NCNN CPU (Vulkan active, 0 discrete GPU)"
+                else -> "Active backend: NCNN CPU (fallback / host)"
             }
-            upscalerBinding.tvDiagExecutionProfile.text =
-                "Engine: NCNN Native Tile Pipeline (${activeModel.nativeScale}×) • thermal: ${com.veilframe.app.runtime.ThermalGovernor.statusName()}"
+            diagProfile = "Engine: NCNN native tile (${activeModel.nativeScale}×) · thermal: ${ThermalGovernor.statusName()}"
         } else {
-            upscalerBinding.tvDiagBackend.text =
-                "Active Backend: CPU (Algorithmic Scaler - ${activeModel.name})"
-            upscalerBinding.tvDiagExecutionProfile.text =
-                "Engine: Mathematical Reconstruction (${activeModel.name}) • thermal: ${com.veilframe.app.runtime.ThermalGovernor.statusName()}"
+            diagBackend = "Active backend: CPU (algorithmic — ${activeModel.name})"
+            diagProfile = "Engine: Mathematical (${activeModel.name}) · thermal: ${ThermalGovernor.statusName()}"
         }
     }
 
-    private fun setupDiagnostics() {
-        refreshDiagnosticsSummary()
-        upscalerBinding.tvDiagThroughput.text = "Throughput: Idle"
-
-        var isExpanded = false
-        upscalerBinding.layoutDiagnosticsHeader.setOnClickListener {
-            isExpanded = !isExpanded
-            upscalerBinding.layoutDiagnosticsContent.visibility = if (isExpanded) View.VISIBLE else View.GONE
-            upscalerBinding.imgDiagnosticsChevron.animate().rotation(if (isExpanded) 180f else 0f).setDuration(160L).start()
-        }
-
-        upscalerBinding.btnRunUpscaleBenchmark.setOnClickListener {
-            upscalerBinding.btnRunUpscaleBenchmark.isEnabled = false
-            upscalerBinding.tvDiagThroughput.text = "Testing model initialization..."
-            scope.launch {
-                val model = getResolvedModel()
-                val startTime = System.currentTimeMillis()
-                val infoText = if (model.type == com.veilframe.app.upscale.model.ModelType.AI_NCNN) {
-                    if (!repository.isModelInstalled(model)) {
-                        "Model not installed. Download ${model.name} to benchmark."
-                    } else if (!NcnnNative.isAvailable) {
-                        "NCNN native library not available on this platform/architecture."
-                    } else {
-                        withContext(Dispatchers.Default) {
-                            try {
-                                val paramFile = repository.getNcnnParamFile(model.id)
-                                val binFile = repository.getNcnnBinFile(model.id)
-                                val gpuCount = NcnnNative.getGpuCount()
-                                val gpuid = if (gpuCount > 0) 0 else -1
-                                val backendName = if (gpuid >= 0) "Vulkan GPU" else "CPU"
-                                val elapsed = System.currentTimeMillis() - startTime
-                                "Verified ${model.name} ($backendName) in ${elapsed}ms (param=${paramFile.length() / 1024}KB, bin=${binFile.length() / (1024 * 1024)}MB)"
-                            } catch (e: Exception) {
-                                "NCNN check failed: ${e.message ?: e.javaClass.simpleName}"
-                            }
+    private fun runBenchmark() {
+        if (isBenchmarking) return
+        isBenchmarking = true
+        diagThroughput = "Testing model initialization…"
+        syncUiState()
+        scope.launch {
+            val model = getResolvedModel()
+            val startTime = System.currentTimeMillis()
+            val infoText = if (model.type == ModelType.AI_NCNN) {
+                if (!repository.isModelInstalled(model)) {
+                    "Model not installed. Download ${model.name} to check."
+                } else if (!NcnnNative.isAvailable) {
+                    "NCNN native library unavailable on this platform."
+                } else {
+                    withContext(Dispatchers.Default) {
+                        try {
+                            val paramFile = repository.getNcnnParamFile(model.id)
+                            val binFile = repository.getNcnnBinFile(model.id)
+                            val backendName = if (NcnnNative.getGpuCount() > 0) "Vulkan GPU" else "CPU"
+                            val elapsed = System.currentTimeMillis() - startTime
+                            "Verified ${model.name} ($backendName) in ${elapsed}ms (param=${paramFile.length() / 1024}KB, bin=${binFile.length() / (1024 * 1024)}MB)"
+                        } catch (e: Exception) {
+                            "NCNN check failed: ${e.message ?: e.javaClass.simpleName}"
                         }
                     }
-                } else {
-                    val elapsed = System.currentTimeMillis() - startTime
-                    "Built-in Algorithmic filter (${model.name}): Instant CPU execution (${elapsed}ms)."
                 }
-                withContext(Dispatchers.Main) {
-                    upscalerBinding.btnRunUpscaleBenchmark.isEnabled = true
-                    upscalerBinding.tvDiagThroughput.text = infoText
-                    Toast.makeText(activity, infoText, Toast.LENGTH_SHORT).show()
-                }
+            } else {
+                val elapsed = System.currentTimeMillis() - startTime
+                "Built-in algorithmic filter (${model.name}): ready (${elapsed}ms)."
+            }
+            withContext(Dispatchers.Main) {
+                isBenchmarking = false
+                diagThroughput = infoText
+                syncUiState()
+                Toast.makeText(activity, infoText, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
-    private fun updateTargetDimensions() {
-        if (sourceAccess != null && sourceW > 0 && sourceH > 0) {
+    private fun getResolvedModel(): UpscaleModel = UpscaleModelResolver.resolve(
+        preset = activePreset,
+        targetScale = targetScale,
+        repository = repository,
+        explicitModel = explicitModel,
+    )
+
+    private fun syncUiState() {
+        val model = getResolvedModel()
+        val supported = model.supportedOutputScales
+        if (targetScale !in supported) {
+            targetScale = supported.firstOrNull() ?: model.nativeScale
+        }
+        val isInstalled = repository.isModelInstalled(model)
+        val hasImage = sourceAccess != null
+        val hasResult = resultOutput != null
+
+        val targetDimText = if (hasImage && sourceW > 0 && sourceH > 0) {
             val targetW = sourceW * targetScale
             val targetH = sourceH * targetScale
-            val mp = (targetW * targetH) / 1_000_000.0
-            val model = getResolvedModel()
-            val scalePlan = com.veilframe.app.upscale.inference.HybridScalePlan.create(targetScale, model.nativeScale)
-            val pipelineSuffix = if (model.type != com.veilframe.app.upscale.model.ModelType.ALGORITHMIC && scalePlan.requiresRefinement) {
-                " • ${targetScale}× Output (${scalePlan.aiScale}× AI + ${scalePlan.refinementScale}× Refinement)"
+            val mp = (targetW.toLong() * targetH.toLong()) / 1_000_000.0
+            val scalePlan = HybridScalePlan.create(targetScale, model.nativeScale)
+            val suffix = if (model.type != ModelType.ALGORITHMIC && scalePlan.requiresRefinement) {
+                " · ${scalePlan.aiScale}× AI + ${scalePlan.refinementScale}× refine"
             } else {
                 ""
             }
-            upscalerBinding.tvUpscalerTargetDimensions.text =
-                String.format(Locale.US, "Output: %d × %d (~%.1f MP)%s", targetW, targetH, mp, pipelineSuffix)
+            String.format(Locale.US, "Output: %d × %d (~%.1f MP)%s", targetW, targetH, mp, suffix)
         } else {
-            upscalerBinding.tvUpscalerTargetDimensions.text = "Output: - × - (Select an image)"
+            "Output: — × —"
         }
-    }
 
-    private fun getResolvedModel(): UpscaleModel {
-        return UpscaleModelResolver.resolve(
-            preset = activePreset,
+        val (execLabel, execIcon) = when {
+            isCancelling -> "Cancelling…" to R.drawable.ic_close
+            isProcessing -> "Cancel" to R.drawable.ic_close
+            !hasImage -> "Select image" to R.drawable.ic_file_pick
+            !isInstalled -> "Download model & upscale" to R.drawable.ic_system_update
+            hasResult -> "Upscale again" to R.drawable.ic_resize
+            else -> "Upscale (${targetScale}×)" to R.drawable.ic_resize
+        }
+
+        val sizeMb = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
+        uiState = ImageUpscalerUiState(
+            hasImage = hasImage,
+            isLoadingImage = isLoadingImage,
+            hasResult = hasResult,
+            isProcessing = isProcessing,
+            isCancelling = isCancelling,
+            isSharing = isSharing,
+            isBenchmarking = isBenchmarking,
+            badgeText = badgeText,
+            badgeTone = badgeTone,
+            sourceInfo = sourceInfoText,
+            supportedScales = supported,
             targetScale = targetScale,
-            repository = repository,
-            explicitModel = explicitModel
+            targetDimensionsText = targetDimText,
+            progressIndeterminate = progressIndeterminate,
+            progressPercent = progressPercent,
+            progressStatus = progressStatus,
+            resultDetailsText = resultDetailsText,
+            presets = UpscalePresetRegistry.ALL_PRESETS,
+            activePresetId = activePreset.id,
+            activePresetDescription = activePreset.description,
+            modelNameDisplay = if (explicitModel != null) {
+                "${model.name} (Manual)"
+            } else {
+                "${model.name} (Auto · ${activePreset.name})"
+            },
+            modelInstalled = isInstalled,
+            modelStatusText = if (isInstalled) "Installed & ready" else "Needs download ($sizeMb)",
+            modelStatusTone = if (isInstalled) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
+            executeLabel = execLabel,
+            executeIconRes = execIcon,
+            diagHardware = diagHardware,
+            diagBackend = diagBackend,
+            diagProfile = diagProfile,
+            diagThroughput = diagThroughput,
         )
     }
 
-    private fun updateModelDisplay() {
-        val model = getResolvedModel()
-        upscalerBinding.tvUpscalerModelName.text = if (explicitModel != null) {
-            "${model.name} (Manual Override)"
-        } else {
-            "${model.name} (Auto - ${activePreset.name})"
-        }
-
-        val isInstalled = repository.isModelInstalled(model)
-        if (isInstalled) {
-            upscalerBinding.tvUpscalerModelStatus.text = "Installed & Ready"
-            upscalerBinding.tvUpscalerModelStatus.setTextColor(activity.getColor(R.color.vf_accent_green))
-        } else {
-            val sizeMb = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
-            upscalerBinding.tvUpscalerModelStatus.text = "Needs Download ($sizeMb)"
-            upscalerBinding.tvUpscalerModelStatus.setTextColor(activity.getColor(R.color.vf_primary))
-        }
-
-        syncScaleToggleWithModel(model)
-        refreshDiagnosticsSummary()
-    }
-
-    private fun updateUIState() {
-        val hasImage = (sourceAccess != null)
-        val hasResult = (resultOutput != null)
-        val model = getResolvedModel()
-        val isInstalled = repository.isModelInstalled(model)
-
-        when {
-            isCancelling -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                upscalerBinding.btnUpscalerExecute.text = "Cancelling…"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_close)
-                upscalerBinding.btnUpscalerExecute.isEnabled = false
-                upscalerBinding.btnUpscalerExecute.alpha = 0.6f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_accent_red)
-            }
-            isProcessing -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                upscalerBinding.btnUpscalerExecute.text = "Cancel"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_close)
-                upscalerBinding.btnUpscalerExecute.isEnabled = true
-                upscalerBinding.btnUpscalerExecute.alpha = 1.0f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_accent_red)
-            }
-            !hasImage -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.VISIBLE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.GONE
-                upscalerBinding.btnUpscalerExecute.text = "Select Image"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_file_pick)
-                upscalerBinding.btnUpscalerExecute.isEnabled = true
-                upscalerBinding.btnUpscalerExecute.alpha = 1.0f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_primary)
-            }
-            !isInstalled -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                upscalerBinding.btnUpscalerExecute.text = "Download Model & Upscale"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_system_update)
-                upscalerBinding.btnUpscalerExecute.isEnabled = true
-                upscalerBinding.btnUpscalerExecute.alpha = 1.0f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_primary)
-            }
-            hasResult -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                upscalerBinding.btnUpscalerExecute.text = "Upscale Again"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_resize)
-                upscalerBinding.btnUpscalerExecute.isEnabled = true
-                upscalerBinding.btnUpscalerExecute.alpha = 1.0f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_primary)
-            }
-            else -> {
-                upscalerBinding.cardUpscalerSelectImage.visibility = View.GONE
-                upscalerBinding.layoutUpscalerWorkspace.visibility = View.VISIBLE
-                upscalerBinding.btnUpscalerExecute.text = "Upscale (${targetScale}×)"
-                upscalerBinding.btnUpscalerExecute.setIconResource(R.drawable.ic_resize)
-                upscalerBinding.btnUpscalerExecute.isEnabled = true
-                upscalerBinding.btnUpscalerExecute.alpha = 1.0f
-                upscalerBinding.btnUpscalerExecute.backgroundTintList = ContextCompat.getColorStateList(activity, R.color.vf_primary)
-            }
-        }
-        updateTargetDimensions()
-        updateModelDisplay()
-    }
-
-    private fun startUpscalingFlow(originView: View? = null) {
+    private fun startUpscalingFlow() {
         val src = sourceAccess ?: run {
             Toast.makeText(activity, "Please select an image first", Toast.LENGTH_SHORT).show()
             return
         }
-
         val model = getResolvedModel()
-        // F2/F3/F11 gates + profiles run off the main thread inside
-        // executeUpscaling (live MemAvailable + heap + thermal/battery state).
         if (repository.isModelInstalled(model)) {
             executeUpscaling(src, model, targetScale)
         } else {
-            showModelRequiredDialog(model, originView)
+            showModelRequiredDialog(model)
         }
     }
 
@@ -756,7 +629,7 @@ class ImageUpscalerController(
         if (offerTwoX && targetScale > 2) {
             builder.setPositiveButton("Switch to 2×") { _, _ ->
                 targetScale = 2
-                upscalerBinding.toggleGroupUpscalerScale.check(R.id.btnScale2x)
+                syncUiState()
                 startUpscalingFlow()
             }
         } else {
@@ -766,26 +639,19 @@ class ImageUpscalerController(
         onLog("[UPSCALER] Refused: $message")
     }
 
-    /**
-     * Background execution gate (F2): honest refusals with exact numbers.
-     * AI models stream to disk beyond the RAM budget, so they are only refused
-     * above the hard output cap; algorithmic models need everything in RAM.
-     * Returns null when the job may proceed, else the user-facing reason.
-     */
     private fun evaluateExecutionGate(model: UpscaleModel, scale: Int): String? {
         val outPixels = sourceW.toLong() * scale * (sourceH.toLong() * scale)
         if (outPixels > OUTPUT_PIXEL_CAP) {
             return String.format(
                 Locale.US,
-                "Output would be ~%.0f MP — above the 200 MP device-safety cap. " +
-                    "Use a smaller scale or crop the source first.",
-                outPixels / 1_000_000.0
+                "Output would be ~%.0f MP — above the 200 MP device-safety cap. Use a smaller scale or crop the source first.",
+                outPixels / 1_000_000.0,
             )
         }
-        if (model.type == com.veilframe.app.upscale.model.ModelType.ALGORITHMIC) {
+        if (model.type == ModelType.ALGORITHMIC) {
             val heap = Runtime.getRuntime().maxMemory()
             val avail = try {
-                com.veilframe.app.cv.core.MemInfoMemoryProbe().availableMemoryBytes()
+                MemInfoMemoryProbe().availableMemoryBytes()
             } catch (_: Throwable) {
                 0L
             }
@@ -793,23 +659,22 @@ class ImageUpscalerController(
             if (avail > 0L) budget = minOf(budget, avail / 2)
 
             if (sourceBitmap == null && sourceW.toLong() * sourceH.toLong() * 4L > heap * 35 / 100) {
-                return "Lanczos/Bicubic needs the whole image in memory — too large on this device. " +
-                    "Use an AI model (streams from disk) or a smaller source."
+                return "Lanczos/Bicubic needs the whole image in memory — too large on this device. Use an AI model (streams from disk) or a smaller source."
             }
             val outBytes = outPixels * 4L
             if (outBytes > budget) {
                 return String.format(
                     Locale.US,
-                    "Algorithmic output needs ~%d MB in memory (current budget ~%d MB). " +
-                        "Use an AI model (streams to disk) or a smaller scale.",
-                    outBytes / (1024 * 1024), budget / (1024 * 1024)
+                    "Algorithmic output needs ~%d MB in memory (current budget ~%d MB). Use an AI model (streams to disk) or a smaller scale.",
+                    outBytes / (1024 * 1024),
+                    budget / (1024 * 1024),
                 )
             }
         }
         return null
     }
 
-    private fun showModelRequiredDialog(model: UpscaleModel, originView: View? = null) {
+    private fun showModelRequiredDialog(model: UpscaleModel) {
         val sizeMb = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
         lateinit var reqHandle: ModelRequiredComposeDialog.Handle
 
@@ -830,9 +695,7 @@ class ImageUpscalerController(
             override fun onVerifying(modelId: String) {
                 if (modelId != model.id) return
                 activity.runOnUiThread {
-                    if (reqHandle.dialog.isShowing) {
-                        reqHandle.showVerifying("Verifying SHA-256 integrity…")
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.showVerifying("Verifying SHA-256 integrity…")
                 }
             }
 
@@ -841,7 +704,7 @@ class ImageUpscalerController(
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
                     reqHandle.dismissWithMorph()
-                    updateModelDisplay()
+                    syncUiState()
                     onLog("[UPSCALER] Model ${model.name} successfully downloaded and verified.")
                     sourceAccess?.let { src -> executeUpscaling(src, model, targetScale) }
                 }
@@ -851,9 +714,7 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (reqHandle.dialog.isShowing) {
-                        reqHandle.showError("Download failed: $error")
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.showError("Download failed: $error")
                     onLog("[UPSCALER] Download error: $error")
                 }
             }
@@ -862,9 +723,7 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
-                    if (reqHandle.dialog.isShowing) {
-                        reqHandle.resetIdle()
-                    }
+                    if (reqHandle.dialog.isShowing) reqHandle.resetIdle()
                 }
             }
         }
@@ -873,17 +732,18 @@ class ImageUpscalerController(
         reqHandle = ModelRequiredComposeDialog.show(
             activity = activity,
             title = "${model.name} is required",
-            message = "The selected preset uses the neural network model ${model.name} ($sizeMb). Would you like to download it now over your current connection to proceed?",
+            message = "The selected preset uses ${model.name} ($sizeMb). Download it now to proceed?",
             downloadLabel = "Download & Upscale",
             fallbackLabel = "Use Built-in Lanczos Instead",
-            originView = originView,
+            originView = null,
             onDownloadClick = { h ->
                 h.showConnecting("Connecting to download server…")
                 ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
             },
             onFallbackClick = {
                 explicitModel = UpscaleModelRegistry.LANCZOS
-                updateModelDisplay()
+                refreshDiagnosticsSummary()
+                syncUiState()
                 sourceAccess?.let { src -> executeUpscaling(src, UpscaleModelRegistry.LANCZOS, targetScale) }
             },
             onDismiss = {
@@ -900,33 +760,30 @@ class ImageUpscalerController(
         if (released || src !== sourceAccess || inferenceJob?.isCompleted == false) return
         val generation = imageLoadGeneration
         fun ownsUi() = !released && generation == imageLoadGeneration && !activity.isDestroyed
-        upscalerBinding.layoutUpscalerProgress.visibility = View.VISIBLE
-        upscalerBinding.layoutUpscalerResults.visibility = View.GONE
-        upscalerBinding.progressUpscaler.isIndeterminate = true
-        upscalerBinding.tvUpscalerProgressStatus.text = "Preparing ${model.name} pipeline..."
+        progressIndeterminate = true
+        progressPercent = 0
+        progressStatus = "Preparing ${model.name} pipeline…"
+        syncUiState()
 
         val job = scope.launch {
             var unclaimed: UpscaleOutput? = null
             try {
                 onLog("[UPSCALER] Starting upscale: ${model.name}, scale=${scale}×, input=${src.width}×${src.height}")
 
-                // F2 gate + F3/F11 profile — computed off the main thread (reads
-                // /proc/meminfo, thermal status, battery state).
                 val prep = withContext(Dispatchers.IO) {
                     val gate = evaluateExecutionGate(model, scale)
                     var p = UpscaleInferenceParams.forDevice(activity, scale)
                     var note: String? = null
                     if (gate == null) {
                         when {
-                            com.veilframe.app.runtime.ThermalGovernor.isThrottled -> {
+                            ThermalGovernor.isThrottled -> {
                                 p = p.copy(
                                     parallelWorkers = 1,
-                                    chunkSize = (p.chunkSize / 2).coerceAtLeast(128)
+                                    chunkSize = (p.chunkSize / 2).coerceAtLeast(128),
                                 )
-                                note = "[UPSCALER] Thermal ${com.veilframe.app.runtime.ThermalGovernor.statusName()}" +
-                                    " — efficiency profile chunk=${p.chunkSize} workers=1"
+                                note = "[UPSCALER] Thermal ${ThermalGovernor.statusName()} — efficiency profile chunk=${p.chunkSize} workers=1"
                             }
-                            com.veilframe.app.runtime.ThermalGovernor.batteryConstrained(activity) -> {
+                            ThermalGovernor.batteryConstrained(activity) -> {
                                 p = p.copy(parallelWorkers = 1)
                                 note = "[UPSCALER] Battery constrained — efficiency profile workers=1"
                             }
@@ -936,42 +793,36 @@ class ImageUpscalerController(
                 }
                 if (!ownsUi()) return@launch
                 if (prep.first != null) {
-                    upscalerBinding.layoutUpscalerProgress.visibility = View.GONE
                     showRefusalDialog(prep.first!!, scale > 2)
-                    updateUIState()
+                    syncUiState()
                     return@launch
                 }
                 prep.third?.let { onLog(it) }
-                val jobParams = prep.second
 
-                // F6: foreground service — the job survives navigation & OEM
-                // phantom-process killers, with a cancellable notification.
-                com.veilframe.app.upscale.UpscaleForegroundService.cancelHook = { cancelActiveOperations() }
-                com.veilframe.app.upscale.UpscaleForegroundService.start(activity, "${model.name} • ${scale}×")
+                UpscaleForegroundService.cancelHook = { cancelActiveOperations() }
+                UpscaleForegroundService.start(activity, "${model.name} · ${scale}×")
 
                 val startTime = System.currentTimeMillis()
                 val result = inferenceEngine.upscale(
                     source = src,
                     model = model,
                     targetScale = scale,
-                    params = jobParams,
+                    params = prep.second,
                     listener = object : UpscaleInferenceEngine.InferenceProgressListener {
                         override fun onProgress(currentTile: Int, totalTiles: Int, percent: Int) {
                             scope.launch(Dispatchers.Main) {
                                 if (!ownsUi() || isCancelling) return@launch
-                                upscalerBinding.progressUpscaler.isIndeterminate = false
-                                com.veilframe.app.ui.motion.ProcessingMotionController.updateProgress(
-                                    upscalerBinding.progressUpscaler,
-                                    percent,
-                                    true
-                                )
+                                progressIndeterminate = false
+                                progressPercent = percent.coerceIn(0, 100)
+                                syncUiState()
                             }
                         }
 
                         override fun onStatus(message: String) {
                             scope.launch(Dispatchers.Main) {
                                 if (!ownsUi() || isCancelling) return@launch
-                                upscalerBinding.tvUpscalerProgressStatus.text = message
+                                progressStatus = message
+                                syncUiState()
                                 onLog("[UPSCALER] $message")
                             }
                         }
@@ -980,11 +831,12 @@ class ImageUpscalerController(
                             scope.launch(Dispatchers.Main) {
                                 if (!ownsUi() || isCancelling) return@launch
                                 if (totalTiles > 1) {
-                                    upscalerBinding.tvUpscalerProgressStatus.text = "$stage: Tile $currentTile of $totalTiles"
+                                    progressStatus = "$stage: Tile $currentTile of $totalTiles"
+                                    syncUiState()
                                 }
                             }
                         }
-                    }
+                    },
                 )
 
                 unclaimed = result.getOrNull()
@@ -995,42 +847,39 @@ class ImageUpscalerController(
                     result.fold(
                         onSuccess = { output ->
                             val display = displayBitmapFor(output)
-                            upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
                             retireResult()
                             resultOutput = output
+                            displayResultBitmap = display
                             unclaimed = null
-                            upscalerBinding.imgUpscalerPreview.setImageBitmap(display)
+
                             val resolvedModel = getResolvedModel()
-                            val scalePlan = com.veilframe.app.upscale.inference.HybridScalePlan.create(scale, resolvedModel.nativeScale)
-                            val badgeText = if (resolvedModel.type != com.veilframe.app.upscale.model.ModelType.ALGORITHMIC && scalePlan.requiresRefinement) {
-                                "${scale}× OUTPUT (${scalePlan.aiScale}× AI + ${scalePlan.refinementScale}× REFINEMENT)"
+                            val scalePlan = HybridScalePlan.create(scale, resolvedModel.nativeScale)
+                            badgeText = if (resolvedModel.type != ModelType.ALGORITHMIC && scalePlan.requiresRefinement) {
+                                "${scale}× (${scalePlan.aiScale}× AI + ${scalePlan.refinementScale}× refine)"
                             } else {
-                                "UPSCALED (${scale}×)"
+                                "Upscaled (${scale}×)"
                             }
-                            upscalerBinding.tvUpscalerBadge.text = badgeText
-                            upscalerBinding.tvUpscalerBadge.setTextColor(activity.getColor(R.color.vf_accent_green))
-                            upscalerBinding.layoutUpscalerResults.visibility = View.VISIBLE
-                            com.veilframe.app.ui.motion.ProcessingMotionController.confirmCompletion(upscalerBinding.layoutUpscalerResults)
+                            badgeTone = VfStatusTone.SUCCESS
 
                             val mp = (output.width.toLong() * output.height) / 1_000_000.0
                             val throughput = if (elapsedSec > 0.0) mp / elapsedSec else 0.0
                             val formatText = if (output is UpscaleOutput.Streamed) "Streaming PNG" else "Lossless PNG"
-                            upscalerBinding.tvUpscalerResultDetails.text = String.format(
+                            resultDetailsText = String.format(
                                 Locale.US,
-                                "Upscaled %d×%d (~%.1f MP) • %s • %.1fs elapsed • Ready to save or share",
+                                "Upscaled %d×%d (~%.1f MP) · %s · %.1fs elapsed",
                                 output.width,
                                 output.height,
                                 mp,
                                 formatText,
-                                elapsedSec
+                                elapsedSec,
                             )
-                            upscalerBinding.tvDiagThroughput.text = String.format(
+                            diagThroughput = String.format(
                                 Locale.US,
                                 "Throughput: ~%.1f MP/s (%.1fs for %.1f MP)%s",
                                 throughput,
                                 elapsedSec,
                                 mp,
-                                if (output is UpscaleOutput.Streamed) " • streamed" else ""
+                                if (output is UpscaleOutput.Streamed) " · streamed" else "",
                             )
                             onLog(
                                 String.format(
@@ -1041,62 +890,56 @@ class ImageUpscalerController(
                                     output.width,
                                     output.height,
                                     mp,
-                                    output is UpscaleOutput.Streamed
-                                )
+                                    output is UpscaleOutput.Streamed,
+                                ),
                             )
-                            var upscaleSuccess = true
-                            com.veilframe.app.upscale.UpscaleForegroundService.notifyComplete(
+                            UpscaleForegroundService.notifyComplete(
                                 activity,
                                 "${model.name} (${output.width}×${output.height})",
-                                (output as? UpscaleOutput.Streamed)?.file?.absolutePath
+                                (output as? UpscaleOutput.Streamed)?.file?.absolutePath,
                             )
                             Toast.makeText(
                                 activity,
                                 String.format(Locale.US, "Upscaled to %d×%d (~%.1f MP/s) in %.1fs", output.width, output.height, throughput, elapsedSec),
-                                Toast.LENGTH_SHORT
+                                Toast.LENGTH_SHORT,
                             ).show()
                         },
                         onFailure = { err ->
                             Log.e(TAG, "Upscale failed: ${err.message}", err)
                             onLog("[UPSCALER] Error: ${err.message}")
-                            if (err is UpscaleMemoryException) {
-                                // F4: honest degrade offer instead of a crash or a silent no-op.
-                                showMemoryDegradeDialog()
-                            } else if (err is com.veilframe.app.upscale.inference.ThermalShutdownException) {
-                                // F11: honest thermal stop — user decides when to retry.
-                                Toast.makeText(
+                            when (err) {
+                                is UpscaleMemoryException -> showMemoryDegradeDialog()
+                                is ThermalShutdownException -> Toast.makeText(
                                     activity,
                                     "Stopped — device temperature is critical. Let it cool down, then retry.",
-                                    Toast.LENGTH_LONG
+                                    Toast.LENGTH_LONG,
                                 ).show()
-                            } else {
-                                Toast.makeText(activity, "Upscale failed: ${err.message}", Toast.LENGTH_LONG).show()
+                                else -> Toast.makeText(activity, "Upscale failed: ${err.message}", Toast.LENGTH_LONG).show()
                             }
-                        }
+                        },
                     )
                 }
-            } catch (ce: CancellationException) {
+            } catch (_: CancellationException) {
                 onLog("[UPSCALER] Upscaling job cancelled.")
             } catch (e: Exception) {
                 Log.e(TAG, "Unhandled exception in upscale job: ${e.message}", e)
             } finally {
                 unclaimed?.discardUnclaimed()
                 withContext(NonCancellable + Dispatchers.Main) {
-                    com.veilframe.app.upscale.UpscaleForegroundService.cancelHook = null
+                    UpscaleForegroundService.cancelHook = null
                     if (resultOutput == null) {
-                        com.veilframe.app.upscale.UpscaleForegroundService.stop(activity)
+                        UpscaleForegroundService.stop(activity)
                     }
                     isCancelling = false
                     inferenceJob = null
                     if (!released && !activity.isDestroyed) {
-                        upscalerBinding.layoutUpscalerProgress.visibility = View.GONE
-                        updateUIState()
+                        syncUiState()
                     }
                 }
             }
         }
         inferenceJob = job
-        updateUIState()
+        syncUiState()
     }
 
     private fun showMemoryDegradeDialog() {
@@ -1107,26 +950,25 @@ class ImageUpscalerController(
         if (canLanczos) {
             builder.setMessage(
                 "The AI pipeline exceeded this device's memory budget even with reduced tiles.\n\n" +
-                    "Apply Lanczos 3 resampling instead? It is fast and memory-safe, with softer " +
-                    "detail than the neural model."
+                    "Apply Lanczos 3 resampling instead? It is fast and memory-safe, with softer detail than the neural model.",
             ).setPositiveButton("Apply Lanczos 3") { _, _ ->
                 explicitModel = UpscaleModelRegistry.LANCZOS
-                updateModelDisplay()
+                refreshDiagnosticsSummary()
+                syncUiState()
                 sourceAccess?.let { executeUpscaling(it, UpscaleModelRegistry.LANCZOS, targetScale) }
             }
         } else if (targetScale > 2) {
             builder.setMessage(
                 "The AI pipeline exceeded this device's memory budget even with reduced tiles. " +
-                    "This source is streamed from disk, so the in-memory Lanczos fallback is also unavailable."
+                    "This source is streamed from disk, so the in-memory Lanczos fallback is also unavailable.",
             ).setPositiveButton("Retry at 2×") { _, _ ->
                 targetScale = 2
-                upscalerBinding.toggleGroupUpscalerScale.check(R.id.btnScale2x)
+                syncUiState()
                 startUpscalingFlow()
             }
         } else {
             builder.setMessage(
-                "The AI pipeline exceeded this device's memory budget even with reduced tiles. " +
-                    "Try a smaller source image."
+                "The AI pipeline exceeded this device's memory budget even with reduced tiles. Try a smaller source image.",
             ).setPositiveButton("OK", null)
         }
         builder.show()
@@ -1142,37 +984,30 @@ class ImageUpscalerController(
 
     override fun discardAndReleaseAllResources() {
         cancelProcessing()
-        upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
         resetToEmptySelectionState()
-        com.veilframe.app.upscale.UpscaleForegroundService.stop(activity)
+        UpscaleForegroundService.stop(activity)
     }
 
     override fun moveToBackground() {
         if (isProcessing) {
             val modelName = runCatching { getResolvedModel().name }.getOrDefault("Image Upscaler")
-            com.veilframe.app.upscale.UpscaleForegroundService.start(activity, "$modelName • background")
+            UpscaleForegroundService.start(activity, "$modelName · background")
         }
     }
 
-    fun cancelProcessing() {
-        cancelActiveOperations()
-    }
+    fun cancelProcessing() = cancelActiveOperations()
 
     private fun cancelActiveOperations() {
         if (isCancelling) return
         isCancelling = true
         onLog("[UPSCALER] Active operation cancellation requested.")
-        upscalerBinding.tvUpscalerProgressStatus.text = "Cancelling upscale..."
-        upscalerBinding.btnUpscalerExecute.isEnabled = false
-        upscalerBinding.btnUpscalerExecute.text = "Cancelling…"
-        upscalerBinding.btnUpscalerExecute.alpha = 0.6f
+        progressStatus = "Cancelling upscale…"
 
-        com.veilframe.app.upscale.UpscaleForegroundService.cancelHook = null
-        com.veilframe.app.upscale.UpscaleForegroundService.stop(activity)
+        UpscaleForegroundService.cancelHook = null
+        UpscaleForegroundService.stop(activity)
 
         val activeInference = inferenceJob?.isActive == true
         val activeDownload = downloadJob?.isActive == true
-
         inferenceJob?.cancel()
         downloadJob?.cancel()
 
@@ -1180,197 +1015,133 @@ class ImageUpscalerController(
             isCancelling = false
             inferenceJob = null
             downloadJob = null
-            upscalerBinding.layoutUpscalerProgress.visibility = View.GONE
-            updateUIState()
         }
+        syncUiState()
     }
 
-    fun showModelSelectorDialog(originView: View? = null) {
-        val dialogBinding = DialogUpscaleModelSelectorBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
-        dialogBinding.btnModelSelectorClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-
-        val dynamicModelMap = mutableMapOf<Int, UpscaleModel>()
-        var foundChecked = false
-
-        fun addDivider() {
-            val divider = View(activity).apply {
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    (1 * activity.resources.displayMetrics.density).toInt()
-                ).apply {
-                    val m = (6 * activity.resources.displayMetrics.density).toInt()
-                    setMargins(0, m, 0, m)
-                }
-                setBackgroundColor(activity.getColor(R.color.vf_surface_stroke))
-            }
-            dialogBinding.rgModelSelector.addView(divider)
-        }
-
-        // 1. Divider after Auto
-        addDivider()
-
-        // 2. All NCNN Models (all 7 models + custom models)
+    fun showModelSelectorDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
+        val dlg = ComponentDialog(activity).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
         val allNcnnModels = (UpscaleModelRegistry.NCNN_MODELS + UpscaleModelRegistry.ALL_MODELS.filter { it.isImported }).distinctBy { it.id }
-        for (m in allNcnnModels) {
-            val rb = android.widget.RadioButton(activity).apply {
-                id = View.generateViewId()
-                val mb = if (m.sizeBytes > 0) String.format(Locale.US, "%.1f MB", m.sizeBytes / (1024.0 * 1024.0)) else ""
-                val info = if (mb.isNotEmpty()) " (${m.nativeScale}× • $mb)" else " (${m.nativeScale}×)"
-                text = "${m.name}$info\n${m.description}"
-                setTextColor(activity.getColor(R.color.vf_text_primary))
-                textSize = 13f
-                setPadding(0, (8 * activity.resources.displayMetrics.density).toInt(), 0, (8 * activity.resources.displayMetrics.density).toInt())
-            }
-            dialogBinding.rgModelSelector.addView(rb)
-            dynamicModelMap[rb.id] = m
-            if (explicitModel?.id == m.id) {
-                rb.isChecked = true
-                foundChecked = true
-            }
+        val ncnnOptions = allNcnnModels.map { m ->
+            val mb = if (m.sizeBytes > 0) String.format(Locale.US, "%.1f MB", m.sizeBytes / (1024.0 * 1024.0)) else ""
+            val info = if (mb.isNotEmpty()) " (${m.nativeScale}× · $mb)" else " (${m.nativeScale}×)"
+            UpscaleSelectorOptionUi(
+                model = m,
+                title = "${m.name}$info",
+                subtitle = m.description,
+                isAlgorithmic = false,
+            )
         }
-
-        // 3. Divider before Algorithmic
-        addDivider()
-
-        // 4. Built-in algorithmic models
-        val algorithmicModels = listOf(UpscaleModelRegistry.LANCZOS, UpscaleModelRegistry.BICUBIC, UpscaleModelRegistry.NEAREST)
-        for (m in algorithmicModels) {
-            val rb = android.widget.RadioButton(activity).apply {
-                id = View.generateViewId()
-                text = "${m.name} (Built-in • 0 MB)\n${m.description}"
-                setTextColor(activity.getColor(R.color.vf_text_primary))
-                textSize = 13f
-                setPadding(0, (8 * activity.resources.displayMetrics.density).toInt(), 0, (8 * activity.resources.displayMetrics.density).toInt())
-            }
-            dialogBinding.rgModelSelector.addView(rb)
-            dynamicModelMap[rb.id] = m
-            if (explicitModel?.id == m.id) {
-                rb.isChecked = true
-                foundChecked = true
-            }
+        val algorithmicOptions = listOf(
+            UpscaleModelRegistry.LANCZOS,
+            UpscaleModelRegistry.BICUBIC,
+            UpscaleModelRegistry.NEAREST,
+        ).map { m ->
+            UpscaleSelectorOptionUi(
+                model = m,
+                title = "${m.name} (Built-in · 0 MB)",
+                subtitle = m.description,
+                isAlgorithmic = true,
+            )
         }
+        val allById = (allNcnnModels + algorithmicOptions.map { it.model }).associateBy { it.id }
+        var selectedId by mutableStateOf(explicitModel?.id)
 
-        if (!foundChecked) {
-            dialogBinding.rbModelAuto.isChecked = true
-        }
-
-        dialogBinding.btnModelSelectorApply.setOnClickListener {
-            val checkedId = dialogBinding.rgModelSelector.checkedRadioButtonId
-            val selectedModel: UpscaleModel? = if (checkedId == dialogBinding.rbModelAuto.id) null else dynamicModelMap[checkedId]
-            explicitModel = selectedModel
-            val modelForScale = selectedModel ?: runCatching { getResolvedModel() }.getOrNull()
-            if (modelForScale?.type == com.veilframe.app.upscale.model.ModelType.AI_NCNN &&
-                targetScale !in modelForScale.supportedOutputScales
-            ) {
-                val correctedScale = modelForScale.supportedOutputScales.minByOrNull {
-                    kotlin.math.abs(it - targetScale)
-                }
-                if (correctedScale != null) {
-                    targetScale = correctedScale
-                    val correctedButton = when (correctedScale) {
-                        3 -> R.id.btnScale3x
-                        4 -> R.id.btnScale4x
-                        else -> R.id.btnScale2x
-                    }
-                    upscalerBinding.toggleGroupUpscalerScale.check(correctedButton)
-                    Toast.makeText(
-                        activity,
-                        "Selected NCNN model supports ${modelForScale.supportedOutputScales.joinToString(", ") { scale -> "${scale}×" }} only. Output scale set to ${correctedScale}×.",
-                        Toast.LENGTH_LONG
-                    ).show()
+        val view = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                VeilFrameExpressiveTheme(context = activity) {
+                    UpscaleModelSelectorContent(
+                        ncnnOptions = ncnnOptions,
+                        algorithmicOptions = algorithmicOptions,
+                        selectedModelId = selectedId,
+                        onSelectOption = { selectedId = it },
+                        onApply = {
+                            val chosen = selectedId?.let { allById[it] }
+                            explicitModel = chosen
+                            val modelForScale = chosen ?: runCatching { getResolvedModel() }.getOrNull()
+                            if (modelForScale?.type == ModelType.AI_NCNN && targetScale !in modelForScale.supportedOutputScales) {
+                                val corrected = modelForScale.supportedOutputScales.minByOrNull { abs(it - targetScale) }
+                                if (corrected != null) {
+                                    targetScale = corrected
+                                    Toast.makeText(
+                                        activity,
+                                        "Selected model supports ${modelForScale.supportedOutputScales.joinToString(", ") { "${it}×" }} only. Set to ${corrected}×.",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            }
+                            refreshDiagnosticsSummary()
+                            syncUiState()
+                            dlg.dismiss()
+                            onLog("[UPSCALER] Model explicitly selected: ${chosen?.name ?: "Auto"}")
+                        },
+                        onClose = { dlg.dismiss() },
+                    )
                 }
             }
-            updateModelDisplay()
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            onLog("[UPSCALER] Model explicitly selected: ${selectedModel?.name ?: "Auto"}")
         }
-
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        attachVeilFrameDialogOwners(dlg, activity)
+        dlg.setContentView(view)
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+        }
+        dlg.show()
     }
 
     fun showCustomModelImportInstructionsDialog() {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Import Custom NCNN Model")
             .setMessage(
-                "VeilFrame's high-performance neural upscaler is accelerated on GPU using Vulkan and NCNN (RealSR / Real-ESRGAN / Waifu2x). It runs purely native models and does NOT use ONNX/ORT.\n\n" +
-                "Archive Requirements (.zip):\n" +
-                "• Must be a .zip file containing both model files:\n" +
-                "  1. <model_name>.param (Layer & network graph)\n" +
-                "  2. <model_name>.bin (Binary model weights)\n\n" +
-                "Compatible Model Architectures:\n" +
-                "• RealSR (models-DF2K, models-DF2K_JPEG)\n" +
-                "• Real-ESRGAN (x4plus, x4plus-anime, animevideov3, x4v3)\n" +
-                "• Real-ESRNet (x4plus)\n" +
-                "• Waifu2x (cunet, upconv_7)\n" +
-                "• Real-CUGAN (pro, se, nose)\n" +
-                "• SPAN / Compact SR\n\n" +
-                "Scale Factor:\n" +
-                "• Model will be imported at its native scale factor (e.g. 4× or 2×).\n\n" +
-                "Tap 'Select Model (.zip)' to browse your device files."
+                "VeilFrame's neural upscaler runs native Vulkan/NCNN models (not ONNX/ORT).\n\n" +
+                    "Archive requirements (.zip):\n" +
+                    "• <model_name>.param (graph)\n" +
+                    "• <model_name>.bin (weights)\n\n" +
+                    "Compatible architectures: RealSR, Real-ESRGAN, Real-ESRNet, Waifu2x, Real-CUGAN, SPAN / Compact SR.\n\n" +
+                    "Tap 'Select Model (.zip)' to browse device files.",
             )
-            .setPositiveButton("Select Model (.zip)") { _, _ ->
-                onImportCustomModelRequested?.invoke()
-            }
+            .setPositiveButton("Select Model (.zip)") { _, _ -> onImportCustomModelRequested?.invoke() }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    fun showModelManagerDialog(originView: View? = null) {
-        val dialogBinding = DialogUpscaleModelManagerBinding.inflate(LayoutInflater.from(activity))
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setView(dialogBinding.root)
-            .setCancelable(true)
-            .create()
-
+    fun showModelManagerDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
+        val dlg = ComponentDialog(activity).apply { requestWindowFeature(Window.FEATURE_NO_TITLE) }
         val allNcnnModels = (UpscaleModelRegistry.NCNN_MODELS + UpscaleModelRegistry.ALL_MODELS.filter { it.isImported }).distinctBy { it.id }
-
-        lateinit var refreshCards: () -> Unit
+        var refreshTick by mutableIntStateOf(0)
 
         val managerListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
-                activity.runOnUiThread {
-                    if (dialog.isShowing) refreshCards()
-                }
+                activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
 
             override fun onVerifying(modelId: String) {
-                activity.runOnUiThread {
-                    if (dialog.isShowing) refreshCards()
-                }
+                activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
 
             override fun onSuccess(modelId: String, modelType: String) {
                 activity.runOnUiThread {
-                    if (dialog.isShowing) refreshCards()
-                    updateModelDisplay()
+                    refreshTick++
+                    syncUiState()
                 }
             }
 
             override fun onError(modelId: String, error: String) {
                 activity.runOnUiThread {
-                    if (dialog.isShowing) {
-                        refreshCards()
-                        Toast.makeText(activity, "Download failed: $error", Toast.LENGTH_SHORT).show()
-                    }
+                    refreshTick++
+                    if (dlg.isShowing) Toast.makeText(activity, "Download failed: $error", Toast.LENGTH_SHORT).show()
                 }
             }
 
             override fun onCancelled(modelId: String) {
-                activity.runOnUiThread {
-                    if (dialog.isShowing) refreshCards()
-                }
+                activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
         }
         ModelDownloadBackgroundService.addListener(managerListener)
-
-        dialog.setOnDismissListener {
+        dlg.setOnDismissListener {
             ModelDownloadBackgroundService.removeListener(managerListener)
             if (ModelDownloadBackgroundService.isAnyDownloading()) {
                 ModelDownloadBackgroundService.promoteToBackground(activity)
@@ -1378,79 +1149,58 @@ class ImageUpscalerController(
             }
         }
 
-        dialogBinding.btnModelManagerClose.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-        }
-
-        dialogBinding.btnImportCustomModel.setOnClickListener {
-            MorphDialogController.dismissWithMorph(dialog, dialogBinding.root, originView)
-            showCustomModelImportInstructionsDialog()
-        }
-
-        refreshCards = {
-            val usedBytes = repository.getTotalStorageUsedBytes()
-            val availBytes = repository.getAvailableStorageBytes()
-            val usedMb = String.format(Locale.US, "%.1f MB", usedBytes / (1024.0 * 1024.0))
-            val availGb = String.format(Locale.US, "%.1f GB", availBytes / (1024.0 * 1024.0 * 1024.0))
-            dialogBinding.tvModelStorageSummary.text = "Models Storage: $usedMb used • $availGb available"
-
-            val installedNcnn = allNcnnModels.count { repository.isModelInstalled(it) }
-            val customCount = allNcnnModels.count { it.isImported }
-            dialogBinding.tvModelCountSummary.text = "${installedNcnn} of ${allNcnnModels.size} NCNN Models Installed" + (if (customCount > 0) " • $customCount Custom" else "")
-
-            dialogBinding.llModelList.removeAllViews()
-            val inflater = LayoutInflater.from(activity)
-
-            for (model in allNcnnModels) {
-                val cardBinding = ItemUpscaleModelCardBinding.inflate(inflater, dialogBinding.llModelList, false)
-                cardBinding.tvItemModelName.text = "${model.name} (${model.nativeScale}×)"
-                val sizeFormatted = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
-                cardBinding.tvItemModelDescription.text = "$sizeFormatted • ${model.description}"
-
-                val isInstalled = repository.isModelInstalled(model)
-                if (isInstalled) {
-                    cardBinding.tvItemModelStatus.text = "Installed"
-                    cardBinding.tvItemModelStatus.setTextColor(activity.getColor(R.color.vf_accent_green))
-                    cardBinding.btnItemModelDownload.visibility = View.GONE
-                    cardBinding.btnItemModelDelete.visibility = View.VISIBLE
-                } else {
-                    cardBinding.tvItemModelStatus.text = "Not Installed"
-                    cardBinding.tvItemModelStatus.setTextColor(activity.getColor(R.color.vf_text_muted))
-                    cardBinding.btnItemModelDownload.visibility = View.VISIBLE
-                    cardBinding.btnItemModelDownload.text = "Download ($sizeFormatted)"
-                    cardBinding.btnItemModelDelete.visibility = View.GONE
+        val view = ComposeView(activity).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent {
+                @Suppress("UNUSED_VARIABLE")
+                val ignored = refreshTick
+                val usedMb = String.format(Locale.US, "%.1f MB", repository.getTotalStorageUsedBytes() / (1024.0 * 1024.0))
+                val availGb = String.format(Locale.US, "%.1f GB", repository.getAvailableStorageBytes() / (1024.0 * 1024.0 * 1024.0))
+                val installedNcnn = allNcnnModels.count { repository.isModelInstalled(it) }
+                val customCount = allNcnnModels.count { it.isImported }
+                val countText = "$installedNcnn of ${allNcnnModels.size} NCNN models installed" +
+                    if (customCount > 0) " · $customCount custom" else ""
+                val rows = allNcnnModels.map { model ->
+                    UpscaleModelManagerRowUi(
+                        model = model,
+                        sizeFormatted = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0)),
+                        isInstalled = repository.isModelInstalled(model),
+                        isDownloading = ModelDownloadBackgroundService.isDownloading(model.id),
+                    )
                 }
-
-                val isDownloading = ModelDownloadBackgroundService.isDownloading(model.id)
-                if (isDownloading) {
-                    cardBinding.progressItemModel.visibility = View.VISIBLE
-                    cardBinding.progressItemModel.isIndeterminate = true
-                    cardBinding.btnItemModelDownload.isEnabled = false
-                } else {
-                    cardBinding.progressItemModel.visibility = View.GONE
-                    cardBinding.btnItemModelDownload.isEnabled = true
+                VeilFrameExpressiveTheme(context = activity) {
+                    UpscaleModelManagerContent(
+                        storageSummary = "Model storage: $usedMb used · $availGb available",
+                        countSummary = countText,
+                        rows = rows,
+                        onImportCustom = {
+                            dlg.dismiss()
+                            showCustomModelImportInstructionsDialog()
+                        },
+                        onDownload = { model ->
+                            ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
+                            refreshTick++
+                        },
+                        onDelete = { model ->
+                            ModelDownloadBackgroundService.cancelDownload(activity, model.id)
+                            repository.deleteModel(model.id)
+                            refreshTick++
+                            syncUiState()
+                        },
+                        onClose = { dlg.dismiss() },
+                    )
                 }
-
-                cardBinding.btnItemModelDownload.setOnClickListener {
-                    cardBinding.progressItemModel.visibility = View.VISIBLE
-                    cardBinding.progressItemModel.isIndeterminate = true
-                    cardBinding.btnItemModelDownload.isEnabled = false
-                    ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
-                }
-
-                cardBinding.btnItemModelDelete.setOnClickListener {
-                    ModelDownloadBackgroundService.cancelDownload(activity, model.id)
-                    repository.deleteModel(model.id)
-                    refreshCards()
-                    updateModelDisplay()
-                }
-
-                dialogBinding.llModelList.addView(cardBinding.root)
             }
         }
-
-        refreshCards()
-        MorphDialogController.showWithMorph(dialog, dialogBinding.root, originView)
+        attachVeilFrameDialogOwners(dlg, activity)
+        dlg.setContentView(view)
+        dlg.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+        }
+        dlg.show()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -1464,7 +1214,7 @@ class ImageUpscalerController(
                 val checkpoint: () -> Unit = { cc.ensureActive() }
                 checkpoint()
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val filename = "VeilFrame_Upscaled_${scale}x_${timestamp}_${java.util.UUID.randomUUID()}.png"
+                val filename = "VeilFrame_Upscaled_${scale}x_${timestamp}_${UUID.randomUUID()}.png"
                 val resolver = activity.contentResolver
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, filename)
@@ -1475,7 +1225,7 @@ class ImageUpscalerController(
                 val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 val savedUri = resolver.insert(collection, values)
                     ?: throw java.io.IOException("MediaStore could not create destination")
-                com.veilframe.app.upscale.inference.PendingPublication.run(
+                PendingPublication.run(
                     rollback = { resolver.delete(savedUri, null, null) },
                     write = {
                         val stream = resolver.openOutputStream(savedUri, "w")
@@ -1486,12 +1236,12 @@ class ImageUpscalerController(
                     publish = {
                         val ready = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
                         resolver.update(savedUri, ready, null, null) == 1
-                    }
+                    },
                 )
-
                 withContext(Dispatchers.Main) {
                     if (released || activity.isDestroyed || activity.isFinishing || resultOutput !== output) return@withContext
-                    upscalerBinding.tvUpscalerResultDetails.text = "Saved to Pictures/VeilFrame ($filename)"
+                    resultDetailsText = "Saved to Pictures/VeilFrame ($filename)"
+                    syncUiState()
                     Toast.makeText(activity, "Saved to Pictures/VeilFrame: $filename", Toast.LENGTH_LONG).show()
                     onLog("[UPSCALER] Saved upscaled image: $filename")
                 }
@@ -1501,7 +1251,8 @@ class ImageUpscalerController(
                 Log.e(TAG, "Error saving upscaled image", failure)
                 withContext(Dispatchers.Main) {
                     if (released || activity.isDestroyed || activity.isFinishing || resultOutput !== output) return@withContext
-                    upscalerBinding.tvUpscalerResultDetails.text = "Save error: ${failure.message}. Tap Save to retry."
+                    resultDetailsText = "Save error: ${failure.message}. Tap Save to retry."
+                    syncUiState()
                     Toast.makeText(activity, "Save error: ${failure.message}", Toast.LENGTH_SHORT).show()
                 }
             } finally {
@@ -1510,12 +1261,7 @@ class ImageUpscalerController(
         }
     }
 
-    /**
-     * Audit fix: never hand a >4096px bitmap to an ImageView — it exceeds GPU
-     * max-texture limits on many devices (blank preview / RenderThread crash).
-     * In-memory results keep the full bitmap for saving; the view gets a copy.
-     */
-    private fun displayBitmapFor(output: com.veilframe.app.upscale.inference.UpscaleOutput): Bitmap {
+    private fun displayBitmapFor(output: UpscaleOutput): Bitmap {
         val bmp = output.previewBitmap() ?: return createBitmap(1, 1, Bitmap.Config.ARGB_8888)
         val maxEdge = maxOf(bmp.width, bmp.height)
         if (maxEdge <= 4096) return bmp
@@ -1524,17 +1270,17 @@ class ImageUpscalerController(
             bmp,
             (bmp.width * scale).toInt().coerceAtLeast(1),
             (bmp.height * scale).toInt().coerceAtLeast(1),
-            true
+            true,
         )
     }
 
-    /** Writes the output as PNG: in-memory compress, or a byte copy of the streamed file. */
-    private fun writeOutput(output: UpscaleOutput, os: java.io.OutputStream, checkpoint: () -> Unit = {}) {
+    private fun writeOutput(output: UpscaleOutput, os: OutputStream, checkpoint: () -> Unit = {}) {
         checkpoint()
         when (output) {
             is UpscaleOutput.InMemory -> {
-                if (!output.bitmap.compress(Bitmap.CompressFormat.PNG, 100, os))
+                if (!output.bitmap.compress(Bitmap.CompressFormat.PNG, 100, os)) {
                     throw java.io.IOException("PNG encoder failed")
+                }
             }
             is UpscaleOutput.Streamed -> {
                 val expected = output.file.length()
@@ -1546,8 +1292,9 @@ class ImageUpscalerController(
                         checkpoint()
                         val n = input.read(buffer)
                         if (n < 0) break
-                        if (n == 0 || n.toLong() > expected - copied)
+                        if (n == 0 || n.toLong() > expected - copied) {
                             throw java.io.IOException("Upscale output changed during copy")
+                        }
                         os.write(buffer, 0, n)
                         copied += n
                     }
@@ -1565,11 +1312,8 @@ class ImageUpscalerController(
         if (released || isSharing) return
         val releaseOutput = outputLeases.acquire(output)
         isSharing = true
-        upscalerBinding.btnUpscalerShare.isEnabled = false
-        upscalerBinding.btnUpscalerShare.alpha = 0.6f
+        syncUiState()
 
-        // A chooser grant may be consumed after this workspace is discarded.
-        // Never expose the editor-owned streamed file directly.
         scope.launch(start = CoroutineStart.ATOMIC) {
             var staging: File? = null
             var published: File? = null
@@ -1586,8 +1330,7 @@ class ImageUpscalerController(
                     val destination = File(cacheDir, temp.name.removeSuffix(".part") + ".png")
                     FileOutputStream(temp).use { writeOutput(output, it) { cc.ensureActive() } }
                     cc.ensureActive()
-                    java.nio.file.Files.move(temp.toPath(), destination.toPath(),
-                        java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                    Files.move(temp.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE)
                     published = destination
                 }
                 ensureActive()
@@ -1597,12 +1340,14 @@ class ImageUpscalerController(
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "image/png"
                     putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = android.content.ClipData.newUri(activity.contentResolver, "Share Upscaled Image", uri)
+                    clipData = ClipData.newUri(activity.contentResolver, "Share Upscaled Image", uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                activity.startActivity(Intent.createChooser(intent, "Share Upscaled Image").apply {
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                })
+                activity.startActivity(
+                    Intent.createChooser(intent, "Share Upscaled Image").apply {
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                )
                 handedOff = true
                 onLog("[UPSCALER] Triggered share intent for upscaled image.")
             } catch (cancelled: CancellationException) {
@@ -1620,32 +1365,26 @@ class ImageUpscalerController(
                     releaseOutput()
                     isSharing = false
                     if (!released && !activity.isDestroyed && !activity.isFinishing) {
-                        upscalerBinding.btnUpscalerShare.isEnabled = true
-                        upscalerBinding.btnUpscalerShare.alpha = 1.0f
+                        syncUiState()
                     }
                 }
             }
         }
     }
 
-    /**
-     * Resets transient session state when navigating back to Home while keeping [scope] alive
-     * so re-opening Image Upscaler never lands on a permanently cancelled controller.
-     */
     fun resetSession() {
         ++imageLoadGeneration
         currentLoadJob?.cancel()
         inferenceJob?.cancel()
         downloadJob?.cancel()
-        upscalerBinding.imgUpscalerPreview.setImageDrawable(null)
-        retireSource()
         retireResult()
+        retireSource()
         selectedUri = null
-        sourceW = 0
-        sourceH = 0
-        com.veilframe.app.upscale.UpscaleForegroundService.cancelHook = null
-        com.veilframe.app.upscale.UpscaleForegroundService.stop(activity)
-        com.veilframe.app.runtime.ThermalGovernor.unregister()
+        isLoadingImage = false
+        UpscaleForegroundService.cancelHook = null
+        UpscaleForegroundService.stop(activity)
+        ThermalGovernor.unregister()
+        syncUiState()
     }
 
     fun release() {

@@ -143,13 +143,16 @@
         android:visibility="gone" />
 
     <!-- ================================================================= -->
-    <!-- 7. IMAGE UPSCALER WORKSPACE (AI Super-Resolution & Tiled Inference) -->
+    <!-- 7. IMAGE UPSCALER WORKSPACE (Compose M3 Expressive)               -->
     <!-- ================================================================= -->
-    <ViewStub
-        android:id="@+id/stubImageUpscaler"
+    <androidx.compose.ui.platform.ComposeView
+        android:id="@+id/composeImageUpscaler"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout="@layout/layout_image_upscaler" />
+        android:background="?android:attr/colorBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
 
     <!-- ================================================================= -->
     <!-- QR STUDIO WORKSPACE (Artistic Vector & Offline Scanner)           -->

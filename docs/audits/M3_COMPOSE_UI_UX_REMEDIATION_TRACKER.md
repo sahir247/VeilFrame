@@ -27,8 +27,8 @@
 |---|---:|---:|---:|---:|
 | Audit findings (`#01`–`#19`) | 19 | 9 (`#01`, `#02`, `#03`, `#05`, `#06`, `#07`, `#09`, `#12`, `#17`) | 10 (`#04`, `#08`, `#10`, `#11`, `#13`, `#14`, `#15`, `#16`, `#18`, `#19`) | 0 |
 | Migration waves (`Wave 0`–`Wave 7`) | 8 | 0 | 6 (`W0`, `W1`, `W2`, `W3`, `W4`, `W5`) | 2 |
-| XML layouts remaining (`res/layout/*.xml`) | 77 | 49 deleted (`W0`: 3 QR, `W2`: 7 shell/tabs, `W3`: 2 QR, `W4`: 23 PDF/catalogue/sheet/row adapters, `W5`: 8 picker/quality/markdown/scanner/workflow, `W6`: 6 Motion Lab + BG Remover) | 0 | 28 |
-| Existing Compose UI files | 43 | — | — | — |
+| XML layouts remaining (`res/layout/*.xml`) | 77 | 53 deleted (`W0`: 3 QR, `W2`: 7 shell/tabs, `W3`: 2 QR, `W4`: 23 PDF/catalogue/sheet/row adapters, `W5`: 8 picker/quality/markdown/scanner/workflow, `W6`: 10 Motion Lab + BG Remover + Upscaler) | 0 | 24 |
+| Existing Compose UI files | 46 | — | — | — |
 
 ### Verified Toolchain Baseline (`d0354a89`)
 
@@ -264,8 +264,10 @@ Apply both `/m3-expressive-compose` and `/android-ui-ux` rules to every migrated
   - Wire or remove the unwired preview Reset control (`layout_video_studio.xml:347–382`, `#10`).
   - Expanded (`>= 840dp`): side-by-side video canvas + adjustment/export pane.
   - Migrate 7 dialogs: `dialog_video_trim.xml`, `dialog_video_scale.xml`, `dialog_video_aspect.xml`, `dialog_video_audio.xml`, `dialog_video_color.xml`, `dialog_video_speed.xml`, `dialog_video_preset.xml` → Compose sheets/dialogs.
-- [ ] **W6.3 — `ImageUpscalerComposeScreen.kt` (`layout_image_upscaler.xml`, 708 lines)**
-  - Migrate screen + `dialog_upscale_model_manager.xml`, `dialog_upscale_model_selector.xml`, `item_upscale_model_card.xml` → Compose.
+- [x] **W6.3 — `ImageUpscalerComposeScreen.kt` (`layout_image_upscaler.xml`, 708 lines)** *(`UNIT TEST VERIFIED`; live device check pending reconnect)*
+  - Deleted `layout_image_upscaler.xml` (708 lines), `dialog_upscale_model_manager.xml` (165 lines), `dialog_upscale_model_selector.xml` (74 lines), and `item_upscale_model_card.xml` (95 lines).
+  - Added `ImageUpscalerUiState.kt`, `ImageUpscalerComposeScreen.kt`, and `UpscaleModelDialogsCompose.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`), preserving `SourceAccess` streaming, `ResourceLeases`, `ThermalGovernor`, `UpscaleForegroundService`, `PendingPublication`, atomic share staging, and `ModelRequiredComposeDialog`.
+  - Features `VfMorphingIconBadge` hero empty state, `AnimatedContent`, `>=840dp` 2-pane, `ContentScale.Fit` safe-bitmap preview, connected `ToggleButton` scales, `LinearWavyProgressIndicator` strictly above primary action (`Save` sole primary once result ready), collapsible `Advanced settings & model` + `Performance diagnostics`, and `VfStatusBadge` semantics. `review_design.py` returned `Counts {}`.
 - [x] **W6.4 — `BackgroundRemoverComposeScreen.kt` (`layout_background_remover.xml`, 820 lines)** *(`UNIT TEST VERIFIED`; live device check pending reconnect)*
   - Deleted `layout_background_remover.xml` (820 lines) and `dialog_rembg_model_manager.xml` (487 lines).
   - Added `BackgroundRemoverUiState.kt`, `BackgroundRemoverComposeScreen.kt`, and `RembgModelManagerComposeDialog.kt` (`ComponentDialog` + `attachVeilFrameDialogOwners`, single-window dim scrim, truthful `RembgModel.sizeMbFormatted` replacing stale hardcoded `197 MB` / `13.5 MB` XML labels).
@@ -348,7 +350,7 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `layout_tool_workflow.xml` | 1,155 | Verify replaced by `MediaCleanerComposeScreen.kt` → Delete | W5 | `[x]` |
 | `layout_image_studio.xml` | 1,353 | Migrate → decomposed `ImageStudioComposeScreen.kt` (split/brush in `AndroidView`) | W6 | `[ ]` |
 | `layout_video_studio.xml` | 1,719 | Migrate → decomposed `VideoStudioComposeScreen.kt` (`PlayerView` in `AndroidView`) | W6 | `[ ]` |
-| `layout_image_upscaler.xml` | 708 | Migrate → `ImageUpscalerComposeScreen.kt` | W6 | `[ ]` |
+| `layout_image_upscaler.xml` | 708 | Migrate → `ImageUpscalerComposeScreen.kt` | W6 | `[x]` |
 | `layout_background_remover.xml` | 820 | Migrate → `BackgroundRemoverComposeScreen.kt` (split/brush in `AndroidView`) | W6 | `[x]` |
 | `layout_motion_lab.xml` | 391 | Migrate → `MotionLabComposeScreen.kt` | W6 | `[x]` |
 
@@ -378,8 +380,8 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `dialog_video_color.xml` | 332 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
 | `dialog_video_speed.xml` | 171 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
 | `dialog_video_preset.xml` | 372 | Migrate → Compose sheet/dialog | W6 | `[ ]` |
-| `dialog_upscale_model_manager.xml` | 165 | Migrate → Compose dialog/sheet | W6 | `[ ]` |
-| `dialog_upscale_model_selector.xml` | 74 | Migrate → Compose dialog/sheet | W6 | `[ ]` |
+| `dialog_upscale_model_manager.xml` | 165 | Migrate → Compose dialog/sheet | W6 | `[x]` |
+| `dialog_upscale_model_selector.xml` | 74 | Migrate → Compose dialog/sheet | W6 | `[x]` |
 | `dialog_rembg_model_manager.xml` | 487 | Migrate → Compose dialog/sheet | W6 | `[x]` |
 | `dialog_motion_long_video_warning.xml` | 29 | Migrate → Compose `AlertDialog` | W6 | `[x]` |
 | `dialog_motion_model_selector.xml` | 138 | Migrate → Compose dialog/sheet | W6 | `[x]` |
@@ -406,7 +408,7 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | `sheet_document_export.xml` | 489 | Migrate → `DocumentExportComposeSheet.kt` | W4 | `[x]` |
 | `item_markdown_toc.xml` | 20 | Replace by Compose `ListItem` | W5 | `[x]` |
 | `sheet_shared_source_picker.xml` | 167 | Migrate → `SharedSourcePickerComposeSheet.kt` | W5 | `[x]` |
-| `item_upscale_model_card.xml` | 95 | Replace by Compose model card/row | W6 | `[ ]` |
+| `item_upscale_model_card.xml` | 95 | Replace by Compose model card/row | W6 | `[x]` |
 | `item_motion_model_card.xml` | 164 | Replace by Compose model card/row | W6 | `[x]` |
 
 ---
@@ -427,3 +429,4 @@ Every file in `android/app/src/main/res/layout/` accounted for (`1 + 32 + 13 + 2
 | 2026-12-23 | `MarkdownRecreationDeviceTest` CI fix + Wave 6 Motion Lab Compose + standalone Dialog owner fix | Fixed `androidTest` compile break from deleted Markdown XML (`MarkdownRecreationDeviceTest.kt` → `setEditorContentForTest` + `snapshotDraft()`). Migrated Motion Lab (`layout_motion_lab`, `dialog_motion_long_video_warning`, `dialog_motion_model_selector`, `item_motion_model_card`) to `MotionLabComposeScreen.kt` and `MotionModelSelectorComposeDialog.kt` (`46` deleted, **`31` XMLs remaining**, **`40` Compose files**; `dialog_video_trim.xml` stays until `W6.2`). Fixed real crash bug caught by Robolectric: switched standalone `Dialog` hosts in `MotionLabDialogs`, `MotionModelSelectorDialog`, and `DocumentCropEditorComposeDialog` to `ComponentDialog` + shared `attachVeilFrameDialogOwners(...)` in `VeilFrameExpressiveTheme.kt`. `review_design.py` returned `Counts {}` on both new Motion Lab Compose files. | `UNIT TEST VERIFIED`: `:app:compileDebugAndroidTestKotlin` passed (`task-15725`); `task-15851` across `media.*`, `document.*`, `workspace.*`, `navigation.*`, `markdown.*`, `ui.*` ran `381` tests (`380` passed, `1` failed before test shadow fix, `1` skipped OpenCV native); follow-up `MotionLabAndBackgroundNavigationTest` (`task-15886`) passed `10/10` (`0` failures, `0` errors, `0` skipped). Live device visual/double-dimming check (`MotionModelSelectorDialog`) **NOT VERIFIED** (`adb devices` empty). |
 | 2026-12-23 | Wave 5 complete: retired `layout_tool_workflow.xml` (`W5.6`) | Deleted `layout_tool_workflow.xml` (1,155 lines) and `ActivityMainBindingExtensions.kt` (208 lines); removed dead `toolbarTool`/`cardCleanerActionDock`/`bottomActionDock` from `activity_main.xml`. Rewrote `ConsoleLogController` as a pure 64 KB bounded buffer, trimmed `ToolSessionManager` (`1,210 → 485` lines), removed all dead XML writes from `ToolExecutionController`, `MainActivity`, `MainShellUiBinder`, `MainNavigationController`, `PredictiveBackCoordinator`, `WorkspaceSurfaceRenderer`, `ShellThemeStyler`, and `VfFeedback`. Fixed `MainActivityStateCoordinator` restoring `ScreenState.TOOL` onto hidden XML and `ToolTargetSelectionCoordinator` skipping Compose sync for folder indexing/auto-format (`targetDetailsOverride`). **47** XMLs deleted, **`30` remaining**, **`40` Compose files**. | `UNIT TEST VERIFIED` (`task-15956`: `:app:compileDebugAndroidTestKotlin` passed; `41` suites, `195` tests, `0` failures, `0` errors, `0` skipped across `tools.*`, `navigation.*`, `workspace.*`, `ui.*`; zero warnings in all edited files). |
 | 2026-12-23 | Wave 6 Background Remover Compose (`W6.4`) | Migrated `layout_background_remover.xml` (820 lines) and `dialog_rembg_model_manager.xml` (487 lines) to `BackgroundRemoverUiState.kt`, `BackgroundRemoverComposeScreen.kt`, and `RembgModelManagerComposeDialog.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`, truthful `RembgModel.sizeMbFormatted` replacing stale `197 MB`/`13.5 MB` XML labels). Added `#15` non-gesture comparison controls (`Original`/`50/50`/`Cutout` + `Reset zoom`) and accessible Refine brush controls (`Erase`/`Restore`, `Undo`/`Redo`/`Reset zoom`, `Slider(state)` brush size, `Cancel`/`Apply`), `>=840dp` 2-pane, `VfMorphingIconBadge` hero, `LinearWavyProgressIndicator`, and preserved all governed NCNN/LiteRT, original-res strip export, brush replay, and lease invariants. **49** XMLs deleted, **`28` remaining**, **`43` Compose files**. `review_design.py` returned `Counts {}`. | `UNIT TEST VERIFIED` (`task-16036`: `:app:compileDebugAndroidTestKotlin` passed; `72` suites, `337` tests, `0` failures, `0` errors, `0` skipped across `media.*`, `navigation.*`, `workspace.*`, `ui.*`, `tools.*`; zero warnings in all W6.4 files). Live device visual/interactive check **NOT VERIFIED** (`adb devices` empty). |
+| 2026-12-24 | Wave 6 Image Upscaler Compose (`W6.3`) | Migrated `layout_image_upscaler.xml` (708 lines), `dialog_upscale_model_manager.xml` (165), `dialog_upscale_model_selector.xml` (74), and `item_upscale_model_card.xml` (95) to `ImageUpscalerUiState.kt`, `ImageUpscalerComposeScreen.kt`, and `UpscaleModelDialogsCompose.kt` (single-window `ComponentDialog` + `attachVeilFrameDialogOwners`). Preserved `SourceAccess` streaming, `ResourceLeases`, `ThermalGovernor`, `UpscaleForegroundService`, `PendingPublication`, atomic share staging, and `ModelRequiredComposeDialog`; added `VfMorphingIconBadge` hero, `>=840dp` 2-pane, `ContentScale.Fit` safe-bitmap preview, connected `ToggleButton` scales, `LinearWavyProgressIndicator` above primary action, and collapsible `Advanced settings & model` + `Performance diagnostics`. **53** XMLs deleted, **`24` remaining**, **`46` Compose files**. `review_design.py` returned `Counts {}`. Confirmed 3 remaining Wave 7 XMLs (`dialog_model_required`, `dialog_ocr_model_manager`, `dialog_ocr_pack_required`) have zero code or `R.layout` references. | `UNIT TEST VERIFIED` (`task-16107`: `:app:compileDebugAndroidTestKotlin` passed; `49` suites, `250` tests, `0` failures, `0` errors, `0` skipped across `upscale.*`, `workspace.*`, `navigation.*`, `ui.*`; zero warnings in all 3 new Compose files). Live device visual check **NOT VERIFIED** (`adb devices` empty). |

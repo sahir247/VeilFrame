@@ -190,7 +190,7 @@ class WorkspaceHostTest {
         assertTrue("Motion Lab should receive bottom insets", motionRoot.paddingBottom >= 48)
         assertTrue("Motion Lab should receive top insets", motionRoot.paddingTop >= 64)
 
-        val upscalerRoot = host.getOrInflateImageUpscaler().root
+        val upscalerRoot = host.getOrInflateImageUpscaler()
         // DEFAULT contract applies padTop = true to prevent header status bar clipping
         assertTrue("Image Upscaler should receive top insets to prevent header clipping", upscalerRoot.paddingTop >= 64)
         assertTrue("Image Upscaler should add bottom padding", upscalerRoot.paddingBottom >= 48)

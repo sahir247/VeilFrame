@@ -9,7 +9,6 @@ import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.MainActivity
 import com.veilframe.app.VeilFrameProcessingService
 import com.veilframe.app.databinding.ActivityMainBinding
-import com.veilframe.app.databinding.LayoutImageUpscalerBinding
 import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.databinding.LayoutProvenanceBinding
 import com.veilframe.app.databinding.LayoutQrStudioBinding
@@ -213,13 +212,13 @@ class MainWorkspaceRegistry(
         ).apply { init() }
     }
 
-    private fun initImageUpscaler(upscalerBinding: LayoutImageUpscalerBinding) {
+    private fun initImageUpscaler(composeView: ComposeView) {
         imageUpscalerController = ImageUpscalerController(
             activity = activity,
-            upscalerBinding = upscalerBinding,
+            composeView = composeView,
             onBackRequested = { navigationController.navigateBackFromWorkspace() },
             onPickImageRequested = { launchers.openImageUpscalerPicker() },
-            onLog = { msg -> consoleLogController.log(msg) }
+            onLog = { msg -> consoleLogController.log(msg) },
         ).apply {
             onImportCustomModelRequested = { launchers.launchModelPicker() }
             init()
