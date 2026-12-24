@@ -510,77 +510,63 @@ class ImageStudioController(
         val origFullW = item?.origWidth ?: previewBmp?.width ?: 1920
         val origFullH = item?.origHeight ?: previewBmp?.height ?: 1080
 
+        estimateJob?.cancel()
+        estimateJob = null
+        val isBatch = selectedMediaList.size > 1
+        val scopeLabel = if (isBatch) "This image" else "Total"
         val plan = ImageTransformEngine.calculateTransformPlan(origFullW, origFullH, editState, outputConfig)
         val targetW = plan.targetWidth
         val targetH = plan.targetHeight
         val isPassport = editState.cropAspect.contains("Passport", ignoreCase = true)
         val isPng = plan.outputFormat.equals("PNG", ignoreCase = true)
+        val targetFmt = ImageFormatEncoder.Format.fromString(plan.outputFormat)
+        val supportsFastProbe = targetFmt in setOf(
+            ImageFormatEncoder.Format.JPEG,
+            ImageFormatEncoder.Format.PNG,
+            ImageFormatEncoder.Format.WEBP,
+            ImageFormatEncoder.Format.HEIF,
+            ImageFormatEncoder.Format.HEIC,
+        )
 
         var qLabel = "Quality"
         var qReadout = "${outputConfig.quality}%"
         var afterText = ""
         var ratioText = ""
 
+        val effectiveConfig = if (isPassport) outputConfig.copy(format = "JPG", compressionMode = "percentage") else outputConfig.copy()
+        val estBytes = ImageCompressionEngine.estimateOutputBytes(
+            originalBytes = originalBytes,
+            origWidth = origFullW,
+            origHeight = origFullH,
+            targetWidth = targetW,
+            targetHeight = targetH,
+            outputConfig = effectiveConfig,
+        )
+
         if (isPassport) {
-            val fallbackBytes = (targetW * targetH * 0.22).toLong()
             qLabel = "Preset"
             qReadout = "Passport photo"
-            afterText = "~${formatBytes(fallbackBytes)} ($targetW×$targetH · JPG)"
-            estimateJob?.cancel()
-            val bmp = previewSourceBitmap?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
-            if (bmp != null) {
-                val generation = activeGeneration
-                val selected = currentItem
-                val config = outputConfig.copy()
-                val sourceBytes = originalBytes
-                val job = scope.launch(Dispatchers.Default) {
-                    delay(100)
-                    val probeBytes = ImageCompressionEngine.probeEncodeBytes(bmp, config)
-                    if (probeBytes > 0) withContext(Dispatchers.Main) {
-                        if (released || generation != activeGeneration || currentItem !== selected ||
-                            !editState.cropAspect.contains("Passport", ignoreCase = true) || outputConfig != config
-                        ) return@withContext
-                        val ratio = if (sourceBytes > 0) {
-                            (100.0 - probeBytes.toDouble() / sourceBytes * 100.0).toInt().coerceIn(0, 99)
-                        } else 0
-                        uiState = uiState.copy(
-                            afterSizeText = "~${formatBytes(probeBytes)} ($targetW×$targetH · JPG)",
-                            comparisonRatioText = "Total: ${formatBytes(sourceBytes)} → ~${formatBytes(probeBytes)} (-$ratio%)",
-                        )
-                    }
-                }
-                job.invokeOnCompletion { bmp.recycle() }
-                estimateJob = job
-            }
+            val delta = ImageCompressionEngine.formatSizeDeltaPercent(originalBytes, estBytes)
+            afterText = "~${formatBytes(estBytes)} ($targetW×$targetH · JPG)"
+            ratioText = "$scopeLabel: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} ($delta)"
         } else if (outputConfig.compressionMode == "target_size") {
             val targetKb = outputConfig.targetSizeKb ?: 250
             val targetBytes = targetKb.toLong() * 1024L
             qLabel = "Target ceiling"
             qReadout = "$targetKb KB"
-            afterText = "~${formatBytes(targetBytes)} ($targetW×$targetH · ${outputConfig.format})"
-            val ratio = if (originalBytes > 0) {
-                (100.0 - (targetBytes.toDouble() / originalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
-            } else 0
-            ratioText = "Total: ${formatBytes(originalBytes)} → ~${formatBytes(targetBytes)} (-$ratio%)"
+            val delta = ImageCompressionEngine.formatSizeDeltaPercent(originalBytes, targetBytes)
+            afterText = "≤${formatBytes(targetBytes)} ($targetW×$targetH · ${outputConfig.format})"
+            ratioText = "$scopeLabel: ${formatBytes(originalBytes)} → ≤${formatBytes(targetBytes)} ($delta)"
         } else if (isPng) {
             qLabel = "Compression"
             qReadout = "Deflate (lossless)"
-            afterText = "$targetW×$targetH · Deflate"
-            ratioText = "PNG is lossless · Size depends on image complexity"
+            val delta = ImageCompressionEngine.formatSizeDeltaPercent(originalBytes, estBytes)
+            afterText = "~${formatBytes(estBytes)} ($targetW×$targetH · PNG)"
+            ratioText = "$scopeLabel: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} ($delta · est.)"
         } else {
-            val estBytes = ImageCompressionEngine.estimateOutputBytes(
-                originalBytes = originalBytes,
-                origWidth = origFullW,
-                origHeight = origFullH,
-                targetWidth = targetW,
-                targetHeight = targetH,
-                outputConfig = outputConfig,
-            )
+            val delta = ImageCompressionEngine.formatSizeDeltaPercent(originalBytes, estBytes)
             afterText = "~${formatBytes(estBytes)} ($targetW×$targetH · ${outputConfig.format})"
-            val ratio = if (originalBytes > 0) {
-                (100.0 - (estBytes.toDouble() / originalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
-            } else 0
-            ratioText = "Total: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} (-$ratio%)"
+            ratioText = "$scopeLabel: ${formatBytes(originalBytes)} → ~${formatBytes(estBytes)} ($delta)"
         }
 
         val summaryItems = buildImageEditSummaryItems(editState)
@@ -600,6 +586,55 @@ class ImageStudioController(
             canRedo = history?.canRedo == true,
         )
         updateLargePhotoFormatConstraints()
+
+        if (supportsFastProbe && outputConfig.compressionMode != "target_size") {
+            val probeSource = (currentEditingPreviewBitmap ?: previewSourceBitmap)
+                ?.takeUnless { it.isRecycled }
+                ?.copy(Bitmap.Config.ARGB_8888, false)
+            if (probeSource != null) {
+                val generation = activeGeneration
+                val selected = currentItem
+                val sourceBytes = originalBytes
+                val snapshotFormat = outputConfig.format
+                val snapshotQuality = outputConfig.quality
+                val snapshotMode = outputConfig.compressionMode
+                val snapshotPassport = isPassport
+                val fmtLabel = if (isPassport) "JPG" else outputConfig.format
+                val job = scope.launch(Dispatchers.Default) {
+                    delay(180)
+                    val probeBytes = ImageCompressionEngine.probeEncodeBytes(probeSource, effectiveConfig)
+                    if (probeBytes <= 0L) return@launch
+                    val scaled = ImageCompressionEngine.scaleProbeEstimate(
+                        probeBytes = probeBytes,
+                        probeWidth = probeSource.width,
+                        probeHeight = probeSource.height,
+                        targetWidth = targetW,
+                        targetHeight = targetH,
+                        format = targetFmt,
+                    )
+                    withContext(Dispatchers.Main) {
+                        if (
+                            released ||
+                            generation != activeGeneration ||
+                            currentItem !== selected ||
+                            outputConfig.format != snapshotFormat ||
+                            outputConfig.quality != snapshotQuality ||
+                            outputConfig.compressionMode != snapshotMode ||
+                            editState.cropAspect.contains("Passport", ignoreCase = true) != snapshotPassport
+                        ) {
+                            return@withContext
+                        }
+                        val delta = ImageCompressionEngine.formatSizeDeltaPercent(sourceBytes, scaled)
+                        uiState = uiState.copy(
+                            afterSizeText = "~${formatBytes(scaled)} ($targetW×$targetH · $fmtLabel)",
+                            comparisonRatioText = "$scopeLabel: ${formatBytes(sourceBytes)} → ~${formatBytes(scaled)} ($delta · probed)",
+                        )
+                    }
+                }
+                job.invokeOnCompletion { probeSource.recycle() }
+                estimateJob = job
+            }
+        }
     }
 
     private fun updateLargePhotoFormatConstraints() {
@@ -1066,23 +1101,19 @@ class ImageStudioController(
                         oldResult?.recycle()
                         if (oldEditing !== oldResult) oldEditing?.recycle()
 
-                        val ratio = if (totalOriginalBytes > 0) {
-                            (100.0 - (totalCompressedBytes.toDouble() / totalOriginalBytes.toDouble() * 100.0))
-                                .toInt()
-                                .coerceIn(0, 99)
-                        } else 0
+                        val delta = ImageCompressionEngine.formatSizeDeltaPercent(totalOriginalBytes, totalCompressedBytes)
                         val afterText = when {
                             total == 1 -> "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
                             zipBatch -> "${formatBytes(resultArtifact.length())} (ZIP • $total images; last preview)"
                             else -> "${formatBytes(totalCompressedBytes)} ($total separate images; last preview)"
                         }
                         val stats = when {
-                            zipBatch -> "Processed $successCount of $total • Exported $exportedCount • Saved $ratio% • Save/Share exports ZIP"
+                            zipBatch -> "Processed $successCount of $total • Exported $exportedCount • $delta • Save/Share exports ZIP"
                             total > 1 -> {
                                 val targetLabel = if (destUri != null) destName else "Pictures/VeilFrame"
-                                "Saved $exportedCount of $total images separately to $targetLabel • Saved $ratio%"
+                                "Saved $exportedCount of $total images separately to $targetLabel • $delta"
                             }
-                            else -> "Processed $successCount of $total • Exported $exportedCount • Saved $ratio%"
+                            else -> "Processed $successCount of $total • Exported $exportedCount • $delta"
                         }
                         uiState = uiState.copy(
                             isProcessing = false,
@@ -1090,7 +1121,7 @@ class ImageStudioController(
                             hasResult = true,
                             executeLabel = "Compress again",
                             afterSizeText = afterText,
-                            comparisonRatioText = "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} (-$ratio%)",
+                            comparisonRatioText = "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} ($delta)",
                             actualStatsText = stats,
                         )
                         val destMsg = when {
@@ -1100,7 +1131,7 @@ class ImageStudioController(
                         }
                         Toast.makeText(
                             activity,
-                            "Compressed $successCount image(s) (-$ratio%)$destMsg",
+                            "Compressed $successCount image(s) ($delta)$destMsg",
                             Toast.LENGTH_SHORT,
                         ).show()
                     } else {

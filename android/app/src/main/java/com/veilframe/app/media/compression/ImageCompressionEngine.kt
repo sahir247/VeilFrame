@@ -207,7 +207,47 @@ object ImageCompressionEngine {
     }
 
     /**
-     * Computes empirical, high-precision size estimate for display in UI.
+     * Formats byte size change truthfully: negative when shrunk ("-63%"),
+     * positive when output grew ("+56%"), or "0%" when unchanged.
+     */
+    fun formatSizeDeltaPercent(originalBytes: Long, outputBytes: Long): String {
+        if (originalBytes <= 0L || outputBytes <= 0L) return "0%"
+        val pct = kotlin.math.round(((outputBytes - originalBytes).toDouble() / originalBytes.toDouble()) * 100.0).toInt()
+        return when {
+            pct < 0 -> "$pct%"
+            pct > 0 -> "+$pct%"
+            else -> "0%"
+        }
+    }
+
+    /**
+     * Scales a real probe-encode byte count from preview pixel area up/down to target pixel area.
+     * Encoded size grows sublinearly with pixel count for photographic images and flat PNGs.
+     */
+    fun scaleProbeEstimate(
+        probeBytes: Long,
+        probeWidth: Int,
+        probeHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        format: ImageFormatEncoder.Format,
+    ): Long {
+        if (probeBytes <= 0L) return 0L
+        val probePixels = (probeWidth.toLong() * probeHeight.toLong()).coerceAtLeast(1L)
+        val targetPixels = (targetWidth.toLong() * targetHeight.toLong()).coerceAtLeast(1L)
+        if (probePixels == targetPixels) return probeBytes.coerceAtLeast(1024L)
+        val exponent = when (format) {
+            ImageFormatEncoder.Format.BMP -> 1.0
+            ImageFormatEncoder.Format.PNG -> 0.80
+            else -> 0.88
+        }
+        val ratio = targetPixels.toDouble() / probePixels.toDouble()
+        val scaled = probeBytes.toDouble() * Math.pow(ratio, exponent)
+        return scaled.toLong().coerceAtLeast(1024L)
+    }
+
+    /**
+     * Computes empirical fallback size estimate while debounced probe encoding executes.
      */
     fun estimateOutputBytes(
         originalBytes: Long,
@@ -241,10 +281,16 @@ object ImageCompressionEngine {
                 } else {
                     Math.pow(quality / 85.0, 1.35)
                 }
+                val pixelBaseline = (targetPixels * 0.16 * qFactor).toLong()
                 if (originalBytes > 0) {
-                    (originalBytes * dimRatio * qFactor).toLong().coerceIn(1024L, (targetPixels * 1.5).toLong())
+                    // Guard against wildly misleading scaling when source is a tiny PNG or huge BMP.
+                    val srcScaled = (originalBytes * dimRatio * qFactor).toLong()
+                    srcScaled.coerceIn(
+                        minOf(pixelBaseline, (originalBytes * dimRatio * 0.45).toLong()).coerceAtLeast(1024L),
+                        maxOf(pixelBaseline * 2L, 64L * 1024L),
+                    )
                 } else {
-                    (targetPixels * 0.22 * qFactor).toLong().coerceAtLeast(1024L)
+                    pixelBaseline.coerceAtLeast(1024L)
                 }
             }
             ImageFormatEncoder.Format.WEBP -> {
@@ -253,30 +299,39 @@ object ImageCompressionEngine {
                 } else {
                     Math.pow(quality / 85.0, 1.3)
                 }
-                val base = if (originalBytes > 0) (originalBytes * dimRatio * 0.72) else (targetPixels * 0.16)
-                (base * qFactor).toLong().coerceAtLeast(1024L)
+                val pixelBaseline = (targetPixels * 0.11 * qFactor).toLong()
+                if (originalBytes > 0) {
+                    val srcScaled = (originalBytes * dimRatio * 0.72 * qFactor).toLong()
+                    srcScaled.coerceIn(1024L, maxOf(pixelBaseline * 2L, 64L * 1024L))
+                } else {
+                    pixelBaseline.coerceAtLeast(1024L)
+                }
             }
             ImageFormatEncoder.Format.PNG -> {
-                // Deflate lossless compression for photographic content averages ~1.4 bytes/pixel
+                // Deflate lossless compression for photographic content averages ~1.1 bytes/pixel;
+                // graphics/screenshots can be far smaller, so prefer probe encode when available.
                 if (originalBytes > 0) {
-                    val candidate = (originalBytes * dimRatio * 2.2).toLong()
-                    minOf(candidate, (targetPixels * 1.4).toLong()).coerceAtLeast(1024L)
+                    val candidate = (originalBytes * dimRatio).toLong()
+                    minOf(candidate.coerceAtLeast(1024L), (targetPixels * 1.4).toLong().coerceAtLeast(1024L))
                 } else {
-                    (targetPixels * 1.4).toLong().coerceAtLeast(1024L)
+                    (targetPixels * 1.1).toLong().coerceAtLeast(1024L)
                 }
             }
             ImageFormatEncoder.Format.HEIF, ImageFormatEncoder.Format.HEIC, ImageFormatEncoder.Format.AVIF -> {
                 // Advanced intra-coding achieves ~45-55% smaller size than JPEG
                 val qFactor = Math.pow(quality / 85.0, 1.4)
-                val base = if (originalBytes > 0) (originalBytes * dimRatio * 0.50) else (targetPixels * 0.12)
-                (base * qFactor).toLong().coerceAtLeast(1024L)
+                val pixelBaseline = (targetPixels * 0.08 * qFactor).toLong()
+                if (originalBytes > 0) {
+                    val srcScaled = (originalBytes * dimRatio * 0.50 * qFactor).toLong()
+                    srcScaled.coerceIn(1024L, maxOf(pixelBaseline * 2L, 64L * 1024L))
+                } else {
+                    pixelBaseline.coerceAtLeast(1024L)
+                }
             }
             ImageFormatEncoder.Format.TIFF -> {
-                // Uncompressed or LZW TIFF
                 (targetPixels * 2.0).toLong().coerceAtLeast(1024L)
             }
             ImageFormatEncoder.Format.GIF -> {
-                // 8-bit palette indexed GIF
                 (targetPixels * 0.65).toLong().coerceAtLeast(1024L)
             }
         }

@@ -74,22 +74,34 @@ internal fun VideoStudioController.calculateEstimatedBytes(durationSec: Double):
             (originalBytes.toDouble() * (editState.trimmedDurationMs.toDouble() / origDur.toDouble())).toLong()
         } else originalBytes
     } else {
-        val baseKbps = when (editState.scalePreset) {
-            "1080p (Full HD)" -> 3800
-            "720p (HD)" -> 2000
-            "480p (SD Compact)" -> 1000
-            "360p (Ultra Small)" -> 550
-            else -> {
-                val ow = editState.originalWidth.takeIf { it > 0 } ?: (currentItem?.width ?: 1280)
-                val oh = editState.originalHeight.takeIf { it > 0 } ?: (currentItem?.height ?: 720)
-                val pixels = ow * oh
-                when {
-                    pixels >= 1920 * 1080 -> 3800
-                    pixels >= 1280 * 720 -> 2000
-                    pixels >= 854 * 480 -> 1000
-                    else -> 600
-                }
-            }
+        val ow = editState.originalWidth.takeIf { it > 0 } ?: (currentItem?.width ?: 1280)
+        val oh = editState.originalHeight.takeIf { it > 0 } ?: (currentItem?.height ?: 720)
+        val srcPixels = (ow.toLong() * oh.toLong()).coerceAtLeast(1L)
+        val (tw, th) = when (editState.scalePreset) {
+            "1080p (Full HD)" -> 1920 to 1080
+            "720p (HD)" -> 1280 to 720
+            "480p (SD Compact)" -> 854 to 480
+            "360p (Ultra Small)" -> 640 to 360
+            else -> ow to oh
+        }
+        val targetPixels = (tw.toLong() * th.toLong()).coerceAtLeast(1L)
+        val resFallbackKbps = when {
+            targetPixels >= 1920L * 1080L -> 3800.0
+            targetPixels >= 1280L * 720L -> 2000.0
+            targetPixels >= 854L * 480L -> 1000.0
+            else -> 600.0
+        }
+        val origDurSec = (currentItem?.durationMs ?: 0L) / 1000.0
+        val sourceTotalKbps = if (origDurSec > 0.2 && originalBytes > 0L) {
+            (originalBytes * 8.0) / 1000.0 / origDurSec
+        } else 0.0
+        val baseKbps = if (sourceTotalKbps > 150.0) {
+            // Anchor to actual source video bitrate scaled by pixel ratio (subtract ~128 kbps audio).
+            val srcVideoKbps = (sourceTotalKbps - 128.0).coerceAtLeast(120.0)
+            val pixelScale = Math.pow(targetPixels.toDouble() / srcPixels.toDouble(), 0.78)
+            minOf(resFallbackKbps * 2.2, srcVideoKbps * pixelScale)
+        } else {
+            resFallbackKbps
         }
         val crfFactor = Math.pow(0.89, (outputConfig.crf - 23).toDouble())
         val codecFactor = when (outputConfig.codec) {
@@ -103,7 +115,7 @@ internal fun VideoStudioController.calculateEstimatedBytes(durationSec: Double):
             "fast" -> 1.25
             else -> 0.82
         }
-        val videoKbps = (baseKbps * crfFactor * codecFactor * speedPresetFactor).coerceIn(120.0, 15000.0)
+        val videoKbps = (baseKbps * crfFactor * codecFactor * speedPresetFactor).coerceIn(120.0, 25000.0)
         val audioKbps = when (editState.audioMode) {
             AudioMode.MUTE -> 0
             AudioMode.VOICE_64K -> 64
