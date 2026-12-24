@@ -5,10 +5,9 @@ veilframe.folder.duplicates.hasher — Streaming cryptographic hash engine and q
 from __future__ import annotations
 
 import hashlib
-import os
 import threading
-from concurrent.futures import Future, ThreadPoolExecutor, as_completed
-from typing import Callable, Dict, List, Optional, Tuple
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from typing import Callable, List, Optional, Tuple
 
 from veilframe.folder.models.file_record import FileRecord
 
@@ -35,6 +34,8 @@ def compute_file_hash(
     cancel_event: Optional[threading.Event] = None,
 ) -> str:
     """Compute the full cryptographic hash of a file using streaming chunks."""
+    if chunk_size <= 0:
+        raise ValueError("Hash chunk size must be positive")
     hasher = get_hash_object(algorithm)
     with open(path, "rb") as f:
         while True:
@@ -84,12 +85,13 @@ class ParallelHashEngine:
         max_workers: int = 4,
         workers: Optional[int] = None,
         chunk_size: int = 1024 * 1024,
+        cancel_event: Optional[threading.Event] = None,
     ) -> None:
         self.algorithm = algorithm
         self.max_workers = max(1, workers if workers is not None else max_workers)
         self.workers = self.max_workers
         self.chunk_size = chunk_size
-        self._cancel_event = threading.Event()
+        self._cancel_event = cancel_event if cancel_event is not None else threading.Event()
 
     def cancel(self) -> None:
         self._cancel_event.set()
@@ -122,25 +124,33 @@ class ParallelHashEngine:
                 return f_rec, None, str(e)
 
         with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
-            future_map: Dict[Future, FileRecord] = {
-                executor.submit(_hash_worker, f): f for f in files
-            }
-
-            for future in as_completed(future_map):
-                if self._cancel_event.is_set():
+            # Bound queued work so cancelling a large scan does not have to drain
+            # a future for every file still waiting to be read.
+            remaining = iter(files)
+            pending = set()
+            while not self.is_cancelled():
+                while len(pending) < self.max_workers and not self.is_cancelled():
+                    file = next(remaining, None)
+                    if file is None:
+                        break
+                    pending.add(executor.submit(_hash_worker, file))
+                if not pending:
                     break
-                rec, hash_val, err = future.result()
-                if hash_val:
+                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    if self.is_cancelled():
+                        break
+                    rec, hash_val, err = future.result()
                     rec.hash_value = hash_val
-                    rec.hash_algorithm = self.algorithm
-                if err and not rec.error:
-                    rec.error = err
+                    rec.hash_algorithm = self.algorithm if hash_val else None
+                    if err and not rec.error:
+                        rec.error = err
 
-                results.append((rec, hash_val, err))
-                completed += 1
-                if on_progress:
-                    on_progress(completed, total, rec.path)
-                if progress_callback:
-                    progress_callback(completed, total, rec)
+                    results.append((rec, hash_val, err))
+                    completed += 1
+                    if on_progress:
+                        on_progress(completed, total, rec.path)
+                    if progress_callback:
+                        progress_callback(completed, total, rec)
 
         return results

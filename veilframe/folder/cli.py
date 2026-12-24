@@ -34,7 +34,7 @@ def add_folder_subparsers(subparsers: argparse._SubParsersAction) -> None:
     p_scan = folder_sub.add_parser("scan", help="Scan a directory and analyze file metadata and size")
     p_scan.add_argument("target", help="Directory path to scan")
     p_scan.add_argument("-p", "--profile", default="quick", choices=["quick", "full_meta", "integrity", "duplicates", "custom"], help="Scan profile preset")
-    p_scan.add_argument("--hash", choices=["sha256", "sha1", "md5", "none"], help="Cryptographic hash algorithm")
+    p_scan.add_argument("--hash", choices=["sha256", "sha1", "md5", "none"], help="Hash all files, or use none to skip full inventory hashing. Duplicate candidates still require verification.")
     p_scan.add_argument("--duplicates", action="store_true", help="Enable duplicate file detection")
     p_scan.add_argument("--depth", type=int, help="Maximum recursion depth limit")
     p_scan.add_argument("--no-recursive", action="store_true", help="Do not traverse subfolders")
@@ -97,6 +97,8 @@ def _build_config_from_args(args: argparse.Namespace) -> ScanConfig:
 
     if getattr(args, "duplicates", False):
         config.detect_duplicates = True
+    if config.detect_duplicates and config.hash_algorithm == "none":
+        config.hash_algorithm = "sha256"
 
     if getattr(args, "depth", None) is not None:
         config.max_depth = args.depth
@@ -173,11 +175,13 @@ def cmd_folder_dupes(args: argparse.Namespace) -> None:
     if getattr(args, "export", None):
         exporter = FolderExporter(res)
         out_file = exporter.export(args.export)
-        print(f"Duplicate report exported to: {out_file}")
+        if not getattr(args, "json", False):
+            print(f"Duplicate report exported to: {out_file}")
 
     if getattr(args, "json", False):
         payload = {
             "root_path": res.root_path,
+            "errors": [e.to_dict() for e in res.errors],
             "duplicate_groups_count": len(res.stats.duplicate_groups) if res.stats else 0,
             "duplicate_wasted_bytes": res.stats.duplicate_wasted_bytes if res.stats else 0,
             "duplicate_groups": [g.to_dict() for g in res.stats.duplicate_groups] if res.stats else [],
@@ -333,8 +337,10 @@ def _display_duplicate_summary(res) -> None:
 
     print_section_header("DUPLICATE FILE DETECTION RESULTS")
 
+    if stats.error_count:
+        print(f"  Incomplete scan. {stats.error_count} read error(s).")
     if not stats.duplicate_groups:
-        print("  No duplicate files found.")
+        print("  No duplicates among readable files." if stats.error_count else "  No duplicate files found.")
         return
 
     print(f"Found {len(stats.duplicate_groups)} duplicate groups wasting {stats.format_wasted_size()}:\n")
