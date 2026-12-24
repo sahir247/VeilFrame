@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.pdf.operations.WatermarkFillPattern
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -236,14 +237,17 @@ private fun PdfLabeledSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        val haptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
             enabled = enabled,
             onValueChange = { next ->
                 val clamped = next.coerceIn(range.start, range.endInclusive)
                 sliderState.value = clamped
+                haptics.onValueChanged(clamped, range, buckets = 20)
                 onValueChange(clamped)
             },
+            onValueChangeFinished = { haptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
     }

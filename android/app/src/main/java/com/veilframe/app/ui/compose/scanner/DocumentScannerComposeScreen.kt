@@ -99,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.document.ScannerThumbnailDecoder
 import com.veilframe.app.ui.compose.components.VfCollapsibleSection
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
@@ -872,10 +873,17 @@ private fun LabeledExpressiveSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        val haptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
-            onValueChange = { sliderState.value = it },
-            onValueChangeFinished = onFinished,
+            onValueChange = {
+                sliderState.value = it
+                haptics.onValueChanged(it, sliderState.trackRange, buckets = 20)
+            },
+            onValueChangeFinished = {
+                haptics.reset()
+                onFinished()
+            },
             modifier = Modifier.fillMaxWidth(),
         )
     }

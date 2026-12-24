@@ -81,6 +81,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.BackgroundRemoverController
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
 import com.veilframe.app.ui.compose.components.VfStatusBadge
@@ -423,7 +425,7 @@ private fun BgRemoverCanvasColumn(
         }
 
         // #15 Accessible non-gesture controls for Before/After comparison view
-        AnimatedVisibility(visible = state.hasResult && !state.isRefineMode) {
+        VfExpressiveReveal(visible = state.hasResult && !state.isRefineMode) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -911,13 +913,18 @@ private fun BgRemoverRefineToolbar(
                     tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
                 )
+                val haptics = rememberVfSliderHaptics()
                 Slider(
                     state = sliderState,
                     onValueChange = { next ->
                         sliderState.value = next
+                        haptics.onValueChanged(next, 6f..120f, buckets = 22)
                         callbacks.onBrushRadiusChange(next)
                     },
-                    onValueChangeFinished = callbacks.onBrushPreviewFinished,
+                    onValueChangeFinished = {
+                        haptics.reset()
+                        callbacks.onBrushPreviewFinished()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .semantics { contentDescription = "Brush size in pixels" },

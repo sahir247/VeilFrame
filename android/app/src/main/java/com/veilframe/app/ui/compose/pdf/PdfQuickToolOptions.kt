@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.pdf.ui.PdfSignCanvasView
 import com.veilframe.app.pdf.ui.SignaturePadView
 import kotlin.math.abs
@@ -442,13 +443,16 @@ private fun QuickSlider(
             Text(label, style = MaterialTheme.typography.labelLarge)
             Text(valueText, style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.primary)
         }
+        val haptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
             onValueChange = { next ->
                 val clamped = next.coerceIn(range.start, range.endInclusive)
                 sliderState.value = clamped
+                haptics.onValueChanged(clamped, range, buckets = 20)
                 onValueChange(clamped)
             },
+            onValueChangeFinished = { haptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
     }

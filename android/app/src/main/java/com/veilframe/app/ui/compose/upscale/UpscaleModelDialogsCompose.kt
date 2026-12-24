@@ -2,7 +2,7 @@
 
 package com.veilframe.app.ui.compose.upscale
 
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -184,7 +184,7 @@ internal fun UpscaleModelManagerContent(
                                 )
                             }
 
-                            AnimatedVisibility(visible = row.isDownloading) {
+                            VfExpressiveReveal(visible = row.isDownloading) {
                                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                             }
 

@@ -5,6 +5,7 @@ package com.veilframe.app.ui.compose.components
 import android.graphics.Matrix
 import android.graphics.Path as AndroidPath
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -241,4 +242,25 @@ fun VfCollapsibleSection(
             }
         }
     }
+}
+
+/**
+ * Unified M3 Expressive vertical reveal using `MaterialTheme.motionScheme`:
+ * spatial spring for height changes and effects spring for alpha fades so no
+ * expandable panel snaps or uses default cubic easing.
+ */
+@Composable
+fun VfExpressiveReveal(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    val motion = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically(motion.defaultSpatialSpec()) + fadeIn(motion.defaultEffectsSpec()),
+        exit = shrinkVertically(motion.fastSpatialSpec()) + fadeOut(motion.fastEffectsSpec()),
+        content = content,
+    )
 }

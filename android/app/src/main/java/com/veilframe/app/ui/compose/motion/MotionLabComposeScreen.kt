@@ -4,6 +4,7 @@ package com.veilframe.app.ui.compose.motion
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -416,7 +417,7 @@ private fun SourceVideoSection(
                     Spacer(Modifier.width(6.dp))
                     Text(if (state.hasSource) "Change video" else "Select video", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                AnimatedVisibility(visible = state.hasSource) {
+                VfExpressiveReveal(visible = state.hasSource) {
                     OutlinedButton(
                         onClick = cb.onTrimVideo,
                         enabled = !state.isBusy,

@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import java.util.Locale
 import kotlin.math.abs
 
@@ -237,6 +238,7 @@ internal fun QrLabeledSlider(
                 trackRange = valueRange,
             )
         }
+        val haptics = rememberVfSliderHaptics()
         LaunchedEffect(value) {
             val clamped = value.coerceIn(valueRange.start, valueRange.endInclusive)
             if (abs(sliderState.value - clamped) > 0.001f) {
@@ -248,9 +250,13 @@ internal fun QrLabeledSlider(
             onValueChange = { next ->
                 val clamped = next.coerceIn(valueRange.start, valueRange.endInclusive)
                 sliderState.value = clamped
+                haptics.onValueChanged(clamped, valueRange, buckets = if (steps in 1..40) steps + 1 else 20)
                 onValueChange(clamped)
             },
-            onValueChangeFinished = onValueChangeFinished,
+            onValueChangeFinished = {
+                haptics.reset()
+                onValueChangeFinished?.invoke()
+            },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -283,7 +289,8 @@ internal fun QrOptionToggleRow(
             trailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             selectedTrailingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+        modifier = Modifier.heightIn(min = 48.dp),
         supportingContent = if (!subtitle.isNullOrBlank()) {
             { Text(subtitle, style = MaterialTheme.typography.bodySmall) }
         } else {

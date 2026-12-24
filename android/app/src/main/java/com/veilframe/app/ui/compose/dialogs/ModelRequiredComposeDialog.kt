@@ -5,7 +5,7 @@ package com.veilframe.app.ui.compose.dialogs
 import android.app.Activity
 import android.view.View
 import androidx.appcompat.app.AlertDialog
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,7 +166,7 @@ object ModelRequiredComposeDialog {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
-                    AnimatedVisibility(visible = state.busy || state.statusText != null) {
+                    VfExpressiveReveal(visible = state.busy || state.statusText != null) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()

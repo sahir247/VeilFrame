@@ -68,6 +68,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.tools.JobState
 import com.veilframe.app.tools.ToolMode
 
@@ -532,15 +534,18 @@ fun MediaCleanerScreen(
                             sliderState.value = clamped
                         }
                     }
+                    val haptics = rememberVfSliderHaptics()
                     Slider(
                         state = sliderState,
                         onValueChange = { newValue ->
                             val clamped = newValue.coerceIn(state.sliderMin, state.sliderMax)
                             sliderState.value = clamped
+                            haptics.onValueChanged(clamped, state.sliderMin..state.sliderMax, buckets = if (state.sliderSteps in 1..40) state.sliderSteps + 1 else 20)
                             if (kotlin.math.abs(clamped - state.sliderValue) > 0.01f) {
                                 onSliderChange(clamped)
                             }
                         },
+                        onValueChangeFinished = { haptics.reset() },
                         enabled = !isBusy,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -579,7 +584,7 @@ fun MediaCleanerScreen(
                                 enabled = !isBusy,
                             )
                         }
-                        AnimatedVisibility(visible = !state.bundleFullDepth) {
+                        VfExpressiveReveal(visible = !state.bundleFullDepth) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End,
@@ -729,7 +734,7 @@ fun MediaCleanerScreen(
             }
 
             // 7. Live Progress / Status
-            AnimatedVisibility(visible = isBusy || state.jobState == JobState.FAILED || state.jobState == JobState.CANCELLED || state.progressPercent > 0) {
+            VfExpressiveReveal(visible = isBusy || state.jobState == JobState.FAILED || state.jobState == JobState.CANCELLED || state.progressPercent > 0) {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = MaterialTheme.shapes.large,
@@ -781,7 +786,7 @@ fun MediaCleanerScreen(
             }
 
             // 8. Result Summary Card (or Stale-Output Warning when settings changed post-run)
-            AnimatedVisibility(visible = isComplete && state.outputStale) {
+            VfExpressiveReveal(visible = isComplete && state.outputStale) {
                 Surface(
                     color = com.veilframe.app.ui.compose.theme.VeilFrameTheme.semantic.warningContainer,
                     contentColor = com.veilframe.app.ui.compose.theme.VeilFrameTheme.semantic.onWarningContainer,
@@ -804,7 +809,7 @@ fun MediaCleanerScreen(
                     }
                 }
             }
-            AnimatedVisibility(visible = hasFreshResult) {
+            VfExpressiveReveal(visible = hasFreshResult) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -893,7 +898,7 @@ fun MediaCleanerScreen(
                                 )
                             }
                         }
-                        AnimatedVisibility(visible = consoleExpanded) {
+                        VfExpressiveReveal(visible = consoleExpanded) {
                             Text(
                                 text = state.consoleLogs.takeLast(3000),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),

@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toColorInt
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import java.util.Locale
@@ -400,13 +401,16 @@ private fun ColorGradientSliderRow(
                 if (checkerboard) QrCheckerboard(Modifier.fillMaxSize(), cellSize = 5.dp)
                 Box(Modifier.fillMaxSize().background(brush))
             }
+            val haptics = rememberVfSliderHaptics()
             Slider(
                 state = sliderState,
                 onValueChange = { next ->
                     val clamped = next.coerceIn(valueRange.start, valueRange.endInclusive)
                     sliderState.value = clamped
+                    haptics.onValueChanged(clamped, valueRange, buckets = 24)
                     onValueChange(clamped)
                 },
+                onValueChangeFinished = { haptics.reset() },
                 colors = SliderDefaults.colors(
                     activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent,

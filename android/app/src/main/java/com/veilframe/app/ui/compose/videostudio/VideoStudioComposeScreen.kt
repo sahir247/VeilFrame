@@ -93,6 +93,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.AudioMode
 import com.veilframe.app.media.preview.VideoColorFilterHelper
 import com.veilframe.app.media.whatsapp.WhatsappStatusResolution
@@ -297,7 +299,7 @@ private fun VideoStudioEmptyPane(
             modifier = Modifier.widthIn(max = 320.dp),
         )
         Spacer(Modifier.height(24.dp))
-        AnimatedVisibility(visible = isLoading) {
+        VfExpressiveReveal(visible = isLoading) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -457,6 +459,7 @@ private fun VideoStudioPlayerSection(
             }
 
             Column {
+                val scrubHaptics = rememberVfSliderHaptics()
                 Slider(
                     state = scrubberState,
                     onValueChange = { value ->
@@ -465,10 +468,12 @@ private fun VideoStudioPlayerSection(
                             callbacks.onScrubStarted()
                         }
                         scrubberState.value = value
+                        scrubHaptics.onValueChanged(value, scrubberState.trackRange, buckets = 24)
                         callbacks.onScrubChanged((value * 1000f).toLong())
                     },
                     onValueChangeFinished = {
                         isDragging = false
+                        scrubHaptics.reset()
                         callbacks.onScrubFinished((scrubberState.value * 1000f).toLong())
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -806,12 +811,15 @@ private fun VideoStudioOutputSection(
             Text("Quality (CRF)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("CRF ${state.crf}", style = MaterialTheme.typography.labelLarge, color = colors.primary)
         }
+        val crfHaptics = rememberVfSliderHaptics()
         Slider(
             state = crfState,
             onValueChange = {
                 crfState.value = it
+                crfHaptics.onValueChanged(it, crfState.trackRange, buckets = 20)
                 callbacks.onCrfChange(it.toInt())
             },
+            onValueChangeFinished = { crfHaptics.reset() },
             enabled = !state.isProcessing && !state.isWhatsappLocked,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -914,7 +922,7 @@ private fun VideoStudioBottomDock(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AnimatedVisibility(visible = state.isProcessing || state.isLoading) {
+            VfExpressiveReveal(visible = state.isProcessing || state.isLoading) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { "Processing…" },

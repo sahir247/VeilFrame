@@ -5,6 +5,7 @@ package com.veilframe.app.ui.compose.qr
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -140,7 +141,7 @@ internal fun QrColorsMediaTab(
                         labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
                         onSelect = { vm.updateGradient(state.gradientStart, state.gradientEnd, it) },
                     )
-                    AnimatedVisibility(visible = state.gradientType != GradientType.NONE) {
+                    VfExpressiveReveal(visible = state.gradientType != GradientType.NONE) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             QrColorSwatchTile("Start", state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
                                 actions.onPickColor(state.gradientStart ?: state.foreground, state.background, true) {
@@ -206,7 +207,7 @@ internal fun QrColorsMediaTab(
             }
         }
 
-        AnimatedVisibility(visible = styleDef.supportsBackgroundImage && state.backgroundImage != null) {
+        VfExpressiveReveal(visible = styleDef.supportsBackgroundImage && state.backgroundImage != null) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(20.dp),
@@ -380,7 +381,7 @@ internal fun QrGeometryTab(
                     checked = state.useAsymmetricQuietZone,
                     onCheckedChange = { vm.updateAsymmetricQuietZone(it, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) },
                 )
-                AnimatedVisibility(visible = state.useAsymmetricQuietZone) {
+                VfExpressiveReveal(visible = state.useAsymmetricQuietZone) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         QrLabeledSlider("Left", String.format(Locale.US, "%.1f", state.quietZoneLeft), state.quietZoneLeft, 0f..10f, sliderKey = "qz_l", onValueChange = { vm.updateAsymmetricQuietZone(true, it, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) })
                         QrLabeledSlider("Top", String.format(Locale.US, "%.1f", state.quietZoneTop), state.quietZoneTop, 0f..10f, sliderKey = "qz_t", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, it, state.quietZoneRight, state.quietZoneBottom) })
@@ -526,7 +527,7 @@ internal fun QrExportTab(
             }
         }
 
-        AnimatedVisibility(visible = hasAnim) {
+        VfExpressiveReveal(visible = hasAnim) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(20.dp),

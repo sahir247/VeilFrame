@@ -4,7 +4,7 @@ package com.veilframe.app.ui.compose.pdf
 
 import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -185,7 +185,7 @@ private fun DocumentExportSheetBody(
             )
         }
 
-        AnimatedVisibility(visible = formatChoice == ExportFormatChoice.IMAGES) {
+        VfExpressiveReveal(visible = formatChoice == ExportFormatChoice.IMAGES) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SheetSectionHeader("Image Format")
                 FlowRow(
@@ -239,7 +239,7 @@ private fun DocumentExportSheetBody(
             Text(if (showAdvanced) "Fewer options" else "More options")
         }
 
-        AnimatedVisibility(visible = showAdvanced) {
+        VfExpressiveReveal(visible = showAdvanced) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SheetSectionHeader("Paper Size")
                 FlowRow(

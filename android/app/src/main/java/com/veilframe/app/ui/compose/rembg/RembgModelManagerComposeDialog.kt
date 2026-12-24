@@ -2,7 +2,7 @@
 
 package com.veilframe.app.ui.compose.rembg
 
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -176,7 +176,7 @@ internal fun RembgModelManagerContent(
                                 )
                             }
 
-                            AnimatedVisibility(visible = row.isDownloading) {
+                            VfExpressiveReveal(visible = row.isDownloading) {
                                 if (row.isVerifying || row.progressPercent <= 0) {
                                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                                 } else {

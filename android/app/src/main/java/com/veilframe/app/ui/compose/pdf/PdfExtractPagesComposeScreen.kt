@@ -4,7 +4,7 @@ package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -195,7 +195,7 @@ fun PdfExtractPagesComposeScreen(
                         )
                     }
 
-                    AnimatedVisibility(visible = state.isImageMode) {
+                    VfExpressiveReveal(visible = state.isImageMode) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),

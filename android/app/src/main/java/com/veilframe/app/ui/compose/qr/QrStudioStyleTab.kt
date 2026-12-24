@@ -4,7 +4,7 @@ package com.veilframe.app.ui.compose.qr
 
 import android.graphics.Color as AndroidColor
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -203,7 +203,7 @@ internal fun QrStyleTab(
                                 sliderKey = "img_data_scale",
                                 onValueChange = { vm.updateImageDataScale(it / 100f) },
                             )
-                            AnimatedVisibility(visible = hasSourceMedia) {
+                            VfExpressiveReveal(visible = hasSourceMedia) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     QrSourceImageAdjustments(state, vm)
                                 }
@@ -226,7 +226,7 @@ internal fun QrStyleTab(
                                     contentDescription = null,
                                 )
                             }
-                            AnimatedVisibility(visible = imageFineZonesExpanded) {
+                            VfExpressiveReveal(visible = imageFineZonesExpanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         QrColorSwatchTile("Data dark", state.imageDataDarkColor, Modifier.weight(1f), onClick = {
@@ -324,7 +324,7 @@ internal fun QrStyleTab(
                                     }
                                 })
                             }
-                            AnimatedVisibility(visible = hasSourceMedia) {
+                            VfExpressiveReveal(visible = hasSourceMedia) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     QrSourceImageAdjustments(state, vm)
                                 }
@@ -339,7 +339,7 @@ internal fun QrStyleTab(
                                 onPick = actions.onPickSource,
                                 onRemove = actions.onRemoveSource,
                             )
-                            AnimatedVisibility(visible = hasSourceMedia) {
+                            VfExpressiveReveal(visible = hasSourceMedia) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     QrSourceImageAdjustments(state, vm)
                                 }
@@ -355,7 +355,7 @@ internal fun QrStyleTab(
                                 onPick = actions.onPickResampleBackdrop,
                                 onRemove = actions.onRemoveResampleBackdrop,
                             )
-                            AnimatedVisibility(visible = hasResampleBackdrop) {
+                            VfExpressiveReveal(visible = hasResampleBackdrop) {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     QrConnectedToggleRow(
                                         options = SCALE_MODES.map { it.first },
@@ -409,33 +409,35 @@ internal fun QrStyleTab(
                                     )
                                 }
                             }
-                            QrOptionToggleRow(
-                                title = "Coloured dither",
-                                subtitle = "Keeps photo hues inside scannable luminance bounds",
-                                checked = state.resampleColoredDither,
-                                index = 0,
-                                count = 3,
-                                onCheckedChange = { vm.updateResampleColoredDither(it) },
-                            )
-                            QrOptionToggleRow(
-                                title = "Floyd-Steinberg dithering",
-                                subtitle = "Off uses stochastic EF pattern",
-                                checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
-                                index = 1,
-                                count = 3,
-                                onCheckedChange = {
-                                    vm.updateResampleDitherMode(if (it) ResampleDitherMode.FLOYD_STEINBERG else ResampleDitherMode.STOCHASTIC_EF)
-                                },
-                            )
-                            QrOptionToggleRow(
-                                title = "Deterministic RNG",
-                                checked = state.resampleRngMode == RngMode.DETERMINISTIC,
-                                index = 2,
-                                count = 3,
-                                onCheckedChange = {
-                                    vm.updateResampleRngMode(if (it) RngMode.DETERMINISTIC else RngMode.SYSTEM_UNSEEDED)
-                                },
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                QrOptionToggleRow(
+                                    title = "Coloured dither",
+                                    subtitle = "Keeps photo hues inside scannable luminance bounds",
+                                    checked = state.resampleColoredDither,
+                                    index = 0,
+                                    count = 3,
+                                    onCheckedChange = { vm.updateResampleColoredDither(it) },
+                                )
+                                QrOptionToggleRow(
+                                    title = "Floyd-Steinberg dithering",
+                                    subtitle = "Off uses stochastic EF pattern",
+                                    checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
+                                    index = 1,
+                                    count = 3,
+                                    onCheckedChange = {
+                                        vm.updateResampleDitherMode(if (it) ResampleDitherMode.FLOYD_STEINBERG else ResampleDitherMode.STOCHASTIC_EF)
+                                    },
+                                )
+                                QrOptionToggleRow(
+                                    title = "Deterministic RNG",
+                                    checked = state.resampleRngMode == RngMode.DETERMINISTIC,
+                                    index = 2,
+                                    count = 3,
+                                    onCheckedChange = {
+                                        vm.updateResampleRngMode(if (it) RngMode.DETERMINISTIC else RngMode.SYSTEM_UNSEEDED)
+                                    },
+                                )
+                            }
                             val mods = state.resampleMinVersion * 4 + 17
                             QrLabeledSlider(
                                 label = "Minimum QR version",
@@ -641,8 +643,8 @@ private fun QrSourceImageAdjustments(
         labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
         onSelect = { vm.updateSourceImageScaleMode(it) },
     )
-    QrLabeledSlider("Opacity", "${(state.sourceImageOpacity * 100).toInt()}%", state.sourceImageOpacity * 100f, 0f..100f, sliderKey = "src_op", onValueChange = { vm.updateSourceImageOpacity(it / 100f) })
-    QrLabeledSlider("Contrast", "${state.sourceImageContrast.toInt()}%", state.sourceImageContrast.coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_co", onValueChange = { vm.updateSourceImageContrast(it) })
-    QrLabeledSlider("Exposure", "${state.sourceImageExposure.toInt()}%", state.sourceImageExposure.coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_ex", onValueChange = { vm.updateSourceImageExposure(it) })
+    QrLabeledSlider("Opacity", "${(state.sourceImageOpacity * 100).toInt()}%", state.sourceImageOpacity * 100f, 5f..100f, sliderKey = "src_op", onValueChange = { vm.updateSourceImageOpacity(it / 100f) })
+    QrLabeledSlider("Contrast", "${(state.sourceImageContrast * 100).toInt()}%", (state.sourceImageContrast * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_co", onValueChange = { vm.updateSourceImageContrast(it / 100f) })
+    QrLabeledSlider("Exposure", "${(state.sourceImageExposure * 100).toInt()}%", (state.sourceImageExposure * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_ex", onValueChange = { vm.updateSourceImageExposure(it / 100f) })
 }
 

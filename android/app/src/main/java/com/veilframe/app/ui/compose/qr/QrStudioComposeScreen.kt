@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -437,7 +438,7 @@ fun QrStudioDesignScreen(
                     )
                 }
 
-                AnimatedVisibility(visible = state.isScanDetailsExpanded && report != null && !compactHeight) {
+                VfExpressiveReveal(visible = state.isScanDetailsExpanded && report != null && !compactHeight) {
                     report?.let { r ->
                         val engine = r.decodeResult.decoderId.ifBlank { "WeChatQR" }
                         val qz = state.design?.quietZoneModules ?: 4

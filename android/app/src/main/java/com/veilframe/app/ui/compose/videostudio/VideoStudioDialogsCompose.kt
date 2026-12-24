@@ -56,6 +56,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.AudioMode
 import com.veilframe.app.media.preview.VideoColorFilterHelper
 import kotlinx.coroutines.delay
@@ -278,6 +279,7 @@ fun VideoTrimDialogContent(
             }
         }
 
+        val trimHaptics = rememberVfSliderHaptics()
         RangeSlider(
             state = rangeState,
             onValueChange = { next ->
@@ -286,11 +288,13 @@ fun VideoTrimDialogContent(
                 rangeState.startValue = nextStart
                 rangeState.endValue = nextEnd
                 if (abs(nextStart - startSec) > 0.02f) {
+                    trimHaptics.onValueChanged(nextStart, 0f..durSec, buckets = 24)
                     val seekMs = (nextStart * 1000f).toLong()
                     player.pause()
                     player.seekTo(seekMs)
                     playheadMs = seekMs
                 } else if (abs(nextEnd - endSec) > 0.02f) {
+                    trimHaptics.onValueChanged(nextEnd, 0f..durSec, buckets = 24)
                     val seekMs = (nextEnd * 1000f).toLong()
                     player.pause()
                     player.seekTo(seekMs)
@@ -515,9 +519,15 @@ internal fun VideoAspectDialogContent(
                 Text("Crop per side", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                 Text("$customCrop%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
+            val cropHaptics = rememberVfSliderHaptics()
             Slider(
                 state = cropSlider,
-                onValueChange = { cropSlider.value = it; customCrop = it.toInt() },
+                onValueChange = {
+                    cropSlider.value = it
+                    cropHaptics.onValueChanged(it, cropSlider.trackRange, buckets = 20)
+                    customCrop = it.toInt()
+                },
+                onValueChangeFinished = { cropHaptics.reset() },
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -585,9 +595,15 @@ internal fun VideoAudioDialogContent(
             Text("Volume", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("$volumePct%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+        val volumeHaptics = rememberVfSliderHaptics()
         Slider(
             state = volumeState,
-            onValueChange = { volumeState.value = it; volumePct = it.toInt() },
+            onValueChange = {
+                volumeState.value = it
+                volumeHaptics.onValueChanged(it, 0f..200f, buckets = 20)
+                volumePct = it.toInt()
+            },
+            onValueChangeFinished = { volumeHaptics.reset() },
             enabled = mode != AudioMode.MUTE,
             modifier = Modifier.fillMaxWidth(),
         )
