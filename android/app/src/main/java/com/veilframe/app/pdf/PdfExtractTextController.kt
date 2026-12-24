@@ -7,7 +7,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,7 +83,7 @@ class PdfExtractTextController(
     private var generation = 0L
     private var scriptDialog: Dialog? = null
     private var sourceChooserDialog: Dialog? = null
-    private var packDialog: AlertDialog? = null
+    private var packDialog: Dialog? = null
     private var sessionAggregator = OcrSessionRequirementAggregator()
     private var currentOperationId: String = UUID.randomUUID().toString()
 

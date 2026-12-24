@@ -2,9 +2,10 @@
 
 package com.veilframe.app.ui.compose.components
 
-import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -28,6 +29,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -37,16 +39,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toDrawable
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
 import kotlinx.coroutines.launch
@@ -59,9 +70,16 @@ data class VfDialogOption(
     val onClick: () -> Unit,
 )
 
-private fun showExpressiveDialogWindow(
+tailrec fun Context.findVfActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext?.findVfActivity()
+    else -> null
+}
+
+fun showVfExpressiveDialogWindow(
     activity: Activity,
     cancelable: Boolean = true,
+    horizontalPadding: Dp = 24.dp,
     content: @Composable (ComponentDialog) -> Unit,
 ): ComponentDialog? {
     if (activity.isDestroyed || activity.isFinishing) return null
@@ -74,7 +92,7 @@ private fun showExpressiveDialogWindow(
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
             VeilFrameExpressiveTheme(context = activity) {
-                VfAnimatedDialogContainer {
+                VfAnimatedDialogContainer(horizontalPadding = horizontalPadding) {
                     content(dialog)
                 }
             }
@@ -83,7 +101,7 @@ private fun showExpressiveDialogWindow(
     attachVeilFrameDialogOwners(dialog, activity)
     dialog.setContentView(composeView)
     dialog.window?.apply {
-        setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+        setBackgroundDrawable(AndroidColor.TRANSPARENT.toDrawable())
         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setDimAmount(0.58f)
@@ -94,6 +112,7 @@ private fun showExpressiveDialogWindow(
 
 @Composable
 private fun VfAnimatedDialogContainer(
+    horizontalPadding: Dp = 24.dp,
     content: @Composable () -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
@@ -111,7 +130,7 @@ private fun VfAnimatedDialogContainer(
         tonalElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 16.dp)
+            .padding(horizontal = horizontalPadding, vertical = 16.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -122,8 +141,99 @@ private fun VfAnimatedDialogContainer(
     }
 }
 
+class VfProgressDialogHandle(
+    val dialog: ComponentDialog,
+    private val updateState: (indeterminate: Boolean, fraction: Float, status: String) -> Unit,
+) {
+    fun update(indeterminate: Boolean, progressFraction: Float, status: String) {
+        updateState(indeterminate, progressFraction.coerceIn(0f, 1f), status)
+    }
+}
+
 /**
- * M3 Expressive replacement for `AlertDialog.Builder` confirmation dialogs.
+ * M3 Expressive wavy linear progress dialog supporting optional background promotion
+ * (e.g. APK updates) and cancellation.
+ */
+fun showVfDownloadProgressDialog(
+    activity: Activity,
+    title: String,
+    subtitle: String,
+    initialStatus: String,
+    initialIndeterminate: Boolean,
+    positiveLabel: String,
+    cancelLabel: String = "Cancel",
+    onPositive: (ComponentDialog) -> Unit,
+    onCancel: () -> Unit,
+): VfProgressDialogHandle? {
+    var indeterminate by mutableStateOf(initialIndeterminate)
+    var fraction by mutableFloatStateOf(0f)
+    var status by mutableStateOf(initialStatus)
+    val dialog = showVfExpressiveDialogWindow(activity, cancelable = true) { dlg ->
+        val colors = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = colors.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            if (indeterminate) {
+                LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = {
+                        dlg.dismiss()
+                        onCancel()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(cancelLabel, maxLines = 1)
+                }
+                Button(
+                    onClick = { onPositive(dlg) },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(positiveLabel, maxLines = 1)
+                }
+            }
+        }
+    } ?: return null
+    return VfProgressDialogHandle(dialog) { ind, frac, msg ->
+        indeterminate = ind
+        fraction = frac
+        status = msg
+    }
+}
+
+/**
+ * M3 Expressive replacement for standard confirmation dialogs.
  */
 fun showVfConfirmDialog(
     activity: Activity,
@@ -138,7 +248,7 @@ fun showVfConfirmDialog(
     onNeutral: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     onConfirm: () -> Unit,
-): ComponentDialog? = showExpressiveDialogWindow(activity) { dialog ->
+): ComponentDialog? = showVfExpressiveDialogWindow(activity) { dialog ->
     val colors = MaterialTheme.colorScheme
     val messageStyle = if (monospace) {
         MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
@@ -211,8 +321,8 @@ fun showVfConfirmDialog(
 }
 
 /**
- * M3 Expressive replacement for `AlertDialog.Builder.setItems` / `setSingleChoiceItems`
- * and multi-option export/action prompts. Uses `SegmentedListItem` rows with `48dp+` targets.
+ * M3 Expressive replacement for multi-option choice dialogs.
+ * Uses `SegmentedListItem` rows with `48dp+` targets.
  */
 fun showVfChoiceDialog(
     activity: Activity,
@@ -221,7 +331,7 @@ fun showVfChoiceDialog(
     options: List<VfDialogOption>,
     selectedIndex: Int = -1,
     cancelLabel: String = "Cancel",
-): ComponentDialog? = showExpressiveDialogWindow(activity) { dialog ->
+): ComponentDialog? = showVfExpressiveDialogWindow(activity) { dialog ->
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier

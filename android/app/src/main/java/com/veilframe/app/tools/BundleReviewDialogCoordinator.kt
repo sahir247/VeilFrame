@@ -1,18 +1,49 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.tools
 
-import android.annotation.SuppressLint
-import android.content.DialogInterface
-import android.graphics.Typeface
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import android.app.Dialog
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
+import java.io.File
+import java.util.UUID
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +51,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import kotlin.coroutines.coroutineContext
 
 /**
  * Coordinates the interactive AI-bundle review gate before exporting or sharing,
@@ -34,9 +62,9 @@ class BundleReviewDialogCoordinator(
     private val scope: CoroutineScope,
     private val getLastGeneratedFile: () -> File?,
     private val onExportReviewed: (File, Boolean) -> Boolean,
-    private val onShareReviewed: (File) -> Unit
+    private val onShareReviewed: (File) -> Unit,
 ) {
-    private var activeBundleReview: AlertDialog? = null
+    private var activeBundleReview: Dialog? = null
 
     fun dismiss() {
         activeBundleReview?.dismiss()
@@ -76,7 +104,6 @@ class BundleReviewDialogCoordinator(
         }
     }
 
-    @SuppressLint("SetTextI18n")
     private fun reviewBundleBeforeTransfer(file: File, action: String, proceed: (File, Boolean) -> Boolean) {
         dismiss()
         if (toolSessionManager.currentToolMode != ToolMode.AI_BUNDLE) {
@@ -88,7 +115,6 @@ class BundleReviewDialogCoordinator(
         val reviewedFile = File(reviewDirectory, file.name)
         var snapshot: BundleReviewReader.Snapshot? = null
         var handedOff = false
-        var verifyingTransfer = false
         val originalLength = file.length()
         val originalModified = file.lastModified()
 
@@ -98,73 +124,41 @@ class BundleReviewDialogCoordinator(
                 toolSessionManager.currentState.lastGeneratedFile == file && file.isFile &&
                 file.length() == originalLength && file.lastModified() == originalModified
 
-        val content = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 8, 24, 8)
-        }
-        val warning = TextView(activity).apply {
-            text = "Masking is heuristic and may be disabled. Credentials, personal data and confidential code can remain. Review the exact local artifact before transferring."
-        }
-        val status = TextView(activity)
-        val allowUnread = CheckBox(activity).apply {
-            text = "Transfer without opening every page. Unread content may contain sensitive data."
-            isEnabled = false
-        }
-        val nav = LinearLayout(activity)
-        val previous = Button(activity).apply { text = "Previous"; isEnabled = false }
-        val next = Button(activity).apply { text = "Next"; isEnabled = false }
-        nav.addView(previous)
-        nav.addView(next)
-        val pageText = TextView(activity).apply {
-            typeface = Typeface.MONOSPACE
-            setTextIsSelectable(true)
-        }
-        val scroll = ScrollView(activity).apply {
-            addView(pageText)
-        }
-        content.addView(warning)
-        content.addView(nav)
-        content.addView(status)
-        content.addView(
-            scroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                (240 * activity.resources.displayMetrics.density).toInt()
-            )
-        )
-        content.addView(allowUnread)
-
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("Review AI bundle")
-            .setView(content)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("$action after review", null)
-            .create()
-
         val offsets = mutableListOf(0L)
         var position = 0
         var following: Long? = null
         var pageJob: Job? = null
         val reviewGate = BundleReviewGate()
 
-        fun refreshTransferGate() {
-            if (!dialog.isShowing) return
-            allowUnread.isEnabled = !verifyingTransfer && reviewGate.pageReady && !reviewGate.reachedEnd
-            val button = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-            button.text = if (reviewGate.reachedEnd) "$action after review" else "$action with unread pages"
-            button.isEnabled = !verifyingTransfer && reviewGate.canTransfer(allowUnread.isChecked)
-        }
-        allowUnread.setOnCheckedChangeListener { _, _ -> refreshTransferGate() }
+        var statusText by mutableStateOf("Loading bundle page 1…")
+        var pageText by mutableStateOf("")
+        var isLoading by mutableStateOf(true)
+        var verifyingTransfer by mutableStateOf(false)
+        var allowUnreadChecked by mutableStateOf(false)
+        var canGoPrevious by mutableStateOf(false)
+        var canGoNext by mutableStateOf(false)
+        var allowUnreadEnabled by mutableStateOf(false)
+        var primaryLabel by mutableStateOf("$action with unread pages")
+        var primaryEnabled by mutableStateOf(false)
+        var scrollResetTick by mutableIntStateOf(0)
 
+        fun refreshTransferGate() {
+            allowUnreadEnabled = !verifyingTransfer && reviewGate.pageReady && !reviewGate.reachedEnd
+            primaryLabel = if (reviewGate.reachedEnd) "$action after review" else "$action with unread pages"
+            primaryEnabled = !verifyingTransfer && reviewGate.canTransfer(allowUnreadChecked)
+        }
+
+        var dialogRef: Dialog? = null
         fun loadPage() {
             pageJob?.cancel()
             val index = position
             val offset = offsets[index]
-            previous.isEnabled = false
-            next.isEnabled = false
+            canGoPrevious = false
+            canGoNext = false
+            isLoading = true
             reviewGate.loading()
             refreshTransferGate()
-            status.text = "Loading bundle page ${index + 1}…"
+            statusText = "Loading bundle page ${index + 1}…"
             pageJob = scope.launch {
                 val page = try {
                     withContext(Dispatchers.IO) {
@@ -178,37 +172,95 @@ class BundleReviewDialogCoordinator(
                 } catch (_: Exception) {
                     null
                 }
-                if (!dialog.isShowing || position != index) return@launch
+                if (dialogRef?.isShowing != true || position != index) return@launch
+                isLoading = false
                 if (page == null || !stillCurrent()) {
-                    status.text = "Bundle changed or could not be read. Transfer blocked."
-                    pageText.text = ""
+                    statusText = "Bundle changed or could not be read. Transfer blocked."
+                    pageText = ""
                     return@launch
                 }
                 snapshot = page.first
                 following = page.second.nextOffset
-                pageText.text = page.second.text
+                pageText = page.second.text
+                scrollResetTick++
                 reviewGate.loaded(following == null)
-                status.text = "Page ${index + 1}" + if (following == null) " — end of bundle" else " — more content follows"
-                scroll.scrollTo(0, 0)
-                previous.isEnabled = index > 0
-                next.isEnabled = following != null
+                statusText = "Page ${index + 1}" + if (following == null) " — end of bundle" else " — more content follows"
+                canGoPrevious = index > 0
+                canGoNext = following != null
                 refreshTransferGate()
             }
         }
 
-        previous.setOnClickListener {
-            if (position > 0) {
-                position--
-                loadPage()
-            }
-        }
-        next.setOnClickListener {
-            following?.let { offset ->
-                if (position + 1 == offsets.size) offsets.add(offset)
-                position++
-                loadPage()
-            }
-        }
+        val dialog = showVfExpressiveDialogWindow(
+            activity = activity,
+            horizontalPadding = 16.dp,
+        ) { dlg ->
+            dialogRef = dlg
+            BundleReviewContent(
+                statusText = statusText,
+                pageText = pageText,
+                isBusy = isLoading || verifyingTransfer,
+                scrollResetTick = scrollResetTick,
+                canGoPrevious = canGoPrevious,
+                canGoNext = canGoNext,
+                allowUnreadEnabled = allowUnreadEnabled,
+                allowUnreadChecked = allowUnreadChecked,
+                primaryLabel = primaryLabel,
+                primaryEnabled = primaryEnabled,
+                onPrevious = {
+                    if (position > 0) {
+                        position--
+                        loadPage()
+                    }
+                },
+                onNext = {
+                    following?.let { offset ->
+                        if (position + 1 == offsets.size) offsets.add(offset)
+                        position++
+                        loadPage()
+                    }
+                },
+                onToggleAllowUnread = { checked ->
+                    allowUnreadChecked = checked
+                    refreshTransferGate()
+                },
+                onCancel = { dlg.dismiss() },
+                onConfirm = {
+                    val admitted = snapshot
+                    if (verifyingTransfer) return@BundleReviewContent
+                    if (!reviewGate.canTransfer(allowUnreadChecked) || admitted == null || !stillCurrent()) {
+                        Toast.makeText(activity, "Bundle changed; review it again", Toast.LENGTH_LONG).show()
+                        dlg.dismiss()
+                        return@BundleReviewContent
+                    }
+                    verifyingTransfer = true
+                    canGoPrevious = false
+                    canGoNext = false
+                    refreshTransferGate()
+                    statusText = "Verifying reviewed bundle…"
+                    pageJob = scope.launch {
+                        val valid = try {
+                            withContext(Dispatchers.IO) {
+                                val cc = coroutineContext
+                                BundleReviewReader.verify(reviewedFile, admitted) { cc.ensureActive() }
+                            }
+                            true
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (dlg.isShowing) {
+                            if (valid && stillCurrent()) handedOff = proceed(reviewedFile, true)
+                            else Toast.makeText(activity, "Bundle changed; review it again", Toast.LENGTH_LONG).show()
+                            dlg.dismiss()
+                        }
+                    }
+                },
+            )
+        } ?: return
+
+        dialogRef = dialog
         dialog.setOnDismissListener {
             if (activeBundleReview === dialog) activeBundleReview = null
             val job = pageJob
@@ -218,41 +270,167 @@ class BundleReviewDialogCoordinator(
                 else reviewDirectory.deleteRecursively()
             }
         }
-
         activeBundleReview = dialog
-        dialog.show()
-        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
-            val admitted = snapshot
-            if (verifyingTransfer) return@setOnClickListener
-            if (!reviewGate.canTransfer(allowUnread.isChecked) || admitted == null || !stillCurrent()) {
-                Toast.makeText(activity, "Bundle changed; review it again", Toast.LENGTH_LONG).show()
-                dialog.dismiss()
-                return@setOnClickListener
+        loadPage()
+    }
+}
+
+@Composable
+private fun BundleReviewContent(
+    statusText: String,
+    pageText: String,
+    isBusy: Boolean,
+    scrollResetTick: Int,
+    canGoPrevious: Boolean,
+    canGoNext: Boolean,
+    allowUnreadEnabled: Boolean,
+    allowUnreadChecked: Boolean,
+    primaryLabel: String,
+    primaryEnabled: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onToggleAllowUnread: (Boolean) -> Unit,
+    onCancel: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val pageScroll = rememberScrollState()
+    LaunchedEffect(scrollResetTick) {
+        pageScroll.scrollTo(0)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 640.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Review AI bundle",
+            style = MaterialTheme.typography.headlineSmallEmphasized,
+            color = colors.onSurface,
+        )
+        Surface(
+            color = colors.tertiaryContainer,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Masking is heuristic and may be disabled. Credentials, personal data, and confidential code can remain. Review the exact local artifact before transferring.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onTertiaryContainer,
+                modifier = Modifier.padding(12.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onPrevious,
+                enabled = canGoPrevious,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Previous")
             }
-            verifyingTransfer = true
-            previous.isEnabled = false
-            next.isEnabled = false
-            allowUnread.isEnabled = false
-            refreshTransferGate()
-            status.text = "Verifying reviewed bundle…"
-            pageJob = scope.launch {
-                val valid = try {
-                    withContext(Dispatchers.IO) {
-                        val cc = coroutineContext
-                        BundleReviewReader.verify(reviewedFile, admitted) { cc.ensureActive() }
-                    }
-                    true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    false
-                }
-                if (!dialog.isShowing) return@launch
-                if (valid && stillCurrent()) handedOff = proceed(reviewedFile, true)
-                else Toast.makeText(activity, "Bundle changed; review it again", Toast.LENGTH_LONG).show()
-                dialog.dismiss()
+            Text(
+                text = statusText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            FilledTonalButton(
+                onClick = onNext,
+                enabled = canGoNext,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Next")
             }
         }
-        loadPage()
+        Surface(
+            color = colors.surfaceContainerLow,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 160.dp, max = 260.dp),
+        ) {
+            if (isBusy) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LoadingIndicator(modifier = Modifier.size(28.dp))
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            } else {
+                SelectionContainer {
+                    Text(
+                        text = pageText,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = colors.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(pageScroll)
+                            .padding(12.dp),
+                    )
+                }
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable(enabled = allowUnreadEnabled) {
+                    onToggleAllowUnread(!allowUnreadChecked)
+                }
+                .padding(vertical = 2.dp),
+        ) {
+            Checkbox(
+                checked = allowUnreadChecked,
+                onCheckedChange = null,
+                enabled = allowUnreadEnabled,
+            )
+            Text(
+                text = "Transfer without opening every page. Unread content may contain sensitive data.",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (allowUnreadEnabled) colors.onSurface else colors.onSurfaceVariant,
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+            Button(
+                onClick = onConfirm,
+                enabled = primaryEnabled,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(primaryLabel, maxLines = 1)
+            }
+        }
     }
 }

@@ -1,30 +1,60 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.veilframe.app.media
 
 import android.content.Context
-import android.graphics.Typeface
 import android.net.Uri
 import android.util.Log
-import android.view.Gravity
 import android.view.TextureView
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.findVfActivity
+import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
 import java.io.File
-import java.util.Locale
 
 /**
- * Dedicated Before/After video comparison dialog for verified EIS stabilization review.
- * Allows instant A/B switching between the raw shaky original and the stabilized result
- * with frame-synchronized playback and parameter diagnostics before accepting.
+ * Dedicated Before/After M3 Expressive Compose video comparison dialog for verified EIS
+ * stabilization review with synchronized A/B playback and safe discard-on-dismiss cleanup.
  */
 object VideoEisComparisonDialog {
 
@@ -36,216 +66,244 @@ object VideoEisComparisonDialog {
         stabilizedFile: File,
         config: VideoEisConfig,
         onAccept: () -> Unit,
-        onDiscard: () -> Unit
+        onDiscard: () -> Unit,
     ) {
-        val density = context.resources.displayMetrics.density
-        val padH = (20 * density).toInt()
-        val padTop = (12 * density).toInt()
-        val gapSm = (8 * density).toInt()
-        val gapMd = (14 * density).toInt()
-
-        val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padH, padTop, padH, gapSm)
+        val activity = context.findVfActivity() ?: run {
+            onDiscard()
+            return
         }
-
-        // Subtitle explanation
-        val subtitleView = TextView(context).apply {
-            text = "Compare the raw shaky original against the two-pass stabilized result before applying."
-            textSize = 12.5f
-            alpha = 0.78f
-            setPadding(0, 0, 0, gapMd)
-        }
-        root.addView(subtitleView)
-
-        // Comparison Video View container
-        val playerFrame = FrameLayout(context).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (210 * density).toInt()
-            ).apply {
-                setMargins(0, 0, 0, gapSm)
-            }
-            setBackgroundColor(0xFF0F0F11.toInt())
-        }
-
-        val textureView = TextureView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.CENTER
-            )
-        }
-        playerFrame.addView(textureView)
-
-        var exoPlayer: ExoPlayer? = null
-        val originalUri = Uri.fromFile(originalFile)
-        val stabilizedUri = Uri.fromFile(stabilizedFile)
-        var isShowingStabilized = true
-
-        try {
-            exoPlayer = ExoPlayer.Builder(context).build().apply {
-                setMediaItem(MediaItem.fromUri(stabilizedUri))
-                setVideoTextureView(textureView)
-                repeatMode = Player.REPEAT_MODE_ALL
-                volume = 0f
-                prepare()
-                playWhenReady = true
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed initializing comparison player: ${t.message}")
-        }
-
-        // Status badge (STABILIZED vs RAW ORIGINAL)
-        val statusBadge = TextView(context).apply {
-            text = "STABILIZED (SMOOTH)"
-            textSize = 10f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0x991E88E5.toInt()) // subtle blue badge
-            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START
-            ).apply {
-                setMargins((10 * density).toInt(), (10 * density).toInt(), 0, 0)
-            }
-        }
-        playerFrame.addView(statusBadge)
-
-        // Play / Pause center toggle
-        val btnPlayPause = MaterialButton(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                (44 * density).toInt(),
-                (44 * density).toInt(),
-                Gravity.CENTER
-            )
-            setIconResource(R.drawable.ic_action_pause)
-            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
-            iconPadding = 0
-            insetTop = 0
-            insetBottom = 0
-            setPadding(0, 0, 0, 0)
-            cornerRadius = (22 * density).toInt()
-            setBackgroundColor(0x77000000.toInt())
-            setOnClickListener {
-                exoPlayer?.let { p ->
-                    if (p.isPlaying) {
-                        p.pause()
-                        setIconResource(R.drawable.ic_action_play)
-                    } else {
-                        p.play()
-                        setIconResource(R.drawable.ic_action_pause)
-                    }
-                }
-            }
-        }
-        playerFrame.addView(btnPlayPause)
-        root.addView(playerFrame)
-
-        // A/B Switch Chips: [ Stabilized Result ] | [ Raw Original ]
-        val compareChipGroup = ChipGroup(context).apply {
-            isSingleSelection = true
-            isSelectionRequired = true
-            setPadding(0, 0, 0, gapSm)
-        }
-
-        fun switchVideo(showStabilized: Boolean) {
-            if (isShowingStabilized == showStabilized) return
-            isShowingStabilized = showStabilized
-            exoPlayer?.let { p ->
-                val currentPos = p.currentPosition
-                val isPlaying = p.isPlaying
-                val targetUri = if (showStabilized) stabilizedUri else originalUri
-                p.setMediaItem(MediaItem.fromUri(targetUri))
-                p.prepare()
-                p.seekTo(currentPos)
-                p.playWhenReady = isPlaying
-            }
-            if (showStabilized) {
-                statusBadge.text = "STABILIZED (SMOOTH)"
-                statusBadge.setBackgroundColor(0x991E88E5.toInt())
-            } else {
-                statusBadge.text = "ORIGINAL (RAW SHAKY)"
-                statusBadge.setBackgroundColor(0x99E53935.toInt())
-            }
-        }
-
-        val chipStabilized = Chip(context).apply {
-            text = "Stabilized (Smooth)"
-            isCheckable = true
-            isChecked = true
-            setOnClickListener { switchVideo(true) }
-        }
-        val chipOriginal = Chip(context).apply {
-            text = "Original (Shaky)"
-            isCheckable = true
-            isChecked = false
-            setOnClickListener { switchVideo(false) }
-        }
-        compareChipGroup.addView(chipStabilized)
-        compareChipGroup.addView(chipOriginal)
-        root.addView(compareChipGroup)
-
-        // Diagnostic summary card
-        val summaryCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0x11FFFFFF.toInt())
-            setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, 0, 0, gapMd)
-            }
-        }
-
-        val summaryTitle = TextView(context).apply {
-            text = "Stabilization Summary"
-            textSize = 12f
-            setTypeface(typeface, Typeface.BOLD)
-            alpha = 0.9f
-        }
-        val origKb = originalFile.length() / 1024
-        val stabKb = stabilizedFile.length() / 1024
-        val summaryDetails = TextView(context).apply {
-            text = "Profile: ${config.presetProfile.label} • Smoothing: ${config.smoothing} frames\n" +
-                    "Camera Path: ${config.cameraPathAlgorithm.label} • Zoom: ${config.zoomPercent}%\n" +
-                    "Original: ${origKb} KB → Stabilized: ${stabKb} KB"
-            textSize = 11.5f
-            alpha = 0.72f
-            setPadding(0, (4 * density).toInt(), 0, 0)
-        }
-        summaryCard.addView(summaryTitle)
-        summaryCard.addView(summaryDetails)
-        root.addView(summaryCard)
-
         var decisionHandled = false
-        val dialog = MaterialAlertDialogBuilder(context)
-            .setTitle("Stabilization Review")
-            .setView(root)
-            .setPositiveButton("Use Stabilized Video") { _, _ ->
+        var exoPlayer: ExoPlayer? = null
+
+        val dialog = showVfExpressiveDialogWindow(
+            activity = activity,
+            horizontalPadding = 16.dp,
+        ) { dlg ->
+            ComparisonDialogContent(
+                context = activity,
+                originalFile = originalFile,
+                stabilizedFile = stabilizedFile,
+                config = config,
+                onPlayerReady = { exoPlayer = it },
+                onAccept = {
+                    decisionHandled = true
+                    exoPlayer?.release()
+                    exoPlayer = null
+                    dlg.dismiss()
+                    onAccept()
+                },
+                onDiscard = {
+                    decisionHandled = true
+                    exoPlayer?.release()
+                    exoPlayer = null
+                    dlg.dismiss()
+                    onDiscard()
+                },
+            )
+        } ?: run {
+            onDiscard()
+            return
+        }
+        dialog.setOnDismissListener {
+            exoPlayer?.release()
+            exoPlayer = null
+            // Back/outside dismiss is also a discard: never orphan a large MP4.
+            if (!decisionHandled) {
                 decisionHandled = true
-                exoPlayer?.release()
-                onAccept()
-            }
-            .setNegativeButton("Revert to Original") { _, _ ->
-                decisionHandled = true
-                exoPlayer?.release()
                 onDiscard()
             }
-            .setOnDismissListener {
-                exoPlayer?.release()
-                // Back/outside dismiss is also a discard: never orphan a large MP4.
-                if (!decisionHandled) {
-                    decisionHandled = true
-                    onDiscard()
+        }
+    }
+
+    @Composable
+    private fun ComparisonDialogContent(
+        context: Context,
+        originalFile: File,
+        stabilizedFile: File,
+        config: VideoEisConfig,
+        onPlayerReady: (ExoPlayer?) -> Unit,
+        onAccept: () -> Unit,
+        onDiscard: () -> Unit,
+    ) {
+        val colors = MaterialTheme.colorScheme
+        val originalUri = remember(originalFile) { Uri.fromFile(originalFile) }
+        val stabilizedUri = remember(stabilizedFile) { Uri.fromFile(stabilizedFile) }
+        var showStabilized by remember { mutableStateOf(true) }
+        var isPlaying by remember { mutableStateOf(true) }
+
+        val player = remember(stabilizedUri) {
+            try {
+                ExoPlayer.Builder(context).build().apply {
+                    setMediaItem(MediaItem.fromUri(stabilizedUri))
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    volume = 0f
+                    prepare()
+                    playWhenReady = true
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed initializing comparison player: ${t.message}")
+                null
+            }
+        }
+        DisposableEffect(player) {
+            onPlayerReady(player)
+            onDispose {
+                player?.release()
+                onPlayerReady(null)
+            }
+        }
+
+        fun switchMode(stabilized: Boolean) {
+            if (showStabilized == stabilized) return
+            showStabilized = stabilized
+            player?.let { p ->
+                val currentPos = p.currentPosition
+                val wasPlaying = p.isPlaying
+                p.setMediaItem(MediaItem.fromUri(if (stabilized) stabilizedUri else originalUri))
+                p.prepare()
+                p.seekTo(currentPos)
+                p.playWhenReady = wasPlaying
+            }
+        }
+
+        val origKb = originalFile.length() / 1024
+        val stabKb = stabilizedFile.length() / 1024
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = "Stabilization Review",
+                style = MaterialTheme.typography.headlineSmallEmphasized,
+                color = colors.onSurface,
+            )
+            Text(
+                text = "Compare the raw shaky original against the two-pass stabilized result before applying.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(210.dp)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(colors.surfaceContainerLowest),
+            ) {
+                if (player != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            TextureView(ctx).also { tv -> player.setVideoTextureView(tv) }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Surface(
+                    color = if (showStabilized) colors.primaryContainer else colors.errorContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                ) {
+                    Text(
+                        text = if (showStabilized) "Stabilized (smooth)" else "Original (raw)",
+                        style = MaterialTheme.typography.labelSmallEmphasized,
+                        color = if (showStabilized) colors.onPrimaryContainer else colors.onErrorContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        player?.let { p ->
+                            if (p.isPlaying) {
+                                p.pause()
+                                isPlaying = false
+                            } else {
+                                p.play()
+                                isPlaying = true
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(48.dp)
+                        .background(colors.scrim.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(if (isPlaying) R.drawable.ic_action_pause else R.drawable.ic_action_play),
+                        contentDescription = if (isPlaying) "Pause preview" else "Play preview",
+                        tint = colors.inverseOnSurface,
+                    )
                 }
             }
-            .create()
-
-        dialog.show()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+            ) {
+                ToggleButton(
+                    checked = showStabilized,
+                    onCheckedChange = { switchMode(true) },
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text("Stabilized", maxLines = 1)
+                }
+                ToggleButton(
+                    checked = !showStabilized,
+                    onCheckedChange = { switchMode(false) },
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) {
+                    Text("Original", maxLines = 1)
+                }
+            }
+            Surface(
+                color = colors.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Stabilization summary",
+                        style = MaterialTheme.typography.titleSmallEmphasized,
+                        color = colors.onSurface,
+                    )
+                    Text(
+                        text = "Profile: ${config.presetProfile.label} • Smoothing: ${config.smoothing} frames\n" +
+                            "Camera path: ${config.cameraPathAlgorithm.label} • Zoom: ${config.zoomPercent}%\n" +
+                            "Original: $origKb KB → Stabilized: $stabKb KB",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onDiscard,
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Revert")
+                }
+                Button(
+                    onClick = onAccept,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text("Use Stabilized")
+                }
+            }
+        }
     }
 }
-

@@ -2,8 +2,9 @@
 
 package com.veilframe.app.ocr.ui
 
+import android.app.Dialog
+import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +50,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.ocr.packs.OcrPackDownloadEligibility
 import com.veilframe.app.ocr.packs.OcrPackDownloadManager
@@ -61,7 +61,7 @@ import com.veilframe.app.ocr.packs.OcrPackRequirement
 import com.veilframe.app.ocr.packs.OcrPackState
 import com.veilframe.app.ocr.packs.OcrPendingOperation
 import com.veilframe.app.ocr.packs.OcrPendingOperationStore
-import com.veilframe.app.ui.compose.theme.createVeilFrameComposeView
+import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -85,7 +85,7 @@ class OcrPackRequiredDialog(
     private val onContinueWithAvailable: (declinedPacks: Set<OcrPackId>) -> Unit,
     private val onCancel: () -> Unit = {},
 ) {
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
     private var downloadJob: Job? = null
     private var activePackId: OcrPackId? = null
     private var isPaused by mutableStateOf(false)
@@ -96,7 +96,7 @@ class OcrPackRequiredDialog(
     private var downloadButtonLabel by mutableStateOf("Download & continue")
     private val selectedMap = mutableStateMapOf<OcrPackId, Boolean>()
 
-    fun show(): AlertDialog {
+    fun show(): Dialog? {
         val selectablePacks = requirement.missingPacks
             .map { OcrPackRegistry.manifestFor(it) }
             .filter { it.validatedForProduction && !it.isFuturePack }
@@ -128,18 +128,23 @@ class OcrPackRequiredDialog(
         }.joinToString("\n").takeIf { it.isNotBlank() }
 
         val completedThisDialog = LinkedHashSet<OcrPackId>()
-        lateinit var dlg: AlertDialog
+        var hostDialog: ComponentDialog? = null
 
         val cancelAndDismiss = {
             if (!isVerifying) {
                 downloadJob?.cancel()
                 activePackId?.let { downloadManager.cancel(it) }
-                dlg.dismiss()
+                hostDialog?.dismiss()
                 onCancel()
             }
         }
 
-        val composeView = createVeilFrameComposeView(activity) {
+        val dlg = showVfExpressiveDialogWindow(
+            activity = activity,
+            cancelable = false,
+            horizontalPadding = 16.dp,
+        ) { currentDlg ->
+            hostDialog = currentDlg
             OcrPackRequiredContent(
                 contextLines = contextLines,
                 disclaimerText = disclaimerText,
@@ -162,7 +167,7 @@ class OcrPackRequiredDialog(
                         downloadJob?.cancel()
                         activePackId?.let { downloadManager.cancel(it) }
                         pendingStore.clear(pendingOperation?.operationId)
-                        dlg.dismiss()
+                        currentDlg.dismiss()
                         onContinueWithAvailable(requirement.missingPacks)
                     }
                 },
@@ -175,7 +180,7 @@ class OcrPackRequiredDialog(
                     } else {
                         isPaused = false
                         val targets = selectedMap.filterValues { it }.keys.toList()
-                        startBatchDownload(targets, completedThisDialog, dlg)
+                        startBatchDownload(targets, completedThisDialog, currentDlg)
                     }
                 },
                 onDownloadContinue = {
@@ -185,15 +190,11 @@ class OcrPackRequiredDialog(
                     pendingOperation?.let { op ->
                         pendingStore.save(op.copy(requestedPackIds = targets.toSet(), resumeAfterInstall = true))
                     }
-                    startBatchDownload(targets, completedThisDialog, dlg)
+                    startBatchDownload(targets, completedThisDialog, currentDlg)
                 },
             )
-        }
-
-        dlg = MaterialAlertDialogBuilder(activity)
-            .setView(composeView)
-            .setCancelable(false)
-            .create()
+        } ?: return null
+        hostDialog = dlg
         dialog = dlg
 
         dlg.onBackPressedDispatcher.addCallback(dlg, object : OnBackPressedCallback(true) {
@@ -202,15 +203,13 @@ class OcrPackRequiredDialog(
                 cancelAndDismiss()
             }
         })
-
-        dlg.show()
         return dlg
     }
 
     private fun startBatchDownload(
         packsToInstall: List<OcrPackId>,
         installed: MutableSet<OcrPackId>,
-        dlg: AlertDialog,
+        dlg: ComponentDialog,
     ) {
         val remaining = packsToInstall.filterNot { it in installed }
         if (remaining.isEmpty()) return
@@ -302,18 +301,14 @@ private fun OcrPackRequiredContent(
         .sumOf { it.exactBytesTotal }
     val selectedCount = selectablePacks.count { selectedMap[it.packId] == true }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 580.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 580.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -516,7 +511,6 @@ private fun OcrPackRequiredContent(
                 }
             }
         }
-    }
 }
 
 private fun formatMb(bytes: Long): String =

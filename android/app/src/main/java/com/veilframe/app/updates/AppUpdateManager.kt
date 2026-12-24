@@ -8,17 +8,14 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.View
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.veilframe.app.R
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
+import com.veilframe.app.ui.compose.components.showVfDownloadProgressDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -279,7 +276,7 @@ class AppUpdateManager(
     private var downloadJob: Job? = null
     @Volatile private var isCheckingUpdates: Boolean = false
     private var activeUpdateDialog: Dialog? = null
-    private var activeDownloadDialog: AlertDialog? = null
+    private var activeDownloadDialog: Dialog? = null
     var lastVerifiedUpdateApk: File? = null
         private set
 
@@ -818,69 +815,44 @@ class AppUpdateManager(
 
         val safeApkName = sanitizeApkFilename(apkName)
 
-        val titleView = TextView(activity).apply {
-            text = "Downloading: $safeApkName"
-            textSize = 14f
-            setTextColor(activity.getColor(R.color.vf_text_primary))
-            setPadding(0, 0, 0, 20)
-        }
-
-        val progressIndicator = LinearProgressIndicator(activity).apply {
-            isIndeterminate = (totalBytesExpected <= 0L)
-            max = 100
-        }
-
-        val statusView = TextView(activity).apply {
-            text = "Connecting securely to GitHub Releases…"
-            textSize = 13f
-            setTextColor(activity.getColor(R.color.vf_text_secondary))
-            setPadding(0, 20, 0, 0)
-        }
-
-        val container = android.widget.LinearLayout(activity).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(64, 32, 64, 24)
-            addView(titleView)
-            addView(progressIndicator)
-            addView(statusView)
-        }
-
         activeDownloadDialog?.dismiss()
-        val downloadDialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(if (isRepairMode) "Repairing VeilFrame" else "Downloading Update")
-            .setView(container)
-            .setPositiveButton("Run in Background") { dialog, _ ->
+        val progressHandle = showVfDownloadProgressDialog(
+            activity = activity,
+            title = if (isRepairMode) "Repairing VeilFrame" else "Downloading Update",
+            subtitle = "Downloading: $safeApkName",
+            initialStatus = "Connecting securely to GitHub Releases…",
+            initialIndeterminate = totalBytesExpected <= 0L,
+            positiveLabel = "Run in Background",
+            cancelLabel = "Cancel",
+            onPositive = { dlg ->
                 AppUpdateDownloadService.promoteToBackground(activity)
-                dialog.dismiss()
+                dlg.dismiss()
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel") { _, _ ->
+            },
+            onCancel = {
                 AppUpdateDownloadService.cancelDownload(activity)
                 Toast.makeText(activity, "Download cancelled", Toast.LENGTH_SHORT).show()
+            },
+        ) ?: return
+        progressHandle.dialog.setOnDismissListener {
+            activeDownloadDialog = null
+            if (AppUpdateDownloadService.isDownloading) {
+                AppUpdateDownloadService.promoteToBackground(activity)
             }
-            .setCancelable(true)
-            .setOnDismissListener {
-                activeDownloadDialog = null
-                if (AppUpdateDownloadService.isDownloading) {
-                    AppUpdateDownloadService.promoteToBackground(activity)
-                }
-            }
-            .create()
-
-        activeDownloadDialog = downloadDialog
-        downloadDialog.show()
+        }
+        activeDownloadDialog = progressHandle.dialog
 
         AppUpdateDownloadService.downloadListener = object : AppUpdateDownloadService.DownloadListener {
             override fun onProgress(downloaded: Long, total: Long, percent: Int) {
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
-                        progressIndicator.isIndeterminate = (total <= 0)
-                        progressIndicator.progress = percent
-                        statusView.text = if (total > 0) {
+                        val statusText = if (total > 0) {
                             "${safStorageManager.formatBytes(downloaded)} / ${safStorageManager.formatBytes(total)} ($percent%)"
                         } else {
                             "${safStorageManager.formatBytes(downloaded)} downloaded"
                         }
+                        val frac = if (total > 0) percent / 100f else 0f
+                        progressHandle.update(total <= 0, frac, statusText)
                     }
                 }
             }

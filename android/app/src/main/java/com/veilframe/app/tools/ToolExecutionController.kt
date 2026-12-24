@@ -40,7 +40,7 @@ class ToolExecutionController(
 
     private var executionJob: Job? = null
     private var executionGeneration = 0L
-    private var selectionDialog: androidx.appcompat.app.AlertDialog? = null
+    private var selectionDialog: android.app.Dialog? = null
 
     /** Activity teardown invalidates callbacks without updating destroyed views. */
     fun release() {
@@ -214,7 +214,7 @@ class ToolExecutionController(
                     } else executeSelectedModeInternal(excluded, inventory.fingerprint)
                 }
                 selectionDialog = dialog
-                dialog.setOnDismissListener { if (selectionDialog === dialog) selectionDialog = null }
+                dialog?.setOnDismissListener { if (selectionDialog === dialog) selectionDialog = null }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

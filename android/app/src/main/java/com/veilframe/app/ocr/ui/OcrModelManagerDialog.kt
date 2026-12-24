@@ -2,8 +2,8 @@
 
 package com.veilframe.app.ocr.ui
 
+import android.app.Dialog
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,7 +43,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.ocr.packs.OcrPackDownloadManager
 import com.veilframe.app.ocr.packs.OcrPackId
@@ -52,7 +51,7 @@ import com.veilframe.app.ocr.packs.OcrPackOperationResult
 import com.veilframe.app.ocr.packs.OcrPackRegistry
 import com.veilframe.app.ocr.packs.OcrPackRepository
 import com.veilframe.app.ocr.packs.OcrPackState
-import com.veilframe.app.ui.compose.theme.createVeilFrameComposeView
+import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,9 +75,8 @@ class OcrModelManagerDialog(
     private val verifyingMap = mutableStateMapOf<OcrPackId, Boolean>()
     private val progressMap = mutableStateMapOf<OcrPackId, Float>()
 
-    fun show(): AlertDialog {
-        lateinit var dlg: AlertDialog
-        val composeView = createVeilFrameComposeView(activity) {
+    fun show(): Dialog? {
+        val dlg = showVfExpressiveDialogWindow(activity, horizontalPadding = 16.dp) { dialog ->
             // Reading refreshTick triggers clean state recomposition after repository mutations.
             @Suppress("UNUSED_VARIABLE")
             val tick = refreshTick
@@ -91,7 +89,7 @@ class OcrModelManagerDialog(
                 statusFor = { downloadManager.statusOf(it) },
                 isVerifying = { verifyingMap[it] == true },
                 liveProgress = { progressMap[it] },
-                onClose = { dlg.dismiss() },
+                onClose = { dialog.dismiss() },
                 onPause = { id ->
                     downloadManager.pause(id)
                     refreshTick++
@@ -108,16 +106,10 @@ class OcrModelManagerDialog(
                 onRemove = { manifest -> removePack(manifest) },
             )
         }
-
-        dlg = MaterialAlertDialogBuilder(activity)
-            .setView(composeView)
-            .create()
-        dlg.window?.setBackgroundDrawableResource(android.R.color.transparent)
-        dlg.setOnDismissListener {
+        dlg?.setOnDismissListener {
             jobs.values.forEach { it.cancel() }
             jobs.clear()
         }
-        dlg.show()
         return dlg
     }
 
@@ -192,17 +184,13 @@ private fun OcrModelManagerContent(
     onVerify: (OcrPackManifest) -> Unit,
     onRemove: (OcrPackManifest) -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.extraLarge,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 620.dp)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 620.dp)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -335,7 +323,6 @@ private fun OcrModelManagerContent(
                 }
             }
         }
-    }
 }
 
 @Composable
