@@ -5,7 +5,9 @@ import android.net.Uri
 import android.util.Log
 import android.view.View
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.motion.ReframeTarget
 import com.veilframe.app.cv.motion.VideoPiiRedactionEngine
@@ -276,37 +278,31 @@ internal fun VideoStudioController.runVideoPiiRedactionInternal() {
     }
 
     val generation = activeGeneration
-    MaterialAlertDialogBuilder(activity)
-        .setTitle("Video PII scan coverage")
-        .setItems(
-            arrayOf(
-                "Standard — sampled frames",
-                "Dense — more samples",
-                "Every decoded frame — short clips, slower",
-            ),
-        ) { _, index ->
-            if (generation == activeGeneration && currentItem === item) {
-                val mode = when (index) {
-                    0 -> VideoPiiRedactionEngine.ScanDensity.STANDARD
-                    1 -> VideoPiiRedactionEngine.ScanDensity.DENSE
-                    else -> VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME
-                }
-                MaterialAlertDialogBuilder(activity)
-                    .setTitle("Scan coverage")
-                    .setMessage(
-                        if (mode == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME) {
-                            "Sequentially streams every decoded frame without a full-video raster spool. Up to 216,000 frames and a bounded region budget; crowded or longer clips may need splitting. Detection can still miss targets; audio is not scanned."
-                        } else {
-                            "Samples frames rather than decoding every frame. Brief targets and detector failures can still be missed; audio is not scanned."
-                        },
-                    )
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Scan") { _, _ ->
-                        if (generation == activeGeneration && currentItem === item) startVideoPiiScan(mode)
-                    }.show()
-            }
-        }
-        .setNegativeButton("Cancel", null).show()
+    fun promptCoverage(mode: VideoPiiRedactionEngine.ScanDensity) {
+        if (generation != activeGeneration || currentItem !== item) return
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Scan coverage",
+            message = if (mode == VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME) {
+                "Sequentially streams every decoded frame without a full-video raster spool. Up to 216,000 frames and a bounded region budget; crowded or longer clips may need splitting. Detection can still miss targets; audio is not scanned."
+            } else {
+                "Samples frames rather than decoding every frame. Brief targets and detector failures can still be missed; audio is not scanned."
+            },
+            confirmLabel = "Scan",
+            onConfirm = {
+                if (generation == activeGeneration && currentItem === item) startVideoPiiScan(mode)
+            },
+        )
+    }
+    showVfChoiceDialog(
+        activity = activity,
+        title = "Video PII scan coverage",
+        options = listOf(
+            VfDialogOption("Standard", "Sampled frames (fastest)", onClick = { promptCoverage(VideoPiiRedactionEngine.ScanDensity.STANDARD) }),
+            VfDialogOption("Dense", "More sampled frames", onClick = { promptCoverage(VideoPiiRedactionEngine.ScanDensity.DENSE) }),
+            VfDialogOption("Every decoded frame", "Short clips, slower", onClick = { promptCoverage(VideoPiiRedactionEngine.ScanDensity.EVERY_FRAME) }),
+        ),
+    )
 }
 
 internal fun VideoStudioController.startVideoPiiScan(density: VideoPiiRedactionEngine.ScanDensity) {

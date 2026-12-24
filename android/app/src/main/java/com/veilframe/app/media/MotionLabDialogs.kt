@@ -9,15 +9,13 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
-import androidx.appcompat.app.AlertDialog
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.compose.motion.MotionLongVideoWarningContent
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
-import com.veilframe.app.ui.dialogs.showWithTypography
 
 /**
  * Dialog builders for Motion Lab's long-video (>30s) notice and cancel confirmation.
@@ -76,15 +74,16 @@ internal object MotionLabDialogs {
     fun showCancelConfirmationDialog(
         activity: Activity,
         onConfirmCancel: () -> Unit,
-    ): AlertDialog? {
+    ): Dialog? {
         if (activity.isFinishing || activity.isDestroyed) return null
-        return MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.ui_motion_cancel_confirm_title)
-            .setMessage(R.string.ui_motion_cancel_confirm_message)
-            .setPositiveButton(R.string.ui_motion_stop_processing) { _, _ ->
-                onConfirmCancel()
-            }
-            .setNegativeButton(R.string.ui_motion_keep_running, null)
-            .showWithTypography()
+        return showVfConfirmDialog(
+            activity = activity,
+            title = activity.getString(R.string.ui_motion_cancel_confirm_title),
+            message = activity.getString(R.string.ui_motion_cancel_confirm_message),
+            confirmLabel = activity.getString(R.string.ui_motion_stop_processing),
+            cancelLabel = activity.getString(R.string.ui_motion_keep_running),
+            isDestructive = true,
+            onConfirm = onConfirmCancel,
+        )
     }
 }

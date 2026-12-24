@@ -1,5 +1,6 @@
 package com.veilframe.app.updates
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -17,6 +18,7 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.veilframe.app.R
 import com.veilframe.app.databinding.ActivityMainBinding
 import com.veilframe.app.storage.SafStorageManager
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -276,7 +278,7 @@ class AppUpdateManager(
     private var pendingInstallApk: File? = null
     private var downloadJob: Job? = null
     @Volatile private var isCheckingUpdates: Boolean = false
-    private var activeUpdateDialog: AlertDialog? = null
+    private var activeUpdateDialog: Dialog? = null
     private var activeDownloadDialog: AlertDialog? = null
     var lastVerifiedUpdateApk: File? = null
         private set
@@ -719,12 +721,14 @@ class AppUpdateManager(
 
     private fun showLatestVersionDialog(version: String) {
         if (activity.isFinishing || activity.isDestroyed) return
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("You're on the latest version")
-            .setMessage("VeilFrame $version is currently up to date. No new updates are available at this time.")
-            .setIcon(R.drawable.ic_check_circle)
-            .setPositiveButton("OK", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "You're on the latest version",
+            message = "VeilFrame $version is currently up to date. No new updates are available at this time.",
+            confirmLabel = "OK",
+            cancelLabel = null,
+            onConfirm = {},
+        )
     }
 
     private fun showUpdateAvailableDialog(
@@ -770,14 +774,16 @@ class AppUpdateManager(
         val positiveText = if (isRepairMode) "Download & Reinstall" else "Download & Install"
 
         activeUpdateDialog?.dismiss()
-        activeUpdateDialog = MaterialAlertDialogBuilder(activity)
-            .setTitle(dialogTitle)
-            .setMessage(message)
-            .setPositiveButton(positiveText) { _, _ ->
+        activeUpdateDialog = showVfConfirmDialog(
+            activity = activity,
+            title = dialogTitle,
+            message = message,
+            confirmLabel = positiveText,
+            cancelLabel = "Cancel",
+            onConfirm = {
                 downloadAndInstallUpdateWithProgress(downloadUrl, apkFileName, sizeBytes, expectedSha256, isRepairMode)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun downloadAndInstallUpdateWithProgress(
@@ -921,11 +927,15 @@ class AppUpdateManager(
 
     private fun showSecurityAlertDialog(reason: String) {
         if (activity.isFinishing || activity.isDestroyed) return
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Security Alert: Update Blocked")
-            .setMessage(reason)
-            .setPositiveButton("OK", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Security Alert: Update Blocked",
+            message = reason,
+            confirmLabel = "OK",
+            cancelLabel = null,
+            isDestructive = true,
+            onConfirm = {},
+        )
     }
 
     fun promptInstallApk(apkFile: File) {

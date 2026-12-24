@@ -275,7 +275,7 @@ fun MarkdownViewerComposeScreen(
                         ) {
                             Icon(
                                 painter = painterResource(
-                                    if (state.readingWidthIsFull) R.drawable.ic_compress else R.drawable.ic_action_expand,
+                                    if (state.readingWidthIsFull) R.drawable.ic_width_narrow else R.drawable.ic_width_wide,
                                 ),
                                 contentDescription = if (state.readingWidthIsFull) {
                                     "Switch to comfortable reading width"

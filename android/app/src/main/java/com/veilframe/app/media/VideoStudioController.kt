@@ -12,14 +12,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import com.arthenica.ffmpegkit.FFmpegKit
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.R
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.privacy.PiiNcnnEngine
 import com.veilframe.app.ui.compose.videostudio.StudioVideoThumbUi
 import com.veilframe.app.ui.compose.videostudio.VideoStudioUiState
 import com.veilframe.app.ui.compose.videostudio.buildVideoEditSummaryItems
-import com.veilframe.app.ui.dialogs.showWithTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -257,11 +256,14 @@ class VideoStudioController(
                     uiState = uiState.copy(isLoading = false, loadingStatus = "", isBuffering = false)
                     if (newItems.isEmpty()) {
                         if (!isAppend && selectedMediaList.isEmpty()) {
-                            MaterialAlertDialogBuilder(activity)
-                                .setTitle(R.string.vf_video_read_failed)
-                                .setMessage(R.string.vf_video_read_failed_message)
-                                .setPositiveButton(android.R.string.ok, null)
-                                .showWithTypography()
+                            showVfConfirmDialog(
+                                activity = activity,
+                                title = activity.getString(R.string.vf_video_read_failed),
+                                message = activity.getString(R.string.vf_video_read_failed_message),
+                                confirmLabel = activity.getString(android.R.string.ok),
+                                cancelLabel = "Close",
+                                onConfirm = {},
+                            )
                         }
                         return@withContext
                     }

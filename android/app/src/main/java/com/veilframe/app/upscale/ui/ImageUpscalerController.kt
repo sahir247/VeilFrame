@@ -30,7 +30,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.R
 import com.veilframe.app.cv.core.MemInfoMemoryProbe
 import com.veilframe.app.media.MediaDecoder
@@ -39,6 +38,7 @@ import com.veilframe.app.media.ResourceLeases
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.runtime.ThermalGovernor
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
@@ -622,20 +622,29 @@ class ImageUpscalerController(
     }
 
     private fun showRefusalDialog(message: String, offerTwoX: Boolean) {
-        val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle("Cannot run this job")
-            .setMessage(message)
-            .setNegativeButton("Cancel", null)
         if (offerTwoX && targetScale > 2) {
-            builder.setPositiveButton("Switch to 2×") { _, _ ->
-                targetScale = 2
-                syncUiState()
-                startUpscalingFlow()
-            }
+            showVfConfirmDialog(
+                activity = activity,
+                title = "Cannot run this job",
+                message = message,
+                confirmLabel = "Switch to 2×",
+                cancelLabel = "Cancel",
+                onConfirm = {
+                    targetScale = 2
+                    syncUiState()
+                    startUpscalingFlow()
+                },
+            )
         } else {
-            builder.setPositiveButton("OK", null)
+            showVfConfirmDialog(
+                activity = activity,
+                title = "Cannot run this job",
+                message = message,
+                confirmLabel = "OK",
+                cancelLabel = null,
+                onConfirm = {},
+            )
         }
-        builder.show()
         onLog("[UPSCALER] Refused: $message")
     }
 
@@ -944,34 +953,43 @@ class ImageUpscalerController(
 
     private fun showMemoryDegradeDialog() {
         val canLanczos = sourceBitmap != null
-        val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle("Neural upscale ran out of memory")
-            .setNegativeButton("Cancel", null)
-        if (canLanczos) {
-            builder.setMessage(
-                "The AI pipeline exceeded this device's memory budget even with reduced tiles.\n\n" +
+        when {
+            canLanczos -> showVfConfirmDialog(
+                activity = activity,
+                title = "Neural upscale ran out of memory",
+                message = "The AI pipeline exceeded this device's memory budget even with reduced tiles.\n\n" +
                     "Apply Lanczos 3 resampling instead? It is fast and memory-safe, with softer detail than the neural model.",
-            ).setPositiveButton("Apply Lanczos 3") { _, _ ->
-                explicitModel = UpscaleModelRegistry.LANCZOS
-                refreshDiagnosticsSummary()
-                syncUiState()
-                sourceAccess?.let { executeUpscaling(it, UpscaleModelRegistry.LANCZOS, targetScale) }
-            }
-        } else if (targetScale > 2) {
-            builder.setMessage(
-                "The AI pipeline exceeded this device's memory budget even with reduced tiles. " +
+                confirmLabel = "Apply Lanczos 3",
+                cancelLabel = "Cancel",
+                onConfirm = {
+                    explicitModel = UpscaleModelRegistry.LANCZOS
+                    refreshDiagnosticsSummary()
+                    syncUiState()
+                    sourceAccess?.let { executeUpscaling(it, UpscaleModelRegistry.LANCZOS, targetScale) }
+                },
+            )
+            targetScale > 2 -> showVfConfirmDialog(
+                activity = activity,
+                title = "Neural upscale ran out of memory",
+                message = "The AI pipeline exceeded this device's memory budget even with reduced tiles. " +
                     "This source is streamed from disk, so the in-memory Lanczos fallback is also unavailable.",
-            ).setPositiveButton("Retry at 2×") { _, _ ->
-                targetScale = 2
-                syncUiState()
-                startUpscalingFlow()
-            }
-        } else {
-            builder.setMessage(
-                "The AI pipeline exceeded this device's memory budget even with reduced tiles. Try a smaller source image.",
-            ).setPositiveButton("OK", null)
+                confirmLabel = "Retry at 2×",
+                cancelLabel = "Cancel",
+                onConfirm = {
+                    targetScale = 2
+                    syncUiState()
+                    startUpscalingFlow()
+                },
+            )
+            else -> showVfConfirmDialog(
+                activity = activity,
+                title = "Neural upscale ran out of memory",
+                message = "The AI pipeline exceeded this device's memory budget even with reduced tiles. Try a smaller source image.",
+                confirmLabel = "OK",
+                cancelLabel = null,
+                onConfirm = {},
+            )
         }
-        builder.show()
         onLog("[UPSCALER] Memory degrade offered (lanczos=$canLanczos)")
     }
 
@@ -1093,19 +1111,19 @@ class ImageUpscalerController(
     }
 
     fun showCustomModelImportInstructionsDialog() {
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Import Custom NCNN Model")
-            .setMessage(
-                "VeilFrame's neural upscaler runs native Vulkan/NCNN models (not ONNX/ORT).\n\n" +
-                    "Archive requirements (.zip):\n" +
-                    "• <model_name>.param (graph)\n" +
-                    "• <model_name>.bin (weights)\n\n" +
-                    "Compatible architectures: RealSR, Real-ESRGAN, Real-ESRNet, Waifu2x, Real-CUGAN, SPAN / Compact SR.\n\n" +
-                    "Tap 'Select Model (.zip)' to browse device files.",
-            )
-            .setPositiveButton("Select Model (.zip)") { _, _ -> onImportCustomModelRequested?.invoke() }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Import Custom NCNN Model",
+            message = "VeilFrame's neural upscaler runs native Vulkan/NCNN models (not ONNX/ORT).\n\n" +
+                "Archive requirements (.zip):\n" +
+                "• <model_name>.param (graph)\n" +
+                "• <model_name>.bin (weights)\n\n" +
+                "Compatible architectures: RealSR, Real-ESRGAN, Real-ESRNet, Waifu2x, Real-CUGAN, SPAN / Compact SR.\n\n" +
+                "Tap 'Select Model (.zip)' to browse device files.",
+            confirmLabel = "Select Model (.zip)",
+            cancelLabel = "Cancel",
+            onConfirm = { onImportCustomModelRequested?.invoke() },
+        )
     }
 
     fun showModelManagerDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {

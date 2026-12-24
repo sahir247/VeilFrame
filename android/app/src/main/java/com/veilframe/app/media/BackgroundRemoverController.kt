@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.cv.core.CvPriority
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.segmentation.rembg.CelBackgroundRemover
@@ -49,7 +48,10 @@ import com.veilframe.app.cv.segmentation.rembg.RembgSessionManager
 import com.veilframe.app.cv.segmentation.rembg.RembgSourceInfo
 import com.veilframe.app.media.refine.CutoutStroke
 import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.ui.compose.components.VfDialogOption
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.compose.dialogs.ModelRequiredComposeDialog
 import com.veilframe.app.ui.compose.rembg.BackgroundRemoverCallbacks
 import com.veilframe.app.ui.compose.rembg.BackgroundRemoverComposeScreen
@@ -61,7 +63,6 @@ import com.veilframe.app.ui.compose.rembg.RembgModelRowUi
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
 import com.veilframe.app.ui.dialogs.M3ExpressiveProgressDialog
-import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.ui.views.BeforeAfterSplitView
 import com.veilframe.app.ui.views.RefineBrushCanvasView
 import java.io.File
@@ -710,20 +711,21 @@ class BackgroundRemoverController(
     }
 
     private fun showModelInfoDialog() {
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("AI Matting Engines")
-            .setMessage(
-                "• Lift & Shift (Cutout)\n" +
-                    "Hardware-accelerated neural subject separation running on-device via LiteRT GPU/CPU.\n\n" +
-                    "• Hybrid (Auto)\n" +
-                    "Detects humans and objects first: uses MODNet for portraits (when downloaded) and bundled U²-Net-P for objects/animals. Both models fuse per-region when a photo contains people and objects. Falls back to U²-Net-P only when MODNet is not installed.\n\n" +
-                    "• U²-Net-P (Bundled)\n" +
-                    "Fast on-device saliency model for products and general subjects; no download required.\n\n" +
-                    "• MODNet (HD Portrait)\n" +
-                    "High-resolution neural portrait matting specialized in fine hair and outlines.",
-            )
-            .setPositiveButton(android.R.string.ok, null)
-            .showWithTypography()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "AI Matting Engines",
+            message = "• Lift & Shift (Cutout)\n" +
+                "Hardware-accelerated neural subject separation running on-device via LiteRT GPU/CPU.\n\n" +
+                "• Hybrid (Auto)\n" +
+                "Detects humans and objects first: uses MODNet for portraits (when downloaded) and bundled U²-Net-P for objects/animals. Both models fuse per-region when a photo contains people and objects. Falls back to U²-Net-P only when MODNet is not installed.\n\n" +
+                "• U²-Net-P (Bundled)\n" +
+                "Fast on-device saliency model for products and general subjects; no download required.\n\n" +
+                "• MODNet (HD Portrait)\n" +
+                "High-resolution neural portrait matting specialized in fine hair and outlines.",
+            confirmLabel = activity.getString(android.R.string.ok),
+            cancelLabel = null,
+            onConfirm = {},
+        )
     }
 
     fun showModelManagerDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
@@ -1023,26 +1025,39 @@ class BackgroundRemoverController(
                 (if (strokes.isNotEmpty()) " and recorded brush edits (edges rendered at original resolution)." else ".") +
                 " $dimensionsLabel $backgroundLabel$pngSizeNote"
         }
-        val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle(
-                if (offerStandardOption) "Choose export resolution"
-                else if (jpeg) "Original-resolution JPEG" else "Original-resolution PNG",
-            )
-            .setMessage(standardSummary)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton(
-                if (offerStandardOption) "Original (${info.width}×${info.height})" else "Export",
-            ) { _, _ ->
-                if (source === sourceImage && matte === originalMatte && strokes === originalStrokes && generation == sourceGeneration) {
-                    exportOriginalResolution(source, info, matte, generation, trim, backdrop, strokes, jpeg)
-                }
-            }
-        if (offerStandardOption && stdBmp != null) {
-            builder.setNeutralButton("Standard (${stdBmp.width}×${stdBmp.height})") { _, _ ->
-                exportStandardResolution()
+        val onOriginalExport = {
+            if (source === sourceImage && matte === originalMatte && strokes === originalStrokes && generation == sourceGeneration) {
+                exportOriginalResolution(source, info, matte, generation, trim, backdrop, strokes, jpeg)
             }
         }
-        builder.showWithTypography()
+        if (offerStandardOption && stdBmp != null) {
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Choose export resolution",
+                message = standardSummary,
+                options = listOf(
+                    VfDialogOption(
+                        title = "Original (${info.width}×${info.height})",
+                        subtitle = "Full source colors & resolution",
+                        onClick = onOriginalExport,
+                    ),
+                    VfDialogOption(
+                        title = "Standard (${stdBmp.width}×${stdBmp.height})",
+                        subtitle = "Faster export, smaller file",
+                        onClick = { exportStandardResolution() },
+                    ),
+                ),
+            )
+        } else {
+            showVfConfirmDialog(
+                activity = activity,
+                title = if (jpeg) "Original-resolution JPEG" else "Original-resolution PNG",
+                message = standardSummary,
+                confirmLabel = "Export",
+                cancelLabel = "Cancel",
+                onConfirm = onOriginalExport,
+            )
+        }
     }
 
     private fun exportOriginalResolution(

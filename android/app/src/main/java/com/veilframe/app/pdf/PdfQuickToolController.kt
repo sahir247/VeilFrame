@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.R
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.MergeItem
@@ -36,7 +38,6 @@ import com.veilframe.app.ui.compose.pdf.ReorderMode
 import com.veilframe.app.ui.compose.pdf.SignPageTarget
 import com.veilframe.app.ui.compose.pdf.SplitMode
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
-import com.veilframe.app.ui.dialogs.showWithTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -448,12 +449,15 @@ class PdfQuickToolController(
             uiState = uiState.copy(showSignCanvasOverlay = false)
         }
         if (canvas?.getAllPlacements().isNullOrEmpty()) close()
-        else MaterialAlertDialogBuilder(activity)
-            .setTitle("Discard signature placements?")
-            .setMessage("This removes the signatures placed on these pages. Saved signatures stay in your collection.")
-            .setNegativeButton("Keep editing", null)
-            .setPositiveButton("Discard") { _, _ -> close() }
-            .show()
+        else showVfConfirmDialog(
+            activity = activity,
+            title = "Discard signature placements?",
+            message = "This removes the signatures placed on these pages. Saved signatures stay in your collection.",
+            confirmLabel = "Discard",
+            cancelLabel = "Keep editing",
+            isDestructive = true,
+            onConfirm = { close() },
+        )
         return true
     }
 
@@ -719,13 +723,17 @@ class PdfQuickToolController(
     private fun clearMergeFiles() {
         if (isExecuting || selectedUris.isEmpty()) return
         val selected = selectedUris.toList()
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Clear the file list?")
-            .setMessage("Your selection and page order will be cleared. Original files will stay on your device.")
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Clear list") { _, _ ->
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Clear the file list?",
+            message = "Your selection and page order will be cleared. Original files will stay on your device.",
+            confirmLabel = "Clear list",
+            cancelLabel = activity.getString(android.R.string.cancel),
+            isDestructive = true,
+            onConfirm = {
                 if (!isExecuting && selected == selectedUris) discardAndReleaseAllResources()
-            }.show()
+            },
+        )
     }
 
     private fun moveMergePage(from: Int, to: Int) {
@@ -1039,34 +1047,49 @@ class PdfQuickToolController(
         if (activeMode == QuickMode.DOC_TO_PDF && OfficeSourceFormat.fromName(primaryDocName) == OfficeSourceFormat.XLSX && xlsxPrintLayout == null) {
             val generation = selectionGeneration
             val source = selectedUris.firstOrNull()
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Spreadsheet PDF layout")
-                .setMessage("Full worksheet preserves wide columns and all stored cells. Saved print layout uses the workbook print area, paper, margins and scaling where supported; cells outside the saved print area are omitted.")
-                .setPositiveButton("Full worksheet") { _, _ ->
-                    if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
-                        executeActiveOperation(xlsxPrintLayout = false)
-                    }
-                }
-                .setNeutralButton("Saved print layout") { _, _ ->
-                    if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
-                        executeActiveOperation(xlsxPrintLayout = true)
-                    }
-                }
-                .setNegativeButton("Cancel", null).showWithTypography()
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Spreadsheet PDF layout",
+                message = "Full worksheet preserves wide columns and all stored cells. Saved print layout uses the workbook print area, paper, margins and scaling where supported; cells outside the saved print area are omitted.",
+                options = listOf(
+                    VfDialogOption(
+                        title = "Full worksheet",
+                        subtitle = "Keep wide columns and every stored cell",
+                        onClick = {
+                            if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
+                                executeActiveOperation(xlsxPrintLayout = false)
+                            }
+                        },
+                    ),
+                    VfDialogOption(
+                        title = "Saved print layout",
+                        subtitle = "Use workbook print area, paper, margins & scaling",
+                        onClick = {
+                            if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
+                                executeActiveOperation(xlsxPrintLayout = true)
+                            }
+                        },
+                    ),
+                ),
+            )
             return
         }
         if (activeMode == QuickMode.COMPRESS && uiState.compressImageOnly && !rasterConfirmed) {
             val generation = selectionGeneration
             val source = selectedUris.firstOrNull()
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Create an image-only PDF?")
-                .setMessage("Every page will be rendered to a JPEG at the selected quality. Searchable text, vectors, forms, links, attachments, and signatures will not be preserved.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Create image-only PDF") { _, _ ->
+            showVfConfirmDialog(
+                activity = activity,
+                title = "Create an image-only PDF?",
+                message = "Every page will be rendered to a JPEG at the selected quality. Searchable text, vectors, forms, links, attachments, and signatures will not be preserved.",
+                confirmLabel = "Create image-only PDF",
+                cancelLabel = "Cancel",
+                isDestructive = true,
+                onConfirm = {
                     if (generation == selectionGeneration && activeMode == QuickMode.COMPRESS && selectedUris.firstOrNull() == source && uiState.compressImageOnly) {
                         executeActiveOperation(rasterConfirmed = true)
                     }
-                }.showWithTypography()
+                },
+            )
             return
         }
         if (activeMode == QuickMode.SIGN && attachedSignCanvas?.getAllPlacements().orEmpty().isEmpty() &&

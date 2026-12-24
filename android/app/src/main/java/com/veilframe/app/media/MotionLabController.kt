@@ -21,7 +21,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import com.arthenica.ffmpegkit.ReturnCode
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
-import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
 import com.veilframe.app.ui.compose.videostudio.VideoTrimDialogContent

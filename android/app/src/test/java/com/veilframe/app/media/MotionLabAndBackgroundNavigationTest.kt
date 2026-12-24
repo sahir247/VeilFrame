@@ -1,7 +1,6 @@
 package com.veilframe.app.media
 
 import android.app.Activity
-import android.content.DialogInterface
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.platform.ComposeView
@@ -133,12 +132,12 @@ class MotionLabAndBackgroundNavigationTest {
             controller.handlePrimaryAction()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             val confirmDialog = ShadowDialog.getShownDialogs()
-                .filterIsInstance<androidx.appcompat.app.AlertDialog>()
+                .filterIsInstance<androidx.activity.ComponentDialog>()
                 .lastOrNull { it.isShowing }
-            assertNotNull("Clicking Cancel must show confirmation dialog", confirmDialog)
-            confirmDialog!!.getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+            assertNotNull("Clicking Cancel must show Compose confirmation dialog", confirmDialog)
+            confirmDialog!!.dismiss()
             Shadows.shadowOf(Looper.getMainLooper()).idle()
-            assertTrue("Keep Running must keep job active", controller.isProcessing)
+            assertTrue("Dismissing cancel confirmation must keep job active", controller.isProcessing)
 
             // Simulate completion: result shown, busy cleared, 4x preserved.
             VeilFrameProcessingService.activeJob = VeilFrameProcessingService.activeJob?.copy(

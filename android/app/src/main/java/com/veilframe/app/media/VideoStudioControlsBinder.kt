@@ -2,7 +2,7 @@ package com.veilframe.app.media
 
 import android.widget.Toast
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.compose.videostudio.VideoStudioCallbacks
@@ -61,12 +61,16 @@ internal fun VideoStudioController.bindWorkspaceControls() {
         onResetEditsRequested = {
             val selected = currentItem ?: return@VideoStudioCallbacks
             if (isProcessing) return@VideoStudioCallbacks
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.confirm_reset_video_edits)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.ui_reset) { _, _ ->
+            showVfConfirmDialog(
+                activity = activity,
+                title = activity.getString(R.string.confirm_reset_video_edits),
+                message = "Trim, speed, aspect, stabilization, color, audio, and PII settings on this clip will be cleared.",
+                confirmLabel = activity.getString(R.string.ui_reset),
+                isDestructive = true,
+                onConfirm = {
                     if (currentItem === selected && !isProcessing) resetEdits()
-                }.show()
+                },
+            )
         },
         onSelectFormat = { fmt ->
             if (fmt.equals("GIF", ignoreCase = true)) {

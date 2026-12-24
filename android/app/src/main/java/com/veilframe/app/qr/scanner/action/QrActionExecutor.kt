@@ -1,8 +1,10 @@
 package com.veilframe.app.qr.scanner.action
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -18,9 +20,9 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.widget.Toast
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.qr.scanner.QrAction
 import com.veilframe.app.qr.scanner.UrlDisposition
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import androidx.core.net.toUri
 
 /**
@@ -50,6 +52,38 @@ object QrActionExecutor {
         }
     }
 
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext?.findActivity()
+        else -> null
+    }
+
+    private fun confirmDialog(
+        context: Context,
+        title: String,
+        message: String,
+        confirmLabel: String,
+        cancelLabel: String? = "Cancel",
+        neutralLabel: String? = null,
+        selectable: Boolean = false,
+        onNeutral: (() -> Unit)? = null,
+        onConfirm: () -> Unit,
+    ) {
+        val activity = context.findActivity()
+        if (activity == null || activity.isFinishing || activity.isDestroyed) return
+        showVfConfirmDialog(
+            activity = activity,
+            title = title,
+            message = message,
+            confirmLabel = confirmLabel,
+            cancelLabel = cancelLabel,
+            neutralLabel = neutralLabel,
+            selectable = selectable,
+            onNeutral = onNeutral,
+            onConfirm = onConfirm,
+        )
+    }
+
     private fun executeUrl(context: Context, action: QrAction.Url) {
         val warning = when (action.disposition) {
             UrlDisposition.PUNYCODE -> "Warning: This link uses an internationalized Punycode domain (${action.host})."
@@ -67,14 +101,14 @@ object QrActionExecutor {
             append("Do you want to open this link in your browser?")
         }
 
-        MaterialAlertDialogBuilder(context)
-            .setTitle(if (warning != null) "Security Warning: External Link" else "Open External Link")
-            .setMessage(message)
-            .setPositiveButton("Open") { _, _ ->
-                openBrowser(context, action.uri)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        confirmDialog(
+            context = context,
+            title = if (warning != null) "Security Warning: External Link" else "Open External Link",
+            message = message,
+            confirmLabel = "Open",
+            selectable = true,
+            onConfirm = { openBrowser(context, action.uri) },
+        )
     }
 
     private fun openBrowser(context: Context, uriString: String) {
@@ -89,21 +123,25 @@ object QrActionExecutor {
     }
 
     private fun executeWifi(context: Context, action: QrAction.Wifi) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Connect to Wi-Fi")
-            .setMessage("Network: ${action.ssid}\nSecurity: ${action.type}\n\nConnect to this network?")
-            .setPositiveButton("Connect") { _, _ ->
-                connectWifi(context, action)
-            }
-            .setNeutralButton("View Password") { _, _ ->
-                MaterialAlertDialogBuilder(context)
-                    .setTitle("Wi-Fi Credentials")
-                    .setMessage("SSID: ${action.ssid}\nPassword: ${action.password}")
-                    .setPositiveButton("Close", null)
-                    .show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        confirmDialog(
+            context = context,
+            title = "Connect to Wi-Fi",
+            message = "Network: ${action.ssid}\nSecurity: ${action.type}\n\nConnect to this network?",
+            confirmLabel = "Connect",
+            neutralLabel = "View Password",
+            onNeutral = {
+                confirmDialog(
+                    context = context,
+                    title = "Wi-Fi Credentials",
+                    message = "SSID: ${action.ssid}\nPassword: ${action.password}",
+                    confirmLabel = "Close",
+                    cancelLabel = null,
+                    selectable = true,
+                    onConfirm = {},
+                )
+            },
+            onConfirm = { connectWifi(context, action) },
+        )
     }
 
     private fun connectWifi(context: Context, action: QrAction.Wifi) {
@@ -231,10 +269,12 @@ object QrActionExecutor {
             action.title?.let { append("Title: $it\n") }
             append("\nAdd this contact to your address book?")
         }
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Add Contact")
-            .setMessage(details)
-            .setPositiveButton("Add") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Add Contact",
+            message = details,
+            confirmLabel = "Add",
+            onConfirm = {
                 val intent = Intent(Intent.ACTION_INSERT).apply {
                     type = ContactsContract.Contacts.CONTENT_TYPE
                     action.name?.let { putExtra(ContactsContract.Intents.Insert.NAME, it) }
@@ -249,9 +289,8 @@ object QrActionExecutor {
                 } catch (e: Exception) {
                     Toast.makeText(context, "No contacts app found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeCalendar(context: Context, action: QrAction.CalendarEvent) {
@@ -263,10 +302,12 @@ object QrActionExecutor {
             action.description?.let { append("Description: $it\n") }
             append("\nAdd this event to your calendar?")
         }
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Add Calendar Event")
-            .setMessage(details)
-            .setPositiveButton("Add") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Add Calendar Event",
+            message = details,
+            confirmLabel = "Add",
+            onConfirm = {
                 val intent = Intent(Intent.ACTION_INSERT).apply {
                     data = CalendarContract.Events.CONTENT_URI
                     action.title?.let { putExtra(CalendarContract.Events.TITLE, it) }
@@ -279,19 +320,20 @@ object QrActionExecutor {
                 } catch (e: Exception) {
                     Toast.makeText(context, "No calendar app found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeUpi(context: Context, action: QrAction.UpiPayment) {
         val amt = action.amount?.let { "Amount: ${action.currency ?: "INR"} $it\n" } ?: ""
         val note = action.note?.let { "Note: $it\n" } ?: ""
 
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Confirm UPI Payment")
-            .setMessage("Payee: ${action.payeeName ?: action.payeeAddress}\nVPA: ${action.payeeAddress}\n$amt$note\nProceed to payment app?")
-            .setPositiveButton("Pay") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Confirm UPI Payment",
+            message = "Payee: ${action.payeeName ?: action.payeeAddress}\nVPA: ${action.payeeAddress}\n$amt$note\nProceed to payment app?",
+            confirmLabel = "Pay",
+            onConfirm = {
                 val uriBuilder = Uri.Builder().scheme("upi").authority("pay")
                 for ((k, v) in action.rawParameters) {
                     uriBuilder.appendQueryParameter(k, v)
@@ -304,9 +346,8 @@ object QrActionExecutor {
                 } catch (e: Exception) {
                     Toast.makeText(context, "No UPI payment app found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeOtpAuth(
@@ -314,10 +355,24 @@ object QrActionExecutor {
         action: QrAction.OtpAuth,
         onShowSecret: ((QrAction.OtpAuth) -> Unit)?
     ) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Authenticator Account")
-            .setMessage("Account: ${action.account ?: "Unknown"}\nIssuer: ${action.issuer ?: "Unknown"}\nAlgorithm: ${action.algorithm} (${action.digits} digits)\n\nNever share 2FA secret keys.")
-            .setPositiveButton("Add to Authenticator") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Authenticator Account",
+            message = "Account: ${action.account ?: "Unknown"}\nIssuer: ${action.issuer ?: "Unknown"}\nAlgorithm: ${action.algorithm} (${action.digits} digits)\n\nNever share 2FA secret keys.",
+            confirmLabel = "Add to Authenticator",
+            neutralLabel = "View Key",
+            onNeutral = {
+                onShowSecret?.invoke(action) ?: confirmDialog(
+                    context = context,
+                    title = "Secret Key",
+                    message = "Key: ${action.secret ?: "None"}",
+                    confirmLabel = "Close",
+                    cancelLabel = null,
+                    selectable = true,
+                    onConfirm = {},
+                )
+            },
+            onConfirm = {
                 val uri = Uri.Builder().scheme("otpauth").authority(action.type)
                     .path("/${action.account ?: ""}")
                     .apply {
@@ -336,42 +391,37 @@ object QrActionExecutor {
                 } catch (e: Exception) {
                     Toast.makeText(context, "No authenticator app installed", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNeutralButton("View Key") { _, _ ->
-                onShowSecret?.invoke(action) ?: run {
-                    MaterialAlertDialogBuilder(context)
-                        .setTitle("Secret Key")
-                        .setMessage("Key: ${action.secret ?: "None"}")
-                        .setPositiveButton("Close", null)
-                        .show()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executePhone(context: Context, action: QrAction.Phone) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Confirm Phone Call")
-            .setMessage("Do you want to open the dialer for:\n\n${action.number}")
-            .setPositiveButton("Dial") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Confirm Phone Call",
+            message = "Do you want to open the dialer for:\n\n${action.number}",
+            confirmLabel = "Dial",
+            selectable = true,
+            onConfirm = {
                 val intent = Intent(Intent.ACTION_DIAL, "tel:${action.number}".toUri()).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 try { context.startActivity(intent) } catch (_: Exception) {
                     Toast.makeText(context, "No dialer app found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeSms(context: Context, action: QrAction.Sms) {
         val msgPreview = action.message?.let { "\nMessage: $it" } ?: ""
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Send SMS")
-            .setMessage("Recipient: ${action.number}$msgPreview\n\nOpen messaging app?")
-            .setPositiveButton("Open") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Send SMS",
+            message = "Recipient: ${action.number}$msgPreview\n\nOpen messaging app?",
+            confirmLabel = "Open",
+            selectable = true,
+            onConfirm = {
                 val uri = "smsto:${action.number}".toUri()
                 val intent = Intent(Intent.ACTION_SENDTO, uri).apply {
                     action.message?.let { putExtra("sms_body", it) }
@@ -380,9 +430,8 @@ object QrActionExecutor {
                 try { context.startActivity(intent) } catch (_: Exception) {
                     Toast.makeText(context, "No messaging app found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeEmail(context: Context, action: QrAction.Email) {
@@ -392,10 +441,13 @@ object QrActionExecutor {
             action.body?.let { append("Body: ").append(it).append("\n") }
             append("\nOpen email client?")
         }
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Send Email")
-            .setMessage(details)
-            .setPositiveButton("Open") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "Send Email",
+            message = details,
+            confirmLabel = "Open",
+            selectable = true,
+            onConfirm = {
                 val intent = Intent(Intent.ACTION_SENDTO, "mailto:${action.address}".toUri()).apply {
                     action.subject?.let { putExtra(Intent.EXTRA_SUBJECT, it) }
                     action.body?.let { putExtra(Intent.EXTRA_TEXT, it) }
@@ -404,9 +456,8 @@ object QrActionExecutor {
                 try { context.startActivity(intent) } catch (_: Exception) {
                     Toast.makeText(context, "No email client found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeGeo(context: Context, action: QrAction.Geo) {
@@ -415,10 +466,13 @@ object QrActionExecutor {
             action.label?.let { append("Location: $it\n") }
             append("\nOpen in map application?")
         }
-        MaterialAlertDialogBuilder(context)
-            .setTitle("View Location")
-            .setMessage(details)
-            .setPositiveButton("Open Map") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "View Location",
+            message = details,
+            confirmLabel = "Open Map",
+            selectable = true,
+            onConfirm = {
                 val uri = ("geo:${action.lat},${action.lon}?q=${action.label ?: "${action.lat},${action.lon}"}").toUri()
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -426,21 +480,23 @@ object QrActionExecutor {
                 try { context.startActivity(intent) } catch (_: Exception) {
                     Toast.makeText(context, "No map application found", Toast.LENGTH_SHORT).show()
                 }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 
     private fun executeRaw(context: Context, action: QrAction.Raw) {
-        MaterialAlertDialogBuilder(context)
-            .setTitle("QR Code Content")
-            .setMessage(action.text)
-            .setPositiveButton("Copy") { _, _ ->
+        confirmDialog(
+            context = context,
+            title = "QR Code Content",
+            message = action.text,
+            confirmLabel = "Copy",
+            cancelLabel = "Close",
+            selectable = true,
+            onConfirm = {
                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("QR Text", action.text))
                 Toast.makeText(context, "Copied to clipboard", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Close", null)
-            .show()
+            },
+        )
     }
 }

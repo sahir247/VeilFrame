@@ -69,6 +69,13 @@ class MarkdownViewerController(
         private const val MAX_INIT_TIMEOUT_MS = 5000L
         private const val MAX_RENDER_TIMEOUT_MS = 8000L
         private const val MAX_MERMAID_TIMEOUT_MS = 12000L
+
+        internal fun ensureMarkdownFileName(rawTitle: String): String {
+            val rawSafe = rawTitle.replace(Regex("[<>:\"|?*]"), "_")
+            val leaf = SafStorageManager.sanitizeLeafFilename(rawSafe, "document.md")
+            val ext = leaf.substringAfterLast('.', "").lowercase(java.util.Locale.US)
+            return if (ext in setOf("md", "markdown", "mdown", "mkdn", "txt")) leaf else "$leaf.md"
+        }
     }
 
     private val state = MarkdownViewerState()
@@ -995,12 +1002,6 @@ class MarkdownViewerController(
             Log.e(TAG, "Error exporting DOCX: ${e.message}", e)
             Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
         }
-    }
-
-    private fun ensureMarkdownFileName(rawTitle: String): String {
-        val leaf = SafStorageManager.sanitizeLeafFilename(rawTitle, "document.md")
-        val ext = leaf.substringAfterLast('.', "").lowercase(java.util.Locale.US)
-        return if (ext in setOf("md", "markdown", "mdown", "mkdn", "txt")) leaf else "$leaf.md"
     }
 
     private fun stageSharedMarkdownFile(content: String): File {

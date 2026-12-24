@@ -47,4 +47,10 @@ class MarkdownSaveIntegrityTest {
             }) {}
         }
     }
+
+    @Test fun markdownShareFilenameSanitizesReservedCharsAndAppendsExtension() {
+        assertEquals("document_111973.md", MarkdownViewerController.ensureMarkdownFileName("document:111973"))
+        assertEquals("report.md", MarkdownViewerController.ensureMarkdownFileName("report.md"))
+        assertEquals("a_b_c_d_e_f_g_h.md", MarkdownViewerController.ensureMarkdownFileName("a<b>c:d\"e|f?g*h"))
+    }
 }

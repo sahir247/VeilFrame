@@ -1,5 +1,6 @@
 package com.veilframe.app.pdf
 
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,7 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.ocr.HybridPdfAssessor
 import com.veilframe.app.ocr.OcrBackendCoordinator
@@ -39,7 +41,6 @@ import com.veilframe.app.pdf.operations.TextExtractor
 import com.veilframe.app.ui.compose.pdf.PdfExtractTextComposeScreen
 import com.veilframe.app.ui.compose.pdf.PdfExtractTextUiState
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
-import com.veilframe.app.ui.dialogs.showWithTypography
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,8 +82,8 @@ class PdfExtractTextController(
     private var isExtracting: Boolean = false
     private var isSaved: Boolean = false
     private var generation = 0L
-    private var scriptDialog: AlertDialog? = null
-    private var sourceChooserDialog: AlertDialog? = null
+    private var scriptDialog: Dialog? = null
+    private var sourceChooserDialog: Dialog? = null
     private var packDialog: AlertDialog? = null
     private var sessionAggregator = OcrSessionRequirementAggregator()
     private var currentOperationId: String = UUID.randomUUID().toString()
@@ -160,15 +161,22 @@ class PdfExtractTextController(
     private fun promptSourceChooser() {
         if (isExtracting) return
         sourceChooserDialog?.dismiss()
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("Choose source")
-            .setItems(arrayOf("PDF document", "Image(s) (JPG, PNG, WebP)")) { _, which ->
-                if (which == 0) onPickPdfRequest() else onPickImagesRequest()
-            }
-            .setNegativeButton("Cancel", null)
-            .showWithTypography()
+        val dialog = showVfChoiceDialog(
+            activity = activity,
+            title = "Choose source",
+            options = listOf(
+                VfDialogOption(
+                    title = "PDF document",
+                    onClick = onPickPdfRequest,
+                ),
+                VfDialogOption(
+                    title = "Image(s) (JPG, PNG, WebP)",
+                    onClick = onPickImagesRequest,
+                ),
+            ),
+        )
         sourceChooserDialog = dialog
-        dialog.setOnDismissListener { if (sourceChooserDialog === dialog) sourceChooserDialog = null }
+        dialog?.setOnDismissListener { if (sourceChooserDialog === dialog) sourceChooserDialog = null }
     }
 
     fun handlePdfSelected(uri: Uri) = handleSourcesSelected(listOf(uri), isImages = false)
@@ -333,17 +341,22 @@ class PdfExtractTextController(
         }
         val currentIdx = if (selectedBackend == OcrBackendKind.OCRIA_OPENCV51 && ocriaAvail != null) 1 else 0
         scriptDialog?.dismiss()
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("Choose OCR engine")
-            .setSingleChoiceItems(items, currentIdx) { dlg, index ->
-                selectedBackend = if (index == 1 && ocriaAvail != null) OcrBackendKind.OCRIA_OPENCV51 else OcrBackendKind.ML_KIT_ACTIVE
-                uiState = uiState.copy(engineLabel = currentEngineLabel())
-                dlg.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .showWithTypography()
+        val dialog = showVfChoiceDialog(
+            activity = activity,
+            title = "Choose OCR engine",
+            selectedIndex = currentIdx,
+            options = items.mapIndexed { index, label ->
+                VfDialogOption(
+                    title = label,
+                    onClick = {
+                        selectedBackend = if (index == 1 && ocriaAvail != null) OcrBackendKind.OCRIA_OPENCV51 else OcrBackendKind.ML_KIT_ACTIVE
+                        uiState = uiState.copy(engineLabel = currentEngineLabel())
+                    },
+                )
+            },
+        )
         scriptDialog = dialog
-        dialog.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
+        dialog?.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
     }
 
     private fun chooseOcrScript() {
@@ -351,17 +364,22 @@ class PdfExtractTextController(
         val scripts = OcrLanguage.entries
         val currentIdx = scripts.indexOf(selectedLanguage).coerceAtLeast(0)
         scriptDialog?.dismiss()
-        val dialog = MaterialAlertDialogBuilder(activity)
-            .setTitle("Choose OCR script")
-            .setSingleChoiceItems(scripts.map { it.displayName }.toTypedArray(), currentIdx) { dlg, index ->
-                selectedLanguage = scripts[index]
-                uiState = uiState.copy(scriptLabel = selectedLanguage.displayName)
-                dlg.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .showWithTypography()
+        val dialog = showVfChoiceDialog(
+            activity = activity,
+            title = "Choose OCR script",
+            selectedIndex = currentIdx,
+            options = scripts.map { lang ->
+                VfDialogOption(
+                    title = lang.displayName,
+                    onClick = {
+                        selectedLanguage = lang
+                        uiState = uiState.copy(scriptLabel = selectedLanguage.displayName)
+                    },
+                )
+            },
+        )
         scriptDialog = dialog
-        dialog.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
+        dialog?.setOnDismissListener { if (scriptDialog === dialog) scriptDialog = null }
     }
 
     private fun validatePageRangeOrToast(): Pair<Boolean, IntRange?> {

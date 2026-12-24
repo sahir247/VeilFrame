@@ -11,7 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.veilframe.app.navigation.ScreenState
@@ -575,17 +576,20 @@ class HomeFileIntakeCoordinator(
     }
 
     fun showMarkdownPdfThemePopup(uri: Uri, displayName: String) {
-        val themeOptions = arrayOf("Dark Theme PDF", "Light Theme (White Background) PDF")
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Select PDF Appearance")
-            .setItems(themeOptions) { dialog, which ->
-                dialog.dismiss()
-                val targetTheme = if (which == 0) MarkdownTheme.DARK else MarkdownTheme.LIGHT
-                activity.openMarkdownViewer(uri, displayName)
-                activity.markdownViewerController.exportToPdfWithTheme(targetTheme)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfChoiceDialog(
+            activity = activity,
+            title = "PDF appearance",
+            options = listOf(
+                VfDialogOption("Dark theme PDF", "Dark background and light text") {
+                    activity.openMarkdownViewer(uri, displayName)
+                    activity.markdownViewerController.exportToPdfWithTheme(MarkdownTheme.DARK)
+                },
+                VfDialogOption("Light theme PDF", "White background for printing") {
+                    activity.openMarkdownViewer(uri, displayName)
+                    activity.markdownViewerController.exportToPdfWithTheme(MarkdownTheme.LIGHT)
+                },
+            ),
+        )
     }
 
     fun exportMarkdownToDocx(uri: Uri, displayName: String) {

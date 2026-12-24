@@ -6,7 +6,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.google.android.material.navigation.NavigationBarView
 import com.veilframe.app.MainActivity
 import com.veilframe.app.R
@@ -450,26 +450,31 @@ class MainNavigationController(
         onNeutral: (() -> Unit)? = null
     ) {
         isHandlingWorkStatePrompt = true
-        val builder = MaterialAlertDialogBuilder(activity)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton(positiveText) { _, _ ->
+        val dialog = showVfConfirmDialog(
+            activity = activity,
+            title = title,
+            message = message,
+            confirmLabel = positiveText,
+            cancelLabel = "Stay",
+            neutralLabel = neutralText,
+            isDestructive = positiveText.contains("discard", ignoreCase = true),
+            onNeutral = onNeutral?.let { action ->
+                {
+                    isHandlingWorkStatePrompt = false
+                    action()
+                }
+            },
+            onCancel = { isHandlingWorkStatePrompt = false },
+            onConfirm = {
                 isHandlingWorkStatePrompt = false
                 onPositive()
-            }
-            .setNegativeButton("Stay") { _, _ ->
-                isHandlingWorkStatePrompt = false
-            }
-            .setOnCancelListener {
-                isHandlingWorkStatePrompt = false
-            }
-        if (neutralText != null && onNeutral != null) {
-            builder.setNeutralButton(neutralText) { _, _ ->
-                isHandlingWorkStatePrompt = false
-                onNeutral()
-            }
+            },
+        )
+        if (dialog == null) {
+            isHandlingWorkStatePrompt = false
+        } else {
+            dialog.setOnCancelListener { isHandlingWorkStatePrompt = false }
         }
-        builder.show()
     }
 
     /**

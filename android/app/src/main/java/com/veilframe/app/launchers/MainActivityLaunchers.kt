@@ -9,10 +9,11 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.veilframe.app.MainActivity
 import com.veilframe.app.storage.CreateDocumentWithMime
 import com.veilframe.app.tools.ToolMode
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -561,25 +562,31 @@ class MainActivityLaunchers(private val activity: MainActivity) {
 
     fun openImageUpscalerPicker() {
         if (ActivityResultContracts.PickVisualMedia.isPhotoPickerAvailable(activity)) {
-            val options = arrayOf("Photo Gallery", "Browse Files & Storage (SAF)")
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Select Image Source")
-                .setItems(options) { _, which ->
-                    if (which == 0) {
-                        try {
-                            imgUpscalerVisualMediaLauncher.launch(
-                                PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()
-                            )
-                        } catch (e: Exception) {
-                            activity.consoleLogController.log("[UPSCALER] PhotoPicker launch failed: ${e.message}")
-                            imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
-                        }
-                    } else {
-                        imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            showVfChoiceDialog(
+                activity = activity,
+                title = "Select Image Source",
+                options = listOf(
+                    VfDialogOption(
+                        title = "Photo Gallery",
+                        subtitle = "Pick from recent photos",
+                        onClick = {
+                            try {
+                                imgUpscalerVisualMediaLauncher.launch(
+                                    PickVisualMediaRequest.Builder().setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly).build()
+                                )
+                            } catch (e: Exception) {
+                                activity.consoleLogController.log("[UPSCALER] PhotoPicker launch failed: ${e.message}")
+                                imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
+                            }
+                        },
+                    ),
+                    VfDialogOption(
+                        title = "Browse Files & Storage (SAF)",
+                        subtitle = "Preserve original file format and metadata",
+                        onClick = { imgUpscalerDocumentLauncher.launch(arrayOf("image/*")) },
+                    ),
+                ),
+            )
         } else {
             imgUpscalerDocumentLauncher.launch(arrayOf("image/*"))
         }

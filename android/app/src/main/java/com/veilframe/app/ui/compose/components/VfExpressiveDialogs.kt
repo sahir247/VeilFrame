@@ -13,6 +13,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
@@ -127,14 +130,21 @@ fun showVfConfirmDialog(
     title: String,
     message: String,
     confirmLabel: String,
-    cancelLabel: String = "Cancel",
+    cancelLabel: String? = "Cancel",
     neutralLabel: String? = null,
     isDestructive: Boolean = false,
+    monospace: Boolean = false,
+    selectable: Boolean = false,
     onNeutral: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     onConfirm: () -> Unit,
 ): ComponentDialog? = showExpressiveDialogWindow(activity) { dialog ->
     val colors = MaterialTheme.colorScheme
+    val messageStyle = if (monospace) {
+        MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -147,15 +157,26 @@ fun showVfConfirmDialog(
             style = MaterialTheme.typography.headlineSmallEmphasized,
             color = colors.onSurface,
         )
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-        )
-        Row(
+        if (selectable) {
+            SelectionContainer {
+                Text(
+                    text = message,
+                    style = messageStyle,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        } else {
+            Text(
+                text = message,
+                style = messageStyle,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (neutralLabel != null) {
                 TextButton(
@@ -165,11 +186,13 @@ fun showVfConfirmDialog(
                     Text(neutralLabel, maxLines = 1)
                 }
             }
-            TextButton(
-                onClick = { dialog.dismiss(); onCancel?.invoke() },
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(cancelLabel, maxLines = 1)
+            if (cancelLabel != null) {
+                TextButton(
+                    onClick = { dialog.dismiss(); onCancel?.invoke() },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) {
+                    Text(cancelLabel, maxLines = 1)
+                }
             }
             Button(
                 onClick = { dialog.dismiss(); onConfirm() },
