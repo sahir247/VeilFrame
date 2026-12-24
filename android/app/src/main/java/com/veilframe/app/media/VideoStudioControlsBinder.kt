@@ -158,16 +158,8 @@ internal fun VideoStudioController.bindWorkspaceControls() {
             uiState = uiState.copy(outputFilename = name)
         },
         onExecuteOrCancel = { handleExecute() },
-        onSaveResult = {
-            val f = lastResultFile
-            if (f != null && f.exists()) onExportFileRequest(f)
-        },
-        onShareResult = {
-            val f = lastResultFile
-            if (f != null && f.exists()) {
-                onShareFileRequest(f, com.veilframe.app.storage.SafStorageManager.getExportMimeType(f))
-            }
-        },
+        onSaveResult = { handleSaveResult() },
+        onShareResult = { handleShareResult() },
     )
 
     composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

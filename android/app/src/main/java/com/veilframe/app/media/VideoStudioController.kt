@@ -75,6 +75,14 @@ class VideoStudioController(
     val originalFile: File? get() = currentItem?.file
     val originalBytes: Long get() = currentItem?.originalBytes ?: 0L
     internal var lastResultFile: File? = null
+    internal var lastResultFiles: List<File> = emptyList()
+    internal var lastResultBaseName: String = "compressed_video"
+    internal var lastResultDir: File? = null
+    internal var lastResultZipFile: File? = null
+    internal var lastResultExt: String = "mp4"
+    internal var lastResultOriginalBytes: Long = 0L
+    internal var lastResultCompressedBytes: Long = 0L
+    internal var batchActionJob: Job? = null
     internal val videoSessionRegistry = VideoSessionRegistry { id -> FFmpegKit.cancel(id) }
 
     internal var compressionJob: Job? = null
@@ -293,6 +301,12 @@ class VideoStudioController(
         videoRedactionJob?.cancel()
         videoSessionRegistry.cancel(videoRedactionJob)
         videoRedactionJob = null
+        batchActionJob?.cancel()
+        batchActionJob = null
+        lastResultDir?.deleteRecursively()
+        lastResultDir = null
+        lastResultFiles = emptyList()
+        lastResultZipFile = null
         lastResultFile = null
         actualStatsCache = null
 
@@ -585,6 +599,12 @@ class VideoStudioController(
         selectedMediaList.forEach { it.thumbnailBitmap?.recycle() }
         selectedMediaList.clear()
         currentMediaIndex = 0
+        batchActionJob?.cancel()
+        batchActionJob = null
+        lastResultDir?.deleteRecursively()
+        lastResultDir = null
+        lastResultFiles = emptyList()
+        lastResultZipFile = null
         lastResultFile = null
         actualStatsCache = null
         activeColorPreviewOverride = null

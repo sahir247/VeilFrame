@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.R
 import com.veilframe.app.media.compression.ImageCompressionEngine
 import com.veilframe.app.media.compression.ImageFormatEncoder
@@ -96,6 +98,13 @@ class ImageStudioController(
     private var currentEditingPreviewBitmap: Bitmap? = null
     var lastResultFile: File? = null
         private set
+    private var lastResultFiles: List<File> = emptyList()
+    private var lastResultBaseName: String = "compressed_image"
+    private var lastResultDir: File? = null
+    private var lastResultZipFile: File? = null
+    private var lastResultOriginalBytes: Long = 0L
+    private var lastResultCompressedBytes: Long = 0L
+    private var batchActionJob: Job? = null
 
     private var compressionJob: Job? = null
     private var piiJob: Job? = null
@@ -229,12 +238,16 @@ class ImageStudioController(
             onResetEditsRequested = {
                 val selected = currentItem ?: return@ImageStudioCallbacks
                 if (isProcessing) return@ImageStudioCallbacks
-                MaterialAlertDialogBuilder(activity)
-                    .setTitle(R.string.confirm_reset_image_edits)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.ui_reset) { _, _ ->
+                showVfConfirmDialog(
+                    activity = activity,
+                    title = activity.getString(R.string.confirm_reset_image_edits),
+                    message = "Crop, rotation, filters, blur, watermark, EXIF, and PII edits on this photo will be cleared. You can tap Undo to restore them.",
+                    confirmLabel = activity.getString(R.string.ui_reset),
+                    isDestructive = true,
+                    onConfirm = {
                         if (currentItem === selected && !isProcessing) resetEdits()
-                    }.show()
+                    },
+                )
             },
             onSelectFormat = { fmt ->
                 outputConfig.format = fmt
@@ -275,14 +288,8 @@ class ImageStudioController(
                 uiState = uiState.copy(outputFilename = next)
             },
             onExecuteOrCancel = { handleExecute() },
-            onSaveResult = {
-                val f = lastResultFile
-                if (f != null && f.exists()) onExportFileRequest(f)
-            },
-            onShareResult = {
-                val f = lastResultFile
-                if (f != null && f.exists()) onShareFileRequest(f, SafStorageManager.getExportMimeType(f))
-            },
+            onSaveResult = { handleSaveResult() },
+            onShareResult = { handleShareResult() },
         )
 
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -424,6 +431,12 @@ class ImageStudioController(
         piiJob = null
         compressionJob?.cancel()
         compressionJob = null
+        batchActionJob?.cancel()
+        batchActionJob = null
+        lastResultDir?.deleteRecursively()
+        lastResultDir = null
+        lastResultFiles = emptyList()
+        lastResultZipFile = null
         lastResultFile = null
 
         afterBitmapState = null
@@ -750,18 +763,29 @@ class ImageStudioController(
                             "${detections.size} possible identifiers found, but $failedCount detector/tile passes failed ($failedExamples$remainder). " +
                                 "Unscanned areas may still contain private details. Review boxes and inspect before exporting."
                         }
-                        val warning = MaterialAlertDialogBuilder(activity)
-                            .setTitle("PII scan incomplete")
-                            .setMessage(message)
-                            .setPositiveButton("OK", null)
                         if (detections.isNotEmpty()) {
-                            warning.setPositiveButton("Review available boxes") { _, _ ->
-                                if (current()) {
-                                    showPiiRedactionSelectionDialog(detections, item, summary.coverageNote, ::current)
-                                }
-                            }.setNegativeButton("Cancel", null)
+                            showVfConfirmDialog(
+                                activity = activity,
+                                title = "PII scan incomplete",
+                                message = message,
+                                confirmLabel = "Review available boxes",
+                                cancelLabel = "Cancel",
+                                onConfirm = {
+                                    if (current()) {
+                                        showPiiRedactionSelectionDialog(detections, item, summary.coverageNote, ::current)
+                                    }
+                                },
+                            )
+                        } else {
+                            showVfConfirmDialog(
+                                activity = activity,
+                                title = "PII scan incomplete",
+                                message = message,
+                                confirmLabel = "OK",
+                                cancelLabel = "Dismiss",
+                                onConfirm = {},
+                            )
                         }
-                        warning.show()
                         return@withContext
                     }
 
@@ -899,31 +923,211 @@ class ImageStudioController(
             return
         }
         if (selectedMediaList.size > 1) {
-            val count = selectedMediaList.size
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Export $count images")
-                .setMessage(
-                    "Each image uses its own saved edits (edits on the current photo are NOT copied to others). " +
-                        "Choose how to export this batch:",
-                )
-                .setNeutralButton("Cancel", null)
-                .setNegativeButton("Save separately") { _, _ ->
-                    if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
-                        executeCompression(exportAsZip = false)
-                    }
-                }
-                .setPositiveButton("Export as ZIP") { _, _ ->
-                    if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
-                        executeCompression(exportAsZip = true)
-                    }
-                }
-                .show()
+            Toast.makeText(
+                activity,
+                "Compressing ${selectedMediaList.size} images with their individual edits",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        executeCompression()
+    }
+
+    private fun handleSaveResult() {
+        if (released || isProcessing || batchActionJob?.isActive == true) return
+        val files = lastResultFiles.filter { it.isFile && it.length() > 0L }
+        if (files.isEmpty()) {
+            val single = lastResultFile?.takeIf { it.isFile && it.length() > 0L } ?: return
+            onExportFileRequest(single)
+            return
+        }
+        if (files.size == 1) {
+            onExportFileRequest(files.single())
+            return
+        }
+        val destName = if (safManager.imageDestinationUri != null) {
+            safManager.imageDestinationName
         } else {
-            executeCompression(exportAsZip = true)
+            "Pictures/VeilFrame"
+        }
+        showVfChoiceDialog(
+            activity = activity,
+            title = "Save ${files.size} images",
+            message = "Choose how to save this compressed batch:",
+            options = listOf(
+                VfDialogOption(
+                    title = "Save as ZIP",
+                    subtitle = "Single verified .zip archive",
+                    iconRes = R.drawable.ic_action_save,
+                    isPrimary = true,
+                    onClick = { prepareBatchZip { zip -> onExportFileRequest(zip) } },
+                ),
+                VfDialogOption(
+                    title = "Save separately",
+                    subtitle = "Save each photo to $destName",
+                    iconRes = R.drawable.ic_tab_image,
+                    onClick = { saveBatchSeparately(files, destName) },
+                ),
+            ),
+        )
+    }
+
+    private fun handleShareResult() {
+        if (released || isProcessing || batchActionJob?.isActive == true) return
+        val files = lastResultFiles.filter { it.isFile && it.length() > 0L }
+        if (files.isEmpty()) {
+            val single = lastResultFile?.takeIf { it.isFile && it.length() > 0L } ?: return
+            onShareFileRequest(single, SafStorageManager.getExportMimeType(single))
+            return
+        }
+        if (files.size == 1) {
+            onShareFileRequest(files.single(), SafStorageManager.getExportMimeType(files.single()))
+            return
+        }
+        showVfChoiceDialog(
+            activity = activity,
+            title = "Share ${files.size} images",
+            message = "Share as a single archive or individual photos:",
+            options = listOf(
+                VfDialogOption(
+                    title = "Share as ZIP",
+                    subtitle = "Single verified .zip archive",
+                    iconRes = R.drawable.ic_action_share,
+                    isPrimary = true,
+                    onClick = { prepareBatchZip { zip -> onShareFileRequest(zip, "application/zip") } },
+                ),
+                VfDialogOption(
+                    title = "Share separately",
+                    subtitle = "Send all ${files.size} photos at once",
+                    iconRes = R.drawable.ic_tab_image,
+                    onClick = {
+                        BatchMediaShareHelper.shareMultiple(activity, files, "image/*", "Share images")
+                    },
+                ),
+            ),
+        )
+    }
+
+    private fun prepareBatchZip(onReady: (File) -> Unit) {
+        val files = lastResultFiles.filter { it.isFile && it.length() > 0L }
+        val dir = lastResultDir ?: return
+        val existingZip = lastResultZipFile?.takeIf { it.isFile && it.length() > 0L }
+        if (existingZip != null) {
+            onReady(existingZip)
+            return
+        }
+        if (files.size < 2) return
+        val generation = activeGeneration
+        uiState = uiState.copy(isProcessing = true, processingStatus = "Creating verified ZIP archive…")
+        batchActionJob = scope.launch(Dispatchers.IO) {
+            try {
+                val archive = File(dir, "$lastResultBaseName.zip")
+                if (archive.exists()) archive.delete()
+                ImageStudioBatchArchive.writeVerified(files, archive) {
+                    coroutineContext.ensureActive()
+                }
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    lastResultZipFile = archive
+                    lastResultFile = archive
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    onReady(archive)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    Toast.makeText(activity, "Could not create ZIP: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            }
         }
     }
 
-    private fun executeCompression(exportAsZip: Boolean = true) {
+    private fun saveBatchSeparately(files: List<File>, destName: String) {
+        val destUri = safManager.imageDestinationUri
+        val generation = activeGeneration
+        uiState = uiState.copy(isProcessing = true, processingStatus = "Saving ${files.size} images to $destName…")
+        batchActionJob = scope.launch(Dispatchers.IO) {
+            val createdDocuments = mutableListOf<Uri>()
+            val createdGalleryUris = mutableListOf<Uri>()
+            var committed = false
+            fun rollback(): Int {
+                val safFailed = ImageStudioBatchExportAcceptance.rollbackCreated(
+                    createdDocuments,
+                    safManager::deleteCreatedDocument,
+                )
+                val galleryFailed = ImageStudioBatchExportAcceptance.rollbackCreated(
+                    createdGalleryUris,
+                ) { uri -> activity.contentResolver.delete(uri, null, null) == 1 }
+                return safFailed + galleryFailed
+            }
+            try {
+                var exportedCount = 0
+                for ((idx, file) in files.withIndex()) {
+                    coroutineContext.ensureActive()
+                    withContext(Dispatchers.Main) {
+                        if (!released && generation == activeGeneration) {
+                            uiState = uiState.copy(processingStatus = "Saving ${idx + 1} of ${files.size}: ${file.name}")
+                        }
+                    }
+                    val mime = SafStorageManager.getExportMimeType(file)
+                    if (destUri != null) {
+                        val created = safManager.copyVerifiedFileToDocumentTree(file, destUri, mime) {
+                            coroutineContext.ensureActive()
+                        }
+                        createdDocuments.add(created)
+                    } else {
+                        val created = MotionGalleryPublisher.publishImage(
+                            activity.contentResolver,
+                            file,
+                            mime,
+                        ) { coroutineContext.ensureActive() }
+                        createdGalleryUris.add(created)
+                    }
+                    exportedCount++
+                }
+                ImageStudioBatchExportAcceptance.requireComplete(
+                    requested = files.size,
+                    encoded = files.size,
+                    copiedToDestination = exportedCount,
+                    destinationSelected = true,
+                )
+                committed = true
+                val delta = ImageCompressionEngine.formatSizeDeltaPercent(lastResultOriginalBytes, lastResultCompressedBytes)
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    uiState = uiState.copy(
+                        isProcessing = false,
+                        processingStatus = "",
+                        actualStatsText = "Saved $exportedCount of ${files.size} images to $destName • $delta",
+                    )
+                    Toast.makeText(
+                        activity,
+                        "Saved $exportedCount image(s) separately to $destName",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    if (released || generation != activeGeneration) return@withContext
+                    uiState = uiState.copy(isProcessing = false, processingStatus = "")
+                    Toast.makeText(activity, "Save failed: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                if (!committed) {
+                    val failedCleanup = rollback()
+                    if (failedCleanup > 0) {
+                        Log.e("VeilFrame.ImageStudioController", "Rollback failed for $failedCleanup file(s)")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun executeCompression() {
         val itemsToProcess = selectedMediaList.toList()
         if (itemsToProcess.isEmpty()) return
         currentItem?.editState?.copyFrom(editState)
@@ -1046,52 +1250,43 @@ class ImageStudioController(
                 }
 
                 ImageStudioBatchExportAcceptance.requireComplete(total, successCount, 0, false)
-                val zipBatch = total > 1 && exportAsZip
-                val resultArtifact = if (!zipBatch) encodedFiles.last() else {
-                    File(ownedDir, "$safeBase.zip").also { archive ->
-                        ImageStudioBatchArchive.writeVerified(encodedFiles, archive) {
-                            coroutineContext.ensureActive()
-                        }
-                    }
-                }
-                val savedSeparatelyToGallery = total > 1 && !exportAsZip && destUri == null
-                if (destUri != null) {
-                    val mime = SafStorageManager.getExportMimeType(encodedFiles.first())
-                    for (file in encodedFiles) {
+                val resultArtifact = encodedFiles.last()
+                // Only auto-copy single-file exports when a custom SAF folder is already chosen.
+                // Multi-file batches wait until the user taps Save to choose ZIP vs separate files.
+                val autoCopySingleToSaf = total == 1 && destUri != null
+                if (autoCopySingleToSaf) {
+                    val mime = SafStorageManager.getExportMimeType(encodedFiles.single())
+                    coroutineContext.ensureActive()
+                    val created = safManager.copyVerifiedFileToDocumentTree(encodedFiles.single(), destUri, mime) {
                         coroutineContext.ensureActive()
-                        val created = safManager.copyVerifiedFileToDocumentTree(file, destUri, mime) {
-                            coroutineContext.ensureActive()
-                        }
-                        createdDocuments.add(created)
-                        exportedCount++
                     }
-                } else if (savedSeparatelyToGallery) {
-                    for (file in encodedFiles) {
-                        coroutineContext.ensureActive()
-                        val mime = SafStorageManager.getExportMimeType(file)
-                        val created = MotionGalleryPublisher.publishImage(
-                            activity.contentResolver,
-                            file,
-                            mime,
-                        ) { coroutineContext.ensureActive() }
-                        createdGalleryUris.add(created)
-                        exportedCount++
-                    }
+                    createdDocuments.add(created)
+                    exportedCount++
                 }
                 coroutineContext.ensureActive()
                 ImageStudioBatchExportAcceptance.requireComplete(
                     requested = total,
                     encoded = successCount,
                     copiedToDestination = exportedCount,
-                    destinationSelected = destUri != null || savedSeparatelyToGallery,
+                    destinationSelected = autoCopySingleToSaf,
                 )
                 resultPreview = lastSavedFile?.let { ImagePreviewEngine.decodePreviewBitmap(it, maxDim = 1280) }
 
                 withContext(Dispatchers.Main) {
                     if (generation != activeGeneration) return@withContext
                     if (successCount > 0 && lastSavedFile != null && resultArtifact.isFile && resultArtifact.length() > 0L) {
+                        val staleDir = lastResultDir
+                        lastResultDir = ownedDir
+                        lastResultFiles = encodedFiles.toList()
+                        lastResultBaseName = safeBase
+                        lastResultZipFile = null
+                        lastResultOriginalBytes = totalOriginalBytes
+                        lastResultCompressedBytes = totalCompressedBytes
                         lastResultFile = resultArtifact
                         committed = true
+                        if (staleDir != null && staleDir != ownedDir) {
+                            staleDir.deleteRecursively()
+                        }
                         val oldResult = currentResultPreviewBitmap
                         val oldEditing = currentEditingPreviewBitmap
                         currentResultPreviewBitmap = resultPreview
@@ -1102,18 +1297,15 @@ class ImageStudioController(
                         if (oldEditing !== oldResult) oldEditing?.recycle()
 
                         val delta = ImageCompressionEngine.formatSizeDeltaPercent(totalOriginalBytes, totalCompressedBytes)
-                        val afterText = when {
-                            total == 1 -> "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
-                            zipBatch -> "${formatBytes(resultArtifact.length())} (ZIP • $total images; last preview)"
-                            else -> "${formatBytes(totalCompressedBytes)} ($total separate images; last preview)"
+                        val afterText = if (total == 1) {
+                            "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
+                        } else {
+                            "${formatBytes(totalCompressedBytes)} ($total compressed • last preview)"
                         }
-                        val stats = when {
-                            zipBatch -> "Processed $successCount of $total • Exported $exportedCount • $delta • Save/Share exports ZIP"
-                            total > 1 -> {
-                                val targetLabel = if (destUri != null) destName else "Pictures/VeilFrame"
-                                "Saved $exportedCount of $total images separately to $targetLabel • $delta"
-                            }
-                            else -> "Processed $successCount of $total • Exported $exportedCount • $delta"
+                        val stats = if (total > 1) {
+                            "Compressed $successCount of $total images • $delta • Tap Save or Share"
+                        } else {
+                            "Processed $successCount of $total • Exported $exportedCount • $delta"
                         }
                         uiState = uiState.copy(
                             isProcessing = false,
@@ -1121,14 +1313,10 @@ class ImageStudioController(
                             hasResult = true,
                             executeLabel = "Compress again",
                             afterSizeText = afterText,
-                            comparisonRatioText = "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} ($delta)",
+                            comparisonRatioText = "Ready: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} ($delta)",
                             actualStatsText = stats,
                         )
-                        val destMsg = when {
-                            destUri != null -> "\nSaved to: $destName"
-                            savedSeparatelyToGallery -> "\nSaved separately to Pictures/VeilFrame"
-                            else -> ""
-                        }
+                        val destMsg = if (autoCopySingleToSaf) "\nSaved to: $destName" else ""
                         Toast.makeText(
                             activity,
                             "Compressed $successCount image(s) ($delta)$destMsg",
@@ -1195,6 +1383,12 @@ class ImageStudioController(
         previewSourceBitmap = null
         currentResultPreviewBitmap?.recycle()
         currentResultPreviewBitmap = null
+        batchActionJob?.cancel()
+        batchActionJob = null
+        lastResultDir?.deleteRecursively()
+        lastResultDir = null
+        lastResultFiles = emptyList()
+        lastResultZipFile = null
         lastResultFile = null
         piiJob?.cancel()
         piiJob = null

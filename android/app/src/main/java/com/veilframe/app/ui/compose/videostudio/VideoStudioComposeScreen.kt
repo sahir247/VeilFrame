@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -704,12 +705,23 @@ private fun VideoStudioSummarySection(
                 }
             }
         }
-        if (state.editSummaryItems.isEmpty()) {
-            Text("No video edits applied.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        } else {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.editSummaryItems.forEach { item ->
-                    VfStatusBadge(label = item, tone = VfStatusTone.NEUTRAL)
+        val summaryMotion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.editSummaryItems,
+            transitionSpec = {
+                fadeIn(summaryMotion.fastEffectsSpec()) togetherWith
+                    fadeOut(summaryMotion.fastEffectsSpec())
+            },
+            label = "video_edit_summary",
+            modifier = Modifier.animateContentSize(summaryMotion.defaultSpatialSpec()),
+        ) { items ->
+            if (items.isEmpty()) {
+                Text("No video edits applied.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items.forEach { item ->
+                        VfStatusBadge(label = item, tone = VfStatusTone.NEUTRAL)
+                    }
                 }
             }
         }
@@ -941,55 +953,68 @@ private fun VideoStudioBottomDock(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (state.hasResult && !state.isProcessing) {
-                    val saveInteraction = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = callbacks.onSaveResult,
-                        shapes = ButtonDefaults.shapes(),
-                        interactionSource = saveInteraction,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).vfPressScale(saveInteraction),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Save video", maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = callbacks.onShareResult,
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Share", maxLines = 1)
-                    }
-                    IconButton(onClick = callbacks.onExecuteOrCancel, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.ic_reset), contentDescription = "Compress again")
-                    }
-                } else {
-                    val ctaInteraction = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = callbacks.onExecuteOrCancel,
-                        shapes = ButtonDefaults.shapes(),
-                        colors = if (state.isProcessing) {
-                            ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
-                        } else {
-                            ButtonDefaults.buttonColors()
-                        },
-                        interactionSource = ctaInteraction,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).vfPressScale(ctaInteraction),
-                    ) {
-                        Icon(
-                            painterResource(if (state.isProcessing) R.drawable.ic_close else R.drawable.ic_compress),
-                            null,
-                            Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(state.executeLabel, maxLines = 1)
+            val dockMotion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = state.hasResult && !state.isProcessing,
+                transitionSpec = {
+                    (fadeIn(dockMotion.fastEffectsSpec()) + scaleIn(dockMotion.fastSpatialSpec(), 0.96f)) togetherWith
+                        (fadeOut(dockMotion.fastEffectsSpec()) + scaleOut(dockMotion.fastSpatialSpec(), 0.96f))
+                },
+                label = "video_studio_dock",
+                modifier = Modifier.animateContentSize(dockMotion.defaultSpatialSpec()),
+            ) { showResultActions ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showResultActions) {
+                        val saveInteraction = remember { MutableInteractionSource() }
+                        Button(
+                            onClick = callbacks.onSaveResult,
+                            shapes = ButtonDefaults.shapes(),
+                            interactionSource = saveInteraction,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).vfPressScale(saveInteraction),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (state.totalCount > 1) "Save…" else "Save video", maxLines = 1)
+                        }
+                        val shareInteraction = remember { MutableInteractionSource() }
+                        OutlinedButton(
+                            onClick = callbacks.onShareResult,
+                            shapes = ButtonDefaults.shapes(),
+                            interactionSource = shareInteraction,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).vfPressScale(shareInteraction),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (state.totalCount > 1) "Share…" else "Share", maxLines = 1)
+                        }
+                        IconButton(onClick = callbacks.onExecuteOrCancel, modifier = Modifier.size(48.dp)) {
+                            Icon(painterResource(R.drawable.ic_reset), contentDescription = "Compress again")
+                        }
+                    } else {
+                        val ctaInteraction = remember { MutableInteractionSource() }
+                        Button(
+                            onClick = callbacks.onExecuteOrCancel,
+                            shapes = ButtonDefaults.shapes(),
+                            colors = if (state.isProcessing) {
+                                ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                            } else {
+                                ButtonDefaults.buttonColors()
+                            },
+                            interactionSource = ctaInteraction,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).vfPressScale(ctaInteraction),
+                        ) {
+                            Icon(
+                                painterResource(if (state.isProcessing) R.drawable.ic_close else R.drawable.ic_compress),
+                                null,
+                                Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(state.executeLabel, maxLines = 1)
+                        }
                     }
                 }
             }
