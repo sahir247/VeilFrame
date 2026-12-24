@@ -1004,11 +1004,11 @@ class ToolExecutionController(
                             }
                         }
                     )
-                    FolderScannerEngine.exportReport(res, outputFile, formatExt)
+                    FolderScannerEngine.exportReport(res, outputFile, formatExt) { ensureActive() }
                     res
                 } else {
                     val res = FolderScannerEngine.scanSingleFile(activity, uri, state.selectedPathDisplay, scanConfig)
-                    FolderScannerEngine.exportReport(res, outputFile, formatExt)
+                    FolderScannerEngine.exportReport(res, outputFile, formatExt) { ensureActive() }
                     res
                 }
             }

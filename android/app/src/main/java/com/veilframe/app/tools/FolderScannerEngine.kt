@@ -8,13 +8,12 @@ import android.provider.OpenableColumns
 import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import android.text.TextUtils
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import android.util.JsonWriter
+import java.io.Writer
 import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
@@ -49,13 +48,25 @@ object FolderScannerEngine {
         val maxFindingsPerFile: Int = 100
     )
 
+    enum class ContentCheck { DISABLED, UNSUPPORTED, UNAVAILABLE, CHECKED, TRUNCATED }
+
     data class ScannedFileRecord(
         val relativePath: String,
         val name: String,
         val sizeBytes: Long,
         val sha256: String?,
-        val detectedSecrets: List<String>
-    )
+        val detectedSecrets: List<String>,
+        val contentCheck: ContentCheck = ContentCheck.UNAVAILABLE,
+    ) {
+        val findingSummary: String get() = when {
+            detectedSecrets.isNotEmpty() -> "[ALERT] ${detectedSecrets.size} match(es)" +
+                if (contentCheck == ContentCheck.TRUNCATED) " (limit reached)" else ""
+            contentCheck == ContentCheck.CHECKED -> "No matches"
+            contentCheck == ContentCheck.DISABLED -> "Not checked (disabled)"
+            contentCheck == ContentCheck.UNSUPPORTED -> "Not checked (unsupported type)"
+            else -> "Not checked (incomplete read or limit)"
+        }
+    }
 
     data class ScanResult(
         val rootDisplayName: String,
@@ -69,7 +80,7 @@ object FolderScannerEngine {
         val files: List<ScannedFileRecord>
     ) {
         val duplicateGroups: Map<String, List<ScannedFileRecord>>
-            get() = files.filter { !it.sha256.isNullOrEmpty() }.groupBy { it.sha256!! }.filter { it.value.size > 1 }
+            by lazy { files.filter { !it.sha256.isNullOrEmpty() }.groupBy { it.sha256!! }.filter { it.value.size > 1 } }
     }
 
     private val SECRET_PATTERNS = listOf(
@@ -104,6 +115,11 @@ object FolderScannerEngine {
             if (knownSize != null && knownSize > maximum) { issue("Volume limit reached"); return }
             val wantHash = config.calculateHashes
             val wantText = config.detectSecrets && isTextCandidate(name, 0L, config.maxFileBytesForContentScan)
+            var check = when {
+                !config.detectSecrets -> ContentCheck.DISABLED
+                !wantText -> ContentCheck.UNSUPPORTED
+                else -> ContentCheck.UNAVAILABLE
+            }
             var count = knownSize ?: -1L
             var hash: String? = null
             var findings = emptyList<String>()
@@ -137,6 +153,7 @@ object FolderScannerEngine {
                                 if (content != null && measured <= textLimit) {
                                     val scan = scanMaskedFindings(content.toString("UTF-8"), config.maxFindingsPerFile) { cc.ensureActive() }
                                     findings = scan.first
+                                    check = if (scan.second) ContentCheck.TRUNCATED else ContentCheck.CHECKED
                                     if (scan.second) issue("Finding limit reached")
                                 }
                             }
@@ -154,7 +171,7 @@ object FolderScannerEngine {
             if (count > maximum) { issue("Volume limit reached"); exhausted = true; return }
             totalBytes += count.coerceAtLeast(0L)
             totalSecrets += findings.size
-            records.add(ScannedFileRecord(path, name, count, hash, findings))
+            records.add(ScannedFileRecord(path, name, count, hash, findings, check))
         }
 
         var exhausted = false
@@ -320,39 +337,42 @@ object FolderScannerEngine {
     /**
      * Exports the scan result into the chosen format.
      */
-    fun exportReport(result: ScanResult, outputFile: File, format: String) {
+    fun exportReport(result: ScanResult, outputFile: File, format: String, checkpoint: () -> Unit = {}) {
         outputFile.parentFile?.mkdirs()
-        when (format.lowercase(Locale.ROOT)) {
-            "zip" -> {
-                java.util.zip.ZipOutputStream(java.io.FileOutputStream(outputFile)).use { zos ->
-                    val entries = listOf(
-                        "report.html" to buildHtmlReport(result).toByteArray(Charsets.UTF_8),
-                        "report.json" to buildJsonReport(result).toByteArray(Charsets.UTF_8),
-                        "report.csv" to buildCsvReport(result).toByteArray(Charsets.UTF_8),
-                        "report.md" to buildMarkdownReport(result).toByteArray(Charsets.UTF_8)
-                    )
-                    for ((name, data) in entries) {
-                        zos.putNextEntry(java.util.zip.ZipEntry(name))
-                        zos.write(data)
-                        zos.closeEntry()
-                    }
+        fun write(ext: String, out: Writer) {
+            checkpoint()
+            when (ext) {
+                "json" -> writeJsonReport(result, out, checkpoint)
+                "md", "markdown" -> writeMarkdownReport(result, out, checkpoint)
+                "csv" -> writeCsvReport(result, out, checkpoint)
+                "txt" -> writePlainTextReport(result, out, checkpoint)
+                else -> writeHtmlReport(result, out, checkpoint)
+            }
+            out.flush()
+        }
+
+        val ext = format.lowercase(Locale.ROOT)
+        if (ext == "zip") {
+            java.util.zip.ZipOutputStream(outputFile.outputStream().buffered()).use { zip ->
+                val writer = zip.bufferedWriter()
+                for (entry in listOf("html", "json", "csv", "md")) {
+                    zip.putNextEntry(java.util.zip.ZipEntry("report.$entry"))
+                    write(entry, writer)
+                    zip.closeEntry()
                 }
             }
-            "json" -> outputFile.writeText(buildJsonReport(result), Charsets.UTF_8)
-            "md", "markdown" -> outputFile.writeText(buildMarkdownReport(result), Charsets.UTF_8)
-            "csv" -> outputFile.writeText(buildCsvReport(result), Charsets.UTF_8)
-            "txt" -> outputFile.writeText(buildPlainTextReport(result), Charsets.UTF_8)
-            else -> outputFile.writeText(buildHtmlReport(result), Charsets.UTF_8)
+        } else {
+            outputFile.bufferedWriter().use { write(ext, it) }
         }
     }
 
-    private fun buildHtmlReport(r: ScanResult): String {
+    private fun writeHtmlReport(r: ScanResult, out: Writer, checkpoint: () -> Unit) {
         val safeRoot = r.rootDisplayName.htmlEncode()
         val safeTime = r.timestamp.htmlEncode()
 
         val statusBadge = when (r.status) {
             ScanStatus.COMPLETE -> "<span style=\"color:#10B981;font-weight:bold;\">COMPLETE</span>"
-            ScanStatus.PARTIAL -> "<span style=\"color:#F59E0B;font-weight:bold;\">PARTIAL (TRUNCATED)</span>"
+            ScanStatus.PARTIAL -> "<span style=\"color:#F59E0B;font-weight:bold;\">PARTIAL</span>"
             ScanStatus.FAILED -> "<span style=\"color:#EF4444;font-weight:bold;\">FAILED</span>"
         }
 
@@ -360,46 +380,7 @@ object FolderScannerEngine {
             "<p style=\"color:#F59E0B;font-size:12px;margin:4px 0 0 0;\">Notice: ${r.statusReason.htmlEncode()}</p>"
         } else ""
 
-        val rows = r.files.joinToString("\n") { f ->
-            val safePath = f.relativePath.htmlEncode()
-            val safeHash = (f.sha256 ?: "N/A").htmlEncode()
-            val secretsBadge = if (f.detectedSecrets.isNotEmpty()) {
-                "<span style=\"color:#EF4444;font-weight:bold;\">[ALERT] ${f.detectedSecrets.size} secret(s)</span>"
-            } else {
-                "<span style=\"color:#10B981;\">Clean</span>"
-            }
-            """
-            <tr>
-                <td style="padding:8px;border-bottom:1px solid #27272A;">$safePath</td>
-                <td style="padding:8px;border-bottom:1px solid #27272A;">${formatBytes(f.sizeBytes)}</td>
-                <td style="padding:8px;border-bottom:1px solid #27272A;font-family:monospace;font-size:11px;">$safeHash</td>
-                <td style="padding:8px;border-bottom:1px solid #27272A;">$secretsBadge</td>
-            </tr>
-            """.trimIndent()
-        }
-
-        val duplicatesHtml = if (r.duplicateGroups.isNotEmpty()) {
-            val dupRows = r.duplicateGroups.entries.joinToString("\n") { (hash, dups) ->
-                val filesList = dups.joinToString("<br>") { it.relativePath.htmlEncode() + " (" + formatBytes(it.sizeBytes) + ")" }
-                """
-                <tr>
-                    <td style="padding:8px;border-bottom:1px solid #27272A;font-family:monospace;font-size:11px;">${hash.htmlEncode()}</td>
-                    <td style="padding:8px;border-bottom:1px solid #27272A;">$filesList</td>
-                </tr>
-                """.trimIndent()
-            }
-            """
-            <div class="card">
-                <h2 style="color:#F59E0B;font-size:16px;margin-top:0;">Duplicate Files Detected (${r.duplicateGroups.size} groups)</h2>
-                <table>
-                    <thead><tr><th>SHA-256 Checksum</th><th>Matching Files</th></tr></thead>
-                    <tbody>$dupRows</tbody>
-                </table>
-            </div>
-            """.trimIndent()
-        } else ""
-
-        return """
+        out.append("""
         <!DOCTYPE html>
         <html lang="en">
         <head>
@@ -410,6 +391,7 @@ object FolderScannerEngine {
                 body { background:#0D0D11; color:#E4E4E7; font-family:-apple-system,BlinkMacSystemFont,sans-serif; padding:24px; }
                 .card { background:#18181B; border:1px solid #27272A; border-radius:12px; padding:20px; margin-bottom:20px; }
                 table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; }
+                td { padding:8px; border-bottom:1px solid #27272A; overflow-wrap:anywhere; }
                 th { background:#27272A; padding:10px; color:#A1A1AA; font-weight:600; }
                 h1 { color:#F4F4F5; font-size:22px; margin-top:0; }
                 .stat { display:inline-block; margin-right:24px; }
@@ -427,24 +409,37 @@ object FolderScannerEngine {
                 $reasonHtml
                 <p style="margin-top:16px;color:#A1A1AA;font-size:12px;">Target: $safeRoot • Generated: $safeTime • Engine: VeilFrame Native Kotlin</p>
             </div>
-            $duplicatesHtml
-            <div class="card">
-                <table>
-                    <thead>
-                        <tr><th>Relative Path</th><th>Size</th><th>SHA-256 Checksum</th><th>Security Status</th></tr>
-                    </thead>
-                    <tbody>
-                        $rows
-                    </tbody>
-                </table>
-            </div>
-        </body>
-        </html>
-        """.trimIndent()
+        """.trimIndent())
+        if (r.duplicateGroups.isNotEmpty()) {
+            out.append("""<div class="card"><h2>Duplicate Files Detected (${r.duplicateGroups.size} groups)</h2>
+                <table><thead><tr><th>SHA-256 Checksum</th><th>Matching Files</th></tr></thead><tbody>""")
+            for ((hash, group) in r.duplicateGroups) {
+                out.append("<tr><td>${hash.htmlEncode()}</td><td>")
+                for (f in group) {
+                    checkpoint()
+                    out.append("${f.relativePath.htmlEncode()} (${formatBytes(f.sizeBytes)})<br>")
+                }
+                out.append("</td></tr>")
+            }
+            out.append("</tbody></table></div>")
+        }
+        out.append("""<div class="card"><table><thead><tr><th>Relative Path</th><th>Size</th>
+            <th>SHA-256 Checksum</th><th>Content check</th></tr></thead><tbody>""")
+        for (f in r.files) {
+            checkpoint()
+            val color = when {
+                f.detectedSecrets.isNotEmpty() -> "#EF4444"
+                f.contentCheck == ContentCheck.CHECKED -> "#10B981"
+                else -> "#F59E0B"
+            }
+            out.append("""<tr><td>${f.relativePath.htmlEncode()}</td><td>${formatBytes(f.sizeBytes)}</td>
+                <td>${f.sha256?.htmlEncode() ?: "N/A"}</td>
+                <td style="color:$color">${f.findingSummary.htmlEncode()}</td></tr>""")
+        }
+        out.append("</tbody></table></div></body></html>")
     }
 
-    private fun buildMarkdownReport(r: ScanResult): String {
-        val sb = StringBuilder()
+    private fun writeMarkdownReport(r: ScanResult, sb: Writer, checkpoint: () -> Unit) {
         sb.append("# VeilFrame Folder Security Audit\n\n")
         sb.append("- **Target:** ${r.rootDisplayName.replace("|", "\\|")}\n")
         sb.append("- **Timestamp:** ${r.timestamp}\n")
@@ -461,8 +456,13 @@ object FolderScannerEngine {
             sb.append("| SHA-256 Checksum | Matching Files |\n")
             sb.append("| :--- | :--- |\n")
             for ((hash, dups) in r.duplicateGroups) {
-                val filesList = dups.joinToString("<br>") { it.relativePath.replace("|", "\\|") + " (${formatBytes(it.sizeBytes)})" }
-                sb.append("| `$hash` | $filesList |\n")
+                sb.append("| `$hash` | ")
+                dups.forEachIndexed { index, f ->
+                    checkpoint()
+                    if (index > 0) sb.append("<br>")
+                    sb.append(f.relativePath.replace("|", "\\|") + " (${formatBytes(f.sizeBytes)})")
+                }
+                sb.append(" |\n")
             }
             sb.append("\n")
         }
@@ -470,78 +470,74 @@ object FolderScannerEngine {
         sb.append("| Relative Path | Size | SHA-256 | Status |\n")
         sb.append("| :--- | :--- | :--- | :--- |\n")
         for (f in r.files) {
-            val status = if (f.detectedSecrets.isNotEmpty()) "[ALERT] ${f.detectedSecrets.size} secrets" else "Clean"
+            checkpoint()
+            val status = f.findingSummary
             val safePath = f.relativePath.replace("|", "\\|").replace("`", "")
             sb.append("| $safePath | ${formatBytes(f.sizeBytes)} | `${f.sha256 ?: "N/A"}` | $status |\n")
         }
-        return sb.toString()
     }
 
-    private fun buildJsonReport(r: ScanResult): String {
-        val rootObj = JSONObject().apply {
-            put("target", r.rootDisplayName)
-            put("timestamp", r.timestamp)
-            put("status", r.status.name)
-            put("is_truncated", r.isTruncated)
-            if (r.statusReason != null) {
-                put("status_reason", r.statusReason)
+    private fun writeJsonReport(r: ScanResult, out: Writer, checkpoint: () -> Unit) {
+        // The caller owns the writer, which may also be serving the next ZIP entry.
+        val json = JsonWriter(out).apply { setIndent("  ") }
+        json.beginObject()
+        json.name("target").value(r.rootDisplayName)
+        json.name("timestamp").value(r.timestamp)
+        json.name("status").value(r.status.name)
+        json.name("is_truncated").value(r.isTruncated)
+        if (r.statusReason != null) json.name("status_reason").value(r.statusReason)
+        json.name("total_files").value(r.totalFiles.toLong())
+        json.name("total_bytes").value(r.totalBytes)
+        json.name("total_secrets").value(r.totalSecretsFound.toLong())
+        json.name("engine").value("VeilFrame Native Kotlin")
+        json.name("duplicate_groups").beginObject()
+        for ((hash, group) in r.duplicateGroups) {
+            json.name(hash).beginArray()
+            for (f in group) {
+                checkpoint()
+                json.value(f.relativePath)
             }
-            put("total_files", r.totalFiles)
-            put("total_bytes", r.totalBytes)
-            put("total_secrets", r.totalSecretsFound)
-            put("engine", "VeilFrame Native Kotlin")
-
-            val dupObj = JSONObject()
-            for ((hash, dups) in r.duplicateGroups) {
-                val dupArr = JSONArray()
-                for (d in dups) {
-                    dupArr.put(d.relativePath)
-                }
-                dupObj.put(hash, dupArr)
-            }
-            put("duplicate_groups", dupObj)
-
-            val filesArray = JSONArray()
-            for (f in r.files) {
-                val fObj = JSONObject().apply {
-                    put("path", f.relativePath)
-                    put("size_bytes", f.sizeBytes)
-                    put("sha256", f.sha256 ?: JSONObject.NULL)
-                    val secArr = JSONArray()
-                    for (s in f.detectedSecrets) {
-                        secArr.put(s)
-                    }
-                    put("detected_secrets", secArr)
-                }
-                filesArray.put(fObj)
-            }
-            put("files", filesArray)
+            json.endArray()
         }
-        return rootObj.toString(2)
-    }
-
-    private fun buildCsvReport(r: ScanResult): String {
-        val sb = StringBuilder()
-        sb.append("Path,SizeBytes,SHA256,SecretsCount\n")
+        json.endObject()
+        json.name("files").beginArray()
         for (f in r.files) {
-            val safePath = f.relativePath.replace("\"", "\"\"")
-            sb.append("\"$safePath\",${f.sizeBytes},\"${f.sha256 ?: ""}\",${f.detectedSecrets.size}\n")
+            checkpoint()
+            json.beginObject()
+            json.name("path").value(f.relativePath)
+            json.name("size_bytes").value(f.sizeBytes)
+            json.name("sha256").value(f.sha256)
+            json.name("content_check").value(f.contentCheck.name)
+            json.name("detected_secrets").beginArray()
+            for (finding in f.detectedSecrets) json.value(finding)
+            json.endArray()
+            json.endObject()
         }
-        return sb.toString()
+        json.endArray()
+        json.endObject()
     }
 
-    private fun buildPlainTextReport(r: ScanResult): String {
-        val sb = StringBuilder()
-        sb.append("VeilFrame Security Audit\n")
-        sb.append("Target: ${r.rootDisplayName}\nDate: ${r.timestamp}\nStatus: ${r.status}\n")
-        if (!r.statusReason.isNullOrEmpty()) {
-            sb.append("Notice: ${r.statusReason}\n")
-        }
-        sb.append("Files: ${r.totalFiles}\nVolume: ${formatBytes(r.totalBytes)}\n\n")
+    private fun writeCsvReport(r: ScanResult, out: Writer, checkpoint: () -> Unit) {
+        out.append("Path,SizeBytes,SHA256,SecretsCount,ContentCheck,ScanStatus,StatusReason\n")
+        val reason = r.statusReason.orEmpty().replace("\"", "\"\"")
+        val coverage = ",${r.status},\"$reason\"\n"
+        if (r.files.isEmpty() && r.status != ScanStatus.COMPLETE) out.append(",,,," + coverage)
         for (f in r.files) {
-            sb.append("${f.relativePath} (${formatBytes(f.sizeBytes)}) - SHA256: ${f.sha256 ?: "N/A"}\n")
+            checkpoint()
+            val path = f.relativePath.replace("\"", "\"\"")
+            out.append("\"$path\",${f.sizeBytes},\"${f.sha256 ?: ""}\",${f.detectedSecrets.size},${f.contentCheck}$coverage")
         }
-        return sb.toString()
+    }
+
+    private fun writePlainTextReport(r: ScanResult, out: Writer, checkpoint: () -> Unit) {
+        out.append("VeilFrame Security Audit\n")
+        out.append("Target: ${r.rootDisplayName}\nDate: ${r.timestamp}\nStatus: ${r.status}\n")
+        if (!r.statusReason.isNullOrEmpty()) out.append("Notice: ${r.statusReason}\n")
+        out.append("Files: ${r.totalFiles}\nVolume: ${formatBytes(r.totalBytes)}\nMatches: ${r.totalSecretsFound}\n\n")
+        for (f in r.files) {
+            checkpoint()
+            out.append("${f.relativePath} (${formatBytes(f.sizeBytes)}) - SHA256: ${f.sha256 ?: "N/A"} - ${f.findingSummary}\n")
+        }
     }
 
     private fun formatBytes(bytes: Long): String {
