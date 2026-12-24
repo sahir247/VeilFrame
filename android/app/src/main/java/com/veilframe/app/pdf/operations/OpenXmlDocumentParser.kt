@@ -9,6 +9,7 @@ import java.io.ByteArrayOutputStream
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.util.Locale
 import java.util.zip.ZipEntry
 import org.xml.sax.InputSource
 import java.util.zip.ZipFile
@@ -30,7 +31,9 @@ object OpenXmlDocumentParser {
         val text: String,
         val isBold: Boolean = false,
         val isItalic: Boolean = false,
-        val fontSizePt: Float = 11f
+        val fontSizePt: Float = 11f,
+        val colorHex: String? = null,
+        val isUnderline: Boolean = false,
     )
 
     data class DocxParagraph(
@@ -51,6 +54,9 @@ object OpenXmlDocumentParser {
         val gridSpan: Int = 1,
         val vMerge: String? = null,
         val widthDxa: Int? = null,
+        val fillHex: String? = null,
+        val textColorHex: String? = null,
+        val isBold: Boolean = false,
     )
 
     data class DocxTable(
@@ -65,7 +71,13 @@ object OpenXmlDocumentParser {
     }
 
     data class DocxDocument(
-        val nodes: List<DocxNode>
+        val nodes: List<DocxNode>,
+        val pageWidthPt: Float? = null,
+        val pageHeightPt: Float? = null,
+        val marginLeftPt: Float? = null,
+        val marginRightPt: Float? = null,
+        val marginTopPt: Float? = null,
+        val marginBottomPt: Float? = null,
     ) {
         val paragraphs: List<DocxParagraph>
             get() = nodes.filterIsInstance<DocxNode.ParagraphNode>().map { it.paragraph }
@@ -172,44 +184,113 @@ object OpenXmlDocumentParser {
         }
     }
 
-    fun parseDocx(file: File): DocxDocument {
-        val nodes = mutableListOf<DocxNode>()
-        ZipFile(file).use { zip ->
-            val entry = zip.getEntry("word/document.xml") ?: throw java.io.IOException("Word document XML missing")
-            parseDocxStream(XmlReadBudget().read(zip, entry), nodes)
-        }
-        return DocxDocument(nodes)
+    private data class DocxPageGeometry(
+        val widthPt: Float? = null,
+        val heightPt: Float? = null,
+        val marginLeftPt: Float? = null,
+        val marginRightPt: Float? = null,
+        val marginTopPt: Float? = null,
+        val marginBottomPt: Float? = null,
+    )
+
+    private fun parseDocxHex(raw: String): String? {
+        val v = raw.trim().uppercase(Locale.ROOT)
+        return if (v.matches(Regex("[0-9A-F]{6}"))) v else null
     }
 
-    private fun parseDocxStream(xml: String, outNodes: MutableList<DocxNode>) {
+    private fun parseDocxStyleColors(stylesXml: String): Map<Int, String> {
+        val map = mutableMapOf<Int, String>()
+        runCatching {
+            val doc = parseXml(stylesXml)
+            for (style in doc.documentElement.childElements("style")) {
+                val sid = style.localAttribute("styleId").lowercase(Locale.ROOT)
+                val level = when (sid) {
+                    "heading1", "heading 1", "title" -> 1
+                    "heading2", "heading 2", "subtitle" -> 2
+                    "heading3", "heading 3" -> 3
+                    else -> continue
+                }
+                val rPr = style.childElements("rPr").firstOrNull() ?: continue
+                val color = rPr.childElements("color").firstOrNull() ?: continue
+                parseDocxHex(color.localAttribute("val"))?.let { map[level] = it }
+            }
+        }
+        return map
+    }
+
+    fun parseDocx(file: File): DocxDocument {
+        val nodes = mutableListOf<DocxNode>()
+        var geom = DocxPageGeometry()
+        ZipFile(file).use { zip ->
+            val budget = XmlReadBudget()
+            val headingColors = zip.getEntry("word/styles.xml")?.let {
+                parseDocxStyleColors(budget.read(zip, it))
+            }.orEmpty()
+            val entry = zip.getEntry("word/document.xml") ?: throw java.io.IOException("Word document XML missing")
+            geom = parseDocxStream(budget.read(zip, entry), nodes, headingColors)
+        }
+        return DocxDocument(
+            nodes = nodes,
+            pageWidthPt = geom.widthPt,
+            pageHeightPt = geom.heightPt,
+            marginLeftPt = geom.marginLeftPt,
+            marginRightPt = geom.marginRightPt,
+            marginTopPt = geom.marginTopPt,
+            marginBottomPt = geom.marginBottomPt,
+        )
+    }
+
+    private fun parseDocxStream(
+        xml: String,
+        outNodes: MutableList<DocxNode>,
+        headingColors: Map<Int, String> = emptyMap(),
+    ): DocxPageGeometry {
         val doc = parseXml(xml)
         require(doc.documentElement.localName() == "document") { "Invalid Word document XML root" }
         val body = doc.documentElement.childElements("body").singleOrNull()
             ?: throw IOException("Word document body missing or ambiguous")
+        var geom = DocxPageGeometry()
 
         var child = body.firstChild
         while (child != null) {
             if (child.nodeType == Node.ELEMENT_NODE) {
                 when (child.localName()) {
                     "p" -> {
-                        val p = parseParagraph(child as Element)
+                        val p = parseParagraph(child as Element, headingColors)
                         if (p != null && (p.runs.isNotEmpty() || p.spaceBeforePt > 0)) {
                             outNodes.add(DocxNode.ParagraphNode(p))
                         }
                     }
                     "tbl" -> {
-                        val t = parseTable(child as Element)
+                        val t = parseTable(child as Element, headingColors)
                         if (t != null && t.rows.isNotEmpty()) {
                             outNodes.add(DocxNode.TableNode(t))
                         }
+                    }
+                    "sectPr" -> {
+                        val sectElem = child as Element
+                        val pgSz = sectElem.childElements("pgSz").firstOrNull()
+                        val wPt = pgSz?.localAttribute("w")?.toFloatOrNull()?.div(20f)?.takeIf { it in 72f..2000f }
+                        val hPt = pgSz?.localAttribute("h")?.toFloatOrNull()?.div(20f)?.takeIf { it in 72f..2000f }
+                        val pgMar = sectElem.childElements("pgMar").firstOrNull()
+                        fun mar(name: String) = pgMar?.localAttribute(name)?.toFloatOrNull()?.div(20f)?.takeIf { it in 0f..288f }
+                        geom = DocxPageGeometry(
+                            widthPt = wPt,
+                            heightPt = hPt,
+                            marginLeftPt = mar("left"),
+                            marginRightPt = mar("right"),
+                            marginTopPt = mar("top"),
+                            marginBottomPt = mar("bottom"),
+                        )
                     }
                 }
             }
             child = child.nextSibling
         }
+        return geom
     }
 
-    private fun parseParagraph(pElem: Element): DocxParagraph? {
+    private fun parseParagraph(pElem: Element, headingColors: Map<Int, String> = emptyMap()): DocxParagraph? {
         var isHeading = false
         var headingLevel = 0
         var alignment = "left"
@@ -224,7 +305,7 @@ object OpenXmlDocumentParser {
         fun appendVisibleRuns(element: Element, depth: Int) {
             require(depth <= 64) { "Word inline nesting limit exceeded" }
             when (element.localName()) {
-                "r" -> parseRun(element, isHeading, headingLevel)?.let {
+                "r" -> parseRun(element, isHeading, headingLevel, headingColors)?.let {
                     if (it.text.isNotEmpty()) runs.add(it)
                 }
                 "hyperlink", "smartTag", "ins", "moveTo", "fldSimple", "customXml", "sdtContent", "sdt" -> {
@@ -305,9 +386,16 @@ object OpenXmlDocumentParser {
         )
     }
 
-    private fun parseRun(rElem: Element, parentHeading: Boolean, headingLevel: Int): DocxRun? {
+    private fun parseRun(
+        rElem: Element,
+        parentHeading: Boolean,
+        headingLevel: Int,
+        headingColors: Map<Int, String> = emptyMap(),
+    ): DocxRun? {
         var isBold = parentHeading
         var isItalic = false
+        var isUnderline = false
+        var colorHex: String? = if (parentHeading) headingColors[headingLevel] else null
         var fontSizePt = when (headingLevel) {
             1 -> 18f
             2 -> 15f
@@ -334,6 +422,13 @@ object OpenXmlDocumentParser {
                                     "i" -> {
                                         val v = rPrElem.localAttribute("val")
                                         isItalic = v.isEmpty() || v == "1" || v.equals("true", ignoreCase = true)
+                                    }
+                                    "u" -> {
+                                        val v = rPrElem.localAttribute("val")
+                                        isUnderline = v.isEmpty() || !v.equals("none", ignoreCase = true)
+                                    }
+                                    "color" -> {
+                                        parseDocxHex(rPrElem.localAttribute("val"))?.let { colorHex = it }
                                     }
                                     "sz" -> {
                                         val v = rPrElem.localAttribute("val")
@@ -362,11 +457,13 @@ object OpenXmlDocumentParser {
             text = sb.toString(),
             isBold = isBold,
             isItalic = isItalic,
-            fontSizePt = fontSizePt
+            fontSizePt = fontSizePt,
+            colorHex = colorHex,
+            isUnderline = isUnderline,
         )
     }
 
-    private fun parseTable(tblElem: Element): DocxTable? {
+    private fun parseTable(tblElem: Element, headingColors: Map<Int, String> = emptyMap()): DocxTable? {
         val rows = mutableListOf<List<String>>()
         val cellGrid = mutableListOf<List<DocxTableCell>>()
         val gridColWidthsDxa = mutableListOf<Int>()
@@ -393,6 +490,9 @@ object OpenXmlDocumentParser {
                                 var gridSpan = 1
                                 var vMerge: String? = null
                                 var widthDxa: Int? = null
+                                var fillHex: String? = null
+                                var cellBold = false
+                                var cellColorHex: String? = null
                                 val tcText = StringBuilder()
                                 var tcChild = trChild.firstChild
                                 while (tcChild != null) {
@@ -421,16 +521,25 @@ object OpenXmlDocumentParser {
                                                                         ?.let { widthDxa = it }
                                                                 }
                                                             }
+                                                            "shd" -> {
+                                                                parseDocxHex(prElem.localAttribute("fill"))
+                                                                    ?.takeIf { it != "FFFFFF" }
+                                                                    ?.let { fillHex = it }
+                                                            }
                                                         }
                                                     }
                                                     prChild = prChild.nextSibling
                                                 }
                                             }
                                             "p" -> {
-                                                val p = parseParagraph(tcChild as Element)
+                                                val p = parseParagraph(tcChild as Element, headingColors)
                                                 if (p != null) {
                                                     if (tcText.isNotEmpty()) tcText.append("\n")
                                                     tcText.append(p.fullText)
+                                                    if (p.runs.any { it.isBold }) cellBold = true
+                                                    if (cellColorHex == null) {
+                                                        cellColorHex = p.runs.firstNotNullOfOrNull { it.colorHex }
+                                                    }
                                                 }
                                             }
                                         }
@@ -439,7 +548,17 @@ object OpenXmlDocumentParser {
                                 }
                                 val text = tcText.toString()
                                 rowCells.add(text)
-                                rowMeta.add(DocxTableCell(text = text, gridSpan = gridSpan, vMerge = vMerge, widthDxa = widthDxa))
+                                rowMeta.add(
+                                    DocxTableCell(
+                                        text = text,
+                                        gridSpan = gridSpan,
+                                        vMerge = vMerge,
+                                        widthDxa = widthDxa,
+                                        fillHex = fillHex,
+                                        textColorHex = cellColorHex,
+                                        isBold = cellBold,
+                                    )
+                                )
                             }
                             trChild = trChild.nextSibling
                         }

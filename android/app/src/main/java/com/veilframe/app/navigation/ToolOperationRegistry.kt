@@ -109,6 +109,8 @@ object ToolOperationRegistry {
             synonyms = route.aliases,
             status = route.status,
             iconRes = route.iconRes,
+            titleRes = route.titleRes,
+            descriptionRes = route.descriptionRes,
         )
     }
 

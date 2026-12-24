@@ -171,7 +171,7 @@ fun ToolsComposeScreen(
                         onClick = {
                             selectedCategory = if (selectedCategory == category) null else category
                         },
-                        label = { Text(category.title, maxLines = 1) },
+                        label = { Text(stringResource(category.titleRes), maxLines = 1) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
@@ -193,7 +193,7 @@ fun ToolsComposeScreen(
             if (mode == 0) {
                 if (crossCategoryMatches.isNotEmpty()) {
                     VfEmptyState(
-                        title = stringResource(R.string.vf_tools_no_matches_in, selectedCategory?.title.orEmpty()),
+                        title = stringResource(R.string.vf_tools_no_matches_in, selectedCategory?.let { stringResource(it.titleRes) }.orEmpty()),
                         body = pluralStringResource(
                             R.plurals.vf_tools_other_category_matches,
                             crossCategoryMatches.size,
@@ -276,7 +276,7 @@ fun ToolsComposeScreen(
                             if (items.isNotEmpty()) {
                                 item(key = "hdr_${cat.name}") {
                                     Text(
-                                        text = cat.title,
+                                        text = stringResource(cat.titleRes),
                                         style = MaterialTheme.typography.labelLargeEmphasized,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp),
@@ -343,7 +343,7 @@ fun ToolsComposeScreen(
                         if (items.isNotEmpty()) {
                             item(key = "ghdr_${cat.name}") {
                                 Text(
-                                    text = cat.title,
+                                    text = stringResource(cat.titleRes),
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),

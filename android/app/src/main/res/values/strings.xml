@@ -270,4 +270,45 @@
     <string name="vf_qr_scan_allow_camera">Allow camera</string>
     <string name="vf_qr_scan_error_title">Unable to start camera</string>
     <string name="vf_qr_scan_retry">Try again</string>
+
+    <!-- WorkspaceCategory & WorkspaceRoute (W7.3) -->
+    <string name="vf_cat_create_edit">Create &amp; Edit</string>
+    <string name="vf_cat_privacy">Privacy</string>
+    <string name="vf_cat_analyze">Analyze</string>
+    <string name="vf_cat_developer">Developer</string>
+    <string name="vf_cat_pdf_operations">PDF Operations</string>
+    <string name="vf_route_image_studio_title">Image Studio</string>
+    <string name="vf_route_image_studio_desc">Advanced editing, cropping, color adjustment, and compression</string>
+    <string name="vf_route_video_studio_title">Video Studio</string>
+    <string name="vf_route_video_studio_desc">Trimming, speed adjustment, rotation, audio stripping, and WhatsApp compression</string>
+    <string name="vf_route_qr_studio_title">QR Code Studio</string>
+    <string name="vf_route_qr_studio_desc">Artistic QR generator with 11 styles, CameraX scanner, and payload parser</string>
+    <string name="vf_route_document_scanner_title">Document Scanner</string>
+    <string name="vf_route_document_scanner_desc">Multi-page scan, automatic corner detection, perspective fix, and PDF export</string>
+    <string name="vf_route_background_remover_title">BG Remover</string>
+    <string name="vf_route_background_remover_desc">Offline subject segmentation, transparent cutout, and interactive compare</string>
+    <string name="vf_route_image_upscaler_title">AI Image Upscaler</string>
+    <string name="vf_route_image_upscaler_desc">Offline AI super-resolution and restoration</string>
+    <string name="vf_route_image_cleaner_title">Image Cleaner</string>
+    <string name="vf_route_image_cleaner_desc">Strip EXIF, GPS coordinates, camera serials, and thumbnail traces</string>
+    <string name="vf_route_video_cleaner_title">Video Cleaner</string>
+    <string name="vf_route_video_cleaner_desc">Purge container metadata, chapters, encoder tags, and PRNU noise traces</string>
+    <string name="vf_route_image_quality_title">Image Quality</string>
+    <string name="vf_route_image_quality_desc">Evaluate sharpness, blur, sensor noise, dynamic range, and compression</string>
+    <string name="vf_route_folder_scanner_title">Folder Scanner</string>
+    <string name="vf_route_folder_scanner_desc">Recursive directory inspection, duplicate detection, and file type auditing</string>
+    <string name="vf_route_ai_bundle_title">Code Bundler</string>
+    <string name="vf_route_ai_bundle_desc">Compile codebases and docs into secure, token-budgeted .aibundle archives</string>
+    <string name="vf_route_markdown_studio_title">Markdown Studio</string>
+    <string name="vf_route_markdown_studio_desc">Offline markdown previewer, report viewer, and forensic manifest reader</string>
+    <string name="vf_route_provenance_title">Provenance &amp; Verify</string>
+    <string name="vf_route_provenance_desc">Ed25519 digital signature validation, SHA-256 integrity, and audit manifests</string>
+    <string name="vf_route_motion_lab_title">Motion Lab</string>
+    <string name="vf_route_motion_lab_desc">Optical-flow frame interpolation — render 2×/4× smoother motion from any video</string>
+    <string name="vf_route_pdf_studio_title">PDF Studio Hub</string>
+    <string name="vf_route_pdf_studio_desc">Offline document suite for merging, splitting, conversion, OCR, watermarking &amp; signatures</string>
+    <string name="vf_route_pdf_signature_title">Verify PDF</string>
+    <string name="vf_route_pdf_signature_desc">Cryptographic signature validation, PKIX certificate checking, and authentic checkmark stamping</string>
+    <string name="vf_route_pdf_unlock_title">Unlock PDF</string>
+    <string name="vf_route_pdf_unlock_desc">Remove password protection from encrypted PDFs, decrypt offline, and export unlocked documents</string>
 </resources>

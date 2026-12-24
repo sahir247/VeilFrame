@@ -109,14 +109,22 @@ internal object PptxStrokeStyle {
             stops.flatMap { listOf(percentage(attr(it,"d")),percentage(attr(it,"sp"))) }
                 .also { require(it.all { v -> v>0f }) { "Zero-length custom dash unsupported" } }
         } else if(preset!=null) {
-            val name=when(attr(preset,"val")) {
-                "solid" -> "SOLID"; "dot" -> "DOT"; "dash" -> "DASH"; "lgDash" -> "LG_DASH"
-                "dashDot" -> "DASH_DOT"; "lgDashDot" -> "LG_DASH_DOT"; "lgDashDotDot" -> "LG_DASH_DOT_DOT"
-                "sysDash" -> "SYS_DASH"; "sysDot" -> "SYS_DOT"; "sysDashDot" -> "SYS_DASH_DOT"
-                "sysDashDotDot" -> "SYS_DASH_DOT_DOT"
-                else -> throw IOException("Unknown outline dash pattern")
+            val presetVal=attr(preset,"val")
+            if(presetVal=="dot") {
+                // PowerPoint 16.0 renders prstDash="dot" as ~1w square dots with ~3w gaps
+                // (4w pitch), not POI's [1,1] which closes completely under square/round caps.
+                // Compensate Android DashPathEffect's +0.5w cap extension on each side.
+                if(cap=="sq" || cap=="rnd") listOf(0.05f,3.95f) else listOf(1f,3f)
+            } else {
+                val name=when(presetVal) {
+                    "solid" -> "SOLID"; "dash" -> "DASH"; "lgDash" -> "LG_DASH"
+                    "dashDot" -> "DASH_DOT"; "lgDashDot" -> "LG_DASH_DOT"; "lgDashDotDot" -> "LG_DASH_DOT_DOT"
+                    "sysDash" -> "SYS_DASH"; "sysDot" -> "SYS_DOT"; "sysDashDot" -> "SYS_DASH_DOT"
+                    "sysDashDotDot" -> "SYS_DASH_DOT_DOT"
+                    else -> throw IOException("Unknown outline dash pattern")
+                }
+                org.apache.poi.sl.usermodel.StrokeStyle.LineDash.valueOf(name).pattern?.map { it.toFloat() }.orEmpty()
             }
-            org.apache.poi.sl.usermodel.StrokeStyle.LineDash.valueOf(name).pattern?.map { it.toFloat() }.orEmpty()
         } else emptyList()
         // OOXML dash stops are relative to actual line width, including
         // subpixel widths. A zero-width outline has no visible dash geometry.

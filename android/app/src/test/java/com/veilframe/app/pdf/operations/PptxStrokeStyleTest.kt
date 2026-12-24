@@ -23,6 +23,14 @@ class PptxStrokeStyleTest {
         assertTrue(PptxStrokeStyle.parse(line("","""<a:prstDash val="solid"/>"""),2f,1f).dash.isEmpty())
     }
 
+    @Test fun dotPatternCompensatesSquareAndRoundCapExtension() {
+        // PowerPoint 16.0 renders prstDash="dot" with ~1w square dots and ~3w gaps (4w pitch).
+        val sqDot=PptxStrokeStyle.parse(line("""w="38100" cap="sq" ""","""<a:prstDash val="dot"/>"""),2f,1f,straightConnector=true)
+        assertEquals(listOf(0.3f,23.7f),sqDot.dash.map { Math.round(it*10f)/10f })
+        val flatDot=PptxStrokeStyle.parse(line("""w="38100" cap="flat" ""","""<a:prstDash val="dot"/>"""),2f,1f,straightConnector=true)
+        assertEquals(listOf(6f,18f),flatDot.dash)
+    }
+
     @Test fun officeJoinDefaultsAndSameKindInheritanceArePreserved() {
         val empty=line("","")
         val implicit=PptxStrokeStyle.parse(empty,1f,1f)

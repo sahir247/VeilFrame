@@ -1,6 +1,23 @@
 # PowerPoint & Office reference-rendering acceptance
 
-Status: **verified runs executed against licensed Microsoft Office `16.0.20326.20498` (`POWERPNT.EXE`, `WINWORD.EXE`, `EXCEL.EXE`) on 2026-12-24** — IEC 61966 linear-RGB `a:tint`/`a:shade` fix eliminated the Slide 2 table-band tint delta (`30.56% → 0.69%`), Slide 1/3 outline deltas (`0/255`), and passed 36/36 `accent1..6` swatches on `fixture_broad.pptx` Slide 5 with zero differing pixels. Exact full-page pixel identity is not achieved (font metrics + documented gaps below). Not a universal Office parity claim.
+Status: **verified runs executed against licensed Microsoft Office `16.0.20326.20498` (`POWERPNT.EXE`, `WINWORD.EXE`, `EXCEL.EXE`) on 2026-12-24/25** — Wave 16 eliminated the Slide 2 table-band tint delta (`30.56% → 0.69%`) and passed 36/36 `accent1..6` swatches; Wave 17 fixed PPTX Slide 3 dotted connectors (`4,596 → 1,903` ROI diff px, `-58.6%`), DOCX US Letter geometry + H1/run colors + underline + table shading/bold/white text, and XLSX custom currency formatId `164` (`$25.50`/`$1,507.00`). Exact full-page pixel identity is not achieved (font metrics + documented gaps below). Not a universal Office parity claim.
+
+## Wave 17 measured runs on physical ARM64 (`CPH2767`, `3C161H0023500000`, Android 17 / API 37, base `293917bb` + Wave 17 edits)
+
+- **`fixture_broad.pptx` Slide 3 (dotted diagonal connector `prstDash="dot"` + `cap="sq"`)**:
+  - Fixed in `PptxStrokeStyle.kt`: compensated `cap="sq"`/`"rnd"` stroke extension (`[0.05f, 3.95f]` instead of POI's `[1, 1]` which closed solidly) + unit test `PptxStrokeStyleTest.dotPatternCompensatesSquareAndRoundCapExtension`.
+  - Full slide: `154,862 → 152,169` diff px (`7.47% → 7.34%`, `meanAbs 1.24 → 1.08`, `max = 255`).
+  - Connector ROI `[980,700..1740,920]`: **`4,596 → 1,903` diff px (`-58.6%`)** (`>20` channel delta: **`4,139 → 1,675`, `-59.5%`**); visually crisp square dots matching PowerPoint `16.0.20326`.
+  - Slides 1, 2, 4, 5, 6 unchanged (`1.49%`, `1.37%`, `2.01%`, `0.56%`, `0.37%`).
+- **`fixture_broad.docx` (Word `16.0.20326`, 150 DPI)**:
+  - Fixed in `OpenXmlDocumentParser.kt`, `DocxToPdfRenderer.kt` (`934` lines after extracting `DocxStyledRunHelper.kt` to stay `< 1,000` lines), and `OpenXmlDocumentParserTest.kt`.
+  - Dimensions: **`1239×1752` (A4) → `1275×1650` (US Letter, matches Word `16.0`)**.
+  - Visually verified (`RASTER VERIFIED`): Heading 1 `#2F5496`, bold, italic, underline, `#C00000` crimson text, `#4472C4` header row + white bold text, merged header `"Component & Metric"`, and `#E9EBF5` zebra row all render.
+  - Exact pixel diff vs Word `16.0`: `250,360` px (`11.90%`), `meanAbs = 10.82`, `max = 255`. **Remaining gaps**: Heading 2/3 still render dark gray instead of `#2F5496` (Word `16.0` theme/style inheritance), Helvetica vs Calibri font metrics, and thinner gray borders.
+- **`fixture_broad.xlsx` (Excel `16.0.20326`, 150 DPI, `1650×1275`)**:
+  - Fixed in `XlsxValueFormatter.kt`: handles quoted single-char currency literals (`"$"#,##0.00` emitted as custom formatId `164`).
+  - Full page: **`231,490 → 228,073` diff px (`11.00% → 10.84%`, `meanAbs 8.99 → 8.69`, `max = 255`)**.
+  - Visually verified (`RASTER VERIFIED`): all currency values (`$25.50`, `$306.00`, `$42.00`, `$336.00`, `$15.75`, `$315.00`, `$110.00`, `$550.00`, `$1,507.00`) render cleanly with zero `[format 164 unsupported]` output. **Remaining gaps**: numeric cells left-aligned vs Excel right-alignment, slightly taller row/padding heights, thinner borders, and footer `"Approximate saved print layout"`.
 
 ## Wave 16 measured runs on physical ARM64 (`CPH2767`, `3C161H0023500000`, Android 17 / API 37, commit base `786253a7`)
 

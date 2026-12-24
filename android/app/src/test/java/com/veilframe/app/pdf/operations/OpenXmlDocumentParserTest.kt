@@ -235,6 +235,35 @@ class OpenXmlDocumentParserTest {
     }
 
     @Test
+    fun parsesQuotedCurrencyFormatAndDocxLayoutColorsShading() {
+        val formatter = XlsxValueFormatter(date1904 = false, styles = listOf(164), custom = mapOf(164 to "\"$\"#,##0.00"))
+        assertEquals("$1,507.00", formatter.format("1507", "n", 0))
+        assertEquals("-$25.50", formatter.format("-25.5", "n", 0))
+
+        val stylesXml = """<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:styleId="Heading1"><w:rPr><w:color w:val="2F5496"/></w:rPr></w:style></w:styles>"""
+        val docXml = """<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+            <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Title</w:t></w:r></w:p>
+            <w:p><w:r><w:rPr><w:u w:val="single"/><w:color w:val="C00000"/></w:rPr><w:t>Red</w:t></w:r></w:p>
+            <w:tbl><w:tr><w:tc><w:tcPr><w:shd w:val="clear" w:fill="4472C4"/></w:tcPr><w:p><w:r><w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr><w:t>Header</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1080" w:right="1080" w:bottom="1080" w:left="1080"/></w:sectPr>
+        </w:body></w:document>"""
+        val docx = createZipFile(mapOf("word/styles.xml" to stylesXml, "word/document.xml" to docXml))
+        try {
+            val parsed = OpenXmlDocumentParser.parseDocx(docx)
+            assertEquals(612f, parsed.pageWidthPt ?: -1f, 0.01f)
+            assertEquals(792f, parsed.pageHeightPt ?: -1f, 0.01f)
+            assertEquals(54f, parsed.marginLeftPt ?: -1f, 0.01f)
+            assertEquals("2F5496", parsed.paragraphs[0].runs.single().colorHex)
+            assertEquals("C00000", parsed.paragraphs[1].runs.single().colorHex)
+            assertTrue(parsed.paragraphs[1].runs.single().isUnderline)
+            val cell = parsed.tables.single().cellGrid.single().single()
+            assertEquals("4472C4", cell.fillHex)
+            assertEquals("FFFFFF", cell.textColorHex)
+            assertTrue(cell.isBold)
+        } finally { docx.delete() }
+    }
+
+    @Test
     fun parsesBorderStylesAndGridlineVisibility() {
         val workbook = """<workbook><sheets><sheet name="Borders" sheetId="1"/></sheets></workbook>"""
         val styles = """<styleSheet><borders><border/><border><left style="double"><color rgb="FF123456"/></left><bottom style="dashed"><color indexed="2"/></bottom></border></borders><cellStyleXfs><xf borderId="1"/></cellStyleXfs><cellXfs><xf/><xf xfId="0" borderId="0" applyBorder="0"/></cellXfs></styleSheet>"""

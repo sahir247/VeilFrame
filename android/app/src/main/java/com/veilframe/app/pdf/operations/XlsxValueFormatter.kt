@@ -92,10 +92,17 @@ internal class XlsxValueFormatter(
             if (date.year > 9999) return unsupported()
             return date.atTime(time).format(dateFormats.getValue(dates.getValue(normalized)))
         }
-        // Basic currency literals, number masks and percentages only. Complex
-        // conditions, text sections, locales, fractions etc. stay explicit raw.
-        val currency = code.firstOrNull()?.takeIf { it == '$' || it == '€' || it == '£' || it == '¥' || it == '₹' }
-        val pattern = if (currency != null) code.substring(1) else code
+        // Basic currency literals (raw or quoted, e.g. "$"#,##0.00 emitted by Excel 16.0),
+        // number masks and percentages only. Complex conditions, text sections, locales,
+        // fractions etc. stay explicit raw.
+        val currencyChars = charArrayOf('$', '€', '£', '¥', '₹')
+        val (currency, pattern) = when {
+            code.length >= 3 && code[0] == '"' && code[2] == '"' && code[1] in currencyChars ->
+                code[1] to code.substring(3)
+            code.isNotEmpty() && code[0] in currencyChars ->
+                code[0] to code.substring(1)
+            else -> null to code
+        }
         if (!decimalPattern.matches(pattern)) return unsupported()
         val format = decimalFormats.getOrPut(pattern) {
             DecimalFormat(pattern, DecimalFormatSymbols.getInstance(Locale.US)).apply {
