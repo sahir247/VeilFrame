@@ -1,7 +1,10 @@
 package com.veilframe.app.media
 
+import android.net.Uri
 import android.util.Log
 import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.storage.SafStorageManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,10 +33,31 @@ internal fun VideoStudioController.handleExecute() {
         syncUiState()
         return
     }
-    executeCompression()
+    if (selectedMediaList.size > 1) {
+        val count = selectedMediaList.size
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("Export $count videos")
+            .setMessage(
+                "Each video keeps its own saved edits. Choose how to export this batch:",
+            )
+            .setNeutralButton("Cancel", null)
+            .setNegativeButton("Save separately") { _, _ ->
+                if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
+                    executeCompression(exportAsZip = false)
+                }
+            }
+            .setPositiveButton("Export as ZIP") { _, _ ->
+                if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
+                    executeCompression(exportAsZip = true)
+                }
+            }
+            .show()
+    } else {
+        executeCompression(exportAsZip = true)
+    }
 }
 
-internal fun VideoStudioController.executeCompression() {
+internal fun VideoStudioController.executeCompression(exportAsZip: Boolean = true) {
     if (released) return
     currentItem?.editState?.copyFrom(editState)
     val itemsToProcess = selectedMediaList.toList()
@@ -41,6 +65,7 @@ internal fun VideoStudioController.executeCompression() {
     val capturedEdits = itemsToProcess.map { it.editState.copy(eisConfig = it.editState.eisConfig.copy()) }
     val config = outputConfig.copy()
     val destination = safManager.videoDestinationUri
+    val destinationName = safManager.videoDestinationName
     val outDir = File(activity.cacheDir, "studio_output/${UUID.randomUUID()}").apply { mkdirs() }
     val ext = if (config.outputMode == VideoOutputMode.GIF) "gif" else config.format.lowercase(Locale.US)
     require(ext.matches(Regex("[a-z0-9]{1,8}")))
@@ -71,11 +96,14 @@ internal fun VideoStudioController.executeCompression() {
             var successCount = 0
             var exportedCount = 0
             val total = itemsToProcess.size
+            val encodedFiles = mutableListOf<File>()
             var lastSavedFile: File? = null
             var lastProcessedTrimMs = capturedEdits.first().trimmedDurationMs
             var totalOriginalBytes = 0L
             var totalCompressedBytes = 0L
             val destUri = destination
+            val saveSeparatelyToGallery = total > 1 && !exportAsZip && destUri == null
+            val mime = SafStorageManager.getExportMimeTypeForName("output.$ext")
 
             for ((idx, item) in itemsToProcess.withIndex()) {
                 kotlin.coroutines.coroutineContext.ensureActive()
@@ -119,6 +147,7 @@ internal fun VideoStudioController.executeCompression() {
                     throw CancellationException("Stale video export")
                 }
                 if (result.success && outFile.exists() && outFile.length() > 0L) {
+                    encodedFiles.add(outFile)
                     successCount++
                     lastSavedFile = outFile
                     lastProcessedTrimMs = itemEditState.trimmedDurationMs
@@ -126,14 +155,6 @@ internal fun VideoStudioController.executeCompression() {
                     totalCompressedBytes += outFile.length()
 
                     if (destUri != null) {
-                        val mime = when (config.format.uppercase(Locale.US)) {
-                            "MKV" -> "video/x-matroska"
-                            "WEBM" -> "video/webm"
-                            "MOV" -> "video/quicktime"
-                            "AVI" -> "video/x-msvideo"
-                            "GIF" -> "image/gif"
-                            else -> "video/mp4"
-                        }
                         val cc = kotlin.coroutines.coroutineContext
                         try {
                             safManager.copyVerifiedFileToDocumentTree(outFile, destUri, mime) {
@@ -146,6 +167,23 @@ internal fun VideoStudioController.executeCompression() {
                         } catch (failure: Exception) {
                             Log.w(TAG, "Video destination verification failed", failure)
                         }
+                    } else if (saveSeparatelyToGallery) {
+                        val cc = kotlin.coroutines.coroutineContext
+                        try {
+                            MotionGalleryPublisher.publishVideo(
+                                activity.contentResolver,
+                                outFile,
+                                mime,
+                            ) {
+                                cc.ensureActive()
+                                if (generation != activeGeneration) throw CancellationException("Stale video export")
+                            }
+                            exportedCount++
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            Log.w(TAG, "Video gallery publication failed", failure)
+                        }
                     }
                 } else {
                     withContext(Dispatchers.Main) {
@@ -154,26 +192,59 @@ internal fun VideoStudioController.executeCompression() {
                 }
             }
 
+            val zipBatch = total > 1 && exportAsZip && encodedFiles.size > 1
+            val resultArtifact: File? = if (zipBatch) {
+                val archive = File(outDir, "$base.zip")
+                withContext(Dispatchers.Main) {
+                    if (generation == activeGeneration) {
+                        uiState = uiState.copy(processingStatus = "Creating verified ZIP archive…")
+                    }
+                }
+                val cc = kotlin.coroutines.coroutineContext
+                ImageStudioBatchArchive.writeVerified(encodedFiles, archive) {
+                    cc.ensureActive()
+                    if (generation != activeGeneration) throw CancellationException("Stale video export")
+                }
+                archive
+            } else {
+                lastSavedFile
+            }
+
             withContext(Dispatchers.Main) {
                 if (generation != activeGeneration) return@withContext
                 compressionJob = null
                 uiState = uiState.copy(isProcessing = false, processingStatus = "")
 
-                if (successCount > 0 && lastSavedFile != null && lastSavedFile.exists() && lastSavedFile.length() > 0L) {
+                if (successCount > 0 && resultArtifact != null && resultArtifact.exists() && resultArtifact.length() > 0L) {
                     VideoStudioForegroundService.notifyComplete(
                         activity,
                         "Processed $successCount of $total videos",
-                        lastSavedFile.absolutePath,
+                        resultArtifact.absolutePath,
                     )
-                    lastResultFile = lastSavedFile
+                    lastResultFile = resultArtifact
                     val ratio = if (totalOriginalBytes > 0) {
                         (100.0 - (totalCompressedBytes.toDouble() / totalOriginalBytes.toDouble() * 100.0)).toInt().coerceIn(0, 99)
                     } else 0
-                    afterStatsCache = "${formatBytes(lastSavedFile.length())} • ${formatDuration(lastProcessedTrimMs)} • ${config.format}"
-                    actualStatsCache = "Processed $successCount of $total videos • Exported $exportedCount • Saved $ratio%"
+                    val galleryFolder = if (ext == "gif") "Pictures/VeilFrame" else "Movies/VeilFrame"
+                    afterStatsCache = when {
+                        zipBatch -> "${formatBytes(resultArtifact.length())} (ZIP • ${encodedFiles.size} videos)"
+                        total > 1 -> "${formatBytes(totalCompressedBytes)} (${encodedFiles.size} separate files)"
+                        else -> "${formatBytes(resultArtifact.length())} • ${formatDuration(lastProcessedTrimMs)} • ${config.format}"
+                    }
+                    actualStatsCache = when {
+                        zipBatch -> "Processed $successCount of $total • Exported $exportedCount • Saved $ratio% • Save/Share exports ZIP"
+                        saveSeparatelyToGallery -> "Saved $exportedCount of $total separately to $galleryFolder • Saved $ratio%"
+                        destUri != null && total > 1 -> "Saved $exportedCount of $total separately to $destinationName • Saved $ratio%"
+                        else -> "Processed $successCount of $total videos • Exported $exportedCount • Saved $ratio%"
+                    }
                     syncUiState()
 
-                    val destMsg = if (destUri != null) "\nVerified destination copies: $exportedCount of $total" else ""
+                    val destMsg = when {
+                        destUri != null -> "\nVerified destination copies: $exportedCount of $total"
+                        saveSeparatelyToGallery -> "\nSaved separately to $galleryFolder ($exportedCount of $total)"
+                        zipBatch -> "\nBundled as ZIP (${encodedFiles.size} videos)"
+                        else -> ""
+                    }
                     Toast.makeText(activity, "Compressed $successCount of $total video(s) (-$ratio%)$destMsg", Toast.LENGTH_LONG).show()
                 } else {
                     VideoStudioForegroundService.stop(activity)

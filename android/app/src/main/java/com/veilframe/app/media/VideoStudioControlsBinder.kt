@@ -164,7 +164,9 @@ internal fun VideoStudioController.bindWorkspaceControls() {
         },
         onShareResult = {
             val f = lastResultFile
-            if (f != null && f.exists()) onShareFileRequest(f, "video/*")
+            if (f != null && f.exists()) {
+                onShareFileRequest(f, com.veilframe.app.storage.SafStorageManager.getExportMimeType(f))
+            }
         },
     )
 
