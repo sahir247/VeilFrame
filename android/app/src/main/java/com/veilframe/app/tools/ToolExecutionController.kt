@@ -134,7 +134,12 @@ class ToolExecutionController(
         val runId = ++state.lastRunId
         state.resultDetailsOverride = null
         val generation = ++executionGeneration
-        if (mode == ToolMode.AI_BUNDLE) sessionManager.updateJobState(JobState.PREPARING, "Preparing AI bundle…")
+        when (mode) {
+            ToolMode.AI_BUNDLE -> sessionManager.updateJobState(JobState.PREPARING, "Preparing AI bundle…")
+            ToolMode.IMAGE_CLEANER, ToolMode.VIDEO_CLEANER ->
+                sessionManager.updateJobState(JobState.PREPARING, "Preparing working storage…")
+            else -> Unit
+        }
         executionJob = scope.launch {
             if (!ownsExecution(generation, mode, owner) || state.lastRunId != runId) return@launch
             when (mode) {
@@ -250,8 +255,11 @@ class ToolExecutionController(
         sessionManager.updateJobState(JobState.PROCESSING, "Packaging AI context bundle...")
         onLog("[AI] Packaging context directly from target: $sourceName (Budget: ${if (tokenBudget == 0L) "32 MiB byte cap" else "$tokenBudget ${budgetChoice.encoding} tokens (2 MiB byte cap)"})...")
 
+        val workspace = sessionManager.beginRun()
+        val workingDir = withContext(Dispatchers.IO) { workspace.open(activity.cacheDir) }
+        if (!owns()) return
         val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val outputFile = File(activity.cacheDir, "AIBundle_${timeStamp}_${java.util.UUID.randomUUID()}.$formatKey")
+        val outputFile = File(workingDir, "AIBundle_${timeStamp}_${java.util.UUID.randomUUID()}.$formatKey")
 
         val maxDepth = selectedBundleDepth()
 
@@ -349,13 +357,16 @@ class ToolExecutionController(
         val formatIndex = sessionManager.getSelectedFormatIndex()
         val backend = AndroidMediaBackend(activity)
 
+        val workspace = sessionManager.beginRun()
+        val workingDir = withContext(Dispatchers.IO) { workspace.open(activity.cacheDir) }
+        if (!owns()) return
         if (state.isFolderSelected) {
             withContext(Dispatchers.Main) {
                 sessionManager.updateJobState(JobState.PREPARING, "Extracting video files from folder...")
                 onLog("[BATCH] Scanning folder for video files: ${state.selectedPathDisplay}...")
             }
 
-            val batchRoot = java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(), "batch_video_").toFile()
+            val batchRoot = java.nio.file.Files.createTempDirectory(workingDir.toPath(), "batch_video_").toFile()
             val stagingDir = File(batchRoot, "inputs")
             val outputBatchDir = File(batchRoot, "outputs")
             var finalArtifact: File? = null
@@ -450,7 +461,7 @@ class ToolExecutionController(
                     check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
                     val completedFile = if (actualOutputs.size == 1) {
                         val singleFile = actualOutputs.single()
-                        File.createTempFile("VeilFrame_Videos_", ".${singleFile.extension}", activity.cacheDir).also {
+                        File.createTempFile("VeilFrame_Videos_", ".${singleFile.extension}", workingDir).also {
                             finalArtifact = it
                             singleFile.inputStream().buffered().use { input ->
                                 it.outputStream().buffered().use { output ->
@@ -459,7 +470,7 @@ class ToolExecutionController(
                             }
                         }
                     } else {
-                        File.createTempFile("VeilFrame_Batch_Videos_", ".zip", activity.cacheDir).also {
+                        File.createTempFile("VeilFrame_Batch_Videos_", ".zip", workingDir).also {
                             finalArtifact = it
                             safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
                         }
@@ -515,7 +526,7 @@ class ToolExecutionController(
             var published = false
             try {
                 val tempInput = withContext(Dispatchers.IO) {
-                    File.createTempFile("input_video_", ".$sourceExt", activity.cacheDir).also { inputArtifact = it }
+                    File.createTempFile("input_video_", ".$sourceExt", workingDir).also { inputArtifact = it }
                 }
                 val successCopy = safStorageManager.copyUriToFile(uri, tempInput)
                 if (!successCopy) {
@@ -529,7 +540,7 @@ class ToolExecutionController(
                 }
 
                 val outputFile = withContext(Dispatchers.IO) {
-                    File.createTempFile("Sanitized_", ".$targetExt", activity.cacheDir).also { outputArtifact = it }
+                    File.createTempFile("Sanitized_", ".$targetExt", workingDir).also { outputArtifact = it }
                 }
 
                 withContext(Dispatchers.Main) {
@@ -627,13 +638,16 @@ class ToolExecutionController(
         val effectiveDefense = if (!prnuDefense && optionIndex != 3) "metadata" else defenseName
         val backend = AndroidMediaBackend(activity)
 
+        val workspace = sessionManager.beginRun()
+        val workingDir = withContext(Dispatchers.IO) { workspace.open(activity.cacheDir) }
+        if (!owns()) return
         if (state.isFolderSelected) {
             withContext(Dispatchers.Main) {
                 sessionManager.updateJobState(JobState.PREPARING, "Extracting images from folder...")
                 onLog("[BATCH] Scanning folder for images: ${state.selectedPathDisplay}...")
             }
 
-            val batchRoot = java.nio.file.Files.createTempDirectory(activity.cacheDir.toPath(), "batch_img_").toFile()
+            val batchRoot = java.nio.file.Files.createTempDirectory(workingDir.toPath(), "batch_img_").toFile()
             val stagingDir = File(batchRoot, "inputs")
             val outputBatchDir = File(batchRoot, "outputs")
             var finalArtifact: File? = null
@@ -759,7 +773,7 @@ class ToolExecutionController(
                     check(actualOutputs.size == successCount) { "Batch output count does not match successful encodes" }
                     val completedFile = if (actualOutputs.size == 1) {
                         val singleFile = actualOutputs.single()
-                        File.createTempFile("VeilFrame_Images_", ".${singleFile.extension}", activity.cacheDir).also {
+                        File.createTempFile("VeilFrame_Images_", ".${singleFile.extension}", workingDir).also {
                             finalArtifact = it
                             singleFile.inputStream().buffered().use { input ->
                                 it.outputStream().buffered().use { output ->
@@ -768,7 +782,7 @@ class ToolExecutionController(
                             }
                         }
                     } else {
-                        File.createTempFile("VeilFrame_Batch_Images_", ".zip", activity.cacheDir).also {
+                        File.createTempFile("VeilFrame_Batch_Images_", ".zip", workingDir).also {
                             finalArtifact = it
                             safStorageManager.zipDirectory(outputBatchDir, it) { cc.ensureActive() }
                         }
@@ -828,7 +842,7 @@ class ToolExecutionController(
             var published = false
             try {
                 val tempInput = withContext(Dispatchers.IO) {
-                    File.createTempFile("input_img_", ".$sourceExt", activity.cacheDir).also { inputArtifact = it }
+                    File.createTempFile("input_img_", ".$sourceExt", workingDir).also { inputArtifact = it }
                 }
                 val successCopy = safStorageManager.copyUriToFile(uri, tempInput)
                 if (!successCopy) {
@@ -842,7 +856,7 @@ class ToolExecutionController(
                 }
 
                 val outputFile = withContext(Dispatchers.IO) {
-                    File.createTempFile("Cleaned_", ".$targetExt", activity.cacheDir).also { outputArtifact = it }
+                    File.createTempFile("Cleaned_", ".$targetExt", workingDir).also { outputArtifact = it }
                 }
 
                 withContext(Dispatchers.Main) {
@@ -976,11 +990,14 @@ class ToolExecutionController(
             onLog("[SCAN] Scanning target directly: ${state.selectedPathDisplay} (Mode: $profileName)...")
         }
 
+        val workspace = sessionManager.beginRun()
+        val workingDir = withContext(Dispatchers.IO) { workspace.open(activity.cacheDir) }
+        if (!owns()) return
         var artifact: File? = null
         var published = false
         try {
             val outputFile = withContext(Dispatchers.IO) {
-                File.createTempFile("Scan_Report_", ".$formatExt", activity.cacheDir).also { artifact = it }
+                File.createTempFile("Scan_Report_", ".$formatExt", workingDir).also { artifact = it }
             }
 
             val scanConfig = FolderScannerEngine.ScanConfig(

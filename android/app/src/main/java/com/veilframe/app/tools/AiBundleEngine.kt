@@ -305,7 +305,7 @@ object AiBundleEngine {
         val exclusions = FileExclusions(config.excludedRelativePaths)
         val parent = requireNotNull(outputFile.absoluteFile.parentFile)
         check(parent.isDirectory || parent.mkdirs()) { "Cannot create bundle output directory" }
-        val scratch = Files.createTempDirectory(context.cacheDir.toPath(), "bundle_").toFile()
+        val scratch = Files.createTempDirectory(parent.toPath(), "bundle_").toFile()
         val body = File(scratch, "body")
         val omissions = File(scratch, "omissions")
         var staged: File? = null

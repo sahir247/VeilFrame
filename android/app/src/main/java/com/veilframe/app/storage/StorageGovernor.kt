@@ -6,6 +6,33 @@ import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * One private directory per active job or export slot. Register its unique
+ * name before any files can appear. After release (or process death), old
+ * files become ordinary disposable cache again.
+ */
+internal class ActiveCacheDirectory : java.io.Closeable {
+    companion object {
+        private val live = ConcurrentHashMap.newKeySet<String>()
+        fun isActive(directory: File): Boolean = live.contains(directory.name)
+    }
+
+    private val name = "vf_work_${UUID.randomUUID()}".also { live.add(it) }
+
+    fun open(cache: File): File {
+        check(live.contains(name)) { "Cache workspace released" }
+        val dir = File(cache, name)
+        check(dir.isDirectory || dir.mkdir()) { "Cannot create working directory" }
+        return dir
+    }
+
+    override fun close() {
+        live.remove(name)
+    }
+}
 
 /**
  * Storage governor for VeilFrame.
@@ -112,7 +139,7 @@ object StorageGovernor {
         val result = mutableListOf<File>()
         for (dir in dirs) {
             if (!dir.exists() || !dir.isDirectory) continue
-            dir.walkTopDown().filter { file ->
+            dir.walkTopDown().onEnter { !ActiveCacheDirectory.isActive(it) }.filter { file ->
                 file.isFile && !isProtectedModelFile(file) && !isProtectedExportFile(file)
             }.forEach {
                 result.add(it)

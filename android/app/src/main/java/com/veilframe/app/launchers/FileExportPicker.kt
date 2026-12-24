@@ -5,6 +5,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.MainActivity
+import com.veilframe.app.storage.ActiveCacheDirectory
 import com.veilframe.app.storage.ExportFileSnapshot
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,6 +27,7 @@ internal class FileExportPicker(
     private val reportCancellation: Boolean=false,
     private val report: (Boolean)->Unit = {}
 ) {
+    private val workspace = ActiveCacheDirectory()
     private var disposed=false
     private var pending: ExportFileSnapshot?=null
     private var job: Job?=null
@@ -75,7 +77,7 @@ internal class FileExportPicker(
                 val snapshot=withContext(Dispatchers.IO) {
                     val cc=currentCoroutineContext()
                     cc.ensureActive()
-                    val file=File.createTempFile("vf_picker_",".stage",activity.cacheDir)
+                    val file=File.createTempFile("vf_picker_",".stage",workspace.open(activity.cacheDir))
                     target.set(file)
                     stage(file) { cc.ensureActive() }
                 }
@@ -137,5 +139,6 @@ internal class FileExportPicker(
         pending?.release()
         pending=null
         job?.cancel()
+        workspace.close()
     }
 }

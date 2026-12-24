@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.veilframe.app.storage.ActiveCacheDirectory
 import com.veilframe.app.storage.SafStorageManager
 import com.veilframe.app.ui.compose.cleaner.CleanerBadgeTone
 import com.veilframe.app.ui.compose.cleaner.MediaCleanerUiState
@@ -20,6 +21,24 @@ class ToolSessionManager(
     private val safStorageManager: SafStorageManager,
     private val onLog: (String) -> Unit,
 ) {
+    private val workspaces = mutableMapOf<ToolMode, ActiveCacheDirectory>()
+
+    init {
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) {
+                workspaces.values.forEach { it.close() }
+                workspaces.clear()
+            }
+        })
+    }
+
+    /** Keep each tool's unsaved result available while visiting other workspaces. */
+    internal fun beginRun(): ActiveCacheDirectory {
+        val next = ActiveCacheDirectory()
+        workspaces.put(currentToolMode, next)?.close()
+        return next
+    }
+
     // Persistent tool session states with smart defaults
     val toolStates: MutableMap<ToolMode, ToolSessionState> = mutableMapOf(
         ToolMode.AI_BUNDLE to ToolSessionState(
@@ -551,6 +570,7 @@ class ToolSessionManager(
     }
 
     fun clearSelectedTarget(logMessage: Boolean = true) {
+        workspaces.remove(currentToolMode)?.close()
         val state = currentState
         state.targetRevision++
         state.selectedUri = null
