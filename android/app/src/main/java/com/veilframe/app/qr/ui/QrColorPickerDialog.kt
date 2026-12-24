@@ -2,7 +2,7 @@ package com.veilframe.app.qr.ui
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -55,7 +55,7 @@ class QrColorPickerDialog(
             ),
         )
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
             setLayout(

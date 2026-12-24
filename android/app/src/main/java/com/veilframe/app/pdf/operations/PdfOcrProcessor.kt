@@ -2,6 +2,7 @@ package com.veilframe.app.pdf.operations
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.core.graphics.get
 import android.graphics.BitmapFactory
 import android.net.Uri
 import com.tom_roush.pdfbox.contentstream.PDFGraphicsStreamEngine
@@ -1726,7 +1727,7 @@ class PdfOcrProcessor(
         while (y < h) {
             var x = 0
             while (x < w) {
-                val px = bitmap.getPixel(x, y)
+                val px = bitmap[x, y]
                 val r = (px ushr 16) and 0xFF
                 val g = (px ushr 8) and 0xFF
                 val b = px and 0xFF

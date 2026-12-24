@@ -1,6 +1,7 @@
 package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.RectF
@@ -871,11 +872,9 @@ internal object DocxToPdfRenderer {
                                         // Downscale huge photos to print size before embedding
                                         // (keeps PDF small and conversion fast)
                                         val bitmap = if (originalWidth > targetWidth * 1.5f) {
-                                            val scaled = Bitmap.createScaledBitmap(
-                                                decoded,
+                                            val scaled = decoded.scale(
                                                 targetWidth.toInt().coerceAtLeast(1),
-                                                targetHeight.toInt().coerceAtLeast(1),
-                                                true
+                                                targetHeight.toInt().coerceAtLeast(1)
                                             )
                                             decoded.recycle()
                                             scaled

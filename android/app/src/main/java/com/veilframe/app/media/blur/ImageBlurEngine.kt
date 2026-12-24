@@ -23,6 +23,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withScale
 import androidx.core.graphics.scale
 
 /**
@@ -277,10 +278,9 @@ object ImageBlurEngine {
 
         for (i in 1..steps) {
             val scale = 1.0f + (maxScale - 1.0f) * (i.toFloat() / steps.toFloat())
-            canvas.save()
-            canvas.scale(scale, scale, cx, cy)
-            canvas.drawBitmap(src, 0f, 0f, paint)
-            canvas.restore()
+            canvas.withScale(scale, scale, cx, cy) {
+                drawBitmap(src, 0f, 0f, paint)
+            }
         }
         return out
     }

@@ -23,6 +23,7 @@ import java.io.File
 import java.io.FileOutputStream
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
+import androidx.core.graphics.withSave
 
 /**
  * Production-grade Imposition PDF Exporter.
@@ -85,28 +86,28 @@ object ImpositionPdfExporter {
                             )
                             sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-                            canvas.save()
-                            val destLeft = placement.xPt * dpiScale
-                            val destTop = placement.yPt * dpiScale
-                            val destWidth = placement.widthPt * dpiScale
-                            val destHeight = placement.heightPt * dpiScale
-                            if (placement.rotationDegrees != 0f) {
-                                canvas.rotate(placement.rotationDegrees, destLeft + destWidth / 2f, destTop + destHeight / 2f)
+                            canvas.withSave {
+                                val destLeft = placement.xPt * dpiScale
+                                val destTop = placement.yPt * dpiScale
+                                val destWidth = placement.widthPt * dpiScale
+                                val destHeight = placement.heightPt * dpiScale
+                                if (placement.rotationDegrees != 0f) {
+                                    rotate(placement.rotationDegrees, destLeft + destWidth / 2f, destTop + destHeight / 2f)
+                                }
+                                val destRect = RectF(destLeft, destTop, destLeft + destWidth, destTop + destHeight)
+                                val srcRect = if (placement.cropBox != null) {
+                                    val crop = placement.cropBox
+                                    val l = (pageBitmap.width * crop.leftPct.coerceIn(0f, 0.99f)).toInt()
+                                    val t = (pageBitmap.height * crop.topPct.coerceIn(0f, 0.99f)).toInt()
+                                    val r = (pageBitmap.width * (1f - crop.rightPct.coerceIn(0f, 0.99f))).toInt()
+                                    val b = (pageBitmap.height * (1f - crop.bottomPct.coerceIn(0f, 0.99f))).toInt()
+                                    require(l < r && t < b) { "Invalid imposition cropBox bounds" }
+                                    Rect(l, t, r, b)
+                                } else {
+                                    Rect(0, 0, pageBitmap.width, pageBitmap.height)
+                                }
+                                drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
                             }
-                            val destRect = RectF(destLeft, destTop, destLeft + destWidth, destTop + destHeight)
-                            val srcRect = if (placement.cropBox != null) {
-                                val crop = placement.cropBox
-                                val l = (pageBitmap.width * crop.leftPct.coerceIn(0f, 0.99f)).toInt()
-                                val t = (pageBitmap.height * crop.topPct.coerceIn(0f, 0.99f)).toInt()
-                                val r = (pageBitmap.width * (1f - crop.rightPct.coerceIn(0f, 0.99f))).toInt()
-                                val b = (pageBitmap.height * (1f - crop.bottomPct.coerceIn(0f, 0.99f))).toInt()
-                                require(l < r && t < b) { "Invalid imposition cropBox bounds" }
-                                Rect(l, t, r, b)
-                            } else {
-                                Rect(0, 0, pageBitmap.width, pageBitmap.height)
-                            }
-                            canvas.drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                            canvas.restore()
                         } finally {
                             pageBitmap?.let { if (!it.isRecycled) it.recycle() }
                             sourcePage.close()
@@ -225,29 +226,27 @@ object ImpositionPdfExporter {
                     val pageBitmap = createBitmap(renderW, renderH, Bitmap.Config.ARGB_8888)
                     sourcePage.render(pageBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-                    canvas.save()
+                    canvas.withSave {
+                        if (placement.rotationDegrees != 0f) {
+                            val centerX = destLeft + destWidth / 2f
+                            val centerY = destTop + destHeight / 2f
+                            rotate(placement.rotationDegrees, centerX, centerY)
+                        }
 
-                    if (placement.rotationDegrees != 0f) {
-                        val centerX = destLeft + destWidth / 2f
-                        val centerY = destTop + destHeight / 2f
-                        canvas.rotate(placement.rotationDegrees, centerX, centerY)
+                        val srcRect = if (placement.cropBox != null) {
+                            val crop = placement.cropBox
+                            val l = (pageBitmap.width * crop.leftPct).toInt()
+                            val t = (pageBitmap.height * crop.topPct).toInt()
+                            val r = (pageBitmap.width * (1f - crop.rightPct)).toInt()
+                            val b = (pageBitmap.height * (1f - crop.bottomPct)).toInt()
+                            Rect(l, t, r, b)
+                        } else {
+                            Rect(0, 0, pageBitmap.width, pageBitmap.height)
+                        }
+
+                        drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
+                        drawRect(destRect, borderPaint)
                     }
-
-                    val srcRect = if (placement.cropBox != null) {
-                        val crop = placement.cropBox
-                        val l = (pageBitmap.width * crop.leftPct).toInt()
-                        val t = (pageBitmap.height * crop.topPct).toInt()
-                        val r = (pageBitmap.width * (1f - crop.rightPct)).toInt()
-                        val b = (pageBitmap.height * (1f - crop.bottomPct)).toInt()
-                        Rect(l, t, r, b)
-                    } else {
-                        Rect(0, 0, pageBitmap.width, pageBitmap.height)
-                    }
-
-                    canvas.drawBitmap(pageBitmap, srcRect, destRect, Paint(Paint.FILTER_BITMAP_FLAG))
-                    canvas.drawRect(destRect, borderPaint)
-
-                    canvas.restore()
                     pageBitmap.recycle()
                 } finally {
                     sourcePage.close()

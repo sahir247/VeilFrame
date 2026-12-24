@@ -3,6 +3,7 @@ package com.veilframe.app.ui.views
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.withSave
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -175,10 +176,10 @@ class InteractiveDocumentCropView @JvmOverloads constructor(
         quadPath.lineTo(viewCorners[3].x, viewCorners[3].y)
         quadPath.close()
 
-        canvas.save()
-        canvas.clipOutPath(quadPath)
-        canvas.drawPaint(maskPaint)
-        canvas.restore()
+        canvas.withSave {
+            clipOutPath(quadPath)
+            drawPaint(maskPaint)
+        }
 
         // Draw boundary stroke
         canvas.drawPath(quadPath, strokePaint)

@@ -2,6 +2,7 @@ package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Matrix
@@ -1009,7 +1010,7 @@ internal object PptxTablePaint {
         require((w.toLong()+padding)*(h.toLong()+padding)*maxOf(1,radii.size)<=33_554_432L) {
             "Dependent shadow work exceeds pixel budget"
         }
-        val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val source=createBitmap(w,h)
         var mask: Bitmap?=null
         try {
             val maskCanvas=Canvas(source)
@@ -1450,7 +1451,7 @@ internal object PptxTablePaint {
         // the authored page-space filter radius.
         fun drawPageMask(target: Canvas,source: Bitmap,sh: Shadow) {
             val extent=requireNotNull(pageExtents[sh])
-            val raster=Bitmap.createBitmap(extent.width().toInt(),extent.height().toInt(),Bitmap.Config.ARGB_8888)
+            val raster=createBitmap(extent.width().toInt(),extent.height().toInt())
             var mask: Bitmap?=null
             try {
                 Canvas(raster).apply {
@@ -1488,7 +1489,7 @@ internal object PptxTablePaint {
         }
         // Each subtree returns an owned ARGB layer.
         fun layer(sh: Shadow): Bitmap {
-            val bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            val bitmap=createBitmap(w,h)
             try {
                 val target=Canvas(bitmap)
                 target.scale(sampling,sampling);target.translate(-left,-top)
@@ -1504,7 +1505,7 @@ internal object PptxTablePaint {
                     }
                     if(sh.sourceKind!="fill") requireNotNull(strokePainter)(target)
                 } else if(sh.reflection!=null) {
-                    val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    val source=createBitmap(w,h)
                     try {
                         val merged=Canvas(source)
                         for(input in sh.inputs) {
@@ -1571,7 +1572,7 @@ internal object PptxTablePaint {
                     // White outside the shifted source, inverse alpha
                     // inside it. SRC_ATOP retains the preceding layer's
                     // coverage, including its own holes and transparency.
-                    val inverse=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    val inverse=createBitmap(w,h)
                     try {
                         inverse.eraseColor(0xffffffff.toInt())
                         Canvas(inverse).drawBitmap(bitmap,sh.dx*sampling,sh.dy*sampling,
@@ -1627,7 +1628,7 @@ internal object PptxTablePaint {
                         bitmap.setPixels(backRow,0,w,0,y,w,1)
                     }
                 } else {
-                    val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                    val source=createBitmap(w,h)
                     try {
                         val merged=Canvas(source)
                         if(sh.inputs.isEmpty()) {
@@ -1646,7 +1647,7 @@ internal object PptxTablePaint {
                         }
                         // Transform the merged alpha before applying the
                         // terminal blur, in the same order as a leaf shadow.
-                        val transformed=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                        val transformed=createBitmap(w,h)
                         try {
                             val tc=Canvas(transformed)
                             tc.scale(sampling,sampling);tc.translate(-left,-top)
@@ -1709,7 +1710,7 @@ internal object PptxTablePaint {
         require(listOf(left,top,extent.right,extent.bottom).all { it.isFinite() } &&
             w in 1..8192 && h in 1..8192 &&
             (w.toLong()+1024)*(h.toLong()+1024)<=16_777_216L) { "Inner shadow mask exceeds pixel budget" }
-        val source=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+        val source=createBitmap(w,h)
         try {
             source.eraseColor(0xffffffff.toInt())
             val maskCanvas=Canvas(source)

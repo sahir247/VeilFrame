@@ -18,6 +18,7 @@ import kotlinx.coroutines.asExecutor
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * Result of attempting to decode a QR code image.
@@ -368,11 +369,9 @@ class MlKitQrDecoder : QrDecoder {
         if (targetDim != null) {
             val scaled = try {
                 val scale = targetDim.toFloat() / maxDim
-                Bitmap.createScaledBitmap(
-                    bitmap,
+                bitmap.scale(
                     (bitmap.width * scale).toInt().coerceAtLeast(1),
-                    (bitmap.height * scale).toInt().coerceAtLeast(1),
-                    true
+                    (bitmap.height * scale).toInt().coerceAtLeast(1)
                 )
             } catch (_: Throwable) { null }
             if (scaled != null) {

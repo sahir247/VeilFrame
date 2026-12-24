@@ -3,6 +3,7 @@ package com.veilframe.app.document
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.core.graphics.withClip
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -395,10 +396,9 @@ object DocumentExportEngine {
                 val drawH = bmpH * scale
                 val left = marginPt + (availW - drawW) / 2f
                 val top = marginPt + (availH - drawH) / 2f
-                canvas.save()
-                canvas.clipRect(marginPt, marginPt, marginPt + availW, marginPt + availH)
-                canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
-                canvas.restore()
+                canvas.withClip(marginPt, marginPt, marginPt + availW, marginPt + availH) {
+                    drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+                }
             }
             PageFit.ORIGINAL -> {
                 val left = marginPt + (availW - bmpW) / 2f

@@ -4,7 +4,7 @@ package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -138,7 +138,7 @@ private fun createTransparentComposeDialog(
             ),
         )
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+            setBackgroundDrawable(AndroidColor.TRANSPARENT.toDrawable())
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
             setLayout(

@@ -28,6 +28,7 @@ import android.view.View
 import android.view.animation.OvershootInterpolator
 import kotlin.math.abs
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withClip
 
 /**
  * Interactive Before / After Split-View Comparison Slider:
@@ -426,25 +427,22 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             }
 
             // 1. Draw Checkerboard background for transparent areas on the After side (splitX to w)
-            canvas.save()
-            canvas.clipRect(splitX, 0f, w, h)
-            drawCheckerboard(canvas, dstRect)
-            canvas.restore()
+            canvas.withClip(splitX, 0f, w, h) {
+                drawCheckerboard(this, dstRect)
+            }
 
             // 2. Draw "Before" image clipped to [0, 0, splitX, h]
             if (beforeBitmap?.isRecycled == false && splitX > 0f) {
-                canvas.save()
-                canvas.clipRect(0f, 0f, splitX, h)
-                canvas.drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
-                canvas.restore()
+                canvas.withClip(0f, 0f, splitX, h) {
+                    drawBitmap(beforeBitmap!!, null, dstRect, bitmapPaint)
+                }
             }
 
             // 3. Draw "After" image clipped to [splitX, 0, w, h]
             if (afterBitmap?.isRecycled == false && splitX < w) {
-                canvas.save()
-                canvas.clipRect(splitX, 0f, w, h)
-                canvas.drawBitmap(afterBitmap!!, null, dstRect, bitmapPaint)
-                canvas.restore()
+                canvas.withClip(splitX, 0f, w, h) {
+                    drawBitmap(afterBitmap!!, null, dstRect, bitmapPaint)
+                }
             }
         }
 

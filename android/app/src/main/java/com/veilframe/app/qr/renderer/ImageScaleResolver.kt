@@ -11,6 +11,7 @@ import com.veilframe.app.qr.model.ImageScaleMode
 import kotlin.math.roundToInt
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
+import androidx.core.graphics.withClip
 
 /**
  * Abstract pixel data provider decoupling sampling logic from Android Bitmap framework.
@@ -591,9 +592,8 @@ object ImageScaleResolver {
             isFilterBitmap = true
             this.alpha = (alpha.coerceIn(0f, 1f) * 255).toInt()
         }
-        canvas.save()
-        canvas.clipRect(dstBounds)
-        canvas.drawBitmap(bitmap, matrix, paint)
-        canvas.restore()
+        canvas.withClip(dstBounds) {
+            drawBitmap(bitmap, matrix, paint)
+        }
     }
 }

@@ -7,6 +7,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.core.graphics.BlendModeCompat
 import androidx.core.graphics.PaintCompat
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withRotation
 import com.veilframe.app.qr.QrStyle
 import com.veilframe.app.qr.model.*
 
@@ -111,37 +113,34 @@ open class ComposableQrRenderer : BaseQrRenderer() {
                     }
                 }
 
-                canvas.save()
-                canvas.clipPath(maskPath)
+                canvas.withClip(maskPath) {
+                    val dstRect = geometry.dataRegionBounds()
+                    val (srcRect, finalDstRect) = ImageScaleResolver.resolveSrcDst(
+                        sourceBitmap.width,
+                        sourceBitmap.height,
+                        dstRect,
+                        design.imageSource.scaleMode
+                    )
 
-                val dstRect = geometry.dataRegionBounds()
-                val (srcRect, finalDstRect) = ImageScaleResolver.resolveSrcDst(
-                    sourceBitmap.width,
-                    sourceBitmap.height,
-                    dstRect,
-                    design.imageSource.scaleMode
-                )
-
-                if (design.imageSource.scaleMode == ImageScaleMode.ASPECT_FIT) {
-                    // Solid white fill in letterbox padding
-                    canvas.drawRect(dstRect, context.obtainFill(Color.WHITE))
-                }
-
-                val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
-                    alpha = (design.imageSource.opacity.coerceIn(0f, 1f) * 255).toInt()
-                }
-
-                canvas.drawBitmap(sourceBitmap, srcRect, finalDstRect, imagePaint)
-
-                // Optional maskColor tint
-                if (design.imageSource.maskAlpha > 0f) {
-                    val tintPaint = context.obtainFill(design.imageSource.maskColor).apply {
-                        alpha = (design.imageSource.maskAlpha.coerceIn(0f, 1f) * 255).toInt()
+                    if (design.imageSource.scaleMode == ImageScaleMode.ASPECT_FIT) {
+                        // Solid white fill in letterbox padding
+                        drawRect(dstRect, context.obtainFill(Color.WHITE))
                     }
-                    canvas.drawRect(dstRect, tintPaint)
-                }
 
-                canvas.restore()
+                    val imagePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply {
+                        alpha = (design.imageSource.opacity.coerceIn(0f, 1f) * 255).toInt()
+                    }
+
+                    drawBitmap(sourceBitmap, srcRect, finalDstRect, imagePaint)
+
+                    // Optional maskColor tint
+                    if (design.imageSource.maskAlpha > 0f) {
+                        val tintPaint = context.obtainFill(design.imageSource.maskColor).apply {
+                            alpha = (design.imageSource.maskAlpha.coerceIn(0f, 1f) * 255).toInt()
+                        }
+                        drawRect(dstRect, tintPaint)
+                    }
+                }
                 return
             }
             // If no source image provided: falls through to normal foreground data fill
@@ -191,10 +190,9 @@ open class ComposableQrRenderer : BaseQrRenderer() {
 
                 // 5. Render to canvas (with rotation transform if non-zero)
                 if (transform.rotationDegrees != 0f) {
-                    canvas.save()
-                    canvas.rotate(transform.rotationDegrees, rect.centerX(), rect.centerY())
-                    canvas.drawPath(path, paint)
-                    canvas.restore()
+                    canvas.withRotation(transform.rotationDegrees, rect.centerX(), rect.centerY()) {
+                        drawPath(path, paint)
+                    }
                 } else {
                     canvas.drawPath(path, paint)
                 }

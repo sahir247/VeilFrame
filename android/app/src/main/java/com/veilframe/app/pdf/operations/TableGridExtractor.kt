@@ -1,6 +1,7 @@
 package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
@@ -55,7 +56,7 @@ object TableGridExtractor {
         val matrix = Matrix().apply {
             postRotate(correctionDegrees, source.width * 0.5f, source.height * 0.5f)
         }
-        val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val out = createBitmap(source.width, source.height)
         val canvas = Canvas(out)
         canvas.drawColor(Color.WHITE)
         canvas.drawBitmap(source, matrix, null)

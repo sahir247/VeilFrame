@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.withTranslation
 import com.veilframe.app.R
 import com.veilframe.app.pdf.operations.SignatureItemPlacement
 import kotlinx.coroutines.CoroutineScope
@@ -491,46 +492,44 @@ class PdfSignCanvasView @JvmOverloads constructor(
         val screenW = box.width * scale
         val screenH = box.height * scale
 
-        canvas.save()
-        canvas.translate(screenCenterX, screenCenterY)
-        canvas.rotate(box.rotationDegrees)
+        canvas.withTranslation(screenCenterX, screenCenterY) {
+            rotate(box.rotationDegrees)
 
-        // Draw signature bitmap
-        canvas.drawBitmap(box.bitmap, null, RectF(-screenW / 2f, -screenH / 2f, screenW / 2f, screenH / 2f), null)
+            // Draw signature bitmap
+            drawBitmap(box.bitmap, null, RectF(-screenW / 2f, -screenH / 2f, screenW / 2f, screenH / 2f), null)
 
-        if (isSelected) {
-            // Selection bounding box
-            val borderPadding = dpToPx(4f)
-            canvas.drawRoundRect(
-                -screenW / 2f - borderPadding,
-                -screenH / 2f - borderPadding,
-                screenW / 2f + borderPadding,
-                screenH / 2f + borderPadding,
-                dpToPx(6f),
-                dpToPx(6f),
-                selectionBoxPaint
-            )
-
-            // Corner Rotate Handle at Top-Right
-            val handleRadius = dpToPx(14f)
-            val handleX = screenW / 2f + borderPadding
-            val handleY = -screenH / 2f - borderPadding
-            canvas.drawCircle(handleX, handleY, handleRadius, cornerHandleFillPaint)
-            canvas.drawCircle(handleX, handleY, handleRadius, cornerHandleStrokePaint)
-
-            rotateIcon?.let { icon ->
-                val iconSize = dpToPx(16f).toInt()
-                icon.setBounds(
-                    (handleX - iconSize / 2f).toInt(),
-                    (handleY - iconSize / 2f).toInt(),
-                    (handleX + iconSize / 2f).toInt(),
-                    (handleY + iconSize / 2f).toInt()
+            if (isSelected) {
+                // Selection bounding box
+                val borderPadding = dpToPx(4f)
+                drawRoundRect(
+                    -screenW / 2f - borderPadding,
+                    -screenH / 2f - borderPadding,
+                    screenW / 2f + borderPadding,
+                    screenH / 2f + borderPadding,
+                    dpToPx(6f),
+                    dpToPx(6f),
+                    selectionBoxPaint
                 )
-                icon.draw(canvas)
+
+                // Corner Rotate Handle at Top-Right
+                val handleRadius = dpToPx(14f)
+                val handleX = screenW / 2f + borderPadding
+                val handleY = -screenH / 2f - borderPadding
+                drawCircle(handleX, handleY, handleRadius, cornerHandleFillPaint)
+                drawCircle(handleX, handleY, handleRadius, cornerHandleStrokePaint)
+
+                rotateIcon?.let { icon ->
+                    val iconSize = dpToPx(16f).toInt()
+                    icon.setBounds(
+                        (handleX - iconSize / 2f).toInt(),
+                        (handleY - iconSize / 2f).toInt(),
+                        (handleX + iconSize / 2f).toInt(),
+                        (handleY + iconSize / 2f).toInt()
+                    )
+                    icon.draw(this)
+                }
             }
         }
-
-        canvas.restore()
     }
 
     private fun requestPageRender(pageIndex: Int) {

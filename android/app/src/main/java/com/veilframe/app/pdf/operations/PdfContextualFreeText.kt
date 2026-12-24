@@ -1,6 +1,7 @@
 package com.veilframe.app.pdf.operations
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -156,7 +157,7 @@ internal object PdfContextualFreeText {
             if(segments.isEmpty() && vectors.isEmpty()) return
             val baseline=top+originY/SCALE
             if(segments.isNotEmpty()) {
-                val bitmap=Bitmap.createBitmap(pixelsWide,pixelsHigh,Bitmap.Config.ARGB_8888)
+                val bitmap=createBitmap(pixelsWide,pixelsHigh)
                 try {
                     val inks=segments.map { it.style.color }.distinct()
                     val layers=if(inks.any { it.size==4 } && inks.size>1)

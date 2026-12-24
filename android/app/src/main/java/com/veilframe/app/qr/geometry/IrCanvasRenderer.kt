@@ -9,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.core.graphics.withSave
 
 /**
  * Renders a [QrGeometryIr] directly onto an Android [Canvas].
@@ -182,43 +183,43 @@ object IrCanvasRenderer {
             is ImageNode -> {
                 val bmp = node.bitmap
                 if (bmp != null && !bmp.isRecycled) {
-                    val count = canvas.save()
-                    val effectiveClip = node.clipPath
-                        ?: node.maskId?.let { masks[it]?.clipPath }
-                        ?: node.clipPathId?.let { masks[it]?.clipPath }
-                    if (effectiveClip != null) {
-                        canvas.clipPath(effectiveClip)
-                    }
-                    val effectiveClipOuts = if (node.clipOutRects.isNotEmpty()) {
-                        node.clipOutRects
-                    } else {
-                        node.maskId?.let { masks[it]?.clipOutRects }
-                            ?: node.clipPathId?.let { masks[it]?.clipOutRects }
-                            ?: emptyList()
-                    }
-                    for (clipRect in effectiveClipOuts) {
-                        canvas.clipOutRect(clipRect)
-                    }
-                    paint.style = Paint.Style.FILL
-                    paint.isFilterBitmap = true
-                    paint.isDither = false
-                    paint.alpha = (node.opacity.coerceIn(0f, 1f) * 255).toInt()
-                    val dstBounds = RectF(node.x, node.y, node.x + node.width, node.y + node.height)
-                    if (node.preserveAspectRatio.isEmpty()) {
-                        // Preprocessed bitmap already matches target canvas aspect ratio and bounds.
-                        // EF parity: draw directly into dstBounds without second scaling/cropping operation.
-                        canvas.drawBitmap(bmp, null, dstBounds, paint)
-                    } else {
-                        val mode = when {
-                            node.preserveAspectRatio.contains("slice", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
-                            node.preserveAspectRatio.contains("meet", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FIT
-                            node.preserveAspectRatio.equals("none", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.STRETCH
-                            else -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                    canvas.withSave {
+                        val effectiveClip = node.clipPath
+                            ?: node.maskId?.let { masks[it]?.clipPath }
+                            ?: node.clipPathId?.let { masks[it]?.clipPath }
+                        if (effectiveClip != null) {
+                            clipPath(effectiveClip)
                         }
-                        val (srcRect, resolvedDst) = com.veilframe.app.qr.renderer.ImageScaleResolver.resolveSrcDst(bmp.width, bmp.height, dstBounds, mode)
-                        canvas.drawBitmap(bmp, srcRect, resolvedDst, paint)
+                        val effectiveClipOuts = if (node.clipOutRects.isNotEmpty()) {
+                            node.clipOutRects
+                        } else {
+                            node.maskId?.let { masks[it]?.clipOutRects }
+                                ?: node.clipPathId?.let { masks[it]?.clipOutRects }
+                                ?: emptyList()
+                        }
+                        for (clipRect in effectiveClipOuts) {
+                            clipOutRect(clipRect)
+                        }
+                        paint.style = Paint.Style.FILL
+                        paint.isFilterBitmap = true
+                        paint.isDither = false
+                        paint.alpha = (node.opacity.coerceIn(0f, 1f) * 255).toInt()
+                        val dstBounds = RectF(node.x, node.y, node.x + node.width, node.y + node.height)
+                        if (node.preserveAspectRatio.isEmpty()) {
+                            // Preprocessed bitmap already matches target canvas aspect ratio and bounds.
+                            // EF parity: draw directly into dstBounds without second scaling/cropping operation.
+                            drawBitmap(bmp, null, dstBounds, paint)
+                        } else {
+                            val mode = when {
+                                node.preserveAspectRatio.contains("slice", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                                node.preserveAspectRatio.contains("meet", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FIT
+                                node.preserveAspectRatio.equals("none", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.STRETCH
+                                else -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                            }
+                            val (srcRect, resolvedDst) = com.veilframe.app.qr.renderer.ImageScaleResolver.resolveSrcDst(bmp.width, bmp.height, dstBounds, mode)
+                            drawBitmap(bmp, srcRect, resolvedDst, paint)
+                        }
                     }
-                    canvas.restoreToCount(count)
                 }
             }
             is AnimatedImageNode -> {
@@ -227,43 +228,43 @@ object IrCanvasRenderer {
                 } else 0
                 val bmp = node.frames.getOrNull(safeIdx)
                 if (bmp != null && !bmp.isRecycled) {
-                    val count = canvas.save()
-                    val effectiveClip = node.clipPath
-                        ?: node.maskId?.let { masks[it]?.clipPath }
-                        ?: node.clipPathId?.let { masks[it]?.clipPath }
-                    if (effectiveClip != null) {
-                        canvas.clipPath(effectiveClip)
-                    }
-                    val effectiveClipOuts = if (node.clipOutRects.isNotEmpty()) {
-                        node.clipOutRects
-                    } else {
-                        node.maskId?.let { masks[it]?.clipOutRects }
-                            ?: node.clipPathId?.let { masks[it]?.clipOutRects }
-                            ?: emptyList()
-                    }
-                    for (clipRect in effectiveClipOuts) {
-                        canvas.clipOutRect(clipRect)
-                    }
-                    paint.style = Paint.Style.FILL
-                    paint.isFilterBitmap = true
-                    paint.isDither = false
-                    paint.alpha = (node.opacity.coerceIn(0f, 1f) * 255).toInt()
-                    val dstBounds = RectF(node.x, node.y, node.x + node.width, node.y + node.height)
-                    if (node.preserveAspectRatio.isEmpty()) {
-                        // Preprocessed bitmap already matches target canvas aspect ratio and bounds.
-                        // EF parity: draw directly into dstBounds without second scaling/cropping operation.
-                        canvas.drawBitmap(bmp, null, dstBounds, paint)
-                    } else {
-                        val mode = when {
-                            node.preserveAspectRatio.contains("slice", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
-                            node.preserveAspectRatio.contains("meet", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FIT
-                            node.preserveAspectRatio.equals("none", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.STRETCH
-                            else -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                    canvas.withSave {
+                        val effectiveClip = node.clipPath
+                            ?: node.maskId?.let { masks[it]?.clipPath }
+                            ?: node.clipPathId?.let { masks[it]?.clipPath }
+                        if (effectiveClip != null) {
+                            clipPath(effectiveClip)
                         }
-                        val (srcRect, resolvedDst) = com.veilframe.app.qr.renderer.ImageScaleResolver.resolveSrcDst(bmp.width, bmp.height, dstBounds, mode)
-                        canvas.drawBitmap(bmp, srcRect, resolvedDst, paint)
+                        val effectiveClipOuts = if (node.clipOutRects.isNotEmpty()) {
+                            node.clipOutRects
+                        } else {
+                            node.maskId?.let { masks[it]?.clipOutRects }
+                                ?: node.clipPathId?.let { masks[it]?.clipOutRects }
+                                ?: emptyList()
+                        }
+                        for (clipRect in effectiveClipOuts) {
+                            clipOutRect(clipRect)
+                        }
+                        paint.style = Paint.Style.FILL
+                        paint.isFilterBitmap = true
+                        paint.isDither = false
+                        paint.alpha = (node.opacity.coerceIn(0f, 1f) * 255).toInt()
+                        val dstBounds = RectF(node.x, node.y, node.x + node.width, node.y + node.height)
+                        if (node.preserveAspectRatio.isEmpty()) {
+                            // Preprocessed bitmap already matches target canvas aspect ratio and bounds.
+                            // EF parity: draw directly into dstBounds without second scaling/cropping operation.
+                            drawBitmap(bmp, null, dstBounds, paint)
+                        } else {
+                            val mode = when {
+                                node.preserveAspectRatio.contains("slice", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                                node.preserveAspectRatio.contains("meet", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FIT
+                                node.preserveAspectRatio.equals("none", ignoreCase = true) -> com.veilframe.app.qr.model.ImageScaleMode.STRETCH
+                                else -> com.veilframe.app.qr.model.ImageScaleMode.ASPECT_FILL
+                            }
+                            val (srcRect, resolvedDst) = com.veilframe.app.qr.renderer.ImageScaleResolver.resolveSrcDst(bmp.width, bmp.height, dstBounds, mode)
+                            drawBitmap(bmp, srcRect, resolvedDst, paint)
+                        }
                     }
-                    canvas.restoreToCount(count)
                 }
             }
             is GroupNode -> {

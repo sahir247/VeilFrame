@@ -2,7 +2,9 @@ package com.veilframe.app.media
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Color
 import android.net.Uri
+import androidx.core.graphics.drawable.toDrawable
 import android.provider.MediaStore
 import android.util.Log
 import android.view.View
@@ -539,7 +541,7 @@ class MotionLabController(
         attachVeilFrameDialogOwners(dlg, activity)
         dlg.setContentView(composeView)
         dlg.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)

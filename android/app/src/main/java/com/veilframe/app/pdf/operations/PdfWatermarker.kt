@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import androidx.core.graphics.withTranslation
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
@@ -148,15 +149,14 @@ class PdfWatermarker {
                 val stepX = textWidth * 1.8f
                 var x = stepX / 2f
                 while (x < width) {
-                    canvas.save()
-                    canvas.translate(x, 0f)
-                    canvas.rotate(90f)
-                    var y = textHeight * 2f
-                    while (y < height + textWidth) {
-                        canvas.drawText(text, y, 0f, paint)
-                        y += textHeight * 5f
+                    canvas.withTranslation(x, 0f) {
+                        rotate(90f)
+                        var y = textHeight * 2f
+                        while (y < height + textWidth) {
+                            drawText(text, y, 0f, paint)
+                            y += textHeight * 5f
+                        }
                     }
-                    canvas.restore()
                     x += stepX
                 }
             }
@@ -190,11 +190,10 @@ class PdfWatermarker {
         while (y < height * 1.5f) {
             var x = -width * 0.5f
             while (x < width * 1.5f) {
-                canvas.save()
-                canvas.translate(x, y)
-                canvas.rotate(angle)
-                canvas.drawText(text, 0f, 0f, paint)
-                canvas.restore()
+                canvas.withTranslation(x, y) {
+                    rotate(angle)
+                    drawText(text, 0f, 0f, paint)
+                }
                 x += spacingX
             }
             y += spacingY

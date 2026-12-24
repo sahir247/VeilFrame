@@ -482,8 +482,8 @@ data class ScannedPage(
         val existingThumb = thumbnailBitmapCache?.takeUnless { it.isRecycled }
         val thumb = existingThumb ?: run {
             val scale = (200f / processed.width.coerceAtLeast(processed.height)).coerceAtMost(1f)
-            Bitmap.createScaledBitmap(processed, (processed.width * scale).toInt().coerceAtLeast(1),
-                (processed.height * scale).toInt().coerceAtLeast(1), true)
+            processed.scale((processed.width * scale).toInt().coerceAtLeast(1),
+                (processed.height * scale).toInt().coerceAtLeast(1))
         }
         try {
             writeSessionFileAtomically(procFile) { fos ->

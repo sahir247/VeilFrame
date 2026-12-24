@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import androidx.core.graphics.withMatrix
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -602,10 +603,9 @@ class RefineBrushCanvasView @JvmOverloads constructor(
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), checkerboardPaint)
 
         // 2. Draw Transformed Working Cutout
-        canvas.save()
-        canvas.concat(viewMatrix)
-        canvas.drawBitmap(bmp, 0f, 0f, displayPaint)
-        canvas.restore()
+        canvas.withMatrix(viewMatrix) {
+            drawBitmap(bmp, 0f, 0f, displayPaint)
+        }
 
         // 3. Draw Touch Cursor Overlay (Circle under user finger)
         if (showCursor && cursorX >= 0 && cursorY >= 0) {

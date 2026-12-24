@@ -21,6 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 
 /**
  * ColorOS Lift & Shift Neural Plugin for VeilFrame.
@@ -230,9 +231,7 @@ object ColorOsMattingPlugin {
                 val modelContext = kotlin.coroutines.coroutineContext
                 modelLock.withLock {
                     val model = getOrInitCompiledModelLocked(context) { modelContext.ensureActive() }
-                    val scaledBitmap = Bitmap.createScaledBitmap(
-                        sourceBitmap, TENSOR_WIDTH, TENSOR_HEIGHT, true
-                    )
+                    val scaledBitmap = sourceBitmap.scale(TENSOR_WIDTH, TENSOR_HEIGHT)
                     try {
                         scaledBitmap.getPixels(
                             inputPixels, 0, TENSOR_WIDTH, 0, 0, TENSOR_WIDTH, TENSOR_HEIGHT

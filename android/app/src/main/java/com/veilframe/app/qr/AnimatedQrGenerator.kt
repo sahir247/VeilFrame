@@ -174,7 +174,7 @@ object AnimatedQrGenerator {
             return reconcileAnimationTimelines(
                 imageFrames = imgFrames,
                 imageDelaysMs = imgDelays,
-                logoFrames = logoFrames!!,
+                logoFrames = logoFrames,
                 logoDelaysMs = logoDelays,
                 maxFrames = maxFrames
             )
@@ -182,7 +182,7 @@ object AnimatedQrGenerator {
 
         if (hasImgAnim) {
             val singleLogo = design.logo?.effectiveBitmap
-            return imgFrames!!.mapIndexed { idx, bmp ->
+            return imgFrames.mapIndexed { idx, bmp ->
                 val delay = imgDelays.getOrElse(idx) { imgDelays.lastOrNull() ?: 100 }
                 ReconciledFrame(bmp, singleLogo, delay)
             }
@@ -235,7 +235,7 @@ object AnimatedQrGenerator {
 
         val hasAnimatedLogo = baseDesign.logo?.isAnimated == true && !baseDesign.logo.animatedFrames.isNullOrEmpty()
         val logoSource = if (hasAnimatedLogo) {
-            val lFrames = baseDesign.logo!!.animatedFrames!!
+            val lFrames = baseDesign.logo.animatedFrames!!
             val lDelays = baseDesign.logo.frameDelaysMs ?: emptyList()
             val safeLDelays = lFrames.indices.map { i ->
                 maxOf(10, lDelays.getOrElse(i) { lDelays.lastOrNull() ?: 100 })

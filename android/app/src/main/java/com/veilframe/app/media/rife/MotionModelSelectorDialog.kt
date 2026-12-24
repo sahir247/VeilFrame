@@ -3,7 +3,7 @@ package com.veilframe.app.media.rife
 import android.app.Activity
 import android.app.Dialog
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
+import androidx.core.graphics.drawable.toDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -118,7 +118,7 @@ class MotionModelSelectorDialog(
         attachVeilFrameDialogOwners(dlg, activity)
         dlg.setContentView(composeView)
         dlg.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             // ModalBottomSheet supplies its own Compose scrim; avoid stacking a window dim behind it.
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)

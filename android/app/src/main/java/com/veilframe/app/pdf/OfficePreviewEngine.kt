@@ -22,6 +22,8 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape
 import java.io.File
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toColorInt
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 
 /** UI-independent, bounded content inspection. This is not Office page-layout rendering. */
 internal object OfficePreviewEngine {
@@ -300,18 +302,16 @@ internal object OfficePreviewEngine {
                             .build()
 
                         if (currentY + layout.height > maxBodyY) {
-                            canvas.save()
-                            canvas.clipRect(marginX, currentY, marginX + printableWidth, maxBodyY)
-                            canvas.translate(marginX, currentY)
-                            layout.draw(canvas)
-                            canvas.restore()
+                            canvas.withClip(marginX, currentY, marginX + printableWidth, maxBodyY) {
+                                translate(marginX, currentY)
+                                layout.draw(this)
+                            }
                             currentY = maxBodyY + 10f
                             break
                         } else {
-                            canvas.save()
-                            canvas.translate(marginX, currentY)
-                            layout.draw(canvas)
-                            canvas.restore()
+                            canvas.withTranslation(marginX, currentY) {
+                                layout.draw(this)
+                            }
                             currentY += layout.height + if (isHeading) 16f else 12f
                         }
                     }

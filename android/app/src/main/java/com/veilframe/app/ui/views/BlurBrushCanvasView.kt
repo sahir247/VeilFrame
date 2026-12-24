@@ -21,6 +21,7 @@ import kotlin.math.max
 import kotlin.math.min
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
+import androidx.core.graphics.withTranslation
 
 /**
  * Interactive 60 FPS Canvas View for manual selective photo blurring with Brush & Eraser modes.
@@ -225,28 +226,26 @@ class BlurBrushCanvasView @JvmOverloads constructor(
         val blr = blurredBitmap ?: return
         val msk = maskBitmap ?: return
 
-        canvas.save()
-        canvas.translate(transX, transY)
-        canvas.scale(scaleFactor, scaleFactor)
+        canvas.withTranslation(transX, transY) {
+            scale(scaleFactor, scaleFactor)
 
-        // 1. Draw base sharp source
-        canvas.drawBitmap(src, 0f, 0f, compositePaint)
+            // 1. Draw base sharp source
+            drawBitmap(src, 0f, 0f, compositePaint)
 
-        // 2. Draw blurred overlay through mask
-        val sc = canvas.saveLayer(0f, 0f, src.width.toFloat(), src.height.toFloat(), null)
-        canvas.drawBitmap(blr, 0f, 0f, compositePaint)
-        canvas.drawBitmap(msk, 0f, 0f, maskedLayerPaint)
-        canvas.restoreToCount(sc)
+            // 2. Draw blurred overlay through mask
+            val sc = saveLayer(0f, 0f, src.width.toFloat(), src.height.toFloat(), null)
+            drawBitmap(blr, 0f, 0f, compositePaint)
+            drawBitmap(msk, 0f, 0f, maskedLayerPaint)
+            restoreToCount(sc)
 
-        // 3. Draw live brush cursor
-        val touch = currentTouchPoint
-        if (isTouching && touch != null) {
-            val r = brushRadiusPx
-            canvas.drawCircle(touch.x, touch.y, r, cursorOuterPaint)
-            canvas.drawCircle(touch.x, touch.y, r, cursorInnerPaint)
+            // 3. Draw live brush cursor
+            val touch = currentTouchPoint
+            if (isTouching && touch != null) {
+                val r = brushRadiusPx
+                drawCircle(touch.x, touch.y, r, cursorOuterPaint)
+                drawCircle(touch.x, touch.y, r, cursorInnerPaint)
+            }
         }
-
-        canvas.restore()
     }
 
     @SuppressLint("ClickableViewAccessibility")
