@@ -20,10 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -148,17 +146,6 @@ fun VeilFrameExpressiveTheme(
             typography = typography,
             content = content,
         )
-    }
-}
-
-/** Creates a lifecycle-safe [ComposeView] themed with [VeilFrameExpressiveTheme] for hybrid dialogs/screens. */
-fun createVeilFrameComposeView(
-    context: Context,
-    content: @Composable () -> Unit,
-): ComposeView = ComposeView(context).apply {
-    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-    setContent {
-        VeilFrameExpressiveTheme(context = context, content = content)
     }
 }
 

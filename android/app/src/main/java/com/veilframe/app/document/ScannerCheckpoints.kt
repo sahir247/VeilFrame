@@ -84,5 +84,5 @@ internal class ScannerRecreationStore : ViewModel() {
     fun peek(id: String): DocumentSession? = snapshot?.takeIf { it.id == id }
     fun retainOnly(id: String) { if (snapshot?.id != id) snapshot = null }
     fun clearIf(id: String) { if (snapshot?.id == id) snapshot = null }
-    override fun onCleared() { snapshot = null; super.onCleared() }
+    override fun onCleared() { snapshot = null }
 }

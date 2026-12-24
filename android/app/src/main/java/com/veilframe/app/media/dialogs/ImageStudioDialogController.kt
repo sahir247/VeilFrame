@@ -13,6 +13,7 @@ import androidx.activity.ComponentDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -332,7 +333,7 @@ class ImageStudioDialogController(
         var dismissed = false
         var draftScope by mutableStateOf(initialScope)
         var draftType by mutableStateOf(editState.blurType)
-        var draftRadius by mutableStateOf(editState.blurRadius.coerceIn(5, 80))
+        var draftRadius by mutableIntStateOf(editState.blurRadius.coerceIn(5, 80))
 
         var previewBitmap by mutableStateOf<Bitmap?>(getPreviewSourceBitmap()?.takeUnless { it.isRecycled })
         val renderer = buildPreviewRenderer { bmp ->

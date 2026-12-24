@@ -14,5 +14,5 @@ internal class MarkdownDraftStore : ViewModel() {
     private var draft: MarkdownDraft? = null
     fun replace(value: MarkdownDraft?) { draft = value }
     fun consume(): MarkdownDraft? = draft.also { draft = null }
-    override fun onCleared() { draft = null; super.onCleared() }
+    override fun onCleared() { draft = null }
 }

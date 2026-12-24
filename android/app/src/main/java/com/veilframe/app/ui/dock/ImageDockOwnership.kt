@@ -1,5 +1,12 @@
 package com.veilframe.app.ui.dock
 
+internal enum class FloatingActionState {
+    EMPTY,
+    READY,
+    PROCESSING,
+    COMPLETED,
+}
+
 internal data class ImageDockOwnership(
     val floating: Boolean,
     val inlineExecute: Boolean,

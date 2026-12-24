@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="library_index_incomplete">Some storage locations could not be read. The library may be incomplete.</string>
-    <string name="pdf_merge_page_label">%1$s (p. %2$d)</string>
-    <string name="pdf_page_sequence">#%1$d</string>
-</resources>

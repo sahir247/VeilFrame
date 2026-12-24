@@ -307,7 +307,7 @@ internal fun PdfQuickSignPanel(
         }
 
         QuickSlider("Opacity", "${state.signOpacity.roundToInt()}%", state.signOpacity, 10f..100f, cb.onSignOpacityChange)
-        QuickSlider("Stroke", String.format("%.1f dp", state.signStrokeDp), state.signStrokeDp, 1f..12f, cb.onSignStrokeDpChange)
+        QuickSlider("Stroke", String.format(java.util.Locale.US, "%.1f dp", state.signStrokeDp), state.signStrokeDp, 1f..12f, cb.onSignStrokeDpChange)
         QuickSlider("Scale", "${state.signScalePercent.roundToInt()}%", state.signScalePercent, 50f..250f, cb.onSignScaleChange)
 
         Text("Target pages", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
