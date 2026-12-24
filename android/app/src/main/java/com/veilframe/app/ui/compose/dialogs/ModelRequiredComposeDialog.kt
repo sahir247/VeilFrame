@@ -7,6 +7,8 @@ import android.app.Dialog
 import android.view.View
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.showVfExpressiveDialogWindow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -113,6 +115,7 @@ object ModelRequiredComposeDialog {
         @Suppress("UNUSED_PARAMETER") originView: View? = null,
         onDownloadClick: (Handle) -> Unit,
         onFallbackClick: (Handle) -> Unit,
+        onCancelDownload: () -> Unit,
         onDismiss: () -> Unit = {},
     ): Handle {
         val state = State()
@@ -125,6 +128,7 @@ object ModelRequiredComposeDialog {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -239,13 +243,21 @@ object ModelRequiredComposeDialog {
                 }
 
                 TextButton(
-                    onClick = { dlg.dismiss() },
+                    onClick = { if (state.busy) onCancelDownload() else dlg.dismiss() },
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
-                    Text("Cancel")
+                    Text(if (state.busy) "Cancel download" else "Cancel")
+                }
+                if (state.busy) {
+                    TextButton(
+                        onClick = { dlg.dismiss() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    ) {
+                        Text("Run in background")
+                    }
                 }
             }
         }

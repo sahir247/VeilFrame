@@ -685,6 +685,8 @@ class ImageUpscalerController(
     }
 
     private fun showModelRequiredDialog(model: UpscaleModel) {
+        val intendedSource = sourceAccess ?: return
+        val intendedScale = targetScale
         val sizeMb = String.format(Locale.US, "%.1f MB", model.sizeBytes / (1024.0 * 1024.0))
         lateinit var reqHandle: ModelRequiredComposeDialog.Handle
 
@@ -713,10 +715,12 @@ class ImageUpscalerController(
                 if (modelId != model.id) return
                 ModelDownloadBackgroundService.removeListener(this)
                 activity.runOnUiThread {
+                    val shouldRun = reqHandle.dialog.isShowing && !released &&
+                        intendedSource === sourceAccess && intendedScale == targetScale
                     reqHandle.dismissWithMorph()
                     syncUiState()
                     onLog("[UPSCALER] Model ${model.name} successfully downloaded and verified.")
-                    sourceAccess?.let { src -> executeUpscaling(src, model, targetScale) }
+                    if (shouldRun) executeUpscaling(intendedSource, model, intendedScale)
                 }
             }
 
@@ -737,7 +741,6 @@ class ImageUpscalerController(
                 }
             }
         }
-        ModelDownloadBackgroundService.addListener(reqListener)
 
         reqHandle = ModelRequiredComposeDialog.show(
             activity = activity,
@@ -746,7 +749,9 @@ class ImageUpscalerController(
             downloadLabel = "Download & Upscale",
             fallbackLabel = "Use Built-in Lanczos Instead",
             originView = null,
+            onCancelDownload = { ModelDownloadBackgroundService.cancelDownload(activity, model.id) },
             onDownloadClick = { h ->
+                ModelDownloadBackgroundService.addListener(reqListener)
                 h.showConnecting("Connecting to download server…")
                 ModelDownloadBackgroundService.startDownload(activity, "UPSCALE", model.id, model.name, runInBackground = false)
             },
@@ -754,7 +759,7 @@ class ImageUpscalerController(
                 explicitModel = UpscaleModelRegistry.LANCZOS
                 refreshDiagnosticsSummary()
                 syncUiState()
-                sourceAccess?.let { src -> executeUpscaling(src, UpscaleModelRegistry.LANCZOS, targetScale) }
+                executeUpscaling(intendedSource, UpscaleModelRegistry.LANCZOS, intendedScale)
             },
             onDismiss = {
                 ModelDownloadBackgroundService.removeListener(reqListener)
@@ -1132,16 +1137,20 @@ class ImageUpscalerController(
         val allNcnnModels = (UpscaleModelRegistry.NCNN_MODELS + UpscaleModelRegistry.ALL_MODELS.filter { it.isImported }).distinctBy { it.id }
         var refreshTick by mutableIntStateOf(0)
 
+        val managedIds = allNcnnModels.mapTo(mutableSetOf()) { it.id }
         val managerListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
+                if (modelId !in managedIds) return
                 activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
 
             override fun onVerifying(modelId: String) {
+                if (modelId !in managedIds) return
                 activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
 
             override fun onSuccess(modelId: String, modelType: String) {
+                if (modelId !in managedIds) return
                 activity.runOnUiThread {
                     refreshTick++
                     syncUiState()
@@ -1149,6 +1158,7 @@ class ImageUpscalerController(
             }
 
             override fun onError(modelId: String, error: String) {
+                if (modelId !in managedIds) return
                 activity.runOnUiThread {
                     refreshTick++
                     if (dlg.isShowing) Toast.makeText(activity, "Download failed: $error", Toast.LENGTH_SHORT).show()
@@ -1156,13 +1166,14 @@ class ImageUpscalerController(
             }
 
             override fun onCancelled(modelId: String) {
+                if (modelId !in managedIds) return
                 activity.runOnUiThread { if (dlg.isShowing) refreshTick++ }
             }
         }
         ModelDownloadBackgroundService.addListener(managerListener)
         dlg.setOnDismissListener {
             ModelDownloadBackgroundService.removeListener(managerListener)
-            if (ModelDownloadBackgroundService.isAnyDownloading()) {
+            if (managedIds.any { ModelDownloadBackgroundService.isDownloading(it) }) {
                 ModelDownloadBackgroundService.promoteToBackground(activity)
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
             }

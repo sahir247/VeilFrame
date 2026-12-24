@@ -563,7 +563,6 @@ class BackgroundRemoverController(
                 }
             }
         }
-        ModelDownloadBackgroundService.addListener(reqListener)
 
         reqHandle = ModelRequiredComposeDialog.show(
             activity = activity,
@@ -572,7 +571,9 @@ class BackgroundRemoverController(
             downloadLabel = "Download & Process",
             fallbackLabel = "Use Bundled U²-Net-P",
             originView = null,
+            onCancelDownload = { ModelDownloadBackgroundService.cancelDownload(activity, targetModel.id) },
             onDownloadClick = { h ->
+                ModelDownloadBackgroundService.addListener(reqListener)
                 h.showConnecting("Connecting to download server…")
                 ModelDownloadBackgroundService.startDownload(activity, "REMBG", targetModel.id, targetModel.displayName, runInBackground = false)
             },
@@ -737,8 +738,11 @@ class BackgroundRemoverController(
         val progressMap = mutableStateMapOf<String, Int>()
         val verifyingMap = mutableStateMapOf<String, Boolean>()
 
+        val models = listOf(RembgModel.U2NETP, RembgModel.MODNET, RembgModel.COLOROS_LIFT_SHIFT)
+        val modelsById = models.associateBy { it.id }
         val managerListener = object : ModelDownloadBackgroundService.DownloadListener {
             override fun onProgress(modelId: String, downloaded: Long, total: Long, percent: Int, speedBytesPerSec: Long) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
                     if (dlg.isShowing) {
                         progressMap[modelId] = percent
@@ -749,6 +753,7 @@ class BackgroundRemoverController(
             }
 
             override fun onVerifying(modelId: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
                     if (dlg.isShowing) {
                         verifyingMap[modelId] = true
@@ -758,17 +763,19 @@ class BackgroundRemoverController(
             }
 
             override fun onSuccess(modelId: String, modelType: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
                     progressMap.remove(modelId)
                     verifyingMap.remove(modelId)
                     refreshTick++
                     syncUiState()
-                    val name = RembgModel.fromId(modelId).displayName
+                    val name = modelsById.getValue(modelId).displayName
                     Toast.makeText(activity, "$name ready!", Toast.LENGTH_SHORT).show()
                 }
             }
 
             override fun onError(modelId: String, error: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
                     progressMap.remove(modelId)
                     verifyingMap.remove(modelId)
@@ -780,6 +787,7 @@ class BackgroundRemoverController(
             }
 
             override fun onCancelled(modelId: String) {
+                if (modelId !in modelsById) return
                 activity.runOnUiThread {
                     progressMap.remove(modelId)
                     verifyingMap.remove(modelId)
@@ -790,13 +798,12 @@ class BackgroundRemoverController(
         ModelDownloadBackgroundService.addListener(managerListener)
         dlg.setOnDismissListener {
             ModelDownloadBackgroundService.removeListener(managerListener)
-            if (ModelDownloadBackgroundService.isAnyDownloading()) {
+            if (modelsById.keys.any { ModelDownloadBackgroundService.isDownloading(it) }) {
                 ModelDownloadBackgroundService.promoteToBackground(activity)
                 Toast.makeText(activity, "Download continuing in background. Check notifications.", Toast.LENGTH_SHORT).show()
             }
         }
 
-        val models = listOf(RembgModel.U2NETP, RembgModel.MODNET, RembgModel.COLOROS_LIFT_SHIFT)
         val view = ComposeView(activity).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
@@ -815,7 +822,11 @@ class BackgroundRemoverController(
                         RembgModel.COLOROS_LIFT_SHIFT -> currentMode == RembgMode.LIFT_AND_SHIFT
                     }
                     RembgModelRowUi(
-                        model = model,
+                        modelId = model.id,
+                        displayName = model.displayName,
+                        description = model.description,
+                        sizeMbFormatted = model.sizeMbFormatted,
+                        isBundled = model.isBundled,
                         isReady = model.isBundled || repository.isModelReady(model),
                         isActive = isActive,
                         isDownloading = isDl,
@@ -828,7 +839,8 @@ class BackgroundRemoverController(
                         storageSummary = "Model storage: $usedMb used · $availGb available",
                         readySummary = "$readyCount of ${models.size} models ready",
                         rows = rows,
-                        onSelect = { model ->
+                        onSelect = { modelId ->
+                            val model = modelsById.getValue(modelId)
                             currentMode = when (model) {
                                 RembgModel.MODNET -> RembgMode.MODNET
                                 RembgModel.COLOROS_LIFT_SHIFT -> RembgMode.LIFT_AND_SHIFT
@@ -839,21 +851,24 @@ class BackgroundRemoverController(
                             syncUiState()
                             dlg.dismiss()
                         },
-                        onDownload = { model ->
+                        onDownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
                             progressMap[model.id] = 0
                             verifyingMap[model.id] = false
                             refreshTick++
                             ModelDownloadBackgroundService.startDownload(activity, "REMBG", model.id, model.displayName, runInBackground = false)
                         },
-                        onRedownload = { model ->
-                            repository.deleteModel(model)
-                            if (model == RembgModel.COLOROS_LIFT_SHIFT) ColorOsMattingPlugin.close() else sessionManager.closeSession(model)
+                        onRedownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
                             progressMap[model.id] = 0
                             verifyingMap[model.id] = false
                             refreshTick++
-                            ModelDownloadBackgroundService.startDownload(activity, "REMBG", model.id, model.displayName, runInBackground = false)
+                            ModelDownloadBackgroundService.startDownload(
+                                activity, "REMBG", model.id, model.displayName, forceRedownload = true
+                            )
                         },
-                        onDelete = { model ->
+                        onDelete = { modelId ->
+                            val model = modelsById.getValue(modelId)
                             ModelDownloadBackgroundService.cancelDownload(activity, model.id)
                             repository.deleteModel(model)
                             if (model == RembgModel.COLOROS_LIFT_SHIFT) {
@@ -867,7 +882,8 @@ class BackgroundRemoverController(
                             refreshTick++
                             syncUiState()
                         },
-                        onCancelDownload = { model ->
+                        onCancelDownload = { modelId ->
+                            val model = modelsById.getValue(modelId)
                             ModelDownloadBackgroundService.cancelDownload(activity, model.id)
                             progressMap.remove(model.id)
                             verifyingMap.remove(model.id)

@@ -36,7 +36,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
-import com.veilframe.app.cv.segmentation.rembg.RembgModel
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 
@@ -46,11 +45,11 @@ internal fun RembgModelManagerContent(
     storageSummary: String,
     readySummary: String,
     rows: List<RembgModelRowUi>,
-    onSelect: (RembgModel) -> Unit,
-    onDownload: (RembgModel) -> Unit,
-    onRedownload: (RembgModel) -> Unit,
-    onDelete: (RembgModel) -> Unit,
-    onCancelDownload: (RembgModel) -> Unit,
+    onSelect: (String) -> Unit,
+    onDownload: (String) -> Unit,
+    onRedownload: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onCancelDownload: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -148,29 +147,29 @@ internal fun RembgModelManagerContent(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = row.model.displayName,
+                                        text = row.displayName,
                                         style = MaterialTheme.typography.titleSmallEmphasized,
                                         color = colors.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "${row.model.sizeMbFormatted} · ${row.model.description}",
+                                        text = "${row.sizeMbFormatted} · ${row.description}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
                                 }
                                 VfStatusBadge(
                                     label = when {
-                                        row.isActive -> "Active"
-                                        row.model.isBundled -> "Bundled"
-                                        row.isReady -> "Installed"
                                         row.isDownloading -> if (row.isVerifying) "Verifying" else "${row.progressPercent}%"
+                                        row.isActive && row.isReady -> "Active"
+                                        row.isBundled -> "Bundled"
+                                        row.isReady -> "Installed"
                                         else -> "Not installed"
                                     },
                                     tone = when {
-                                        row.isActive || row.isReady || row.model.isBundled -> VfStatusTone.SUCCESS
                                         row.isDownloading -> VfStatusTone.INFO
+                                        row.isReady || row.isBundled -> VfStatusTone.SUCCESS
                                         else -> VfStatusTone.NEUTRAL
                                     },
                                 )
@@ -194,15 +193,15 @@ internal fun RembgModelManagerContent(
                             ) {
                                 if (row.isDownloading) {
                                     TextButton(
-                                        onClick = { onCancelDownload(row.model) },
+                                        onClick = { onCancelDownload(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Text("Cancel", color = colors.error)
                                     }
-                                } else if (row.model.isBundled) {
+                                } else if (row.isBundled) {
                                     if (!row.isActive) {
                                         FilledTonalButton(
-                                            onClick = { onSelect(row.model) },
+                                            onClick = { onSelect(row.modelId) },
                                             shapes = ButtonDefaults.shapes(),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         ) {
@@ -211,20 +210,20 @@ internal fun RembgModelManagerContent(
                                     }
                                 } else if (row.isReady) {
                                     TextButton(
-                                        onClick = { onDelete(row.model) },
+                                        onClick = { onDelete(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Text("Delete", color = colors.error)
                                     }
                                     TextButton(
-                                        onClick = { onRedownload(row.model) },
+                                        onClick = { onRedownload(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
                                         Text("Redownload")
                                     }
                                     if (!row.isActive) {
                                         FilledTonalButton(
-                                            onClick = { onSelect(row.model) },
+                                            onClick = { onSelect(row.modelId) },
                                             shapes = ButtonDefaults.shapes(),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         ) {
@@ -233,7 +232,7 @@ internal fun RembgModelManagerContent(
                                     }
                                 } else {
                                     Button(
-                                        onClick = { onDownload(row.model) },
+                                        onClick = { onDownload(row.modelId) },
                                         shapes = ButtonDefaults.shapes(),
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
@@ -243,7 +242,7 @@ internal fun RembgModelManagerContent(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Download ${row.model.sizeMbFormatted}")
+                                        Text("Download ${row.sizeMbFormatted}")
                                     }
                                 }
                             }

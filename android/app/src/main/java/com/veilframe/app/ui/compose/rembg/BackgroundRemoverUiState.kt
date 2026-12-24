@@ -1,6 +1,5 @@
 package com.veilframe.app.ui.compose.rembg
 
-import com.veilframe.app.cv.segmentation.rembg.RembgModel
 import com.veilframe.app.media.BackgroundRemoverController
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import com.veilframe.app.ui.views.BeforeAfterSplitView
@@ -73,7 +72,11 @@ data class BackgroundRemoverCallbacks(
 )
 
 data class RembgModelRowUi(
-    val model: RembgModel,
+    val modelId: String,
+    val displayName: String,
+    val description: String,
+    val sizeMbFormatted: String,
+    val isBundled: Boolean,
     val isReady: Boolean,
     val isActive: Boolean,
     val isDownloading: Boolean,

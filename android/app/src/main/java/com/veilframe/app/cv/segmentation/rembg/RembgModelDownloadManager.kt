@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -26,6 +28,8 @@ class RembgModelDownloadManager(
 ) {
     companion object {
         private const val TAG = "VeilFrame.RembgDownload"
+        // An immediate retry may arrive before a cancelled socket finishes closing.
+        private val modelLocks = RembgModel.entries.associateWith { Mutex() }
         private const val CONNECT_TIMEOUT_MS = 20_000
         private const val READ_TIMEOUT_MS = 60_000
 
@@ -88,10 +92,22 @@ class RembgModelDownloadManager(
     suspend fun downloadModel(
         model: RembgModel,
         listener: DownloadListener? = null,
+        forceRedownload: Boolean = false,
+    ): Result<File> = modelLocks.getValue(model).withLock {
+        downloadLocked(model, listener, forceRedownload)
+    }
+
+    private suspend fun downloadLocked(
+        model: RembgModel,
+        listener: DownloadListener?,
+        forceRedownload: Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
         val cc = coroutineContext
-        val cached = if (model.isBundled) repository.getModelFile(model)
-            else repository.verifiedModelFile(model) { cc.ensureActive() }
+        val cached = when {
+            model.isBundled -> repository.getModelFile(model)
+            forceRedownload -> null
+            else -> repository.verifiedModelFile(model) { cc.ensureActive() }
+        }
         if (cached != null) {
             val file = cached
             listener?.onSuccess(model, file)
@@ -122,12 +138,9 @@ class RembgModelDownloadManager(
         }
 
         val destBinFile = repository.getModelFile(model)
-        val destParamFile = repository.getParamFile(model)
-
+        val destParamFile = if (model.paramFileName.isNotEmpty()) repository.getParamFile(model) else null
         val partBinFile = File(destBinFile.parentFile, "${destBinFile.name}.part")
-        val partParamFile = File(destParamFile.parentFile, "${destParamFile.name}.part")
-        val tempFinalBin = File(destBinFile.parentFile, "${destBinFile.name}.tmp")
-        val tempFinalParam = File(destParamFile.parentFile, "${destParamFile.name}.tmp")
+        val partParamFile = destParamFile?.let { File(it.parentFile, "${it.name}.part") }
 
         try {
             val totalEstimated = model.estimatedSizeBytes + if (model.paramDownloadUrl.isNotEmpty()) 25_000L else 0L
@@ -159,43 +172,21 @@ class RembgModelDownloadManager(
                     expectedSha256 = model.paramSha256,
                     minBytes = 500L,
                     maxAllowedBytes = 10 * 1024 * 1024L,
-                    partFile = partParamFile,
+                    partFile = checkNotNull(partParamFile),
                     totalProgressBytes = totalEstimated,
                     progressOffset = partBinFile.length(),
                     listener = listener
                 )
             }
 
-            // Stage 3: Transactional atomic installation of BOTH files
-            // 3a. Move .bin into place
-            if (!partBinFile.renameTo(tempFinalBin)) {
-                partBinFile.copyTo(tempFinalBin, overwrite = true)
-                partBinFile.delete()
+            val artifacts = buildList {
+                add(partBinFile to destBinFile)
+                if (destParamFile != null) add(checkNotNull(partParamFile) to destParamFile)
             }
-            if (destBinFile.exists()) destBinFile.delete()
-            if (!tempFinalBin.renameTo(destBinFile)) {
-                tempFinalBin.copyTo(destBinFile, overwrite = true)
-                tempFinalBin.delete()
-            }
-
-            // 3b. Move .param into place if required
-            if (model.paramDownloadUrl.isNotEmpty()) {
-                if (!partParamFile.renameTo(tempFinalParam)) {
-                    partParamFile.copyTo(tempFinalParam, overwrite = true)
-                    partParamFile.delete()
+            installRembgArtifacts(artifacts, { cc.ensureActive() }) {
+                check(repository.verifiedModelFile(model) { cc.ensureActive() } == destBinFile) {
+                    "Model installation incomplete: installed bytes do not match the pinned artifacts"
                 }
-                if (destParamFile.exists()) destParamFile.delete()
-                if (!tempFinalParam.renameTo(destParamFile)) {
-                    tempFinalParam.copyTo(destParamFile, overwrite = true)
-                    tempFinalParam.delete()
-                }
-            }
-
-            // Stage 4: Verification of physical model readiness in repository
-            if (repository.verifiedModelFile(model) { cc.ensureActive() } != destBinFile) {
-                destBinFile.delete()
-                if (model.paramFileName.isNotEmpty()) destParamFile.delete()
-                throw IllegalStateException("Model installation incomplete: installed bytes do not match the pinned artifacts")
             }
 
             _state.value = _state.value.copy(
@@ -207,17 +198,9 @@ class RembgModelDownloadManager(
             listener?.onSuccess(model, destBinFile)
             Result.success(destBinFile)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            if (partBinFile.exists()) partBinFile.delete()
-            if (partParamFile.exists()) partParamFile.delete()
-            if (tempFinalBin.exists()) tempFinalBin.delete()
-            if (tempFinalParam.exists()) tempFinalParam.delete()
             _state.value = _state.value.copy(isDownloading = false)
             throw cancelled
         } catch (e: Exception) {
-            if (partBinFile.exists()) partBinFile.delete()
-            if (partParamFile.exists()) partParamFile.delete()
-            if (tempFinalBin.exists()) tempFinalBin.delete()
-            if (tempFinalParam.exists()) tempFinalParam.delete()
             _state.value = _state.value.copy(
                 isDownloading = false,
                 error = e.message ?: "Download failed",
@@ -225,6 +208,8 @@ class RembgModelDownloadManager(
             listener?.onError(e.message ?: "Download failed")
             Result.failure(e)
         } finally {
+            partBinFile.delete()
+            partParamFile?.delete()
             try {
                 activeConnection?.disconnect()
             } catch (_: Exception) {}
