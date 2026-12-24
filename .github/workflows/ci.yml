@@ -309,11 +309,14 @@ jobs:
           echo "Waiting for verified OpenCV SDK build $RUN_ID at $ARTIFACT_SHA..."
           STATUS=""
           CONCLUSION=""
-          for i in $(seq 1 90); do
+          # The SDK is published after both ABI builds and connected tests.
+          # Cold runs can exceed 45 minutes even when the emulator passes.
+          MAX_POLLS=180
+          for i in $(seq 1 "$MAX_POLLS"); do
             RUN_INFO=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json status,conclusion 2>/dev/null || true)
             STATUS=$(printf '%s' "$RUN_INFO" | jq -r '.status // empty' 2>/dev/null || true)
             CONCLUSION=$(printf '%s' "$RUN_INFO" | jq -r '.conclusion // empty' 2>/dev/null || true)
-            echo "[$i/90] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
+            echo "[$i/$MAX_POLLS] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
             if [ "$STATUS" = "completed" ]; then
               if [ "$CONCLUSION" != "success" ]; then
                 echo "::error::OpenCV SDK build $RUN_ID finished with conclusion: $CONCLUSION"
@@ -1147,11 +1150,14 @@ jobs:
           echo "Waiting for verified OpenCV SDK build $RUN_ID at $ARTIFACT_SHA..."
           STATUS=""
           CONCLUSION=""
-          for i in $(seq 1 90); do
+          # The SDK is published after both ABI builds and connected tests.
+          # Cold runs can exceed 45 minutes even when the emulator passes.
+          MAX_POLLS=180
+          for i in $(seq 1 "$MAX_POLLS"); do
             RUN_INFO=$(gh run view "$RUN_ID" --repo "${{ github.repository }}" --json status,conclusion 2>/dev/null || true)
             STATUS=$(printf '%s' "$RUN_INFO" | jq -r '.status // empty' 2>/dev/null || true)
             CONCLUSION=$(printf '%s' "$RUN_INFO" | jq -r '.conclusion // empty' 2>/dev/null || true)
-            echo "[$i/90] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
+            echo "[$i/$MAX_POLLS] OpenCV SDK build $RUN_ID status: ${STATUS:-unknown} (conclusion: ${CONCLUSION:-none})"
             if [ "$STATUS" = "completed" ]; then
               if [ "$CONCLUSION" != "success" ]; then
                 echo "::error::OpenCV SDK build $RUN_ID finished with conclusion: $CONCLUSION"
