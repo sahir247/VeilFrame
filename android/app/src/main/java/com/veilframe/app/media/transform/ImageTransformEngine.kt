@@ -222,15 +222,6 @@ object ImageTransformEngine {
                         }
                         else -> result
                     })
-                    // If brush strokes were painted on top of Background or Full blur, composite them on top
-                    if (state.blurScope != com.veilframe.app.media.ImageBlurScope.BRUSH && state.blurBrushMask != null) {
-                        adopt(com.veilframe.app.media.blur.ImageBlurEngine.applyBrushMaskBlur(
-                            result,
-                            state.blurType,
-                            state.blurRadius,
-                            state.blurBrushMask!!
-                        ))
-                    }
                 } catch (e: Exception) {
                     if (useFullRes) throw IllegalStateException("Export blur failed; refusing an unblurred image", e)
                     Log.w(TAG, "Blur preview error: ${e.message}", e)

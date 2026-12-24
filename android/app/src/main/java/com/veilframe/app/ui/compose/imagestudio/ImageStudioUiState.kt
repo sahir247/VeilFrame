@@ -49,6 +49,8 @@ data class ImageStudioUiState(
     val previewScale: Float = 1f,
     val editSummaryItems: List<String> = emptyList(),
     val hasEdits: Boolean = false,
+    val canUndo: Boolean = false,
+    val canRedo: Boolean = false,
     val executeLabel: String = "Compress",
     val streamConstraintNotice: String? = null,
 )
@@ -63,6 +65,8 @@ data class ImageStudioCallbacks(
     val onPickDestination: () -> Unit,
     val onOpenTool: (ImageStudioTool) -> Unit,
     val onResetView: () -> Unit,
+    val onUndo: () -> Unit = {},
+    val onRedo: () -> Unit = {},
     val onResetEditsRequested: () -> Unit,
     val onSelectFormat: (String) -> Unit,
     val onSelectCompressionMode: (targetSize: Boolean) -> Unit,

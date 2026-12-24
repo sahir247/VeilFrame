@@ -103,4 +103,28 @@ class ImagePiiRegionScannerTest {
         assertTrue("BARCODE_MLKIT had zero successes so it must remain fatal", fatal.containsKey("BARCODE_MLKIT"))
         assertEquals(setOf("NCNN_FACE", "OCR_TEXT"), ok)
     }
+
+    @Test fun fiveFragmentDetectionsOnTwoFacesCollapseToTwoMergedBoxes() {
+        // Face 1: main detection plus two clipped/nested tile fragments (IoU < 0.45, IoMin > 0.65)
+        val face1Full = PiiDetection(RectF(100f, 100f, 300f, 340f), PiiClass.FACE, 0.92f)
+        val face1Nested = PiiDetection(RectF(130f, 130f, 250f, 270f), PiiClass.FACE, 0.71f)
+        val face1Clipped = PiiDetection(RectF(95f, 110f, 210f, 310f), PiiClass.FACE, 0.64f)
+        // Face 2: main detection plus one smaller inner fragment
+        val face2Full = PiiDetection(RectF(600f, 120f, 800f, 360f), PiiClass.FACE, 0.89f)
+        val face2Nested = PiiDetection(RectF(620f, 150f, 740f, 290f), PiiClass.FACE, 0.60f)
+
+        val merged = ImagePiiRegionScanner.mergeRegionDetections(
+            listOf(face1Full, face1Nested, face1Clipped, face2Full, face2Nested),
+        )
+        assertEquals(2, merged.size)
+        val leftFace = merged.minByOrNull { it.rect.left }!!
+        val rightFace = merged.maxByOrNull { it.rect.left }!!
+        assertEquals(RectF(95f, 100f, 300f, 340f), leftFace.rect)
+        assertEquals(RectF(600f, 120f, 800f, 360f), rightFace.rect)
+
+        val nms = com.veilframe.app.privacy.PiiNcnnEngine.applyNMS(
+            listOf(face1Full, face1Nested, face1Clipped, face2Full, face2Nested),
+        )
+        assertEquals(2, nms.size)
+    }
 }

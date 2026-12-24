@@ -54,11 +54,31 @@ class PiiNcnnEngine(
         }
 
         /**
+         * Intersection-over-Minimum (containment ratio) between two bounding boxes.
+         * Catches partial/nested duplicate detections across overlapping multi-scale tiles
+         * whose IoU stays below 0.45 even though most of one box lies inside the other.
+         */
+        fun calculateIoMin(a: RectF, b: RectF): Float {
+            val interLeft = Math.max(a.left, b.left)
+            val interTop = Math.max(a.top, b.top)
+            val interRight = Math.min(a.right, b.right)
+            val interBottom = Math.min(a.bottom, b.bottom)
+            val interW = Math.max(0f, interRight - interLeft)
+            val interH = Math.max(0f, interBottom - interTop)
+            val interArea = interW * interH
+            val aArea = Math.max(0f, a.right - a.left) * Math.max(0f, a.bottom - a.top)
+            val bArea = Math.max(0f, b.right - b.left) * Math.max(0f, b.bottom - b.top)
+            val minArea = Math.min(aArea, bArea)
+            return if (minArea > 0f) interArea / minArea else 0f
+        }
+
+        /**
          * Pure Non-Maximum Suppression (NMS) to eliminate redundant candidate bounding boxes.
          */
         fun applyNMS(
             detections: List<PiiDetection>,
-            iouThreshold: Float = 0.45f
+            iouThreshold: Float = 0.45f,
+            ioMinThreshold: Float = 0.65f,
         ): List<PiiDetection> {
             val sorted = detections.sortedByDescending { it.score }.toMutableList()
             val keep = mutableListOf<PiiDetection>()
@@ -70,7 +90,13 @@ class PiiNcnnEngine(
                 val iterator = sorted.iterator()
                 while (iterator.hasNext()) {
                     val other = iterator.next()
-                    if (other.piiClass == best.piiClass && calculateIoU(best.rect, other.rect) > iouThreshold) {
+                    if (
+                        other.piiClass == best.piiClass &&
+                        (
+                            calculateIoU(best.rect, other.rect) > iouThreshold ||
+                                calculateIoMin(best.rect, other.rect) > ioMinThreshold
+                            )
+                    ) {
                         iterator.remove()
                     }
                 }

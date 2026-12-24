@@ -49,6 +49,7 @@ class ImageStudioDialogController(
     private val getPreviewSourceBitmap: () -> Bitmap?,
     private val getOriginalDimensions: () -> Pair<Int, Int>,
     private val renderLivePreview: (ImageEditState) -> Bitmap?,
+    private val onBeforeEdit: () -> Unit = {},
     private val onEditsChanged: () -> Unit,
 ) {
     private fun createComposeDialog(
@@ -112,6 +113,7 @@ class ImageStudioDialogController(
                 initialAspect = editState.cropAspect,
                 initialRect = initialRect,
                 onApply = { normRect, aspect ->
+                    onBeforeEdit()
                     editState.cropLeft = normRect.left
                     editState.cropTop = normRect.top
                     editState.cropRight = normRect.right
@@ -163,6 +165,7 @@ class ImageStudioDialogController(
                     )
                 },
                 onApply = { scale, w, h, keepAspect ->
+                    onBeforeEdit()
                     editState.resizeScale = scale
                     editState.resizeWidth = w
                     editState.resizeHeight = h
@@ -197,6 +200,7 @@ class ImageStudioDialogController(
                     )
                 },
                 onApply = { angle, flipH, flipV ->
+                    onBeforeEdit()
                     editState.rotationAngle = angle
                     editState.flipH = flipH
                     editState.flipV = flipV
@@ -242,6 +246,7 @@ class ImageStudioDialogController(
                     )
                 },
                 onApply = { text, size, pos, color, opacity, font ->
+                    onBeforeEdit()
                     editState.watermarkText = text
                     editState.watermarkSize = size
                     editState.watermarkPosition = pos
@@ -275,6 +280,7 @@ class ImageStudioDialogController(
                     renderer?.request(editState.copy(filter = filter, bgType = bgType))
                 },
                 onApply = { filter, bgType ->
+                    onBeforeEdit()
                     editState.filter = filter
                     editState.bgType = bgType
                     onEditsChanged()
@@ -300,6 +306,7 @@ class ImageStudioDialogController(
                 initialDateTime = editState.exifDateTime,
                 initialGps = editState.exifGps,
                 onApply = { stripExif, make, model, software, dateTime, gps ->
+                    onBeforeEdit()
                     editState.stripExif = stripExif
                     editState.exifMake = make
                     editState.exifModel = model
@@ -316,14 +323,16 @@ class ImageStudioDialogController(
 
     fun showBlurDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {
         val initialScope = editState.blurScope.takeIf { it != ImageBlurScope.NONE } ?: ImageBlurScope.BACKGROUND
-        var draftMask: Bitmap? by mutableStateOf(editState.blurBrushMask?.takeUnless { it.isRecycled }
-            ?.let { Bitmap.createBitmap(it) })
+        var draftMask: Bitmap? by mutableStateOf(
+            editState.blurBrushMask?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) },
+        )
         var draftSubjectCutout: Bitmap? =
             editState.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) }
         var isExtractingSubject = false
-        var lastBlurScope = initialScope
-        var lastBlurType = editState.blurType
-        var lastBlurRadius = editState.blurRadius
+        var dismissed = false
+        var draftScope by mutableStateOf(initialScope)
+        var draftType by mutableStateOf(editState.blurType)
+        var draftRadius by mutableStateOf(editState.blurRadius.coerceIn(5, 80))
 
         var previewBitmap by mutableStateOf<Bitmap?>(getPreviewSourceBitmap()?.takeUnless { it.isRecycled })
         val renderer = buildPreviewRenderer { bmp ->
@@ -331,11 +340,14 @@ class ImageStudioDialogController(
         }
 
         fun requestPreview(s: ImageBlurScope, t: ImageBlurType, r: Int) {
-            lastBlurScope = s
-            lastBlurType = t
-            lastBlurRadius = r
+            draftScope = s
+            draftType = t
+            draftRadius = r.coerceIn(5, 80)
             if (s == ImageBlurScope.BACKGROUND && draftSubjectCutout == null && !isExtractingSubject) {
-                val baseBmp = renderLivePreview(editState.deepCopy().apply { blurScope = ImageBlurScope.NONE })
+                val baseBmp = renderLivePreview(editState.deepCopy().apply {
+                    blurScope = ImageBlurScope.NONE
+                    blurBrushMask = null
+                })
                 if (baseBmp != null) {
                     isExtractingSubject = true
                     scope.launch(Dispatchers.Default) {
@@ -343,13 +355,17 @@ class ImageStudioDialogController(
                         baseBmp.recycle()
                         withContext(Dispatchers.Main) {
                             isExtractingSubject = false
+                            if (dismissed || activity.isDestroyed || activity.isFinishing) {
+                                cutout?.recycle()
+                                return@withContext
+                            }
                             draftSubjectCutout = cutout
                             renderer?.request(
                                 editState.copy(
-                                    blurScope = lastBlurScope,
-                                    blurType = lastBlurType,
-                                    blurRadius = lastBlurRadius,
-                                    blurBrushMask = draftMask,
+                                    blurScope = draftScope,
+                                    blurType = draftType,
+                                    blurRadius = draftRadius,
+                                    blurBrushMask = if (draftScope == ImageBlurScope.BRUSH) draftMask else null,
                                     blurBgSubjectCutout = draftSubjectCutout,
                                 ),
                             )
@@ -359,51 +375,86 @@ class ImageStudioDialogController(
             }
             renderer?.request(
                 editState.copy(
-                    blurScope = s,
-                    blurType = t,
-                    blurRadius = r,
-                    blurBrushMask = draftMask,
+                    blurScope = draftScope,
+                    blurType = draftType,
+                    blurRadius = draftRadius,
+                    blurBrushMask = if (draftScope == ImageBlurScope.BRUSH) draftMask else null,
                     blurBgSubjectCutout = draftSubjectCutout,
                 ),
             )
         }
 
+        // Render initial draft preview immediately on open.
+        requestPreview(draftScope, draftType, draftRadius)
+
         val dlg = createComposeDialog { d ->
             ImageBlurDialogContent(
                 previewBitmap = previewBitmap,
-                initialScope = initialScope,
-                initialType = editState.blurType,
-                initialRadius = editState.blurRadius,
+                selectedScope = draftScope,
+                selectedType = draftType,
+                selectedRadius = draftRadius,
                 hasBrushMask = draftMask != null,
-                onDraftChanged = { s, t, r -> requestPreview(s, t, r) },
+                onScopeChange = { next ->
+                    if (next == ImageBlurScope.BRUSH && draftMask == null) return@ImageBlurDialogContent
+                    requestPreview(next, draftType, draftRadius)
+                },
+                onTypeChange = { next -> requestPreview(draftScope, next, draftRadius) },
+                onRadiusChange = { next -> requestPreview(draftScope, draftType, next) },
                 onOpenBrushCanvas = { s, t, r ->
-                    val draftForCanvas = editState.deepCopy().apply {
-                        blurScope = s
-                        blurType = t
-                        blurRadius = r
-                        blurBgSubjectCutout = draftSubjectCutout
+                    // Pass the SHARP base bitmap (no baked blur) into the brush canvas so Erase always restores crisp pixels.
+                    val sharpState = editState.deepCopy().apply {
+                        blurScope = ImageBlurScope.NONE
+                        blurBrushMask = null
+                        blurBgSubjectCutout = null
                     }
-                    val canvasBase = renderLivePreview(draftForCanvas)
+                    val canvasBase = renderLivePreview(sharpState)
                         ?: getPreviewSourceBitmap()?.takeUnless { it.isRecycled }?.copy(Bitmap.Config.ARGB_8888, false)
                     if (canvasBase != null) {
-                        showBlurBrushCanvasDialog(canvasBase, t, r, draftMask) { newMask ->
+                        val prefillMask = buildInitialBrushMask(
+                            width = canvasBase.width,
+                            height = canvasBase.height,
+                            scope = s,
+                            existingMask = draftMask,
+                            subjectCutout = draftSubjectCutout,
+                        )
+                        showBlurBrushCanvasDialog(
+                            sourceBitmap = canvasBase,
+                            blurType = t,
+                            radius = r,
+                            initialMask = prefillMask,
+                            recycleInitialMaskOnDismiss = prefillMask != null && prefillMask !== draftMask,
+                        ) { newMask ->
+                            if (dismissed) {
+                                newMask?.recycle()
+                                return@showBlurBrushCanvasDialog
+                            }
+                            val oldMask = draftMask
                             draftMask = newMask
-                            requestPreview(s, t, r)
+                            if (oldMask != null && oldMask !== newMask) {
+                                oldMask.recycle()
+                            }
+                            // Promote to BRUSH scope so the painted/erased mask is the sole blur layer (never stacked onto FULL/BACKGROUND).
+                            requestPreview(ImageBlurScope.BRUSH, t, r)
                         }
                     } else {
                         Toast.makeText(activity, "Preview bitmap unavailable for canvas", Toast.LENGTH_SHORT).show()
                     }
                 },
                 onApply = { s, t, r ->
+                    onBeforeEdit()
                     editState.blurScope = s
                     editState.blurType = t
                     editState.blurRadius = r
-                    editState.blurBrushMask = draftMask
-                    editState.blurBgSubjectCutout = draftSubjectCutout
+                    editState.blurBrushMask = if (s == ImageBlurScope.BRUSH) {
+                        draftMask?.takeUnless { it.isRecycled }?.let { Bitmap.createBitmap(it) }
+                    } else null
+                    editState.blurBgSubjectCutout = draftSubjectCutout?.takeUnless { it.isRecycled }
+                        ?.let { Bitmap.createBitmap(it) }
                     onEditsChanged()
                     d.dismiss()
                 },
                 onReset = {
+                    onBeforeEdit()
                     editState.blurScope = ImageBlurScope.NONE
                     editState.blurBrushMask = null
                     editState.blurBgSubjectCutout = null
@@ -414,10 +465,66 @@ class ImageStudioDialogController(
             )
         }
         dlg.setOnDismissListener {
+            dismissed = true
             previewBitmap = null
             renderer?.close()
+            draftMask?.takeUnless { it.isRecycled }?.recycle()
+            draftMask = null
+            draftSubjectCutout?.takeUnless { it.isRecycled }?.recycle()
+            draftSubjectCutout = null
         }
         dlg.show()
+    }
+
+    private fun buildInitialBrushMask(
+        width: Int,
+        height: Int,
+        scope: ImageBlurScope,
+        existingMask: Bitmap?,
+        subjectCutout: Bitmap?,
+    ): Bitmap? {
+        if (scope == ImageBlurScope.BRUSH && existingMask != null && !existingMask.isRecycled) {
+            return existingMask
+        }
+        return when (scope) {
+            ImageBlurScope.FULL -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+            }
+            ImageBlurScope.BACKGROUND -> {
+                if (subjectCutout == null || subjectCutout.isRecycled) {
+                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                        eraseColor(Color.WHITE)
+                    }
+                } else {
+                    val scaledCutout = if (subjectCutout.width != width || subjectCutout.height != height) {
+                        Bitmap.createScaledBitmap(subjectCutout, width, height, true)
+                    } else subjectCutout
+                    try {
+                        val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        val rowCount = 128
+                        val srcRow = IntArray(width * rowCount)
+                        val dstRow = IntArray(width * rowCount)
+                        var y = 0
+                        while (y < height) {
+                            val h = minOf(rowCount, height - y)
+                            scaledCutout.getPixels(srcRow, 0, width, 0, y, width, h)
+                            val count = width * h
+                            for (i in 0 until count) {
+                                val subjectAlpha = (srcRow[i] ushr 24) and 0xFF
+                                val blurAlpha = 255 - subjectAlpha
+                                dstRow[i] = (blurAlpha shl 24) or 0x00FFFFFF
+                            }
+                            mask.setPixels(dstRow, 0, width, 0, y, width, h)
+                            y += h
+                        }
+                        mask
+                    } finally {
+                        if (scaledCutout !== subjectCutout) scaledCutout.recycle()
+                    }
+                }
+            }
+            else -> existingMask?.takeUnless { it.isRecycled }
+        }
     }
 
     fun showBlurBrushCanvasDialog(
@@ -425,6 +532,7 @@ class ImageStudioDialogController(
         blurType: ImageBlurType,
         radius: Int,
         initialMask: Bitmap?,
+        recycleInitialMaskOnDismiss: Boolean = false,
         onDone: (Bitmap?) -> Unit,
     ) {
         scope.launch(Dispatchers.Default) {
@@ -432,6 +540,7 @@ class ImageStudioDialogController(
             withContext(Dispatchers.Main) {
                 if (activity.isDestroyed || activity.isFinishing || sourceBitmap.isRecycled) {
                     blurred.recycle()
+                    if (recycleInitialMaskOnDismiss) initialMask?.takeUnless { it.isRecycled }?.recycle()
                     return@withContext
                 }
                 val dlg = createComposeDialog(fullscreen = true) { d ->
@@ -448,6 +557,7 @@ class ImageStudioDialogController(
                 }
                 dlg.setOnDismissListener {
                     blurred.recycle()
+                    if (recycleInitialMaskOnDismiss) initialMask?.takeUnless { it.isRecycled }?.recycle()
                     if (sourceBitmap !== getPreviewSourceBitmap()) {
                         sourceBitmap.recycle()
                     }

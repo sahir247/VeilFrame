@@ -46,6 +46,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
@@ -113,6 +114,63 @@ class ImageStudioController(
     private var beforeBitmapState by mutableStateOf<Bitmap?>(null)
     private var afterBitmapState by mutableStateOf<Bitmap?>(null)
 
+    private val editHistoryByItem = IdentityHashMap<StudioImageItem, ImageEditHistory<ImageEditState>>()
+
+    private fun currentHistory(): ImageEditHistory<ImageEditState>? {
+        val item = currentItem ?: return null
+        return editHistoryByItem.getOrPut(item) {
+            ImageEditHistory(
+                maxDepth = 12,
+                clone = { it.deepCopy() },
+                release = { snapshot ->
+                    snapshot.blurBrushMask?.takeUnless { it.isRecycled }?.recycle()
+                    snapshot.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.recycle()
+                },
+            )
+        }
+    }
+
+    private fun pushUndoSnapshot() {
+        currentHistory()?.pushBeforeEdit(editState)
+        syncUndoRedoState()
+    }
+
+    private fun syncUndoRedoState() {
+        val history = currentItem?.let { editHistoryByItem[it] }
+        uiState = uiState.copy(
+            canUndo = history?.canUndo == true,
+            canRedo = history?.canRedo == true,
+        )
+    }
+
+    private fun undoEdit() {
+        if (released || isProcessing) return
+        val history = currentHistory() ?: return
+        val previous = history.undo(editState) ?: return
+        try {
+            editState.copyFrom(previous)
+        } finally {
+            previous.blurBrushMask?.takeUnless { it.isRecycled }?.recycle()
+            previous.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.recycle()
+        }
+        refreshPreview()
+        syncUndoRedoState()
+    }
+
+    private fun redoEdit() {
+        if (released || isProcessing) return
+        val history = currentHistory() ?: return
+        val next = history.redo(editState) ?: return
+        try {
+            editState.copyFrom(next)
+        } finally {
+            next.blurBrushMask?.takeUnless { it.isRecycled }?.recycle()
+            next.blurBgSubjectCutout?.takeUnless { it.isRecycled }?.recycle()
+        }
+        refreshPreview()
+        syncUndoRedoState()
+    }
+
     private val dialogController = ImageStudioDialogController(
         activity = activity,
         scope = scope,
@@ -125,6 +183,7 @@ class ImageStudioController(
             )
         },
         renderLivePreview = { draftState -> renderLivePreview(draftState) },
+        onBeforeEdit = { pushUndoSnapshot() },
         onEditsChanged = { refreshPreview() },
     )
 
@@ -165,6 +224,8 @@ class ImageStudioController(
             onResetView = {
                 uiState = uiState.copy(previewScale = 1f)
             },
+            onUndo = { undoEdit() },
+            onRedo = { redoEdit() },
             onResetEditsRequested = {
                 val selected = currentItem ?: return@ImageStudioCallbacks
                 if (isProcessing) return@ImageStudioCallbacks
@@ -398,12 +459,14 @@ class ImageStudioController(
             executeLabel = "Compress",
         )
         updateLargePhotoFormatConstraints()
+        syncUndoRedoState()
         refreshPreview()
     }
 
     fun removeCurrentItem() {
         if (selectedMediaList.isEmpty()) return
         val item = selectedMediaList.removeAt(currentMediaIndex)
+        editHistoryByItem.remove(item)?.clear()
         beforeBitmapState = null
         afterBitmapState = null
         previewSourceBitmap = null
@@ -521,6 +584,7 @@ class ImageStudioController(
         }
 
         val summaryItems = buildImageEditSummaryItems(editState)
+        val history = currentItem?.let { editHistoryByItem[it] }
         uiState = uiState.copy(
             format = outputConfig.format,
             isTargetSizeMode = outputConfig.compressionMode == "target_size",
@@ -532,6 +596,8 @@ class ImageStudioController(
             comparisonRatioText = ratioText,
             editSummaryItems = summaryItems,
             hasEdits = editState.hasEdits(),
+            canUndo = history?.canUndo == true,
+            canRedo = history?.canRedo == true,
         )
         updateLargePhotoFormatConstraints()
     }
@@ -576,10 +642,13 @@ class ImageStudioController(
      * quality preferences so users do not lose compression settings when clearing crops/filters.
      */
     fun resetEdits() {
+        if (editState.hasEdits()) {
+            pushUndoSnapshot()
+        }
         editState.reset()
         uiState = uiState.copy(previewScale = 1f)
         refreshPreview()
-        Toast.makeText(activity, "Image edits reset to original", Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity, "Image edits reset to original (tap Undo to restore)", Toast.LENGTH_SHORT).show()
     }
 
     fun execute() {
@@ -728,6 +797,7 @@ class ImageStudioController(
                     Toast.makeText(activity, "No targets selected for redaction", Toast.LENGTH_SHORT).show()
                     return@showItemSelectionDialog
                 }
+                pushUndoSnapshot()
                 editState.piiDetections = selectedDetections
                 editState.piiRedactionStyle = chosenStyle
                 refreshPreview()
@@ -744,6 +814,9 @@ class ImageStudioController(
             },
             onClear = {
                 if (!isCurrent()) return@showItemSelectionDialog
+                if (editState.piiDetections.isNotEmpty()) {
+                    pushUndoSnapshot()
+                }
                 editState.piiDetections = emptyList()
                 refreshPreview()
                 Toast.makeText(activity, "AI PII redactions cleared", Toast.LENGTH_SHORT).show()
@@ -791,26 +864,31 @@ class ImageStudioController(
             return
         }
         if (selectedMediaList.size > 1) {
+            val count = selectedMediaList.size
             MaterialAlertDialogBuilder(activity)
-                .setTitle("Export individual image edits")
+                .setTitle("Export $count images")
                 .setMessage(
-                    "Every image will use its own saved crop, rotation, filter, blur and PII redactions. " +
-                        "Edits on the currently selected image are NOT copied to other images. " +
-                        "Review and scan each image separately before exporting sensitive photos.",
+                    "Each image uses its own saved edits (edits on the current photo are NOT copied to others). " +
+                        "Choose how to export this batch:",
                 )
-                .setNegativeButton("Review images", null)
-                .setPositiveButton("Export per-image edits") { _, _ ->
+                .setNeutralButton("Cancel", null)
+                .setNegativeButton("Save separately") { _, _ ->
                     if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
-                        executeCompression()
+                        executeCompression(exportAsZip = false)
+                    }
+                }
+                .setPositiveButton("Export as ZIP") { _, _ ->
+                    if (compressionJob?.isActive != true && selectedMediaList.isNotEmpty()) {
+                        executeCompression(exportAsZip = true)
                     }
                 }
                 .show()
         } else {
-            executeCompression()
+            executeCompression(exportAsZip = true)
         }
     }
 
-    private fun executeCompression() {
+    private fun executeCompression(exportAsZip: Boolean = true) {
         val itemsToProcess = selectedMediaList.toList()
         if (itemsToProcess.isEmpty()) return
         currentItem?.editState?.copyFrom(editState)
@@ -840,11 +918,18 @@ class ImageStudioController(
             var resultPreview: Bitmap? = null
             var committed = false
             val createdDocuments = mutableListOf<Uri>()
+            val createdGalleryUris = mutableListOf<Uri>()
             val encodedFiles = mutableListOf<File>()
-            fun rollback(): Int = ImageStudioBatchExportAcceptance.rollbackCreated(
-                createdDocuments,
-                safManager::deleteCreatedDocument,
-            )
+            fun rollback(): Int {
+                val safFailed = ImageStudioBatchExportAcceptance.rollbackCreated(
+                    createdDocuments,
+                    safManager::deleteCreatedDocument,
+                )
+                val galleryFailed = ImageStudioBatchExportAcceptance.rollbackCreated(
+                    createdGalleryUris,
+                ) { uri -> activity.contentResolver.delete(uri, null, null) == 1 }
+                return safFailed + galleryFailed
+            }
             try {
                 val parent = File(activity.cacheDir, "studio_output")
                 check(parent.isDirectory || parent.mkdirs()) { "Cannot create export cache" }
@@ -926,13 +1011,15 @@ class ImageStudioController(
                 }
 
                 ImageStudioBatchExportAcceptance.requireComplete(total, successCount, 0, false)
-                val resultArtifact = if (total == 1) encodedFiles.single() else {
+                val zipBatch = total > 1 && exportAsZip
+                val resultArtifact = if (!zipBatch) encodedFiles.last() else {
                     File(ownedDir, "$safeBase.zip").also { archive ->
                         ImageStudioBatchArchive.writeVerified(encodedFiles, archive) {
                             coroutineContext.ensureActive()
                         }
                     }
                 }
+                val savedSeparatelyToGallery = total > 1 && !exportAsZip && destUri == null
                 if (destUri != null) {
                     val mime = SafStorageManager.getExportMimeType(encodedFiles.first())
                     for (file in encodedFiles) {
@@ -943,13 +1030,25 @@ class ImageStudioController(
                         createdDocuments.add(created)
                         exportedCount++
                     }
+                } else if (savedSeparatelyToGallery) {
+                    for (file in encodedFiles) {
+                        coroutineContext.ensureActive()
+                        val mime = SafStorageManager.getExportMimeType(file)
+                        val created = MotionGalleryPublisher.publishImage(
+                            activity.contentResolver,
+                            file,
+                            mime,
+                        ) { coroutineContext.ensureActive() }
+                        createdGalleryUris.add(created)
+                        exportedCount++
+                    }
                 }
                 coroutineContext.ensureActive()
                 ImageStudioBatchExportAcceptance.requireComplete(
                     requested = total,
                     encoded = successCount,
                     copiedToDestination = exportedCount,
-                    destinationSelected = destUri != null,
+                    destinationSelected = destUri != null || savedSeparatelyToGallery,
                 )
                 resultPreview = lastSavedFile?.let { ImagePreviewEngine.decodePreviewBitmap(it, maxDim = 1280) }
 
@@ -972,13 +1071,19 @@ class ImageStudioController(
                                 .toInt()
                                 .coerceIn(0, 99)
                         } else 0
-                        val afterText = if (total == 1) {
-                            "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
-                        } else {
-                            "${formatBytes(resultArtifact.length())} (ZIP • $total images; last preview)"
+                        val afterText = when {
+                            total == 1 -> "${formatBytes(lastSavedFile.length())} (${exportConfig.format})"
+                            zipBatch -> "${formatBytes(resultArtifact.length())} (ZIP • $total images; last preview)"
+                            else -> "${formatBytes(totalCompressedBytes)} ($total separate images; last preview)"
                         }
-                        val stats = "Processed $successCount of $total • Exported $exportedCount • Saved $ratio%" +
-                            if (total > 1) " • Save/Share exports ZIP" else ""
+                        val stats = when {
+                            zipBatch -> "Processed $successCount of $total • Exported $exportedCount • Saved $ratio% • Save/Share exports ZIP"
+                            total > 1 -> {
+                                val targetLabel = if (destUri != null) destName else "Pictures/VeilFrame"
+                                "Saved $exportedCount of $total images separately to $targetLabel • Saved $ratio%"
+                            }
+                            else -> "Processed $successCount of $total • Exported $exportedCount • Saved $ratio%"
+                        }
                         uiState = uiState.copy(
                             isProcessing = false,
                             processingStatus = "",
@@ -988,7 +1093,11 @@ class ImageStudioController(
                             comparisonRatioText = "Saved: ${formatBytes(totalOriginalBytes)} → ${formatBytes(totalCompressedBytes)} (-$ratio%)",
                             actualStatsText = stats,
                         )
-                        val destMsg = if (destUri != null) "\nSaved to: $destName" else ""
+                        val destMsg = when {
+                            destUri != null -> "\nSaved to: $destName"
+                            savedSeparatelyToGallery -> "\nSaved separately to Pictures/VeilFrame"
+                            else -> ""
+                        }
                         Toast.makeText(
                             activity,
                             "Compressed $successCount image(s) (-$ratio%)$destMsg",
@@ -1047,6 +1156,8 @@ class ImageStudioController(
         afterBitmapState = null
         currentEditingPreviewBitmap?.recycle()
         currentEditingPreviewBitmap = null
+        editHistoryByItem.values.forEach { it.clear() }
+        editHistoryByItem.clear()
         selectedMediaList.forEach { it.previewBitmap?.recycle() }
         selectedMediaList.clear()
         currentMediaIndex = 0

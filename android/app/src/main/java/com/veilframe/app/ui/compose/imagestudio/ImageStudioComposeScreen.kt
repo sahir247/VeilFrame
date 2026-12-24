@@ -83,10 +83,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.animateContentSize
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.ui.compose.components.vfPressScale
 import kotlin.math.abs
 
@@ -270,7 +273,7 @@ private fun ImageStudioEmptyPane(
             modifier = Modifier.widthIn(max = 320.dp),
         )
         Spacer(Modifier.height(24.dp))
-        AnimatedVisibility(visible = isLoading) {
+        VfExpressiveReveal(visible = isLoading) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -531,6 +534,20 @@ private fun ImageStudioSummarySection(
                 color = colors.onSurface,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(
+                onClick = callbacks.onUndo,
+                enabled = state.canUndo && !state.isProcessing,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo last edit")
+            }
+            IconButton(
+                onClick = callbacks.onRedo,
+                enabled = state.canRedo && !state.isProcessing,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_redo), contentDescription = "Redo edit")
+            }
             if (state.hasEdits) {
                 TextButton(
                     onClick = callbacks.onResetEditsRequested,
@@ -541,19 +558,30 @@ private fun ImageStudioSummarySection(
                 }
             }
         }
-        if (state.editSummaryItems.isEmpty()) {
-            Text(
-                text = "No image edits applied.",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
-        } else {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                state.editSummaryItems.forEach { line ->
-                    VfStatusBadge(label = line, tone = VfStatusTone.NEUTRAL)
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.editSummaryItems,
+            transitionSpec = {
+                fadeIn(motion.fastEffectsSpec()) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            label = "image_edit_summary",
+            modifier = Modifier.animateContentSize(motion.defaultSpatialSpec()),
+        ) { items ->
+            if (items.isEmpty()) {
+                Text(
+                    text = "No image edits applied.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    items.forEach { line ->
+                        VfStatusBadge(label = line, tone = VfStatusTone.NEUTRAL)
+                    }
                 }
             }
         }
@@ -640,47 +668,64 @@ private fun ImageStudioOutputSection(
             ) { Text("Target size", maxLines = 1) }
         }
 
-        if (!state.isTargetSizeMode) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text(state.qualityLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text(state.qualityReadout, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+        val qualityHaptics = rememberVfSliderHaptics()
+        val targetHaptics = rememberVfSliderHaptics()
+        val modeMotion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.isTargetSizeMode,
+            transitionSpec = {
+                fadeIn(modeMotion.fastEffectsSpec()) togetherWith
+                    fadeOut(modeMotion.fastEffectsSpec())
+            },
+            label = "image_compression_mode",
+            modifier = Modifier.animateContentSize(modeMotion.defaultSpatialSpec()),
+        ) { isTarget ->
+            if (!isTarget) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text(state.qualityLabel, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Text(state.qualityReadout, style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                    }
+                    if (!state.format.equals("PNG", ignoreCase = true)) {
+                        Slider(
+                            state = qualityState,
+                            onValueChange = {
+                                qualityState.value = it
+                                qualityHaptics.onValueChanged(it, 10f..100f, buckets = 18)
+                                callbacks.onQualityChange(it.toInt())
+                            },
+                            onValueChangeFinished = { qualityHaptics.reset() },
+                            enabled = !state.isProcessing,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
-                if (!state.format.equals("PNG", ignoreCase = true)) {
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Text("Target ceiling", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Text("${state.targetSizeKb} KB", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                    }
                     Slider(
-                        state = qualityState,
+                        state = targetState,
                         onValueChange = {
-                            qualityState.value = it
-                            callbacks.onQualityChange(it.toInt())
+                            targetState.value = it
+                            targetHaptics.onValueChanged(it, 10f..2000f, buckets = 24)
+                            callbacks.onTargetSizeKbChange(it.toInt())
                         },
+                        onValueChangeFinished = { targetHaptics.reset() },
                         enabled = !state.isProcessing,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("Target ceiling", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    Text("${state.targetSizeKb} KB", style = MaterialTheme.typography.labelLarge, color = colors.primary)
-                }
-                Slider(
-                    state = targetState,
-                    onValueChange = {
-                        targetState.value = it
-                        callbacks.onTargetSizeKbChange(it.toInt())
-                    },
-                    enabled = !state.isProcessing,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IMAGE_TARGET_SIZE_PRESETS_KB.forEach { kb ->
-                        FilterChip(
-                            selected = state.targetSizeKb == kb,
-                            onClick = { callbacks.onTargetSizeKbChange(kb) },
-                            enabled = !state.isProcessing,
-                            label = { Text(if (kb >= 1000) "1 MB" else "$kb KB") },
-                        )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IMAGE_TARGET_SIZE_PRESETS_KB.forEach { kb ->
+                            FilterChip(
+                                selected = state.targetSizeKb == kb,
+                                onClick = { callbacks.onTargetSizeKbChange(kb) },
+                                enabled = !state.isProcessing,
+                                label = { Text(if (kb >= 1000) "1 MB" else "$kb KB") },
+                            )
+                        }
                     }
                 }
             }
@@ -732,7 +777,7 @@ private fun ImageStudioBottomDock(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AnimatedVisibility(visible = state.isProcessing || state.isLoading) {
+            VfExpressiveReveal(visible = state.isProcessing || state.isLoading) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { "Processing…" },

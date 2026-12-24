@@ -61,6 +61,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageBlurType
 import com.veilframe.app.media.preview.VideoColorFilterHelper
@@ -210,18 +211,30 @@ internal fun ImageWatermarkDialogContent(
             Text("Size", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("$size pt", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+        val sizeHaptics = rememberVfSliderHaptics()
         Slider(
             state = sizeState,
-            onValueChange = { sizeState.value = it; size = it.toInt() },
+            onValueChange = {
+                sizeState.value = it
+                sizeHaptics.onValueChanged(it, 12f..72f, buckets = 20)
+                size = it.toInt()
+            },
+            onValueChangeFinished = { sizeHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(modifier = Modifier.fillMaxWidth()) {
             Text("Opacity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("${(opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+        val opacityHaptics = rememberVfSliderHaptics()
         Slider(
             state = opacityState,
-            onValueChange = { opacityState.value = it; opacity = (it / 100f).coerceIn(0.1f, 1f) },
+            onValueChange = {
+                opacityState.value = it
+                opacityHaptics.onValueChanged(it, 10f..100f, buckets = 18)
+                opacity = (it / 100f).coerceIn(0.1f, 1f)
+            },
+            onValueChangeFinished = { opacityHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
         Text("Color", style = MaterialTheme.typography.labelLarge)
@@ -334,28 +347,31 @@ internal fun ImageExifDialogContent(
 @Composable
 internal fun ImageBlurDialogContent(
     previewBitmap: Bitmap?,
-    initialScope: ImageBlurScope,
-    initialType: ImageBlurType,
-    initialRadius: Int,
+    selectedScope: ImageBlurScope,
+    selectedType: ImageBlurType,
+    selectedRadius: Int,
     hasBrushMask: Boolean,
-    onDraftChanged: (scope: ImageBlurScope, type: ImageBlurType, radius: Int) -> Unit,
+    onScopeChange: (ImageBlurScope) -> Unit,
+    onTypeChange: (ImageBlurType) -> Unit,
+    onRadiusChange: (Int) -> Unit,
     onOpenBrushCanvas: (scope: ImageBlurScope, type: ImageBlurType, radius: Int) -> Unit,
     onApply: (scope: ImageBlurScope, type: ImageBlurType, radius: Int) -> Unit,
     onReset: () -> Unit,
     onClose: () -> Unit,
 ) {
-    var scope by remember { mutableStateOf(initialScope) }
-    var type by remember { mutableStateOf(initialType) }
-    var radius by remember { mutableIntStateOf(initialRadius.coerceIn(5, 80)) }
-    val sliderState = remember { SliderState(value = radius.toFloat(), steps = 74, trackRange = 5f..80f) }
-
-    LaunchedEffect(scope, type, radius) { onDraftChanged(scope, type, radius) }
+    val sliderState = remember { SliderState(value = selectedRadius.coerceIn(5, 80).toFloat(), steps = 74, trackRange = 5f..80f) }
+    LaunchedEffect(selectedRadius) {
+        val target = selectedRadius.coerceIn(5, 80).toFloat()
+        if (abs(sliderState.value - target) > 0.5f) {
+            sliderState.value = target
+        }
+    }
 
     ImageDialogShell(
         title = "Blur & privacy mask",
         onClose = onClose,
         onReset = onReset,
-        onApply = { onApply(scope, type, radius) },
+        onApply = { onApply(selectedScope, selectedType, selectedRadius) },
     ) {
         if (previewBitmap != null && !previewBitmap.isRecycled) {
             Surface(
@@ -371,44 +387,64 @@ internal fun ImageBlurDialogContent(
                 )
             }
         }
+        val showBrushOption = hasBrushMask || selectedScope == ImageBlurScope.BRUSH
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ToggleButton(
-                checked = scope == ImageBlurScope.BACKGROUND,
-                onCheckedChange = { scope = ImageBlurScope.BACKGROUND },
+                checked = selectedScope == ImageBlurScope.BACKGROUND,
+                onCheckedChange = { onScopeChange(ImageBlurScope.BACKGROUND) },
                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Background") }
+            ) { Text("Background", maxLines = 1) }
             ToggleButton(
-                checked = scope == ImageBlurScope.FULL,
-                onCheckedChange = { scope = ImageBlurScope.FULL },
-                shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                checked = selectedScope == ImageBlurScope.FULL,
+                onCheckedChange = { onScopeChange(ImageBlurScope.FULL) },
+                shapes = if (showBrushOption) {
+                    ButtonGroupDefaults.connectedMiddleButtonShapes()
+                } else {
+                    ButtonGroupDefaults.connectedTrailingButtonShapes()
+                },
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Full photo") }
+            ) { Text("Full photo", maxLines = 1) }
+            if (showBrushOption) {
+                ToggleButton(
+                    checked = selectedScope == ImageBlurScope.BRUSH,
+                    onCheckedChange = { onScopeChange(ImageBlurScope.BRUSH) },
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    colors = ToggleButtonDefaults.colors(),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text("Mask", maxLines = 1) }
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ImageBlurType.entries.forEach { t ->
-                FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t.label, maxLines = 1) })
+                FilterChip(selected = selectedType == t, onClick = { onTypeChange(t) }, label = { Text(t.label, maxLines = 1) })
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
             Text("Radius", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("$radius px", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("$selectedRadius px", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+        val radiusHaptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
-            onValueChange = { sliderState.value = it; radius = it.toInt() },
+            onValueChange = {
+                sliderState.value = it
+                radiusHaptics.onValueChanged(it, 5f..80f, buckets = 20)
+                onRadiusChange(it.toInt())
+            },
+            onValueChangeFinished = { radiusHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
         FilledTonalButton(
-            onClick = { onOpenBrushCanvas(scope, type, radius) },
+            onClick = { onOpenBrushCanvas(selectedScope, selectedType, selectedRadius) },
             shapes = ButtonDefaults.shapes(),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         ) {
             Icon(painterResource(R.drawable.ic_brush), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (hasBrushMask) "Edit painted mask" else "Paint custom blur mask")
+            Text(if (hasBrushMask) "Edit painted mask" else "Paint / erase blur mask")
         }
     }
 }
@@ -510,9 +546,15 @@ internal fun BlurBrushCanvasDialogContent(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Brush", style = MaterialTheme.typography.labelLarge)
+                        val brushHaptics = rememberVfSliderHaptics()
                         Slider(
                             state = sliderState,
-                            onValueChange = { sliderState.value = it; radius = it },
+                            onValueChange = {
+                                sliderState.value = it
+                                brushHaptics.onValueChanged(it, 8f..120f, buckets = 22)
+                                radius = it
+                            },
+                            onValueChangeFinished = { brushHaptics.reset() },
                             modifier = Modifier.weight(1f),
                         )
                         Text("${radius.toInt()} px", style = MaterialTheme.typography.labelMedium)

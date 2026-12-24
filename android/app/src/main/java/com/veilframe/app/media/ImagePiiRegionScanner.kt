@@ -145,22 +145,40 @@ object ImagePiiRegionScanner {
     }
 
     /** Merge duplicate detections conservatively: unlike ordinary NMS,
-     * the retained redaction rectangle must contain every suppressed box. */
-    internal fun mergeRegionDetections(detections: List<PiiDetection>, threshold: Float = 0.45f): List<PiiDetection> {
+     * the retained redaction rectangle must contain every suppressed box.
+     * Uses both IoU and IoMin (containment) against the growing union until fixpoint
+     * so clipped/nested detections from overlapping multi-scale tiles collapse to one box. */
+    internal fun mergeRegionDetections(
+        detections: List<PiiDetection>,
+        threshold: Float = 0.45f,
+        ioMinThreshold: Float = 0.65f,
+    ): List<PiiDetection> {
         require(detections.size <= MAX_DETECTIONS && threshold.isFinite() && threshold in 0f..1f)
+        require(ioMinThreshold.isFinite() && ioMinThreshold in 0f..1f)
         val remaining = detections.sortedByDescending { it.score }.toMutableList()
         val result = mutableListOf<PiiDetection>()
         while (remaining.isNotEmpty()) {
             val best = remaining.removeAt(0)
             val union = RectF(best.rect)
-            val iterator = remaining.iterator()
-            while (iterator.hasNext()) {
-                val next = iterator.next()
-                if (next.piiClass == best.piiClass && PiiNcnnEngine.calculateIoU(best.rect, next.rect) > threshold) {
-                    union.union(next.rect)
-                    iterator.remove()
+            var mergedAny: Boolean
+            do {
+                mergedAny = false
+                val iterator = remaining.iterator()
+                while (iterator.hasNext()) {
+                    val next = iterator.next()
+                    if (
+                        next.piiClass == best.piiClass &&
+                        (
+                            PiiNcnnEngine.calculateIoU(union, next.rect) > threshold ||
+                                PiiNcnnEngine.calculateIoMin(union, next.rect) > ioMinThreshold
+                            )
+                    ) {
+                        union.union(next.rect)
+                        iterator.remove()
+                        mergedAny = true
+                    }
                 }
-            }
+            } while (mergedAny)
             result.add(best.copy(rect = union))
         }
         return result

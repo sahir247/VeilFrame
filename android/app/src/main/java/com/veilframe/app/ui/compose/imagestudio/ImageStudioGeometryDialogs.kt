@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.CropOverlayView
 import kotlin.math.abs
 
@@ -285,16 +286,19 @@ internal fun ImageResizeDialogContent(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
+        val scaleHaptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
             onValueChange = { next ->
                 sliderState.value = next
+                scaleHaptics.onValueChanged(next, 10f..200f, buckets = 19)
                 scale = next.toInt().coerceIn(10, 200)
                 val nw = ((origW * scale) / 100).coerceIn(16, 16384)
                 val nh = ((origH * scale) / 100).coerceIn(16, 16384)
                 widthText = nw.toString()
                 heightText = nh.toString()
             },
+            onValueChangeFinished = { scaleHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
@@ -414,12 +418,15 @@ internal fun ImageRotateDialogContent(
             Text("Angle", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("${angle.toInt()}°", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
+        val angleHaptics = rememberVfSliderHaptics()
         Slider(
             state = sliderState,
             onValueChange = {
                 sliderState.value = it
+                angleHaptics.onValueChanged(it, sliderState.trackRange, buckets = 24)
                 angle = it
             },
+            onValueChangeFinished = { angleHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

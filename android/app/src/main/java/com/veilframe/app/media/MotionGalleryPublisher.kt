@@ -67,11 +67,33 @@ internal object MotionGalleryPublisher {
         }
     }
 
-    fun publishVideo(resolver: ContentResolver,file: File,checkpoint: ()->Unit): Uri =
-        publishMedia(resolver,file,"video/mp4",false,checkpoint)
+    fun publishVideo(resolver: ContentResolver, file: File, checkpoint: () -> Unit): Uri =
+        publishVideo(resolver, file, "video/mp4", checkpoint)
+
+    fun publishVideo(
+        resolver: ContentResolver,
+        file: File,
+        mime: String,
+        checkpoint: () -> Unit,
+    ): Uri {
+        val allowedVideo = setOf(
+            "video/mp4", "video/x-matroska", "video/webm",
+            "video/quicktime", "video/x-msvideo", "video/3gpp", "video/x-flv",
+        )
+        return when {
+            mime == "image/gif" -> publishMedia(resolver, file, mime, image = true, checkpoint = checkpoint)
+            mime in allowedVideo -> publishMedia(resolver, file, mime, image = false, checkpoint = checkpoint)
+            else -> throw IllegalArgumentException("Unsupported gallery video MIME: $mime")
+        }
+    }
 
     fun publishImage(resolver: ContentResolver,file: File,mime: String,checkpoint: ()->Unit): Uri {
-        require(mime in setOf("image/png","image/jpeg","image/webp","image/bmp","image/tiff")) { "Unsupported gallery image MIME" }
+        require(
+            mime in setOf(
+                "image/png", "image/jpeg", "image/webp", "image/bmp", "image/tiff",
+                "image/heif", "image/heic", "image/avif", "image/gif",
+            )
+        ) { "Unsupported gallery image MIME: $mime" }
         return publishMedia(resolver,file,mime,true,checkpoint)
     }
 
