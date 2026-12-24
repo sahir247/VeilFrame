@@ -249,8 +249,10 @@ fun ToolsComposeScreen(
                                     )
                                 },
                                 supportingContent = {
+                                    val desc = if (op.descriptionRes != 0) stringResource(op.descriptionRes) else op.description
+                                    val parent = if (op.parentLabelRes != 0) stringResource(op.parentLabelRes) else op.parentLabel
                                     Text(
-                                        text = op.parentLabel?.let { "$it · ${op.description}" } ?: op.description,
+                                        text = parent?.let { "$it · $desc" } ?: desc,
                                         style = MaterialTheme.typography.bodySmall,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -264,7 +266,7 @@ fun ToolsComposeScreen(
                                     )
                                 },
                             ) {
-                                Text(op.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (op.titleRes != 0) stringResource(op.titleRes) else op.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     } else {
@@ -305,7 +307,7 @@ fun ToolsComposeScreen(
                                             )
                                         },
                                         supportingContent = {
-                                            Text(op.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            Text(if (op.descriptionRes != 0) stringResource(op.descriptionRes) else op.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         },
                                         trailingContent = {
                                             if (op.status == WorkspaceStatus.ALPHA) {
@@ -319,7 +321,7 @@ fun ToolsComposeScreen(
                                             }
                                         },
                                     ) {
-                                        Text(op.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (op.titleRes != 0) stringResource(op.titleRes) else op.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                             }
@@ -431,7 +433,7 @@ private fun ToolGridItem(
                 }
             }
             Text(
-                text = op.title,
+                text = if (op.titleRes != 0) stringResource(op.titleRes) else op.title,
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,

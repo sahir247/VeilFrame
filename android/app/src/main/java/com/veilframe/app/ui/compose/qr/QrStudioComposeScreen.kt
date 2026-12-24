@@ -84,7 +84,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -102,12 +105,12 @@ import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import kotlinx.coroutines.delay
 
-private enum class QrStudioTab(val label: String) {
-    CONTENT("Content"),
-    STYLE("Style"),
-    COLORS("Colors"),
-    GEOMETRY("Geometry"),
-    EXPORT("Export"),
+private enum class QrStudioTab(@StringRes val labelRes: Int) {
+    CONTENT(R.string.vf_qr_tab_content),
+    STYLE(R.string.vf_qr_tab_style),
+    COLORS(R.string.vf_qr_tab_colors),
+    GEOMETRY(R.string.vf_qr_tab_geometry),
+    EXPORT(R.string.vf_qr_tab_export),
 }
 
 /**
@@ -134,7 +137,7 @@ fun QrStudioHeader(
             windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
                 Text(
-                    text = "QR Studio",
+                    text = stringResource(R.string.vf_qr_studio_title),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -144,7 +147,7 @@ fun QrStudioHeader(
                 IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                     Icon(
                         painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = "Back",
+                        contentDescription = stringResource(R.string.vf_qr_back),
                     )
                 }
             },
@@ -164,7 +167,7 @@ fun QrStudioHeader(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_reset),
-                            contentDescription = "Reset options",
+                            contentDescription = stringResource(R.string.vf_qr_reset_options),
                         )
                     }
                 }
@@ -180,7 +183,7 @@ fun QrStudioHeader(
                 .padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            listOf(false to "Design", true to "Scanner").forEachIndexed { idx, (scanner, label) ->
+            listOf(false to R.string.vf_qr_mode_design, true to R.string.vf_qr_mode_scanner).forEachIndexed { idx, (scanner, labelRes) ->
                 val checked = isScannerMode == scanner
                 ToggleButton(
                     checked = checked,
@@ -212,7 +215,7 @@ fun QrStudioHeader(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Text(stringResource(labelRes), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
             }
         }
@@ -221,10 +224,10 @@ fun QrStudioHeader(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
-            title = { Text("Reset QR draft?", style = MaterialTheme.typography.titleLargeEmphasized) },
+            title = { Text(stringResource(R.string.vf_qr_reset_title), style = MaterialTheme.typography.titleLargeEmphasized) },
             text = {
                 Text(
-                    text = "Reset appearance restores default style and colors while keeping your content and media. Clear draft removes everything.",
+                    text = stringResource(R.string.vf_qr_reset_body),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -239,7 +242,7 @@ fun QrStudioHeader(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
                     ) {
-                        Text("Clear draft")
+                        Text(stringResource(R.string.vf_qr_clear_draft))
                     }
                     Button(
                         onClick = {
@@ -248,12 +251,12 @@ fun QrStudioHeader(
                         },
                         shapes = ButtonDefaults.shapes(),
                     ) {
-                        Text("Reset appearance")
+                        Text(stringResource(R.string.vf_qr_reset_appearance))
                     }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { showResetDialog = false }) { Text(stringResource(R.string.vf_qr_cancel)) }
             },
         )
     }
@@ -451,9 +454,10 @@ fun QrStudioDesignScreen(
                         ) {
                             Text(
                                 text = if (r.isScanReady) {
-                                    "Engine: $engine · ${r.decodeResult.latencyMs}ms · Quiet zone: $qz mod"
+                                    pluralStringResource(R.plurals.vf_qr_diag_ok, qz, engine, r.decodeResult.latencyMs, qz)
                                 } else {
-                                    "Diagnostic: ${r.decodeResult.error ?: "Unverified"}${if (r.warnings.isNotEmpty()) " · ${r.warnings.joinToString("; ")}" else ""}"
+                                    val base = stringResource(R.string.vf_qr_diag_fail, r.decodeResult.error ?: stringResource(R.string.vf_qr_unverified))
+                                    if (r.warnings.isNotEmpty()) "$base · ${r.warnings.joinToString("; ")}" else base
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -511,13 +515,13 @@ fun QrStudioDesignScreen(
                         if (hasTransparency) QrCheckerboard(Modifier.fillMaxSize(), cellSize = 10.dp)
                         Image(
                             bitmap = displayImageBitmap,
-                            contentDescription = "Expanded QR code preview",
+                            contentDescription = stringResource(R.string.vf_qr_preview_expanded_cd),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize().padding(16.dp),
                         )
                     }
                     Text(
-                        text = "Tap anywhere to close",
+                        text = stringResource(R.string.vf_qr_tap_to_close),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -558,12 +562,12 @@ private fun QrPreviewHeroCard(
         else -> VfStatusTone.WARNING
     }
     val (statusLabel, statusIcon) = when {
-        state.isExporting -> "Exporting…" to R.drawable.ic_action_save
-        state.errorMessage != null -> "Render error" to R.drawable.ic_info_outline
-        !hasContent -> "Enter content" to R.drawable.ic_tool_qr
-        report == null || state.isRenderingPreview -> "Checking…" to R.drawable.ic_visibility
-        isScanValid -> "Preview scanned" to R.drawable.ic_check_circle
-        else -> "Needs fix" to R.drawable.ic_info_outline
+        state.isExporting -> stringResource(R.string.vf_qr_status_exporting) to R.drawable.ic_action_save
+        state.errorMessage != null -> stringResource(R.string.vf_qr_status_error) to R.drawable.ic_info_outline
+        !hasContent -> stringResource(R.string.vf_qr_status_enter_content) to R.drawable.ic_tool_qr
+        report == null || state.isRenderingPreview -> stringResource(R.string.vf_qr_status_checking) to R.drawable.ic_visibility
+        isScanValid -> stringResource(R.string.vf_qr_status_scanned) to R.drawable.ic_check_circle
+        else -> stringResource(R.string.vf_qr_status_needs_fix) to R.drawable.ic_info_outline
     }
 
     val previewBox: @Composable () -> Unit = {
@@ -583,7 +587,7 @@ private fun QrPreviewHeroCard(
             if (displayImageBitmap != null) {
                 Image(
                     bitmap = displayImageBitmap,
-                    contentDescription = "QR preview. Tap to expand",
+                    contentDescription = stringResource(R.string.vf_qr_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize().padding(if (compact) 4.dp else 6.dp),
                 )
@@ -606,7 +610,7 @@ private fun QrPreviewHeroCard(
                         .clickable { onTogglePlay() },
                 ) {
                     Text(
-                        text = if (isPlaying) "${state.previewAnimatedFrames.size}f" else if (isReducedMotion) "Play" else "Paused",
+                        text = if (isPlaying) "${state.previewAnimatedFrames.size}f" else stringResource(if (isReducedMotion) R.string.vf_qr_play else R.string.vf_qr_paused),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
@@ -641,10 +645,10 @@ private fun QrPreviewHeroCard(
                 Text(
                     text = when {
                         state.errorMessage != null -> state.errorMessage.orEmpty()
-                        report != null && isScanValid -> "Preview ≤512px OK · export verifies at ${state.outputSize}px"
-                        report != null && !isScanValid -> report.warnings.firstOrNull() ?: "Adjust contrast or tap Auto-Repair"
+                        report != null && isScanValid -> stringResource(R.string.vf_qr_preview_ok, state.outputSize)
+                        report != null && !isScanValid -> report.warnings.firstOrNull() ?: stringResource(R.string.vf_qr_preview_fix_hint)
                         hasContent -> "${state.outputSize}px · ${state.ecChoice.name}"
-                        else -> "Tap any tab to customize"
+                        else -> stringResource(R.string.vf_qr_preview_empty_hint)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -666,7 +670,7 @@ private fun QrPreviewHeroCard(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Export", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(stringResource(R.string.vf_qr_export), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
                 if (report != null && !isScanValid && report.repairSuggestions.isNotEmpty()) {
@@ -676,7 +680,7 @@ private fun QrPreviewHeroCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.heightIn(min = 36.dp),
                     ) {
-                        Text("Auto-Repair", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Text(stringResource(R.string.vf_qr_auto_repair), style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                 }
                 if (!compact && report != null) {
@@ -685,7 +689,7 @@ private fun QrPreviewHeroCard(
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         modifier = Modifier.heightIn(min = 36.dp),
                     ) {
-                        Text(if (state.isScanDetailsExpanded) "Hide" else "Info", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(if (state.isScanDetailsExpanded) R.string.vf_qr_hide else R.string.vf_qr_info), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -746,7 +750,7 @@ private fun QrTabBarAndBody(
                     onClick = { onSelectTab(tab) },
                     text = {
                         Text(
-                            text = tab.label,
+                            text = stringResource(tab.labelRes),
                             style = if (activeTab == tab) MaterialTheme.typography.labelLargeEmphasized else MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                         )

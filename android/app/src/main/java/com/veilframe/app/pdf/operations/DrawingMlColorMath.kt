@@ -1,9 +1,35 @@
 package com.veilframe.app.pdf.operations
 
-/** Shared sRGB/HSL lightness math for saved DrawingML colors.
+/** Shared sRGB/HSL/linear-RGB color math for saved DrawingML colors.
  * Channels are normalized to [0,1]; no intermediate byte rounding.
  */
 internal object DrawingMlColorMath {
+    fun srgbToLinear(c: Double): Double {
+        val clamped = c.coerceIn(0.0, 1.0)
+        return if (clamped <= 0.04045) clamped / 12.92
+        else Math.pow((clamped + 0.055) / 1.055, 2.4)
+    }
+
+    fun linearToSrgb(c: Double): Double {
+        val clamped = c.coerceIn(0.0, 1.0)
+        return if (clamped <= 0.0031308) clamped * 12.92
+        else 1.055 * Math.pow(clamped, 1.0 / 2.4) - 0.055
+    }
+
+    fun tintLinear(rgb: DoubleArray, fraction: Double): DoubleArray {
+        require(rgb.size == 3 && fraction.isFinite() && fraction in 0.0..1.0)
+        return DoubleArray(3) { i ->
+            linearToSrgb(srgbToLinear(rgb[i]) * fraction + (1.0 - fraction))
+        }
+    }
+
+    fun shadeLinear(rgb: DoubleArray, fraction: Double): DoubleArray {
+        require(rgb.size == 3 && fraction.isFinite() && fraction in 0.0..1.0)
+        return DoubleArray(3) { i ->
+            linearToSrgb(srgbToLinear(rgb[i]) * fraction)
+        }
+    }
+
     fun lightness(rgb: DoubleArray,transform: (Double)->Double): DoubleArray =
         hsl(rgb,transform,{ it },{ it })
     fun saturation(rgb: DoubleArray,transform: (Double)->Double): DoubleArray =

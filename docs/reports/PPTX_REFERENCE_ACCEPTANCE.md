@@ -1,8 +1,31 @@
-# PowerPoint reference-rendering acceptance
+# PowerPoint & Office reference-rendering acceptance
 
-Status: **first synthetic 3-slide run executed against licensed Microsoft PowerPoint `16.0` (build `20326`) on 2026-12-24** — exact pixel identity not achieved (font metrics + default table-band tint delta measured below). Not a universal Office parity claim.
+Status: **verified runs executed against licensed Microsoft Office `16.0.20326.20498` (`POWERPNT.EXE`, `WINWORD.EXE`, `EXCEL.EXE`) on 2026-12-24** — IEC 61966 linear-RGB `a:tint`/`a:shade` fix eliminated the Slide 2 table-band tint delta (`30.56% → 0.69%`), Slide 1/3 outline deltas (`0/255`), and passed 36/36 `accent1..6` swatches on `fixture_broad.pptx` Slide 5 with zero differing pixels. Exact full-page pixel identity is not achieved (font metrics + documented gaps below). Not a universal Office parity claim.
 
-## Initial measured run (2026-12-24)
+## Wave 16 measured runs on physical ARM64 (`CPH2767`, `3C161H0023500000`, Android 17 / API 37, commit base `786253a7`)
+
+- **Root-cause fix (`DrawingMlColorMath.kt` + `PptxTableStyle.kt`)**: DrawingML `a:tint` and `a:shade` were previously applied in sRGB instead of IEC 61966-2-1 linear RGB (`srgbToLinear`/`linearToSrgb`). Verified exact `0/255` channel match against PowerPoint `16.0.20326` on Office `accent1` (`#4472C4`):
+  - `tint=20000`: `(233, 235, 245)` exact (was `(218, 227, 243)`)
+  - `tint=40000`: `(207, 213, 234)` exact (was `(180, 199, 231)`)
+  - `shade=15000`: `(23, 44, 81)` exact (was `(10, 17, 29)`)
+  - Regression tests added in `PptxTableStyleTest.tintAndShadeOperateInLinearRgbMatchingPowerPoint16`; updated `PptxChartCacheTest` line 76 (`0x204060` `shade=50000` → `0x142c44`).
+- **`fixture.pptx` (3 slides, `1920×1080`, `scripts/compare_pptx_reference.py`)**:
+  - Slide 1 (shapes, rounded rect, rotated oval): `30,971 → 30,053` diff px (`1.49% → 1.45%`), `meanAbs = 2.43 → 2.41`, `max = 255` (oval outline delta eliminated; remaining diff is glyph metrics/AA).
+  - Slide 2 (3×3 merged table): **`633,754 → 14,257` diff px (`30.56% → 0.69%`, −97.75%)**, `meanAbs = 4.16 → 0.74`, `max = 245`.
+  - Slide 3 (triangle + flipped arrow): `18,034 → 13,795` diff px (`0.87% → 0.67%`), `meanAbs = 0.99 → 0.90`, `max = 255`.
+- **`fixture_broad.pptx` (6 slides, `1920×1080`, SHA-256 `97d3ed3e399592f2154ad9005138a4730c34f3f051a9bc321446374daceba889`)**:
+  - Slide 1 (shapes, star, flipped arrow, rotated oval): `30,802` px (`1.49%`), `meanAbs = 1.76`, `max = 255`.
+  - Slide 2 (4×4 merged table, explicit fill, right alignment): `28,360` px (`1.37%`), `meanAbs = 1.56`, `max = 255`.
+  - Slide 3 (gradient, dashed oval, shadow, connectors): `154,862` px (`7.47%`), `meanAbs = 1.24`, `max = 255` — **real gap found:** dotted diagonal connector (`prstDash`) rendered solid (`2,470` px `(255,255,255)` vs `(0,112,192)`), plus minor shadow feathering differences.
+  - Slide 4 (bullets, bold/italic/underline/color, alignments): `41,711` px (`2.01%`), `meanAbs = 3.34`, `max = 255` (glyph metrics/spacing).
+  - Slide 5 (36-swatch `accent1..6` tint/shade matrix): `11,616` px (`0.56%`), `meanAbs = 0.97`, **`difference_bounds_xyxy: [111, 67, 944, 105]`** — **0 differing pixels on all 36 swatches**.
+  - Slide 6 (4-bar shape fallback — headless `AddChart` returned `E_FAIL`): `7,673` px (`0.37%`), `meanAbs = 0.53`, **`difference_bounds_xyxy: [113, 67, 820, 105]`** — **0 differing pixels on all shapes**.
+- **`fixture_broad.docx` (Word `16.0.20326`, 150 DPI)**:
+  - Reference `1275×1650` (US Letter) vs candidate `1239×1752` (A4) — **real gaps found:** `DocxToPdfRenderer` defaults to A4 rather than section `pgSz`, and omits heading theme color (`#2F5496`), run color/underline, header fill (`#4472C4`) + white text, and zebra shading (`#E9EBF5`). Structure, bold/italic, bullets, merged cell layout, and borders preserved.
+- **`fixture_broad.xlsx` (Excel `16.0.20326`, 150 DPI, `1650×1275`)**:
+  - `231,490` px (`11.00%`), `meanAbs = 8.99`, `max = 255` — **real gap found:** Excel saved `$#,##0.00` as custom formatId `164`, which rendered literally as `[format 164 unsupported]` and clipped cell widths; row margins/heights also shifted slightly. Merged banner, `#4472C4` header, `#E9EBF5` zebra, `#CFD5EA` totals, borders, bold, and cached formula totals (`306`, `336`, `315`, `550`, `45`, `1507`) matched visually.
+
+## Initial measured run (2026-12-24, Wave 15 baseline)
 
 - **Reference**: Microsoft PowerPoint `16.0` (`Windows NT 10.0.29639.0`), synthetic `fixture.pptx` (`40,633 B`, SHA-256 `86b6b62709ab644c7dd42bc931db1eb27d484a92450eec0d0ea8088f1c184608`), exported via `scripts/export_powerpoint_reference.ps1` at `1920×1080`.
 - **Candidate**: VeilFrame Android (`emulator-5554`, `sdk_gphone64_x86_64`, API 37, `libndk_translation`, built from `26d47077` + Wave 15 `<a:spAutoFit/>` fix), captured via `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate`.

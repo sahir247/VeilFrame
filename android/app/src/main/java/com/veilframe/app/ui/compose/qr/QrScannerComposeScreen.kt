@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -151,7 +152,7 @@ fun QrScannerComposeScreen(
             ) {
                 Icon(
                     painter = painterResource(if (state.isTorchOn) R.drawable.ic_flash_on else R.drawable.ic_flash_off),
-                    contentDescription = if (state.isTorchOn) "Turn off flashlight" else "Turn on flashlight",
+                    contentDescription = stringResource(if (state.isTorchOn) R.string.vf_qr_scan_torch_off else R.string.vf_qr_scan_torch_on),
                 )
             }
         }
@@ -217,7 +218,7 @@ fun QrScannerComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Import from gallery")
+                        Text(stringResource(R.string.vf_qr_scan_import_gallery))
                     }
                 }
 
@@ -255,7 +256,7 @@ fun QrScannerComposeScreen(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_visibility), null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(if (state.isPasswordMasked) "Show" else "Hide")
+                                        Text(stringResource(if (state.isPasswordMasked) R.string.vf_qr_show else R.string.vf_qr_hide))
                                     }
                                     Spacer(Modifier.weight(1f))
                                 }
@@ -263,7 +264,7 @@ fun QrScannerComposeScreen(
                                     onClick = onScanAnother,
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text("Scan another")
+                                    Text(stringResource(R.string.vf_qr_scan_another))
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 FilledTonalButton(
@@ -293,14 +294,10 @@ fun QrScannerComposeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     VfEmptyState(
-                        title = if (isPermanent) "Camera permission required" else "Camera permission needed",
-                        body = if (isPermanent) {
-                            "Grant Camera permission in Settings to scan QR codes live."
-                        } else {
-                            "Allow camera access to scan QR codes in real time."
-                        },
+                        title = stringResource(if (isPermanent) R.string.vf_qr_scan_perm_required_title else R.string.vf_qr_scan_perm_needed_title),
+                        body = stringResource(if (isPermanent) R.string.vf_qr_scan_perm_required_body else R.string.vf_qr_scan_perm_needed_body),
                         iconRes = R.drawable.ic_tool_qr,
-                        actionLabel = if (isPermanent) "Open settings" else "Allow camera",
+                        actionLabel = stringResource(if (isPermanent) R.string.vf_qr_scan_open_settings else R.string.vf_qr_scan_allow_camera),
                         onAction = if (isPermanent) onOpenSettings else onAllowCamera,
                     )
                     TextButton(
@@ -309,7 +306,7 @@ fun QrScannerComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Import from gallery")
+                        Text(stringResource(R.string.vf_qr_scan_import_gallery))
                     }
                 }
             }
@@ -327,10 +324,10 @@ fun QrScannerComposeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     VfEmptyState(
-                        title = "Unable to start camera",
+                        title = stringResource(R.string.vf_qr_scan_error_title),
                         body = state.errorText,
                         iconRes = R.drawable.ic_info_outline,
-                        actionLabel = "Try again",
+                        actionLabel = stringResource(R.string.vf_qr_scan_retry),
                         onAction = onRetryCamera,
                     )
                     TextButton(
@@ -339,7 +336,7 @@ fun QrScannerComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Import from gallery")
+                        Text(stringResource(R.string.vf_qr_scan_import_gallery))
                     }
                 }
             }

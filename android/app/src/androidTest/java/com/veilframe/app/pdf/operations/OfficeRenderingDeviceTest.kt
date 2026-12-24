@@ -178,8 +178,10 @@ class OfficeRenderingDeviceTest {
         val commit=args.getString("pptxReferenceCommit").orEmpty()
         require(commit.matches(Regex("[0-9a-f]{40}"))) { "Pass the exact tested commit SHA" }
         val root=requireNotNull(context.getExternalFilesDir(null))
-        val input=File(File(root,"pptx_reference_inputs"),name)
-        require(input.isFile && input.length() in 1L..134217728L) { "Missing or oversized reference fixture" }
+        val input=listOf(File(File(root,"pptx_reference_inputs"),name),
+            File(File(context.filesDir,"pptx_reference_inputs"),name))
+            .firstOrNull { it.isFile && it.length() in 1L..134217728L }
+            ?: throw IllegalArgumentException("Missing or oversized reference fixture: $name")
         val before=digest(input)
         val folder=runDirectory("pptx_reference_candidate")
         val slides=OfficeConverter().renderPptxToBitmaps(input,1920)
@@ -199,7 +201,58 @@ class OfficeRenderingDeviceTest {
                 .put("slide_count",slides.size).toString(2))
             Log.i("VeilFrame.OfficeDevice","PPTX reference candidate: ${folder.absolutePath}")
         } finally { slides.forEach { if(!it.isRecycled) it.recycle() } }
-        Unit
+    }
+
+    /** Opt-in capture of supplied synthetic DOCX/XLSX reference fixtures; not an ordinary CI pass. */
+    @Test fun captureOfficeDocumentReferenceCandidate(): Unit = runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        val name=args.getString("officeReferenceFixture")
+        org.junit.Assume.assumeTrue("No external Office fixture requested",!name.isNullOrBlank())
+        requireNotNull(name)
+        require(name.matches(Regex("[A-Za-z0-9_-]+\\.(docx|xlsx)"))) { "Invalid fixture filename" }
+        val commit=args.getString("officeReferenceCommit").orEmpty()
+        require(commit.matches(Regex("[0-9a-f]{40}"))) { "Pass the exact tested commit SHA" }
+        val root=requireNotNull(context.getExternalFilesDir(null))
+        val input=listOf(File(File(root,"pptx_reference_inputs"),name),
+            File(File(context.filesDir,"pptx_reference_inputs"),name))
+            .firstOrNull { it.isFile && it.length() in 1L..134217728L }
+            ?: throw IllegalArgumentException("Missing or oversized reference fixture: $name")
+        val folder=runDirectory("office_reference_candidate_${name.substringAfterLast('.')}")
+        val pdfFile=File(folder,"output.pdf")
+        val converter=OfficeConverter()
+        when(name.substringAfterLast('.')) {
+            "docx" -> converter.convertDocxToPdf(input,pdfFile,context)
+            "xlsx" -> converter.convertXlsxToPdf(input,pdfFile,context,savedPrintLayout=true)
+            else -> error("Unsupported extension")
+        }
+        var pages=0
+        ParcelFileDescriptor.open(pdfFile,ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                pages=renderer.pageCount
+                check(pages>0)
+                for(i in 0 until pages) {
+                    renderer.openPage(i).use { page ->
+                        val w=(page.width*150f/72f).toInt().coerceIn(1,4096)
+                        val h=(page.height*150f/72f).toInt().coerceIn(1,4096)
+                        val bmp=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+                        try {
+                            bmp.eraseColor(Color.WHITE)
+                            page.render(bmp,null,null,PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                            val filename=String.format(java.util.Locale.ROOT,"page-%04d.png",i+1)
+                            File(folder,filename).outputStream().use {
+                                check(bmp.compress(Bitmap.CompressFormat.PNG,100,it))
+                            }
+                        } finally { bmp.recycle() }
+                    }
+                }
+            }
+        }
+        File(folder,"manifest.json").writeText(JSONObject()
+            .put("schema",1).put("source_sha256",digest(input)).put("source_name",name)
+            .put("renderer","VeilFrame Android").put("renderer_version",commit)
+            .put("device_fingerprint",Build.FINGERPRINT).put("sdk",Build.VERSION.SDK_INT)
+            .put("page_count",pages).toString(2))
+        Log.i("VeilFrame.OfficeDevice","Office reference candidate: ${folder.absolutePath}")
     }
 
     @Test fun powerPointTableRendersMergedCellAndDistinctFills(): Unit = runBlocking {

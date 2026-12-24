@@ -119,6 +119,18 @@ class PptxTableStyleTest {
         }
     }
 
+    @Test fun tintAndShadeOperateInLinearRgbMatchingPowerPoint16() {
+        fun color(body: String)=PptxTableStyle.colorNode(xml(body),{ null })
+        // Verified against Microsoft PowerPoint 16.0 (build 20326) raster output for Office accent1 #4472C4.
+        assertEquals(0xffe9ebf5.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:tint val="20000"/></a:srgbClr>"""))
+        assertEquals(0xffcfd5ea.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:tint val="40000"/></a:srgbClr>"""))
+        assertEquals(0xff172c51.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:shade val="15000"/></a:srgbClr>"""))
+        assertEquals(0xffffffff.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:tint val="0"/></a:srgbClr>"""))
+        assertEquals(0xff000000.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:shade val="0"/></a:srgbClr>"""))
+        assertEquals(0xff4472c4.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:tint val="100000"/></a:srgbClr>"""))
+        assertEquals(0xff4472c4.toInt(),color("""<a:srgbClr xmlns:a="$a" val="4472C4"><a:shade val="100000"/></a:srgbClr>"""))
+    }
+
     @Test fun linearGradientPreservesStopsThemeSaturationAndScaledDirection() {
         val gradient=xml("""<a:gradFill xmlns:a="$a"><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"><a:satMod val="0"/></a:schemeClr></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs></a:gsLst><a:lin ang="2700000" scaled="1"/><a:tileRect/></a:gradFill>""")
         val fill=PptxTablePaint.parse(gradient,{ null },0xff804020.toInt()) as PptxTablePaint.Fill.Linear

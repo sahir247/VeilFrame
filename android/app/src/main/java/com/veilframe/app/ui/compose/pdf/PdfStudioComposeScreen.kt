@@ -52,7 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -60,15 +63,17 @@ import com.veilframe.app.navigation.ToolOperation
 import com.veilframe.app.navigation.ToolOperationRegistry
 import com.veilframe.app.ui.compose.components.VfEmptyState
 
-enum class PdfStudioSection(val id: String, val label: String, val opIds: Set<String>) {
+enum class PdfStudioSection(val id: String, val label: String, @StringRes val labelRes: Int, val opIds: Set<String>) {
     ORGANIZE(
         "organize",
         "Organize",
+        R.string.vf_pdf_section_organize,
         setOf("merge", "split", "reorder", "rotate", "delete", "extract_pages"),
     ),
     CONVERT(
         "convert",
         "Convert & OCR",
+        R.string.vf_pdf_section_convert,
         setOf(
             "compress",
             "pdf_to_image",
@@ -84,11 +89,13 @@ enum class PdfStudioSection(val id: String, val label: String, val opIds: Set<St
     SECURITY(
         "security",
         "Security & Verify",
+        R.string.vf_pdf_section_security,
         setOf("signature_validator", "lock", "unlock", "watermark", "sign", "flatten", "metadata"),
     ),
     PRINT(
         "print",
         "Print & Forms",
+        R.string.vf_pdf_section_print,
         setOf("imposition", "fill_forms"),
     ),
 }
@@ -142,13 +149,17 @@ fun PdfStudioComposeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "PDF Studio Hub",
+                            text = stringResource(R.string.vf_pdf_hub_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${ToolOperationRegistry.pdfOperations.size} offline tools",
+                            text = pluralStringResource(
+                                R.plurals.vf_pdf_offline_tools_count,
+                                ToolOperationRegistry.pdfOperations.size,
+                                ToolOperationRegistry.pdfOperations.size,
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -156,7 +167,7 @@ fun PdfStudioComposeScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_pdf_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -186,7 +197,7 @@ fun PdfStudioComposeScreen(
                             onSearch = {},
                             placeholder = {
                                 Text(
-                                    text = "Search PDF, Word, Excel, OCR",
+                                    text = stringResource(R.string.vf_pdf_search_placeholder),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -197,7 +208,7 @@ fun PdfStudioComposeScreen(
                             trailingIcon = if (query.isNotEmpty()) {
                                 {
                                     IconButton(onClick = { textFieldState.clearText() }) {
-                                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Clear search")
+                                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_clear_search))
                                     }
                                 }
                             } else null,
@@ -216,7 +227,7 @@ fun PdfStudioComposeScreen(
                         FilterChip(
                             selected = selectedSection == null,
                             onClick = { selectedSection = null },
-                            label = { Text("All", maxLines = 1) },
+                            label = { Text(stringResource(R.string.vf_pdf_filter_all), maxLines = 1) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
@@ -226,7 +237,7 @@ fun PdfStudioComposeScreen(
                             onClick = {
                                 selectedSection = if (selectedSection == section) null else section
                             },
-                            label = { Text(section.label, maxLines = 1) },
+                            label = { Text(stringResource(section.labelRes), maxLines = 1) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
@@ -243,10 +254,10 @@ fun PdfStudioComposeScreen(
                 ) { (isEmpty, _) ->
                 if (isEmpty) {
                     VfEmptyState(
-                        title = "No matching PDF tools",
-                        body = "Try another keyword or reset the active category filter.",
+                        title = stringResource(R.string.vf_pdf_no_matches_title),
+                        body = stringResource(R.string.vf_pdf_no_matches_body),
                         iconRes = R.drawable.ic_pdf_file,
-                        actionLabel = "Clear filters",
+                        actionLabel = stringResource(R.string.vf_pdf_clear_filters),
                         onAction = {
                             textFieldState.clearText()
                             selectedSection = null
@@ -270,7 +281,7 @@ fun PdfStudioComposeScreen(
                                 ) {
                                     pairs[rowIdx].forEach { (section, ops) ->
                                         PdfSectionGroup(
-                                            title = section.label,
+                                            title = stringResource(section.labelRes),
                                             ops = ops,
                                             onOpenOperation = onOpenOperation,
                                             modifier = Modifier.weight(1f),
@@ -284,7 +295,7 @@ fun PdfStudioComposeScreen(
                         } else {
                             items(sections, key = { it.first.id }) { (section, ops) ->
                                 PdfSectionGroup(
-                                    title = section.label,
+                                    title = stringResource(section.labelRes),
                                     ops = ops,
                                     onOpenOperation = onOpenOperation,
                                     modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
@@ -363,7 +374,7 @@ private fun PdfSectionGroup(
                     },
                     supportingContent = {
                         Text(
-                            text = op.description,
+                            text = if (op.descriptionRes != 0) stringResource(op.descriptionRes) else op.description,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -378,7 +389,7 @@ private fun PdfSectionGroup(
                     },
                 ) {
                     Text(
-                        text = op.title,
+                        text = if (op.titleRes != 0) stringResource(op.titleRes) else op.title,
                         style = MaterialTheme.typography.bodyLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

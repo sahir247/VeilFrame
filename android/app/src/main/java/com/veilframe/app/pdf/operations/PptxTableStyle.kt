@@ -128,7 +128,7 @@ internal object PptxTableStyle {
                     val v=if(rawValue.endsWith("%")) rawValue.dropLast(1).toDoubleOrNull()?.div(100)
                         else rawValue.toLongOrNull()?.toDouble()?.div(100000)
                     require(v!=null && v.isFinite() && v in 0.0..1.0)
-                    val srgb=if(v<=0.0031308) v*12.92 else 1.055*Math.pow(v,1.0/2.4)-0.055
+                    val srgb=DrawingMlColorMath.linearToSrgb(v)
                     return (srgb*255).roundToInt()
                 }
                 0xff000000.toInt() or (channel("r") shl 16) or (channel("g") shl 8) or channel("b")
@@ -163,8 +163,8 @@ internal object PptxTableStyle {
                 "alpha" -> { require(fraction in 0.0..1.0); alpha=fraction }
                 "alphaMod" -> { require(fraction>=0.0); alpha*=fraction }
                 "alphaOff" -> alpha+=fraction
-                "tint" -> { require(fraction in 0.0..1.0); rgb=rgb.map { 1-(1-it)*fraction }.toDoubleArray() }
-                "shade" -> { require(fraction in 0.0..1.0); rgb=rgb.map { it*fraction }.toDoubleArray() }
+                "tint" -> { require(fraction in 0.0..1.0); rgb=DrawingMlColorMath.tintLinear(rgb,fraction) }
+                "shade" -> { require(fraction in 0.0..1.0); rgb=DrawingMlColorMath.shadeLinear(rgb,fraction) }
                 "lumMod" -> { require(fraction>=0.0); rgb=DrawingMlColorMath.lightness(rgb) { it*fraction } }
                 "lumOff" -> { require(fraction in 0.0..1.0); rgb=DrawingMlColorMath.lightness(rgb) { it+fraction } }
                 "satMod" -> { require(fraction>=0.0);rgb=DrawingMlColorMath.saturation(rgb) { it*fraction } }

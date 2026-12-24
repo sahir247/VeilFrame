@@ -67,9 +67,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -88,13 +91,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class LibraryFilter(val label: String) {
-    ALL("All"),
-    SCANS("Scans"),
-    IMAGES("Images"),
-    VIDEOS("Videos"),
-    DOCUMENTS("Documents"),
-    QR("QR"),
+enum class LibraryFilter(val label: String, @androidx.annotation.StringRes val labelRes: Int) {
+    ALL("All", R.string.vf_lib_filter_all),
+    SCANS("Scans", R.string.vf_lib_filter_scans),
+    IMAGES("Images", R.string.vf_lib_filter_images),
+    VIDEOS("Videos", R.string.vf_lib_filter_videos),
+    DOCUMENTS("Documents", R.string.vf_lib_filter_documents),
+    QR("QR", R.string.vf_lib_filter_qr),
 }
 
 data class LibraryScanRow(
@@ -185,7 +188,7 @@ fun LibraryComposeScreen(
                         FilterChip(
                             selected = state.activeFilter == filter,
                             onClick = { onSelectFilter(filter) },
-                            label = { Text(filter.label, maxLines = 1) },
+                            label = { Text(stringResource(filter.labelRes), maxLines = 1) },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("library_filter_" + filter.name),
                         )
                     }
@@ -199,7 +202,7 @@ fun LibraryComposeScreen(
                 ) {
                     Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                         VfStatusBadge(
-                            label = "Some storage volumes could not be indexed",
+                            label = stringResource(R.string.vf_lib_index_incomplete),
                             tone = VfStatusTone.WARNING,
                             iconRes = R.drawable.ic_info_outline,
                             announceChanges = true,
@@ -231,9 +234,9 @@ fun LibraryComposeScreen(
                             ) {
                                 Text(
                                     text = if (state.pendingUndos.size == 1) {
-                                        "Removed \"${latest.title.take(24)}\""
+                                        stringResource(R.string.vf_lib_removed_single, latest.title.take(24))
                                     } else {
-                                        "Removed ${state.pendingUndos.size} scans"
+                                        pluralStringResource(R.plurals.vf_lib_removed_multiple, state.pendingUndos.size, state.pendingUndos.size)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     maxLines = 1,
@@ -249,7 +252,7 @@ fun LibraryComposeScreen(
                                     ),
                                     modifier = Modifier.heightIn(min = 48.dp),
                                 ) {
-                                    Text(if (state.pendingUndos.size > 1) "Undo all" else "Undo")
+                                    Text(stringResource(if (state.pendingUndos.size > 1) R.string.vf_lib_undo_all else R.string.vf_lib_undo))
                                 }
                             }
                         }
@@ -269,19 +272,20 @@ fun LibraryComposeScreen(
                     }
                 } else if (isEmpty) {
                     val nothingAtAll = !state.hasAnyExportsUnfiltered && !state.hasAnyScansUnfiltered
+                    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
                     VfEmptyState(
                         title = when {
-                            nothingAtAll -> "No saved items yet"
-                            state.activeFilter == LibraryFilter.ALL -> "No saved items yet"
-                            else -> "No ${state.activeFilter.label.lowercase()} match this filter"
+                            nothingAtAll -> stringResource(R.string.vf_lib_empty_title)
+                            state.activeFilter == LibraryFilter.ALL -> stringResource(R.string.vf_lib_empty_title)
+                            else -> stringResource(R.string.vf_lib_empty_filter_title, stringResource(state.activeFilter.labelRes).lowercase(locale))
                         },
                         body = if (nothingAtAll) {
-                            "Finished exports and saved document scans appear here."
+                            stringResource(R.string.vf_lib_empty_body)
                         } else {
-                            "Try another category or show all items."
+                            stringResource(R.string.vf_lib_empty_filter_body)
                         },
                         iconRes = if (nothingAtAll) R.drawable.ic_tab_folder else R.drawable.ic_info_outline,
-                        actionLabel = if (nothingAtAll) "Explore tools" else "Show all",
+                        actionLabel = stringResource(if (nothingAtAll) R.string.vf_lib_explore_tools else R.string.vf_lib_show_all),
                         onAction = {
                             if (nothingAtAll) onExploreTools() else onSelectFilter(LibraryFilter.ALL)
                         },
@@ -296,7 +300,7 @@ fun LibraryComposeScreen(
                         if (state.scans.isNotEmpty()) {
                             item(key = "heading_scans") {
                                 Text(
-                                    text = "Saved scans",
+                                    text = stringResource(R.string.vf_lib_heading_scans),
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 6.dp),
@@ -338,13 +342,14 @@ fun LibraryComposeScreen(
                                         )
                                     },
                                     trailingContent = {
+                                        val deleteScanCd = stringResource(R.string.vf_lib_cd_delete_scan, scan.title)
                                         IconButton(
                                             onClick = { onRequestDeleteScan(scan) },
                                             shapes = IconButtonDefaults.shapes(),
                                             modifier = Modifier
                                                 .size(48.dp)
                                                 .semantics {
-                                                    contentDescription = "Delete scan ${scan.title}"
+                                                    contentDescription = deleteScanCd
                                                 },
                                         ) {
                                             Icon(
@@ -368,7 +373,7 @@ fun LibraryComposeScreen(
                         if (state.exports.isNotEmpty()) {
                             item(key = "heading_exports") {
                                 Text(
-                                    text = "Exports",
+                                    text = stringResource(R.string.vf_lib_heading_exports),
                                     style = MaterialTheme.typography.labelLargeEmphasized,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(
@@ -414,6 +419,8 @@ fun LibraryComposeScreen(
                                         )
                                     },
                                     trailingContent = {
+                                        val shareCd = stringResource(R.string.vf_lib_cd_share, item.displayName)
+                                        val deleteCd = stringResource(R.string.vf_lib_cd_delete, item.displayName)
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             IconButton(
                                                 onClick = { onShareExport(item) },
@@ -421,7 +428,7 @@ fun LibraryComposeScreen(
                                                 modifier = Modifier
                                                     .size(48.dp)
                                                     .semantics {
-                                                        contentDescription = "Share ${item.displayName}"
+                                                        contentDescription = shareCd
                                                     },
                                             ) {
                                                 Icon(
@@ -436,7 +443,7 @@ fun LibraryComposeScreen(
                                                 modifier = Modifier
                                                     .size(48.dp)
                                                     .semantics {
-                                                        contentDescription = "Delete ${item.displayName}"
+                                                        contentDescription = deleteCd
                                                     },
                                             ) {
                                                 Icon(
@@ -477,8 +484,8 @@ fun LibraryComposeScreen(
                     val selected = inspectedExport
                     if (selected == null) {
                         VfEmptyState(
-                            title = "Select an export",
-                            body = "Tap any export row to inspect its details before sharing.",
+                            title = stringResource(R.string.vf_lib_select_export_title),
+                            body = stringResource(R.string.vf_lib_select_export_body),
                             iconRes = R.drawable.ic_visibility,
                         )
                     } else {
@@ -517,10 +524,10 @@ fun LibraryComposeScreen(
 
     confirmDeleteExport?.let { target ->
         VfConfirmDialog(
-            title = "Delete export?",
-            body = "Remove \"${target.displayName}\" permanently from local storage?",
-            confirmLabel = "Delete",
-            dismissLabel = "Cancel",
+            title = stringResource(R.string.vf_lib_delete_dialog_title),
+            body = stringResource(R.string.vf_lib_delete_dialog_body, target.displayName),
+            confirmLabel = stringResource(R.string.vf_lib_delete),
+            dismissLabel = stringResource(R.string.vf_lib_cancel),
             destructive = true,
             onConfirm = {
                 confirmDeleteExport = null
@@ -599,7 +606,7 @@ private fun ExportInspectionPanel(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "Saved ${formatShortDate(item.modifiedAt)}",
+            text = stringResource(R.string.vf_lib_saved_date, formatShortDate(item.modifiedAt)),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -614,7 +621,7 @@ private fun ExportInspectionPanel(
             ) {
                 Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Share")
+                Text(stringResource(R.string.vf_lib_share))
             }
             OutlinedButton(
                 onClick = onDelete,
@@ -624,7 +631,7 @@ private fun ExportInspectionPanel(
             ) {
                 Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Delete")
+                Text(stringResource(R.string.vf_lib_delete))
             }
         }
     }
@@ -698,7 +705,9 @@ private fun exportIconFor(item: LibraryExportRow): Int = when {
     else -> R.drawable.ic_file_pick
 }
 
+@Composable
 private fun formatShortDate(millis: Long): String {
-    if (millis <= 0L) return "Unknown date"
-    return SimpleDateFormat("d MMM · HH:mm", Locale.getDefault()).format(Date(millis))
+    if (millis <= 0L) return stringResource(R.string.vf_lib_unknown_date)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
+    return SimpleDateFormat("d MMM · HH:mm", locale).format(Date(millis))
 }

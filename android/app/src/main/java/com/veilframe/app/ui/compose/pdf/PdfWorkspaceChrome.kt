@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,16 +80,16 @@ internal fun PdfWorkspaceScaffold(
     if (confirmReset && showReset && onReset != null) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset workspace?") },
-            text = { Text("Your current selection and unsaved changes will be cleared. Original files will stay on your device.") },
+            title = { Text(stringResource(R.string.vf_pdf_reset_dialog_title)) },
+            text = { Text(stringResource(R.string.vf_pdf_reset_dialog_body)) },
             dismissButton = {
-                TextButton(onClick = { confirmReset = false }) { Text("Cancel") }
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.vf_pdf_cancel)) }
             },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
                     onReset()
-                }) { Text("Reset") }
+                }) { Text(stringResource(R.string.vf_pdf_reset)) }
             },
         )
     }
@@ -121,14 +122,14 @@ internal fun PdfWorkspaceScaffold(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_pdf_back))
                     }
                 },
                 actions = {
                     actions()
                     if (showReset && onReset != null) {
                         IconButton(onClick = { confirmReset = true }) {
-                            Icon(painterResource(R.drawable.ic_reset), contentDescription = "Reset workspace")
+                            Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_pdf_cd_reset))
                         }
                     }
                 },
@@ -233,7 +234,7 @@ internal fun PdfDocumentSummaryRow(
     fileName: String,
     meta: String,
     onChange: (() -> Unit)? = null,
-    changeLabel: String = "Change",
+    changeLabel: String = stringResource(R.string.vf_pdf_change),
     enabled: Boolean = true,
 ) {
     Surface(

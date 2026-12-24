@@ -1,6 +1,7 @@
 package com.veilframe.app.navigation
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import com.veilframe.app.R
 import java.util.Locale
 
@@ -22,6 +23,9 @@ data class ToolOperation(
     val acceptedMimePrefixes: List<String> = emptyList(),
     val status: WorkspaceStatus = WorkspaceStatus.STABLE,
     @DrawableRes val iconRes: Int,
+    @StringRes val titleRes: Int = 0,
+    @StringRes val descriptionRes: Int = 0,
+    @StringRes val parentLabelRes: Int = 0,
 ) {
     val isNested: Boolean get() = parentRoute != null
 }
@@ -29,30 +33,30 @@ data class ToolOperation(
 object ToolOperationRegistry {
 
     val pdfOperations: List<ToolOperation> = listOf(
-        pdfOp("merge", "Merge PDF", "Combine multiple PDFs", listOf("combine", "join", "multi"), R.drawable.ic_pdf_file),
-        pdfOp("split", "Split PDF", "Separate pages or ranges", listOf("separate", "pages", "cut", "divide"), R.drawable.ic_pdf_file),
-        pdfOp("reorder", "Reorder Pages", "Rearrange page sequence", listOf("arrange", "sequence", "sort", "move"), R.drawable.ic_pdf_file),
-        pdfOp("rotate", "Rotate Pages", "Rotate 90°, 180°, or 270°", listOf("turn", "orientation", "landscape", "portrait"), R.drawable.ic_rotate),
-        pdfOp("delete", "Delete Pages", "Remove unwanted sheets", listOf("remove", "cut", "trash", "drop"), R.drawable.ic_action_clear),
-        pdfOp("extract_pages", "Extract Pages", "Save pages as PDF or images", listOf("pages", "gallery", "images", "export"), R.drawable.ic_pdf_file),
-        pdfOp("compress", "Compress PDF", "Reduce file size locally", listOf("shrink", "reduce", "size", "optimize"), R.drawable.ic_resize),
-        pdfOp("pdf_to_image", "PDF to Image", "Export WebP, PNG, or JPEG", listOf("webp", "png", "jpeg", "jpg", "export", "dpi"), R.drawable.ic_tab_image),
-        pdfOp("image_to_pdf", "Image to PDF", "Build PDF from photos", listOf("photo", "camera", "picture", "maker", "jpg", "png"), R.drawable.ic_tab_image),
-        pdfOp("extract_text", "Extract Text (OCR)", "Copy text from scans or PDFs", listOf("ocr", "text", "txt", "copy", "recognize", "scan"), R.drawable.ic_toc),
-        pdfOp("to_excel", "PDF / Image to Excel", "Reconstruct tables into XLSX", listOf("excel", "xlsx", "spreadsheet", "table", "csv", "ocr", "pdf to excel", "image to excel"), R.drawable.ic_pdf_file),
-        pdfOp("to_word", "PDF / Image to Word", "Export text & tables to DOCX", listOf("word", "docx", "doc", "table", "ocr", "pdf to word", "image to word"), R.drawable.ic_pdf_file),
-        pdfOp("image_searchable_pdf", "Image to Searchable PDF", "Embed OCR text layer in PDF", listOf("searchable", "searchable pdf", "image to searchable pdf", "ocr", "bookmarks", "layer"), R.drawable.ic_pdf_file),
-        pdfOp("html_to_pdf", "HTML to PDF", "Render HTML markup to PDF", listOf("html", "code", "markup", "web"), R.drawable.ic_tab_bundle),
-        pdfOp("doc_to_pdf", "Word / Excel to PDF", "Convert DOCX and XLSX to PDF", listOf("word to pdf", "excel to pdf", "docx", "xlsx", "office", "doc", "spreadsheet"), R.drawable.ic_pdf_file),
-        pdfOp("lock", "Lock PDF", "Encrypt PDF with password", listOf("encrypt", "password", "protect", "aes", "secure"), R.drawable.ic_lock_open),
-        pdfOp("unlock", "Unlock PDF", "Remove PDF password protection", listOf("decrypt", "remove password", "unprotect"), R.drawable.ic_lock_open, destination = WorkspaceRoute.PDF_UNLOCK),
-        pdfOp("watermark", "Watermark Studio", "Overlay text or mesh stamp", listOf("stamp", "confidential", "mesh", "diagonal"), R.drawable.ic_pdf_file),
-        pdfOp("sign", "Visual Signature", "Draw a visual ink stamp (not cryptographic)", listOf("draw", "stamp", "ink", "signature", "bezier"), R.drawable.ic_signature_valid),
-        pdfOp("flatten", "Flatten PDF", "Bake forms and annotations", listOf("acroform", "raster", "bake"), R.drawable.ic_pdf_file),
-        pdfOp("metadata", "PDF Metadata", "Inspect or strip PDF tags", listOf("exif", "xmp", "strip", "clean", "sanitize", "tags"), R.drawable.ic_shield_image),
-        pdfOp("imposition", "Print Studio", "N-up grids, booklets & zines", listOf("n-up", "booklet", "zine", "duplex", "print", "cut"), R.drawable.ic_pdf_file),
-        pdfOp("fill_forms", "Fill Forms", "Edit interactive AcroForm fields", listOf("fill forms", "acroform", "input", "form", "fields"), R.drawable.ic_pdf_file),
-        pdfOp("signature_validator", "Verify PDF", "Validate digital signatures & certs", listOf("verify", "pkix", "cca", "certificate", "adobe", "eaadhaar", "digital signature"), R.drawable.ic_signature_valid, destination = WorkspaceRoute.PDF_SIGNATURE),
+        pdfOp("merge", "Merge PDF", "Combine multiple PDFs", listOf("combine", "join", "multi"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_pdf_merge_title, descriptionRes = R.string.vf_op_pdf_merge_desc),
+        pdfOp("split", "Split PDF", "Separate pages or ranges", listOf("separate", "pages", "cut", "divide"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_pdf_split_title, descriptionRes = R.string.vf_op_pdf_split_desc),
+        pdfOp("reorder", "Reorder Pages", "Rearrange page sequence", listOf("arrange", "sequence", "sort", "move"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_pdf_reorder_title, descriptionRes = R.string.vf_op_pdf_reorder_desc),
+        pdfOp("rotate", "Rotate Pages", "Rotate 90°, 180°, or 270°", listOf("turn", "orientation", "landscape", "portrait"), R.drawable.ic_rotate, titleRes = R.string.vf_op_pdf_rotate_title, descriptionRes = R.string.vf_op_pdf_rotate_desc),
+        pdfOp("delete", "Delete Pages", "Remove unwanted sheets", listOf("remove", "cut", "trash", "drop"), R.drawable.ic_action_clear, titleRes = R.string.vf_op_pdf_delete_title, descriptionRes = R.string.vf_op_pdf_delete_desc),
+        pdfOp("extract_pages", "Extract Pages", "Save pages as PDF or images", listOf("pages", "gallery", "images", "export"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_pdf_extract_pages_title, descriptionRes = R.string.vf_op_pdf_extract_pages_desc),
+        pdfOp("compress", "Compress PDF", "Reduce file size locally", listOf("shrink", "reduce", "size", "optimize"), R.drawable.ic_resize, titleRes = R.string.vf_op_pdf_compress_title, descriptionRes = R.string.vf_op_pdf_compress_desc),
+        pdfOp("pdf_to_image", "PDF to Image", "Export WebP, PNG, or JPEG", listOf("webp", "png", "jpeg", "jpg", "export", "dpi"), R.drawable.ic_tab_image, titleRes = R.string.vf_op_pdf_to_image_title, descriptionRes = R.string.vf_op_pdf_to_image_desc),
+        pdfOp("image_to_pdf", "Image to PDF", "Build PDF from photos", listOf("photo", "camera", "picture", "maker", "jpg", "png"), R.drawable.ic_tab_image, titleRes = R.string.vf_op_image_to_pdf_title, descriptionRes = R.string.vf_op_image_to_pdf_desc),
+        pdfOp("extract_text", "Extract Text (OCR)", "Copy text from scans or PDFs", listOf("ocr", "text", "txt", "copy", "recognize", "scan"), R.drawable.ic_toc, titleRes = R.string.vf_op_extract_text_title, descriptionRes = R.string.vf_op_extract_text_desc),
+        pdfOp("to_excel", "PDF / Image to Excel", "Reconstruct tables into XLSX", listOf("excel", "xlsx", "spreadsheet", "table", "csv", "ocr", "pdf to excel", "image to excel"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_to_excel_title, descriptionRes = R.string.vf_op_to_excel_desc),
+        pdfOp("to_word", "PDF / Image to Word", "Export text & tables to DOCX", listOf("word", "docx", "doc", "table", "ocr", "pdf to word", "image to word"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_to_word_title, descriptionRes = R.string.vf_op_to_word_desc),
+        pdfOp("image_searchable_pdf", "Image to Searchable PDF", "Embed OCR text layer in PDF", listOf("searchable", "searchable pdf", "image to searchable pdf", "ocr", "bookmarks", "layer"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_image_searchable_pdf_title, descriptionRes = R.string.vf_op_image_searchable_pdf_desc),
+        pdfOp("html_to_pdf", "HTML to PDF", "Render HTML markup to PDF", listOf("html", "code", "markup", "web"), R.drawable.ic_tab_bundle, titleRes = R.string.vf_op_html_to_pdf_title, descriptionRes = R.string.vf_op_html_to_pdf_desc),
+        pdfOp("doc_to_pdf", "Word / Excel to PDF", "Convert DOCX and XLSX to PDF", listOf("word to pdf", "excel to pdf", "docx", "xlsx", "office", "doc", "spreadsheet"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_doc_to_pdf_title, descriptionRes = R.string.vf_op_doc_to_pdf_desc),
+        pdfOp("lock", "Lock PDF", "Encrypt PDF with password", listOf("encrypt", "password", "protect", "aes", "secure"), R.drawable.ic_lock_open, titleRes = R.string.vf_op_lock_title, descriptionRes = R.string.vf_op_lock_desc),
+        pdfOp("unlock", "Unlock PDF", "Remove PDF password protection", listOf("decrypt", "remove password", "unprotect"), R.drawable.ic_lock_open, destination = WorkspaceRoute.PDF_UNLOCK, titleRes = R.string.vf_op_unlock_title, descriptionRes = R.string.vf_op_unlock_desc),
+        pdfOp("watermark", "Watermark Studio", "Overlay text or mesh stamp", listOf("stamp", "confidential", "mesh", "diagonal"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_watermark_title, descriptionRes = R.string.vf_op_watermark_desc),
+        pdfOp("sign", "Visual Signature", "Draw a visual ink stamp (not cryptographic)", listOf("draw", "stamp", "ink", "signature", "bezier"), R.drawable.ic_signature_valid, titleRes = R.string.vf_op_sign_title, descriptionRes = R.string.vf_op_sign_desc),
+        pdfOp("flatten", "Flatten PDF", "Bake forms and annotations", listOf("acroform", "raster", "bake"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_flatten_title, descriptionRes = R.string.vf_op_flatten_desc),
+        pdfOp("metadata", "PDF Metadata", "Inspect or strip PDF tags", listOf("exif", "xmp", "strip", "clean", "sanitize", "tags"), R.drawable.ic_shield_image, titleRes = R.string.vf_op_metadata_title, descriptionRes = R.string.vf_op_metadata_desc),
+        pdfOp("imposition", "Print Studio", "N-up grids, booklets & zines", listOf("n-up", "booklet", "zine", "duplex", "print", "cut"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_imposition_title, descriptionRes = R.string.vf_op_imposition_desc),
+        pdfOp("fill_forms", "Fill Forms", "Edit interactive AcroForm fields", listOf("fill forms", "acroform", "input", "form", "fields"), R.drawable.ic_pdf_file, titleRes = R.string.vf_op_fill_forms_title, descriptionRes = R.string.vf_op_fill_forms_desc),
+        pdfOp("signature_validator", "Verify PDF", "Validate digital signatures & certs", listOf("verify", "pkix", "cca", "certificate", "adobe", "eaadhaar", "digital signature"), R.drawable.ic_signature_valid, destination = WorkspaceRoute.PDF_SIGNATURE, titleRes = R.string.vf_op_signature_validator_title, descriptionRes = R.string.vf_op_signature_validator_desc),
     )
 
     fun pdfActionsFor(mimeType: String): List<ToolOperation> =
@@ -70,6 +74,9 @@ object ToolOperationRegistry {
             synonyms = listOf("redact", "redaction", "pii", "blur", "censor", "privacy", "hide", "phone", "email", "aadhaar", "pan"),
             acceptedMimePrefixes = listOf("image/"),
             iconRes = R.drawable.ic_eraser,
+            titleRes = R.string.vf_op_image_redact_pii_title,
+            descriptionRes = R.string.vf_op_image_redact_pii_desc,
+            parentLabelRes = R.string.vf_op_parent_image_studio,
         ),
         ToolOperation(
             id = "image_strip_gps",
@@ -82,6 +89,9 @@ object ToolOperationRegistry {
             synonyms = listOf("location", "gps", "exif", "remove location", "strip metadata", "metadata"),
             acceptedMimePrefixes = listOf("image/"),
             iconRes = R.drawable.ic_shield_image,
+            titleRes = R.string.vf_op_image_strip_gps_title,
+            descriptionRes = R.string.vf_op_image_strip_gps_desc,
+            parentLabelRes = R.string.vf_op_parent_image_cleaner,
         ),
     )
 
@@ -187,6 +197,8 @@ object ToolOperationRegistry {
         synonyms: List<String>,
         @DrawableRes iconRes: Int,
         destination: WorkspaceRoute = WorkspaceRoute.PDF_STUDIO,
+        @StringRes titleRes: Int = 0,
+        @StringRes descriptionRes: Int = 0,
     ): ToolOperation = ToolOperation(
         id = "pdf_$pdfOpId",
         title = title,
@@ -205,5 +217,8 @@ object ToolOperationRegistry {
             else -> listOf("application/pdf")
         },
         iconRes = iconRes,
+        titleRes = titleRes,
+        descriptionRes = descriptionRes,
+        parentLabelRes = R.string.vf_op_parent_pdf_studio,
     )
 }
