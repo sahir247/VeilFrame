@@ -991,14 +991,23 @@ class MarkdownViewerController(
         }
     }
 
+    private fun ensureMarkdownFileName(rawTitle: String): String {
+        val leaf = SafStorageManager.sanitizeLeafFilename(rawTitle, "document.md")
+        val ext = leaf.substringAfterLast('.', "").lowercase(java.util.Locale.US)
+        return if (ext in setOf("md", "markdown", "mdown", "mkdn", "txt")) leaf else "$leaf.md"
+    }
+
+    private fun stageSharedMarkdownFile(content: String): File {
+        val shareDir = File(activity.cacheDir, "shared_markdown").apply { mkdirs() }
+        val fileName = ensureMarkdownFileName(state.documentTitle)
+        return SafStorageManager.safeStagingChild(shareDir, fileName).apply {
+            writeText(content, Charsets.UTF_8)
+        }
+    }
+
     private fun openWithExternalApp() {
         try {
-            val file = state.documentFile ?: run {
-                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
-                SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle).apply {
-                    writeText(state.rawMarkdown, Charsets.UTF_8)
-                }
-            }
+            val file = stageSharedMarkdownFile(visibleContent())
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", file)
             activity.startActivity(
                 Intent.createChooser(
@@ -1041,19 +1050,16 @@ class MarkdownViewerController(
 
     private fun shareDocument() {
         try {
-            val content = visibleContent()
-            val file = state.documentFile ?: run {
-                val safeTitle = SafStorageManager.sanitizeLeafFilename(state.documentTitle, "document.md")
-                SafStorageManager.safeStagingChild(activity.cacheDir, safeTitle).apply {
-                    writeText(content, Charsets.UTF_8)
-                }
-            }
+            val file = stageSharedMarkdownFile(visibleContent())
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", file)
+            // Use text/plain for ACTION_SEND because Android's MimeTypeMap often lacks text/markdown,
+            // which causes OEM share targets to rewrite the attachment extension to .bin.
             val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/markdown"
+                type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, state.documentTitle)
-                clipData = ClipData.newUri(activity.contentResolver, state.documentTitle, uri)
+                putExtra(Intent.EXTRA_TITLE, file.name)
+                putExtra(Intent.EXTRA_SUBJECT, file.name)
+                clipData = ClipData.newUri(activity.contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             activity.startActivity(Intent.createChooser(intent, "Share Markdown Document").apply {

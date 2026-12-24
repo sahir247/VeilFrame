@@ -3,9 +3,18 @@
 package com.veilframe.app.ui.compose.markdown
 
 import android.widget.FrameLayout
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -159,8 +168,8 @@ fun MarkdownViewerComposeScreen(
                             Icon(painterResource(R.drawable.ic_search), contentDescription = "Find in document")
                         }
                         Box {
-                            IconButton(onClick = { menuExpanded = true }) {
-                                Icon(painterResource(R.drawable.ic_menu), contentDescription = "More options")
+                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(48.dp)) {
+                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
                             }
                             DropdownMenu(
                                 expanded = menuExpanded,
@@ -230,7 +239,7 @@ fun MarkdownViewerComposeScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -240,35 +249,71 @@ fun MarkdownViewerComposeScreen(
                                 checked = !state.isEditMode,
                                 onCheckedChange = { checked -> if (checked) cb.onSwitchToPreview() },
                                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(painterResource(R.drawable.ic_visibility), null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                                 Text("Preview", maxLines = 1)
                             }
                             ToggleButton(
                                 checked = state.isEditMode,
                                 onCheckedChange = { checked -> if (checked) cb.onSwitchToWrite() },
                                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                                contentPadding = PaddingValues(horizontal = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Spacer(Modifier.width(5.dp))
                                 Text("Write", maxLines = 1)
                             }
                         }
                         Spacer(Modifier.weight(1f))
-                        FilledTonalButton(
-                            onClick = cb.onSaveAs,
-                            shapes = ButtonDefaults.shapes(),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                        IconButton(
+                            onClick = cb.onToggleWidth,
+                            modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Save as", maxLines = 1)
+                            Icon(
+                                painter = painterResource(
+                                    if (state.readingWidthIsFull) R.drawable.ic_compress else R.drawable.ic_action_expand,
+                                ),
+                                contentDescription = if (state.readingWidthIsFull) {
+                                    "Switch to comfortable reading width"
+                                } else {
+                                    "Switch to full reading width"
+                                },
+                                tint = if (state.readingWidthIsFull) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        IconButton(
+                            onClick = cb.onToggleTheme,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            val iconMotion = MaterialTheme.motionScheme
+                            AnimatedContent(
+                                targetState = state.themeIsDark,
+                                transitionSpec = {
+                                    (fadeIn(iconMotion.fastEffectsSpec()) + scaleIn(iconMotion.fastSpatialSpec(), 0.8f)) togetherWith
+                                        (fadeOut(iconMotion.fastEffectsSpec()) + scaleOut(iconMotion.fastSpatialSpec(), 0.8f))
+                                },
+                                label = "md_theme_icon",
+                            ) { isDark ->
+                                Icon(
+                                    painter = painterResource(if (isDark) R.drawable.ic_light_mode else R.drawable.ic_dark_mode),
+                                    contentDescription = if (isDark) "Switch to light document theme" else "Switch to dark document theme",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FilledTonalIconButton(
+                            onClick = cb.onSaveAs,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_action_save), contentDescription = "Save document as")
                         }
                     }
                 }
@@ -338,12 +383,17 @@ fun MarkdownViewerComposeScreen(
                     }
                 }
 
-                if (state.isLoading) {
+                AnimatedVisibility(
+                    visible = state.isLoading,
+                    enter = expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                ) {
                     LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         },
     ) { padding ->
+        val motion = MaterialTheme.motionScheme
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -361,83 +411,146 @@ fun MarkdownViewerComposeScreen(
                         android.view.View.VISIBLE
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(if (state.isEditMode || state.errorDetails != null) 0f else 1f),
             )
 
-            if (state.isEditMode) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                ) {
-                    if (state.editorValue.text.isEmpty()) {
-                        Text(
-                            text = "Type or paste Markdown here…",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            AnimatedContent(
+                targetState = when {
+                    state.isEditMode -> "write"
+                    state.errorDetails != null -> "error"
+                    else -> "preview"
+                },
+                transitionSpec = {
+                    (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = 0.98f)) togetherWith
+                        (fadeOut(motion.fastEffectsSpec()) + scaleOut(motion.fastSpatialSpec(), targetScale = 0.99f))
+                },
+                label = "markdown_mode_overlay",
+            ) { mode ->
+                when (mode) {
+                    "write" -> {
+                        val wordCount = remember(state.editorValue.text) {
+                            state.editorValue.text.trim().takeIf { it.isNotEmpty() }
+                                ?.split(Regex("\\s+"))?.size ?: 0
+                        }
+                        val charCount = state.editorValue.text.length
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(16.dp),
+                                ) {
+                                    if (state.editorValue.text.isEmpty()) {
+                                        Text(
+                                            text = "Type or paste Markdown here…",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = state.editorValue,
+                                        onValueChange = cb.onEditorValueChange,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        ),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 320.dp),
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "$wordCount words · $charCount chars",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "Markdown",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    BasicTextField(
-                        value = state.editorValue,
-                        onValueChange = cb.onEditorValueChange,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 320.dp),
-                    )
-                }
-            } else if (state.errorDetails != null) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(44.dp),
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = "Unable to render Markdown",
-                        style = MaterialTheme.typography.titleMediumEmphasized,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = state.errorDetails,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = cb.onRetry,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
+                    "error" -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(24.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(44.dp),
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "Unable to render Markdown",
+                                style = MaterialTheme.typography.titleMediumEmphasized,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = state.errorDetails.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(20.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = cb.onRetry,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Retry")
+                                }
+                                FilledTonalButton(
+                                    onClick = cb.onSwitchToWrite,
+                                    shapes = ButtonDefaults.shapes(),
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open in editor")
+                                }
+                            }
                         }
-                        FilledTonalButton(
-                            onClick = cb.onSwitchToWrite,
-                            shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Open in editor")
-                        }
+                    }
+                    else -> {
+                        Spacer(Modifier.size(0.dp))
                     }
                 }
             }
@@ -478,9 +591,32 @@ fun MarkdownViewerComposeScreen(
                     contentPadding = PaddingValues(vertical = 8.dp),
                 ) {
                     itemsIndexed(state.tocItems) { _, item ->
-                        val indentDp = ((item.level - 1) * 16).coerceIn(0, 64).dp
+                        val indentDp = ((item.level - 1) * 14).coerceIn(0, 56).dp
                         ListItem(
                             onClick = { cb.onSelectTocItem(item) },
+                            leadingContent = {
+                                Surface(
+                                    color = if (item.level <= 1) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHighest
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                ) {
+                                    Text(
+                                        text = "H${item.level.coerceIn(1, 6)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = FontFamily.Monospace,
+                                        ),
+                                        color = if (item.level <= 1) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    )
+                                }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Text(
