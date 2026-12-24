@@ -141,12 +141,8 @@ object WhatsappStatusCommandBuilder {
         args.add("-crf")
         args.add(resolvedCrf.toString())
 
-        if (strictPassthrough) {
-            // Eliminate B-frames (`ctts`) so MP4 stays free of video edit-list offsets (`X.Mpt`).
-            args.add("-bf")
-            args.add("0")
-        }
-
+        // Keep B-frames enabled in Pass-Through mode: ablation proved `b=2` passes WhatsApp HD
+        // raw-upload identically (exact MD5 match) while adding +0.23..+4.37 VMAF over `-bf 0`.
         args.add("-x264-params")
         args.add(resolvedX264Params)
 
@@ -250,11 +246,6 @@ object WhatsappStatusCommandBuilder {
 
         args.add("-crf")
         args.add(resolvedCrf.toString())
-
-        if (strictPassthrough) {
-            args.add("-bf")
-            args.add("0")
-        }
 
         args.add("-x264-params")
         args.add(resolvedX264Params)

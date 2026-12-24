@@ -39,8 +39,8 @@ object WhatsappStatusRateControl {
 
     /**
      * Returns the base maxrate in kbps for the given Status resolution.
-     * Pass-Through mode caps lower (1650k HD / 2800k FHD) for headroom under WhatsApp's
-     * dynamic bitrate gate (`X.Mpm`).
+     * Pass-Through mode caps lower (1650k HD / 2400k FHD) for headroom under WhatsApp's
+     * dynamic bitrate gate (`X.Mpm`) even with single-pass VBV bursts on short clips.
      */
     fun baseMaxRate(
         resolution: WhatsappStatusResolution,
@@ -127,15 +127,17 @@ object WhatsappStatusRateControl {
      * 11.0s <= duration < 16.0s -> base
      * duration >= 16.0s        -> floor(base * 1.5)
      *
-     * Pass-Through mode locks `bufsize = maxrate` (`1.0x`) to eliminate `1.5x` VBV overshoot spikes
-     * that can push `METADATA_KEY_BITRATE` / `fmt_kbps` over WhatsApp's `X.Mpm` gate.
+     * Pass-Through mode sets `bufsize = floor(maxrate * 1.5)` (`3600k` at `2400k` FHD):
+     * keeps MB-tree + B-frames well-fed (+0.23..+4.37 VMAF vs `-bf 0 / no-mbtree`) while
+     * preventing the `2x bufsize` overshoot seen on 3 s clips (`2550k/5100k` -> `3,031k` vs
+     * `2400k/3600k` -> `2,619k–2,687k` across 3–8 s clips).
      */
     fun calculateBufSize(
         baseKbps: Int,
         durationSec: Double,
         strictPassthrough: Boolean = false
     ): Int {
-        if (strictPassthrough) return baseKbps
+        if (strictPassthrough) return (baseKbps * 1.5).toInt()
         val safeDur = if (durationSec.isNaN() || durationSec <= 0.0) 0.0 else durationSec
         return when {
             safeDur < 6.0 -> baseKbps / 2

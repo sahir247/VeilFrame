@@ -140,10 +140,19 @@ object WhatsappStatusMediaPipeline {
                 1.0
             }
 
+            // FFmpeg auto-rotates Display Matrix videos BEFORE filter_complex, so feed post-rotation
+            // display dimensions into the filter builder without applying an extra transpose.
+            val (displayW, displayH, displaySar) = resolveAutoRotatedDisplayGeometry(
+                width = analysis.width,
+                height = analysis.height,
+                rotationDegrees = analysis.rotation,
+                sar = parsedSar,
+            )
+
             val filterGraph = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
                 resolution = resolution,
-                srcWidth = analysis.width,
-                srcHeight = analysis.height,
+                srcWidth = displayW,
+                srcHeight = displayH,
                 aspect = aspect,
                 cropSpec = cropSpec,
                 isHdr = analysis.isHdr,
@@ -152,7 +161,7 @@ object WhatsappStatusMediaPipeline {
                 rotate = rotate,
                 speed = speed,
                 colorProfile = colorProfile,
-                sar = parsedSar
+                sar = displaySar
             )
 
             // Step 4: Stage 1 — Prepare Clip (Trim / Remux with -c copy)
@@ -235,14 +244,38 @@ object WhatsappStatusMediaPipeline {
                 }
 
                 val outSize = outFile.length()
-                if (!WhatsappStatusRateControl.exceedsSizeCeiling(outSize, strictPassthrough)) {
-                    // Successfully under applicable ceiling (15.5 MB decimal Pass-Through / 16 MiB Classic)
+                val exceedsCeiling = WhatsappStatusRateControl.exceedsSizeCeiling(outSize, strictPassthrough)
+                val measuredOverallKbps = if (strictPassthrough && !exceedsCeiling) {
+                    measureOverallBitrateKbps(outFile, effectiveDuration)
+                } else {
+                    0
+                }
+                val exceedsPassthroughCliff = strictPassthrough &&
+                    resolution == WhatsappStatusResolution.FHD_1080P &&
+                    measuredOverallKbps > WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS
+
+                if (!exceedsCeiling && !exceedsPassthroughCliff) {
+                    // Successfully under size ceiling and WhatsApp HD passthrough bitrate cliff
                     break
                 }
 
                 if (retryCount < WhatsappStatusRateControl.MAX_SIZE_RETRIES) {
-                    val nextRate = WhatsappStatusRateControl.retryRate(currentRate, outSize, 0.92, strictPassthrough)
-                    Log.w(TAG, "Output size ${outSize} bytes exceeded ceiling (${WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough)} B). Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)...")
+                    val nextRate = if (exceedsCeiling) {
+                        WhatsappStatusRateControl.retryRate(currentRate, outSize, 0.92, strictPassthrough)
+                    } else {
+                        ((currentRate * 2700.0) / measuredOverallKbps.toDouble())
+                            .toInt()
+                            .coerceAtMost(currentRate - 100)
+                            .coerceAtLeast(100)
+                    }
+                    Log.w(
+                        TAG,
+                        if (exceedsCeiling) {
+                            "Output size $outSize bytes exceeded ceiling (${WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough)} B). Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)..."
+                        } else {
+                            "Overall rate ${measuredOverallKbps}k exceeded ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k HD passthrough cliff. Retrying (${retryCount + 1}/${WhatsappStatusRateControl.MAX_SIZE_RETRIES}) with rate ${nextRate}k (was ${currentRate}k)..."
+                        }
+                    )
                     currentRate = nextRate
                     currentBufSize = WhatsappStatusRateControl.calculateBufSize(currentRate, effectiveDuration, strictPassthrough)
                 }
@@ -385,6 +418,43 @@ object WhatsappStatusMediaPipeline {
                 sizeBytes = 0L,
                 error = e.message
             )
+        }
+    }
+
+    /**
+     * Resolves post-auto-rotate display dimensions and SAR for FFmpeg filter graphs.
+     * FFmpeg applies container Display Matrix rotation before `-filter_complex`, so coded
+     * portrait videos (e.g. `1920x1080` with `90°`/`270°` rotation) must swap dimensions here
+     * without injecting a duplicate `transpose` filter.
+     */
+    internal fun resolveAutoRotatedDisplayGeometry(
+        width: Int,
+        height: Int,
+        rotationDegrees: Int,
+        sar: Double = 1.0,
+    ): Triple<Int, Int, Double> {
+        val normalized = ((rotationDegrees % 360) + 360) % 360
+        val isQuarterTurn = normalized == 90 || normalized == 270
+        val safeSar = if (sar.isFinite() && sar > 0.0) sar else 1.0
+        return if (isQuarterTurn) {
+            Triple(height, width, if (safeSar != 1.0) 1.0 / safeSar else 1.0)
+        } else {
+            Triple(width, height, safeSar)
+        }
+    }
+
+    private fun measureOverallBitrateKbps(file: File, fallbackDurationSec: Double): Int {
+        return try {
+            val info = FFprobeKit.getMediaInformation(file.absolutePath)?.mediaInformation
+            val fmtBr = info?.bitrate?.toLongOrNull()
+            if (fmtBr != null && fmtBr > 0L) {
+                (fmtBr / 1000L).toInt()
+            } else {
+                val dur = info?.duration?.toDoubleOrNull()?.takeIf { it > 0.5 } ?: fallbackDurationSec
+                if (dur > 0.5) ((file.length() * 8.0) / (dur * 1000.0)).toInt() else 0
+            }
+        } catch (_: Throwable) {
+            if (fallbackDurationSec > 0.5) ((file.length() * 8.0) / (fallbackDurationSec * 1000.0)).toInt() else 0
         }
     }
 

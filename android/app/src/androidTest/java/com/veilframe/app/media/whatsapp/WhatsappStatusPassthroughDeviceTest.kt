@@ -52,7 +52,7 @@ class WhatsappStatusPassthroughDeviceTest {
         assertTrue("FHD exceeds 15.5 MB decimal: ${outFhd.length()}", outFhd.length() <= WhatsappStatusRateControl.WHATSAPP_STATUS_PASSTHROUGH_CEILING_BYTES)
         verifyContainerAndAndroidMetadata(outFhd, "FHD")
 
-        // 2. HD 720p trimmed Pass-Through (exercises Stage 1 `-c copy` trim + Stage 2 `-bf 0 -use_editlist 0`)
+        // 2. HD 720p trimmed Pass-Through (exercises Stage 1 `-c copy` trim + Stage 2 mbtree/B-frames/`-use_editlist 0`)
         val outHdTrim = File(outDir, "out_wa_passthrough_hd_trim.mp4")
         val hdTrimRes = WhatsappStatusMediaPipeline.processVideo(
             srcFile = input,
@@ -72,7 +72,6 @@ class WhatsappStatusPassthroughDeviceTest {
         val box = Mp4BoxInspector.inspect(file)
         assertTrue("$tag invalid MP4 structure", box.validStructure)
         assertFalse("$tag unexpectedly contains elst (${box.elstCount})", box.hasElst)
-        assertFalse("$tag unexpectedly contains ctts (${box.cttsCount})", box.hasCtts)
         assertFalse("$tag unexpectedly contains moof/mvex", box.hasMoof)
         assertTrue("$tag missing faststart (moov=${box.moovOffset}, mdat=${box.mdatOffset})", box.hasFastStart)
 
@@ -91,6 +90,8 @@ class WhatsappStatusPassthroughDeviceTest {
         val extractor = MediaExtractor()
         var mime: String? = null
         var frameRate = -1
+        var outWidth = 0
+        var outHeight = 0
         try {
             extractor.setDataSource(file.absolutePath)
             for (i in 0 until extractor.trackCount) {
@@ -98,6 +99,8 @@ class WhatsappStatusPassthroughDeviceTest {
                 val trackMime = fmt.getString(MediaFormat.KEY_MIME)
                 if (trackMime?.startsWith("video/") == true) {
                     mime = trackMime
+                    if (fmt.containsKey(MediaFormat.KEY_WIDTH)) outWidth = fmt.getInteger(MediaFormat.KEY_WIDTH)
+                    if (fmt.containsKey(MediaFormat.KEY_HEIGHT)) outHeight = fmt.getInteger(MediaFormat.KEY_HEIGHT)
                     if (fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
                         frameRate = fmt.getInteger(MediaFormat.KEY_FRAME_RATE)
                     }
@@ -111,9 +114,16 @@ class WhatsappStatusPassthroughDeviceTest {
         if (frameRate > 0) {
             assertTrue("$tag frameRate $frameRate > 30", frameRate <= 30)
         }
+        // Real staged clip `VID20261217095456.mp4` is portrait (1920x1080 coded, -90° Display Matrix).
+        assertTrue("$tag expected upright portrait output, got ${outWidth}x${outHeight}", outHeight > outWidth)
+        val overallKbps = ((file.length() * 8.0) / (durMs / 1000.0) / 1000.0).toInt()
+        assertTrue(
+            "$tag overall bitrate ${overallKbps}k exceeds ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k cliff",
+            overallKbps <= WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS,
+        )
         Log.i(
             "VfWaPassthroughTest",
-            "$tag OK bytes=${file.length()} durMs=$durMs mmrBitrate=$bitrateStr fps=$frameRate elst=${box.hasElst} ctts=${box.hasCtts} faststart=${box.hasFastStart}"
+            "$tag OK ${outWidth}x${outHeight} bytes=${file.length()} durMs=$durMs overallKbps=$overallKbps mmrBitrate=$bitrateStr fps=$frameRate elst=${box.hasElst} ctts=${box.hasCtts} faststart=${box.hasFastStart}"
         )
     }
 }

@@ -313,8 +313,15 @@
     <string name="vf_route_pdf_unlock_desc">Remove password protection from encrypted PDFs, decrypt offline, and export unlocked documents</string>
 
     <!-- WhatsApp Status encoding modes -->
-    <string name="vf_wa_mode_passthrough">WA Pass-Through</string>
+    <string name="vf_wa_mode_passthrough">1080p HD Bypass</string>
     <string name="vf_wa_mode_classic">Classic</string>
-    <string name="vf_wa_passthrough_note">Matches WhatsApp\'s local raw-upload gates (no edit-list, no B-frames, BT.709 VUI, &lt;15.5 MB). Don\'t trim, crop, or add music in WhatsApp; send as Document in chats. Server flags can still re-encode Status.</string>
-    <string name="vf_wa_classic_note">Legacy PureStatus profile (veryfast, 16 MiB cap, 1.5× VBV burst above 16 s). May include MP4 edit-lists.</string>
+    <string name="vf_wa_guide_title">How to keep full 1080p in Status</string>
+    <string name="vf_wa_guide_step1_title">Export from VeilFrame</string>
+    <string name="vf_wa_guide_step1_body">Encodes clean BT.709 H.264 with B-frames under WhatsApp\'s ~2.9 Mbps HD passthrough limit (no watermark, offline).</string>
+    <string name="vf_wa_guide_step2_title">Send to yourself with HD ON</string>
+    <string name="vf_wa_guide_step2_body">Open WhatsApp → Message yourself → pick the exported video with the HD toggle turned ON.</string>
+    <string name="vf_wa_guide_step3_title">Forward that HD message to Status</string>
+    <string name="vf_wa_guide_step3_body">Tap Forward → My status. Uploading directly to Status always downscales to 720p.</string>
+    <string name="vf_wa_guide_footnote">Avoid trimming, cropping, or adding music inside WhatsApp. Meta server flags can still re-encode Status on playback.</string>
+    <string name="vf_wa_classic_note">Legacy PureStatus profile (veryfast, 3.8 Mbps cap, 16 MiB limit). Direct Status uploads downscale to 720p.</string>
 </resources>

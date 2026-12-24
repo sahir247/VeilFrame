@@ -43,12 +43,25 @@ data class WhatsappStatusValidationReport(
         sb.append("  Pixel Format: $pixelFormat (Target: yuv420p)\n")
         sb.append("  Frame Rate:   ${String.format(Locale.US, "%.2f", fps)} fps (Target: 29.97)\n")
         sb.append("  Duration:     ${String.format(Locale.US, "%.2f", durationSec)}s\n")
-        sb.append("  Size:         ${String.format(Locale.US, "%.2f", sizeBytes / 1_000_000.0)} MB (${String.format(Locale.US, "%.2f", sizeBytes / (1024.0 * 1024.0))} MiB)\n")
+        sb.append(
+            "  Size:         ${String.format(Locale.US, "%.2f", sizeBytes / 1_000_000.0)} MB (${
+                String.format(
+                    Locale.US,
+                    "%.2f",
+                    sizeBytes / (1024.0 * 1024.0)
+                )
+            } MiB)\n"
+        )
         if (videoBitrateKbps != null) {
             sb.append("  Video Rate:   ${videoBitrateKbps} kbps\n")
         }
         if (overallBitrateKbps != null) {
-            sb.append("  Overall Rate: ${overallBitrateKbps} kbps\n")
+            val cliffNote = if (overallBitrateKbps > WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS) {
+                " (> ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k: WhatsApp HD may downscale)"
+            } else {
+                " (<= ${WhatsappStatusConstants.PASSTHROUGH_BITRATE_CLIFF_KBPS}k HD passthrough target)"
+            }
+            sb.append("  Overall Rate: ${overallBitrateKbps} kbps$cliffNote\n")
         }
         if (colorPrimaries != null || colorTransfer != null || colorSpace != null) {
             sb.append("  Color VUI:    ${colorPrimaries ?: "unset"} / ${colorTransfer ?: "unset"} / ${colorSpace ?: "unset"}\n")
@@ -123,7 +136,15 @@ object WhatsappStatusOutputValidator {
         if (expectedDar != null && expectedDar > 0.0 && actualHeight > 0) {
             val darDiffPercent = Math.abs(actualDar - expectedDar) / expectedDar
             if (darDiffPercent > 0.03) {
-                warnings.add(String.format(Locale.US, "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)", actualDar, actualDarStr, expectedDar))
+                warnings.add(
+                    String.format(
+                        Locale.US,
+                        "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)",
+                        actualDar,
+                        actualDarStr,
+                        expectedDar
+                    )
+                )
             }
         }
 
@@ -299,7 +320,15 @@ object WhatsappStatusOutputValidator {
         if (expectedDar != null && expectedDar > 0.0 && height > 0) {
             val darDiffPercent = Math.abs(actualDar - expectedDar) / expectedDar
             if (darDiffPercent > 0.03) {
-                warnings.add(String.format(Locale.US, "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)", actualDar, actualDarStr, expectedDar))
+                warnings.add(
+                    String.format(
+                        Locale.US,
+                        "DAR mismatch: got %.3f (%s), expected %.3f (tolerance 3%%)",
+                        actualDar,
+                        actualDarStr,
+                        expectedDar
+                    )
+                )
             }
         }
 
@@ -317,9 +346,6 @@ object WhatsappStatusOutputValidator {
             }
             if (boxReport.hasElst) {
                 warnings.add("Edit-list (elst) present (${boxReport.elstCount}); WhatsApp may force transcode")
-            }
-            if (boxReport.hasCtts) {
-                warnings.add("Composition-time offset (ctts) present; B-frames may trigger edit-list")
             }
             if (boxReport.hasMoof) {
                 warnings.add("Fragmented MP4 (moof/mvex) detected")

@@ -66,3 +66,34 @@ Tested on a 5 s `1080×1920` `30 fps` clip (`scratch/wa_mp4_probe/`):
 2. **Native `libs.so` is `libsuperpack.so`-packed.** Exact C++ internals of `Mp4Ops.mp4DescribeEditList` (`forcesTranscodeUnderRefinedPolicy`) and `Mp4Ops.mp4check` were not unpacked.
 3. **No deceptive header/duration spoofing.** Deliberately falsifying duration or `METADATA_KEY_BITRATE` breaks playback/seeking and risks rejection by `Mp4Ops.check` and server-side validation; VeilFrame should only emit strictly valid, playable MP4s.
 4. **Why PureStatus still differs:** PureStatus additionally delivers via a server-side WhatsApp Business/Cloud API bot (`deliverVideo`/`sendVideo`), which bypasses Gallery upload transcoding completely. A 100% offline, zero-cloud app cannot do that; the best legitimate offline strategy is matching all 6 local raw-upload gates cleanly (and reminding users not to trim/crop/add music inside WhatsApp — or to send as Document in chats).
+
+## 6. Empirical Multi-Video Verification on `CPH2767` (4 Real HD Clips, 2026-12-25)
+
+Tested directly through WhatsApp `2.26.49.97` on `CPH2767` (`3C161H0023500000`, Android 17 / API 37), inspecting real `WhatsApp Video/Sent/` outputs with exact video elementary-stream MD5 matching and 8-frame aligned `VMAF` / `SSIM` / `PSNR` (watermark-free ROI):
+
+### A. Exact HD Raw-Upload Cutoff & Ablation (`My Jio (You)`, `HD` ON)
+- **`10 / 10` clips `<= 2,937 kbps` overall passed bit-for-bit untouched at `1080p` (`MD5 == MD5`)**: `2,032k`, `2,038k`, `2,566k`, `2,599k`, `2,632k`, `2,663k`, `2,735k`, `2,773k`, `2,871k`, `2,937k` (`WA0080`).
+- **`4 / 4` clips `>= 3,018 kbps` overall were re-encoded to `720p`**: `3,018k` (`compressed_111067.mp4`), `3,556k` (`v1_hq`), `3,747k` (`v2_hq`), `3,961k` (`v3_hq`).
+- **3-clip ablation on `v1` (`cand1.mp4`) proved B-frames and short `elst` do NOT block passthrough**:
+  - `v1_ab1_b2_noelst_2550` (`b=2`, `elst=False`, `2,042k`) → `WA0063` exact MD5 match (`1080×1920`, `b=2`)
+  - `v1_ab2_b0_noelst_2850` (`b=0`, `elst=False`, `2,667k`) → `WA0065` exact MD5 match (`1080×1920`, `b=0`)
+  - `v1_ab3_b2_withelst_2550` (`b=2`, `elst=True`, `2,037k`) → `WA0067` exact MD5 match (`1080×1920`, `b=2`)
+
+### B. Direct `My Status` vs `Self-Chat HD → Forward to Status` vs PureStatus
+- **`Direct My Status` (no `HD` toggle):** Re-encoded **every** tested clip down to `1280×720` `~1,960 kbps` video (`WA0085`/`WA0086` `1,949k`, `WA0087`/`WA0088` `2,311k`, `WA0084` `2,777k`, `WA0041` PureStatus `3,846k`).
+- **PureStatus `v0` (`WA0018`, `3,846k`, watermarked) → Forward to Status (`WA0042`):** Re-encoded to `720p` (`2,103k`), `1080p` ROI **`VMAF 92.56 / SSIM 0.9325 / PSNR 34.92 dB`**.
+- **PureStatus `v1` (`WA0091`, `3,105k`, watermarked):** Center-cropped `1080×1920` (`9:16`) → `1080×1800` → upscaled to **`1152×1920` (`3:5`)**; frame-0 crop-compensated `SSIM 0.8736 / PSNR 28.02 dB` (vs VeilFrame `WA0082` `SSIM 0.9379 / PSNR 32.93 dB`). Forwarding `WA0091` to `My status` (`Status 10 of 10`) wrote `0` new file in `Sent/`.
+- **VeilFrame Winning Recipe (`mbtree` + B-frames + `-preset medium -crf 18 -maxrate 2400k -bufsize 3600k` [tested empirically at `2650k`/`5300k` on desktop `threads=18`, then tightened to `2400k`/`3600k` after `-threads 4` / Android `x264 core 164` sweep] + `colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=2` + `-use_editlist 0 -movflags +faststart`):**
+
+| Video | `Sent/` File (Exact MD5 Match) | `fmt_kbps` | `VMAF` (`1080p`) | `SSIM` | `PSNR` | Comparison |
+|---|---|---:|---:|---:|---:|---|
+| `v0` poster (`1920×1080` ROI) | `WA0083` (forwarded to `Status 6 of 6`, `0` new file) | `2,773k` | **`95.92`** | **`0.9475`** | **`36.69 dB`** | **`+3.36 VMAF / +1.77 dB` vs PureStatus `WA0042`** |
+| `v1` outdoor (`1080×1920` `60 fps`) | `WA0082` | `2,566k` | **`94.19`** | **`0.9379`** | **`32.68 dB`** | `+4.37 VMAF` vs old `bf=0`; `+11.68` vs `HQ→720p` |
+| `v2` backlit (`1920×1080` `60 fps`) | `WA0081` | `2,632k` | **`98.41`** | **`0.9737`** | **`40.23 dB`** | `+0.31 VMAF / +1.11 dB` vs old `bf=0`; `+2.30` vs `HQ→720p` |
+| `v3` low-light (`1080×1920` `25 fps`) | `WA0080` | `2,937k` | **`99.19`** | **`0.9874`** | **`47.77 dB`** | `+0.23 VMAF / +1.50 dB` vs old `bf=0`; `+1.69` vs `HQ→720p` |
+
+*`-threads 4` VBV sweep (`v1` 8 s, `v3` 7.5 s, `v1` 3 s): `2550k/5100k` hit `2,841k` / `2,925k` / **`3,031k`** (exceeds cliff on 3 s clip; Android `ffmpeg-kit` `n8.1.3` `x264 core 164` hit `2,884k` on `v1`). Tightening to **`2400k / 3600k` (`1.5×`)** produced **`2,619k` / `2,687k` / `2,658k`** (`250–320 kbps` below the `~2,937k` observed passthrough max), backed by a pipeline bitrate-cliff retry if overall rate exceeds `2,900k`. Device verification also caught & fixed a pre-existing rotation-matrix bug where `WhatsappStatusMediaAnalyzer` skipped `METADATA_KEY_VIDEO_ROTATION` whenever `FFprobeKit` succeeded, causing portrait videos to squish sideways to `1920×1080`.*
+
+### C. Remaining `NOT VERIFIED` Items
+- **Receiver-side CDN playback copy:** Both Android `.Shared/*.tmp` and Windows WhatsApp Desktop `2.2649.103.0` (`EBWebView\Default\Cache` / `Service Worker`, `0` plaintext `ftyp` MP4s > 500 KB) store cached Status streams encrypted/chunked; receiver-side post-upload CDN transcoding was not verified on a second device.
+- **PureStatus `v2`:** PureStatus was tested on `v0` and `v1` only (`v2` not run through PureStatus).

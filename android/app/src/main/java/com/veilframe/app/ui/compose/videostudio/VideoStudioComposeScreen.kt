@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -810,13 +811,15 @@ private fun VideoStudioOutputSection(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text(stringResource(R.string.vf_wa_mode_classic), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            Text(
-                text = stringResource(
-                    if (state.whatsappStrictPassthrough) R.string.vf_wa_passthrough_note else R.string.vf_wa_classic_note,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-            )
+            if (state.whatsappStrictPassthrough) {
+                WhatsappPassthroughGuideCard()
+            } else {
+                Text(
+                    text = stringResource(R.string.vf_wa_classic_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
 
         if (state.targetPreset == "Custom") {
@@ -945,6 +948,90 @@ private fun VideoStudioOutputSection(
             ) {
                 Text("Change")
             }
+        }
+    }
+}
+
+@Composable
+private fun WhatsappPassthroughGuideCard() {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        color = colors.surfaceContainerHigh,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.vf_wa_guide_title),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                color = colors.onSurface,
+            )
+            WhatsappGuideStep(
+                number = "1",
+                title = stringResource(R.string.vf_wa_guide_step1_title),
+                body = stringResource(R.string.vf_wa_guide_step1_body),
+            )
+            WhatsappGuideStep(
+                number = "2",
+                title = stringResource(R.string.vf_wa_guide_step2_title),
+                body = stringResource(R.string.vf_wa_guide_step2_body),
+            )
+            WhatsappGuideStep(
+                number = "3",
+                title = stringResource(R.string.vf_wa_guide_step3_title),
+                body = stringResource(R.string.vf_wa_guide_step3_body),
+            )
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+            Text(
+                text = stringResource(R.string.vf_wa_guide_footnote),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WhatsappGuideStep(
+    number: String,
+    title: String,
+    body: String,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(colors.primaryContainer),
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onPrimaryContainer,
+            )
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurface,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         }
     }
 }

@@ -106,12 +106,18 @@ object WhatsappStatusMediaAnalyzer {
             Log.w(TAG, "FFprobeKit analysis warning: ${e.message}")
         }
 
-        // 2. Native MediaMetadataRetriever fallback for baseline dimensions & duration
-        if (width <= 0 || height <= 0 || durSec <= 0.0) {
-            try {
-                MediaMetadataRetriever().use { retriever ->
-                    retriever.setDataSource(file.absolutePath)
+        // 2. Always query MediaMetadataRetriever for rotation (FFprobeKit doesn't expose display-matrix
+        //    rotation reliably across versions), and fall back to it for missing baseline dimensions/duration.
+        try {
+            MediaMetadataRetriever().use { retriever ->
+                retriever.setDataSource(file.absolutePath)
 
+                val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull()
+                if (rot != null) {
+                    rotation = ((rot % 360) + 360) % 360
+                }
+
+                if (width <= 0 || height <= 0 || durSec <= 0.0) {
                     val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     if (durMs > 0 && durSec <= 0.0) durSec = durMs / 1000.0
 
@@ -120,17 +126,14 @@ object WhatsappStatusMediaAnalyzer {
                     if (w > 0) width = w
                     if (h > 0) height = h
 
-                    val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-                    rotation = rot
-
                     val hasAudioStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
                     if (hasAudioStr != null && hasAudioStr.equals("yes", ignoreCase = true)) {
                         hasAudio = true
                     }
                 }
-            } catch (e: Throwable) {
-                Log.w(TAG, "MediaMetadataRetriever fallback error: ${e.message}")
             }
+        } catch (e: Throwable) {
+            Log.w(TAG, "MediaMetadataRetriever metadata error: ${e.message}")
         }
 
         return WhatsappMediaAnalysis(

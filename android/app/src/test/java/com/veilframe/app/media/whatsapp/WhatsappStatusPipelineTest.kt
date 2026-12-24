@@ -430,18 +430,18 @@ class WhatsappStatusPipelineTest {
         assertEquals(15_500_000L, WhatsappStatusRateControl.sizeCeilingBytes(strictPassthrough = true))
         assertTrue(WhatsappStatusRateControl.sizeCeilingBytes(true) < WhatsappStatusConstants.DECIMAL_MB_16_LIMIT_BYTES)
         assertEquals(1650, WhatsappStatusRateControl.baseMaxRate(WhatsappStatusResolution.HD_720P, strictPassthrough = true))
-        assertEquals(2800, WhatsappStatusRateControl.baseMaxRate(WhatsappStatusResolution.FHD_1080P, strictPassthrough = true))
+        assertEquals(2400, WhatsappStatusRateControl.baseMaxRate(WhatsappStatusResolution.FHD_1080P, strictPassthrough = true))
 
-        // No 1.5x VBV overshoot spike in Pass-Through mode even past 16s
-        assertEquals(2800, WhatsappStatusRateControl.calculateBufSize(2800, 20.0, strictPassthrough = true))
-        assertEquals(1650, WhatsappStatusRateControl.calculateBufSize(1650, 5.0, strictPassthrough = true))
+        // Pass-Through mode uses 1.5x bufsize to feed MB-tree + B-frames without short-clip VBV cliff overshoot
+        assertEquals(3600, WhatsappStatusRateControl.calculateBufSize(2400, 20.0, strictPassthrough = true))
+        assertEquals(2475, WhatsappStatusRateControl.calculateBufSize(1650, 5.0, strictPassthrough = true))
 
         // 15.6 MB exceeds decimal 15.5 MB Pass-Through ceiling, even though it fits inside 16 MiB Classic
         assertTrue(WhatsappStatusRateControl.exceedsSizeCeiling(15_600_000L, strictPassthrough = true))
         assertFalse(WhatsappStatusRateControl.exceedsSizeCeiling(15_600_000L, strictPassthrough = false))
         assertFalse(WhatsappStatusRateControl.exceedsSizeCeiling(15_400_000L, strictPassthrough = true))
 
-        // 60s FHD Pass-Through must clamp well under 2800k to stay within 15.5 MB decimal
+        // 60s FHD Pass-Through must clamp well under 2400k to stay within 15.5 MB decimal
         val eff60s = WhatsappStatusRateControl.effectiveMaxRate(
             WhatsappStatusResolution.FHD_1080P,
             durationSec = 60.0,
@@ -450,8 +450,29 @@ class WhatsappStatusPipelineTest {
         )
         assertTrue("Expected clamped 60s rate < 2000k, got $eff60s", eff60s in 1700..1950)
 
-        val retried = WhatsappStatusRateControl.retryRate(2800, 16_500_000L, safetyFactor = 0.92, strictPassthrough = true)
-        assertTrue("Expected retry rate < 2400k, got $retried", retried in 1800..2400)
+        val retried = WhatsappStatusRateControl.retryRate(2400, 16_500_000L, safetyFactor = 0.92, strictPassthrough = true)
+        assertTrue("Expected retry rate < 2100k, got $retried", retried in 1700..2100)
+    }
+
+    @Test
+    fun testAutoRotatedDisplayGeometryPreventsPortraitSquish() {
+        val rot270 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, 270, 1.0)
+        assertEquals(Triple(1080, 1920, 1.0), rot270)
+        val rot90 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, -90, 1.0)
+        assertEquals(Triple(1080, 1920, 1.0), rot90)
+        val rotAnamorphic = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1440, 1080, 90, 4.0 / 3.0)
+        assertEquals(1080, rotAnamorphic.first)
+        assertEquals(1440, rotAnamorphic.second)
+        assertEquals(0.75, rotAnamorphic.third, 0.0001)
+        val rot0 = WhatsappStatusMediaPipeline.resolveAutoRotatedDisplayGeometry(1920, 1080, 0, 1.0)
+        assertEquals(Triple(1920, 1080, 1.0), rot0)
+        val portraitFilter = WhatsappStatusFilterGraphBuilder.buildVideoFilterGraph(
+            resolution = WhatsappStatusResolution.FHD_1080P,
+            srcWidth = rot270.first,
+            srcHeight = rot270.second,
+            aspect = "Original",
+        )
+        assertTrue("Expected upright scale=1080:1920, got $portraitFilter", portraitFilter.contains("scale=1080:1920"))
     }
 
     @Test
@@ -464,19 +485,20 @@ class WhatsappStatusPipelineTest {
             tempIntermediateFile = temp,
             outFile = out,
             filterGraph = filterGraph,
-            baseMaxRateKbps = 2800,
-            bufSizeKbps = 2800,
+            baseMaxRateKbps = 2400,
+            bufSizeKbps = 3600,
             strictPassthrough = true,
         ).joinToString(" ")
 
         assertTrue(stage2Args.contains("-preset medium"))
-        assertTrue(stage2Args.contains("-crf 23"))
-        assertTrue(stage2Args.contains("-bf 0"))
+        assertTrue(stage2Args.contains("-crf 18"))
+        assertFalse("B-frames must stay enabled (no -bf 0)", stage2Args.contains("-bf 0"))
         assertTrue(stage2Args.contains("-use_editlist 0"))
         assertTrue(stage2Args.contains("-x264-params ${WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS}"))
+        assertFalse("MB-tree must stay enabled (no no-mbtree=1)", stage2Args.contains("no-mbtree=1"))
         assertTrue(stage2Args.contains("colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=2"))
-        assertTrue(stage2Args.contains("-maxrate 2800k"))
-        assertTrue(stage2Args.contains("-bufsize 2800k"))
+        assertTrue(stage2Args.contains("-maxrate 2400k"))
+        assertTrue(stage2Args.contains("-bufsize 3600k"))
         assertTrue(stage2Args.contains("-movflags +faststart"))
         assertTrue(stage2Args.contains("-pix_fmt yuv420p"))
 
@@ -488,12 +510,12 @@ class WhatsappStatusPipelineTest {
         ).joinToString(" ")
 
         assertTrue(photoArgs.contains("-preset medium"))
-        assertTrue(photoArgs.contains("-crf 23"))
-        assertTrue(photoArgs.contains("-bf 0"))
+        assertTrue(photoArgs.contains("-crf 18"))
+        assertFalse("B-frames must stay enabled for Photo-to-Status Pass-Through", photoArgs.contains("-bf 0"))
         assertTrue(photoArgs.contains("-use_editlist 0"))
         assertTrue(photoArgs.contains("-pix_fmt yuv420p"))
         assertTrue(photoArgs.contains("-maxrate 1500k"))
-        assertTrue(photoArgs.contains("-bufsize 1500k"))
+        assertTrue(photoArgs.contains("-bufsize 2250k"))
         assertTrue(photoArgs.contains("-x264-params ${WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS}"))
     }
 
