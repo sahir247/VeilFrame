@@ -871,6 +871,8 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         activeRenderGenerations.add(generation)
 
         generateJob?.cancel()
+        // Don't show the previous design's advice during the input debounce.
+        _state.update { it.copy(scanabilityReport = null, errorMessage = null) }
         generateJob = viewModelScope.launch(Dispatchers.Default) {
             try {
                 if (debounceMs > 0) {
@@ -1619,6 +1621,19 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
         regenerate(debounceMs = 0)
     }
 
+    // Strict verification belongs to the requested output, which may differ in
+    // resolution or even content from the preview now on screen.
+    private fun reportExportRejection(revision: Long, report: ScanabilityReport) {
+        _state.update { current ->
+            val message = if (current.draftRevision == revision) {
+                "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}"
+            } else {
+                "The previous QR could not be exported. The current design has changed."
+            }
+            current.copy(saveResult = message, lastSavedUri = null)
+        }
+    }
+
     fun saveJpeg() {
         val requested = _state.value
         val content = requested.content
@@ -1653,11 +1668,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 if (!QrExporter.isVerified(report, content)) {
-                    _state.value = _state.value.copy(
-                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
-                        lastSavedUri = null,
-                        scanabilityReport = report
-                    )
+                    reportExportRejection(requested.draftRevision, report)
                     return@launchExportJob
                 }
                 val verified = renderResult
@@ -2057,11 +2068,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 if (!QrExporter.isVerified(report, content)) {
-                    _state.value = _state.value.copy(
-                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
-                        lastSavedUri = null,
-                        scanabilityReport = report
-                    )
+                    reportExportRejection(requested.draftRevision, report)
                     return@launchExportJob
                 }
                 val verified = renderResult
@@ -2158,11 +2165,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 if (!QrExporter.isVerified(report, content)) {
-                    _state.value = _state.value.copy(
-                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
-                        lastSavedUri = null,
-                        scanabilityReport = report
-                    )
+                    reportExportRejection(requested.draftRevision, report)
                     return@launchExportJob
                 }
                 val verified = renderResult
@@ -2393,11 +2396,7 @@ class QrStudioViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 if (!QrExporter.isVerified(report, content)) {
-                    _state.value = _state.value.copy(
-                        saveResult = "Export rejected: ${report.warnings.firstOrNull() ?: "Strict verification failed"}",
-                        lastSavedUri = null,
-                        scanabilityReport = report
-                    )
+                    reportExportRejection(requested.draftRevision, report)
                     return@launchExportJob
                 }
                 val verified = renderResult

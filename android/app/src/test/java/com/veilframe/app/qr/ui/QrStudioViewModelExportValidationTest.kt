@@ -1313,7 +1313,7 @@ class QrStudioViewModelExportValidationTest {
     }
 
     @Test
-    fun testExportPermittedWhenDecodeSucceedsEvenIfScanReadyFalse() {
+    fun strictShareFailureDoesNotReplaceTheVerifiedPreview() {
         val dummyMatrix = QrGenerator.generateMatrix("https://veilframe.app/verified")
         val report = com.veilframe.app.qr.validation.ScanabilityReport(
             isScanReady = false,
@@ -1328,9 +1328,26 @@ class QrStudioViewModelExportValidationTest {
             repairSuggestions = emptyList()
         )
 
-        // The rejection condition is: !report.isScanReady && !report.validationSkipped && !report.decodeResult.success
-        val isRejected = !report.isScanReady && !report.validationSkipped && !report.decodeResult.success
-        assertFalse("Export must NOT be rejected when decode succeeds", isRejected)
+        val vm = QrStudioViewModel(RuntimeEnvironment.getApplication())
+        val payload = requireNotNull(report.decodeResult.text)
+        vm.updateContent(payload)
+        vm.generateJob?.cancel()
+        val preview = report.copy(isScanReady = true, warnings = emptyList())
+        vm.setScanabilityReportForTesting(preview, QrDesign())
+
+        val rejected = report.copy(tier = com.veilframe.app.qr.validation.ValidationTier.STRICT_COMPLIANCE)
+        val output = createTestBitmap()
+        vm.shareWithRenderer { _, _, design, _ ->
+            com.veilframe.app.qr.QrRenderResult.Success(output, rejected, dummyMatrix, design)
+        }
+        kotlinx.coroutines.runBlocking { vm.exportJob?.join() }
+        assertTrue(vm.state.value.saveResult.orEmpty().contains("Contrast is below"))
+        assertSame(preview, vm.state.value.scanabilityReport)
+        assertTrue(output.isRecycled)
+
+        vm.updateContent("different payload")
+        assertNull(vm.state.value.scanabilityReport)
+        vm.generateJob?.cancel()
     }
 
     @Test

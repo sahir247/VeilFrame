@@ -444,7 +444,7 @@ fun QrStudioDesignScreen(
                 VfExpressiveReveal(visible = state.isScanDetailsExpanded && report != null && !compactHeight) {
                     report?.let { r ->
                         val engine = r.decodeResult.decoderId.ifBlank { "WeChatQR" }
-                        val qz = state.design?.quietZoneModules ?: 4
+                        val qz = r.quietZone.quietZoneModules
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             shape = RoundedCornerShape(14.dp),
@@ -453,11 +453,12 @@ fun QrStudioDesignScreen(
                                 .padding(horizontal = 16.dp, vertical = 6.dp),
                         ) {
                             Text(
-                                text = if (r.isScanReady) {
-                                    pluralStringResource(R.plurals.vf_qr_diag_ok, qz, engine, r.decodeResult.latencyMs, qz)
+                                text = if (r.decodeResult.success && r.decodeResult.text == state.content && !r.validationSkipped) {
+                                    val decoded = pluralStringResource(R.plurals.vf_qr_diag_ok, qz, engine, r.decodeResult.latencyMs, qz)
+                                    if (r.isScanReady || r.warnings.isEmpty()) decoded else "$decoded · ${r.warnings.joinToString(" · ")}"
                                 } else {
                                     val base = stringResource(R.string.vf_qr_diag_fail, r.decodeResult.error ?: stringResource(R.string.vf_qr_unverified))
-                                    if (r.warnings.isNotEmpty()) "$base · ${r.warnings.joinToString("; ")}" else base
+                                    if (r.warnings.isNotEmpty()) "$base · ${r.warnings.joinToString(" · ")}" else base
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
