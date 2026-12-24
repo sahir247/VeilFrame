@@ -37,7 +37,9 @@ internal class BrushBandIndex(strokes: List<CutoutStroke>, width: Int, height: I
             active.add(next.order)
             byBottom.add(next)
         }
-        while (byBottom.isNotEmpty() && byBottom.peek().bottom < y - 1f) {
+        while (byBottom.isNotEmpty()) {
+            val earliest = byBottom.peek() ?: break
+            if (earliest.bottom >= y - 1f) break
             active.remove(byBottom.remove().order)
         }
         return active.map { commands[it] }

@@ -3,6 +3,7 @@ package com.veilframe.app.document
 import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.widget.ImageView
+import androidx.core.graphics.scale
 import com.veilframe.app.media.MediaDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,18 @@ internal class ScannerPagePreviewLoader(
     private val scope: CoroutineScope,
     private val image: ImageView
 ) {
+    companion object {
+        /** Returns dimensions fitting inside [pixelCap] without ever upscaling smaller bitmaps. */
+        internal fun fitPreviewWithinCap(width: Int, height: Int, pixelCap: Long): Pair<Int, Int> {
+            val safeW = width.coerceAtLeast(1)
+            val safeH = height.coerceAtLeast(1)
+            val pixels = safeW.toLong() * safeH
+            if (pixels <= pixelCap || pixelCap <= 0L) return safeW to safeH
+            val scale = sqrt(pixelCap.toDouble() / pixels)
+            return (safeW * scale).toInt().coerceAtLeast(1) to (safeH * scale).toInt().coerceAtLeast(1)
+        }
+    }
+
     private data class Source(
         val session: String, val page: String, val revision: Long,
         val rendered: Boolean, val bitmap: Bitmap?, val path: String?
@@ -76,14 +89,8 @@ internal class ScannerPagePreviewLoader(
         beforeJob = scope.launch(Dispatchers.IO) {
             val loaded = try {
                 if (memCache != null) {
-                    val pixels = memCache.width.toLong() * memCache.height
-                    val scale = sqrt(MediaDecoder.PREVIEW_PIXEL_CAP.toDouble() / pixels.coerceAtLeast(1L))
-                    Bitmap.createScaledBitmap(
-                        memCache,
-                        (memCache.width * scale).toInt().coerceAtLeast(1),
-                        (memCache.height * scale).toInt().coerceAtLeast(1),
-                        true,
-                    )
+                    val (w, h) = fitPreviewWithinCap(memCache.width, memCache.height, MediaDecoder.PREVIEW_PIXEL_CAP)
+                    if (w == memCache.width && h == memCache.height) memCache else memCache.scale(w, h)
                 } else if (path.isNotBlank()) {
                     MediaDecoder.decodeSampledFile(File(path))
                 } else null
@@ -158,12 +165,9 @@ internal class ScannerPagePreviewLoader(
             try {
                 val borrowed = source.bitmap
                 val result = if (borrowed != null) {
-                    val cap = MediaDecoder.PREVIEW_PIXEL_CAP
-                    val pixels = borrowed.width.toLong() * borrowed.height
-                    if (pixels <= cap) borrowed else {
-                        val scale = sqrt(cap.toDouble() / pixels)
-                        Bitmap.createScaledBitmap(borrowed, (borrowed.width * scale).toInt().coerceAtLeast(1),
-                            (borrowed.height * scale).toInt().coerceAtLeast(1), true).also {
+                    val (w, h) = fitPreviewWithinCap(borrowed.width, borrowed.height, MediaDecoder.PREVIEW_PIXEL_CAP)
+                    if (w == borrowed.width && h == borrowed.height) borrowed else {
+                        borrowed.scale(w, h).also {
                             if (it !== borrowed) owned = it
                         }
                     }

@@ -4,13 +4,14 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.edit
+import androidx.core.graphics.drawable.toDrawable
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.compose.motion.MotionLongVideoWarningContent
@@ -32,9 +33,7 @@ internal object MotionLabDialogs {
     internal fun setSkipLongVideoWarning(context: Context, skip: Boolean) {
         if (skip) {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_SKIP_LONG_VIDEO_WARNING, true)
-                .apply()
+                .edit { putBoolean(KEY_SKIP_LONG_VIDEO_WARNING, true) }
         }
     }
 
@@ -62,7 +61,7 @@ internal object MotionLabDialogs {
         attachVeilFrameDialogOwners(dialog, activity)
         dialog.setContentView(composeView)
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)

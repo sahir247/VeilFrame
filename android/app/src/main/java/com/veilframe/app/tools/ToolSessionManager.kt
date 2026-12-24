@@ -2,6 +2,7 @@ package com.veilframe.app.tools
 
 import android.content.Context
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -464,18 +465,18 @@ class ToolSessionManager(
     fun saveCurrentToolState() {
         val state = currentState
         val prefs = activity.getSharedPreferences("veilframe_tool_prefs", Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-            .putInt("${currentToolMode.name}_primary", state.primaryOptionIndex)
-            .putInt("${currentToolMode.name}_format", state.formatOptionIndex)
-            .putBoolean("${currentToolMode.name}_switch1", state.switch1Checked)
-            .putBoolean("${currentToolMode.name}_switch2", state.switch2Checked)
-            .putBoolean("${currentToolMode.name}_switch3", state.switch3Checked)
-            .putFloat("${currentToolMode.name}_slider", state.sliderValue)
-        if (currentToolMode == ToolMode.AI_BUNDLE) {
-            editor.putBoolean("AI_BUNDLE_full_depth", state.bundleFullDepth)
-            editor.putInt("AI_BUNDLE_custom_depth", state.bundleCustomDepth)
+        prefs.edit {
+            putInt("${currentToolMode.name}_primary", state.primaryOptionIndex)
+            putInt("${currentToolMode.name}_format", state.formatOptionIndex)
+            putBoolean("${currentToolMode.name}_switch1", state.switch1Checked)
+            putBoolean("${currentToolMode.name}_switch2", state.switch2Checked)
+            putBoolean("${currentToolMode.name}_switch3", state.switch3Checked)
+            putFloat("${currentToolMode.name}_slider", state.sliderValue)
+            if (currentToolMode == ToolMode.AI_BUNDLE) {
+                putBoolean("AI_BUNDLE_full_depth", state.bundleFullDepth)
+                putInt("AI_BUNDLE_custom_depth", state.bundleCustomDepth)
+            }
         }
-        editor.apply()
     }
 
     fun restoreToolState(state: ToolSessionState) {

@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -30,6 +29,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.scale
 import com.veilframe.app.R
 import com.veilframe.app.cv.core.MemInfoMemoryProbe
 import com.veilframe.app.media.MediaDecoder
@@ -1102,7 +1103,7 @@ class ImageUpscalerController(
         attachVeilFrameDialogOwners(dlg, activity)
         dlg.setContentView(view)
         dlg.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
@@ -1213,7 +1214,7 @@ class ImageUpscalerController(
         attachVeilFrameDialogOwners(dlg, activity)
         dlg.setContentView(view)
         dlg.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
@@ -1284,11 +1285,9 @@ class ImageUpscalerController(
         val maxEdge = maxOf(bmp.width, bmp.height)
         if (maxEdge <= 4096) return bmp
         val scale = 4096f / maxEdge
-        return Bitmap.createScaledBitmap(
-            bmp,
+        return bmp.scale(
             (bmp.width * scale).toInt().coerceAtLeast(1),
             (bmp.height * scale).toInt().coerceAtLeast(1),
-            true,
         )
     }
 

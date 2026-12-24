@@ -60,7 +60,7 @@ class MainActivityLaunchers(private val activity: MainActivity) {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val name = activity.safStorageManager.getDisplayName(uri)?.lowercase(Locale.ROOT) ?: ""
+            val name = activity.safStorageManager.getDisplayName(uri).lowercase(Locale.ROOT)
             if (name.isNotEmpty() && !name.endsWith(".md") && !name.endsWith(".markdown")) {
                 Toast.makeText(activity, "Please select a valid Markdown (.md) file", Toast.LENGTH_SHORT).show()
             } else {

@@ -897,7 +897,7 @@ object VideoProcessor {
             }
 
             if (isStabilized && trfFile != null) {
-                vfFilters.add(VideoStabilizerEngine.buildVidstabTransformFilter(trfFile!!.absolutePath, resolvedEisConfig))
+                vfFilters.add(VideoStabilizerEngine.buildVidstabTransformFilter(trfFile.absolutePath, resolvedEisConfig))
             }
 
             if (!dynamicCropFilter.isNullOrBlank()) {
@@ -1188,7 +1188,7 @@ object VideoProcessor {
             val sanitizedCmd = cmdArray.map { arg ->
                 if (arg == srcFile.absolutePath) "[INPUT_PATH]"
                 else if (arg == outFile.absolutePath) "[OUTPUT_PATH]"
-                else if (trfFile != null && arg.contains(trfFile!!.absolutePath)) arg.replace(trfFile!!.absolutePath, "[TRF_PATH]")
+                else if (trfFile != null && arg.contains(trfFile.absolutePath)) arg.replace(trfFile.absolutePath, "[TRF_PATH]")
                 else arg
             }.joinToString(" ")
             Log.d(TAG, "Executing native FFmpegKit with ${cmdArray.size} arguments: $sanitizedCmd")

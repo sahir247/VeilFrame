@@ -137,6 +137,7 @@ class PdfExtractPagesController(
                     PDDocument.load(stream).use { doc ->
                         val count = doc.numberOfPages
                         withContext(Dispatchers.Main) {
+                            if (activePdfUri != uri) return@withContext
                             totalPages = count
                             val initial = if (count > 1) (1..minOf(3, count)).toSet() else setOf(1)
                             uiState = uiState.copy(
@@ -148,8 +149,11 @@ class PdfExtractPagesController(
                         }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (activePdfUri != uri) return@withContext
                     Toast.makeText(activity, "Failed to inspect PDF: ${e.message}", Toast.LENGTH_LONG).show()
                     discardAndReleaseAllResources()
                 }
@@ -184,7 +188,7 @@ class PdfExtractPagesController(
                 val compressFormat = when (format) {
                     ImageFormat.PNG -> Bitmap.CompressFormat.PNG
                     ImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
-                    ImageFormat.WEBP -> Bitmap.CompressFormat.WEBP
+                    ImageFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
                 }
                 val exportName: String
                 val success: Boolean

@@ -4,9 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import androidx.core.graphics.drawable.toDrawable
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.navigation.NavigationBarView
-import android.graphics.drawable.ColorDrawable
 import com.veilframe.app.navigation.WorkspaceSurfaceRenderer
 import com.veilframe.app.databinding.ActivityMainBinding
 
@@ -42,7 +42,7 @@ object ShellThemeStyler {
 
     fun apply(activity: Activity, binding: ActivityMainBinding) {
         val canvas = shellCanvas(activity)
-        activity.window.setBackgroundDrawable(ColorDrawable(canvas))
+        activity.window.setBackgroundDrawable(canvas.toDrawable())
         binding.rootCoordinator.setBackgroundColor(canvas)
         binding.hostHome.setBackgroundColor(canvas)
         binding.hostTools.setBackgroundColor(canvas)

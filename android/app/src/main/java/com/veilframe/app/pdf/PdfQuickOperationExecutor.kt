@@ -208,7 +208,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                         sequence.accept(page)
                         currentCoroutineContext().ensureActive()
                         zip.putNextEntry(ZipEntry("${base}_page_$page.webp"))
-                        check(bitmap.compress(Bitmap.CompressFormat.WEBP, 90, zip)) { "Could not encode page $page" }
+                        check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, zip)) { "Could not encode page $page" }
                         zip.closeEntry()
                     }).getOrThrow()
             }

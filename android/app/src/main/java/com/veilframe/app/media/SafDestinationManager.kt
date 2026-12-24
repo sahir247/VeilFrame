@@ -2,6 +2,7 @@ package com.veilframe.app.media
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.edit
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
@@ -35,15 +36,15 @@ class SafDestinationManager(private val context: Context) {
             return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
-            prefs.edit().apply {
+            prefs.edit {
                 if (value != null) putString(KEY_VIDEO_DEST_URI, value.toString())
                 else remove(KEY_VIDEO_DEST_URI)
-            }.apply()
+            }
         }
 
     var videoDestinationName: String
         get() = prefs.getString(KEY_VIDEO_DEST_NAME, "Movies/VeilFrame") ?: "Movies/VeilFrame"
-        set(value) = prefs.edit().putString(KEY_VIDEO_DEST_NAME, value).apply()
+        set(value) = prefs.edit { putString(KEY_VIDEO_DEST_NAME, value) }
 
     var imageDestinationUri: Uri?
         get() {
@@ -51,15 +52,15 @@ class SafDestinationManager(private val context: Context) {
             return try { uriStr.toUri() } catch (_: Exception) { null }
         }
         set(value) {
-            prefs.edit().apply {
+            prefs.edit {
                 if (value != null) putString(KEY_IMAGE_DEST_URI, value.toString())
                 else remove(KEY_IMAGE_DEST_URI)
-            }.apply()
+            }
         }
 
     var imageDestinationName: String
         get() = prefs.getString(KEY_IMAGE_DEST_NAME, "Pictures/VeilFrame") ?: "Pictures/VeilFrame"
-        set(value) = prefs.edit().putString(KEY_IMAGE_DEST_NAME, value).apply()
+        set(value) = prefs.edit { putString(KEY_IMAGE_DEST_NAME, value) }
 
     fun takePersistablePermission(uri: Uri) {
         try {

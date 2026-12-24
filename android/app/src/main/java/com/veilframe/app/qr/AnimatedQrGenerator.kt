@@ -172,7 +172,7 @@ object AnimatedQrGenerator {
 
         if (hasImgAnim && hasLogoAnim) {
             return reconcileAnimationTimelines(
-                imageFrames = imgFrames!!,
+                imageFrames = imgFrames,
                 imageDelaysMs = imgDelays,
                 logoFrames = logoFrames!!,
                 logoDelaysMs = logoDelays,

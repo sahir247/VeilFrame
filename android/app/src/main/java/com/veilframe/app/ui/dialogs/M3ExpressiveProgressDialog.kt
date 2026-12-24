@@ -2,8 +2,8 @@ package com.veilframe.app.ui.dialogs
 
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.SystemClock
+import androidx.core.graphics.drawable.toDrawable
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -173,7 +173,7 @@ class M3ExpressiveProgressDialog(private val context: Context) {
         attachVeilFrameDialogOwners(d, context)
         d.setContentView(composeView)
         d.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.5f)

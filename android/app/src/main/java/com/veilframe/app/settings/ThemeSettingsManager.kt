@@ -11,6 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.edit
 import androidx.core.view.WindowCompat
 import com.google.android.material.color.DynamicColors
 import com.veilframe.app.R
@@ -180,7 +181,7 @@ object ThemeSettingsManager {
      * When [applyImmediately] is true (e.g. toolbar quick-toggle), night mode applies immediately.
      */
     fun setThemeMode(activity: Activity, mode: ThemeMode, applyImmediately: Boolean = false) {
-        getPrefs(activity).edit().putString(KEY_THEME_MODE, mode.name).apply()
+        getPrefs(activity).edit { putString(KEY_THEME_MODE, mode.name) }
         if (applyImmediately) {
             applyNightMode(mode)
         }
@@ -197,7 +198,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setDynamicColorEnabled(activity: Activity, enabled: Boolean) {
-        getPrefs(activity).edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
+        getPrefs(activity).edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
         pendingRecreate = true
     }
 
@@ -215,7 +216,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setAccentPalette(activity: Activity, palette: AccentPalette) {
-        getPrefs(activity).edit().putString(KEY_ACCENT_PALETTE, palette.name).apply()
+        getPrefs(activity).edit { putString(KEY_ACCENT_PALETTE, palette.name) }
         pendingRecreate = true
     }
 
@@ -233,7 +234,7 @@ object ThemeSettingsManager {
      * Sets [pendingRecreate] so the caller can recreate once the settings panel is dismissed.
      */
     fun setTypographyStyle(activity: Activity, style: TypographyStyle) {
-        getPrefs(activity).edit().putString(KEY_TYPOGRAPHY, style.name).apply()
+        getPrefs(activity).edit { putString(KEY_TYPOGRAPHY, style.name) }
         pendingRecreate = true
     }
 
@@ -262,7 +263,10 @@ object ThemeSettingsManager {
             isAppearanceLightNavigationBars = lightSurface
         }
         activity.window.isNavigationBarContrastEnforced = false
-        activity.window.isStatusBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT < 35) {
+            @Suppress("DEPRECATION")
+            activity.window.isStatusBarContrastEnforced = false
+        }
     }
 
     internal fun isDarkUi(context: Context): Boolean =

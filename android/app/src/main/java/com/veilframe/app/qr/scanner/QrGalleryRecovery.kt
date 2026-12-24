@@ -77,7 +77,7 @@ internal object QrGalleryRecovery {
                 val payload = decodeOverview(overview) ?: run {
                     cc.ensureActive()
                     Os.lseek(fd, 0L, OsConstants.SEEK_SET)
-                    val decoder = BitmapRegionDecoder.newInstance(fd, false)
+                    val decoder = BitmapRegionDecoder.newInstance(descriptor)
                     decodeTiles(decoder)
                 }
                 cc.ensureActive()

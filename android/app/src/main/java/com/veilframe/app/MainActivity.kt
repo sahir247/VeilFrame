@@ -12,6 +12,7 @@ import android.widget.EditText
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.databinding.*
 import com.veilframe.app.document.DocumentScannerController
@@ -150,7 +151,7 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("veilframe_prefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("has_prompted_notification_permission", false)) {
-            prefs.edit().putBoolean("has_prompted_notification_permission", true).apply()
+            prefs.edit { putBoolean("has_prompted_notification_permission", true) }
             launchers.launchNotificationPermission()
         }
 

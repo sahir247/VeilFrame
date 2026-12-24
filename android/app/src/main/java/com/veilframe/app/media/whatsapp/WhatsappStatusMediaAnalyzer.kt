@@ -109,25 +109,25 @@ object WhatsappStatusMediaAnalyzer {
         // 2. Native MediaMetadataRetriever fallback for baseline dimensions & duration
         if (width <= 0 || height <= 0 || durSec <= 0.0) {
             try {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(file.absolutePath)
+                MediaMetadataRetriever().use { retriever ->
+                    retriever.setDataSource(file.absolutePath)
 
-                val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                if (durMs > 0 && durSec <= 0.0) durSec = durMs / 1000.0
+                    val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    if (durMs > 0 && durSec <= 0.0) durSec = durMs / 1000.0
 
-                val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-                val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-                if (w > 0) width = w
-                if (h > 0) height = h
+                    val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+                    val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+                    if (w > 0) width = w
+                    if (h > 0) height = h
 
-                val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-                rotation = rot
+                    val rot = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+                    rotation = rot
 
-                val hasAudioStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
-                if (hasAudioStr != null && hasAudioStr.equals("yes", ignoreCase = true)) {
-                    hasAudio = true
+                    val hasAudioStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
+                    if (hasAudioStr != null && hasAudioStr.equals("yes", ignoreCase = true)) {
+                        hasAudio = true
+                    }
                 }
-                retriever.release()
             } catch (e: Throwable) {
                 Log.w(TAG, "MediaMetadataRetriever fallback error: ${e.message}")
             }

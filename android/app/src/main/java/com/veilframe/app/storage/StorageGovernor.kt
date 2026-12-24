@@ -2,6 +2,7 @@ package com.veilframe.app.storage
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -32,7 +33,7 @@ object StorageGovernor {
     }
 
     fun setMaxStorageGb(context: Context, limitGb: Long) {
-        getPrefs(context).edit().putLong(KEY_MAX_STORAGE_GB, limitGb).apply()
+        getPrefs(context).edit { putLong(KEY_MAX_STORAGE_GB, limitGb) }
     }
 
     /**

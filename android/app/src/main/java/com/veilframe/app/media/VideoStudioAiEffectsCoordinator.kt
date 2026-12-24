@@ -112,6 +112,8 @@ internal fun VideoStudioController.executeSmartAutoReframe(item: StudioVideoItem
             } finally {
                 retriever.release()
             }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Log.w(TAG, "Trajectory generation failed, falling back to static ${target.ratioLabel} crop", e)
             withContext(Dispatchers.Main) {

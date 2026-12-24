@@ -435,8 +435,9 @@ object ScanabilityValidator {
                 } else null
             }
         } else null
-        val d25LogoRadiusModules = if (is25D && design.logo?.bitmap != null && (design.logo?.scaleFraction ?: 0f) > 0.001f) {
-            matrix.size * design.logo!!.scaleFraction * 0.55f
+        val d25Logo = design.logo
+        val d25LogoRadiusModules = if (is25D && d25Logo?.bitmap != null && d25Logo.scaleFraction > 0.001f) {
+            matrix.size * d25Logo.scaleFraction * 0.55f
         } else 0f
         val d25CenterModule = matrix.size / 2f
 

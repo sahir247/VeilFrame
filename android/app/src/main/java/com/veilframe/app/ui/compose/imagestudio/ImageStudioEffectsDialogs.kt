@@ -3,7 +3,7 @@
 package com.veilframe.app.ui.compose.imagestudio
 
 import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
+import androidx.core.graphics.toColorInt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -240,7 +240,7 @@ internal fun ImageWatermarkDialogContent(
         Text("Color", style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WM_COLORS.forEach { hex ->
-                val parsed = remember(hex) { Color(AndroidColor.parseColor(hex)) }
+                val parsed = remember(hex) { Color(hex.toColorInt()) }
                 val selected = colorHex.equals(hex, ignoreCase = true)
                 Box(
                     modifier = Modifier

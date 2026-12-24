@@ -6,7 +6,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.os.bundleOf
 import androidx.fragment.app.setFragmentResult
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.veilframe.app.ui.compose.picker.SharedSourcePickerContent
@@ -99,7 +98,9 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
     private fun notifySelection(requestKey: String, sourceType: SourceType) {
         setFragmentResult(
             requestKey,
-            bundleOf(EXTRA_SOURCE_TYPE to sourceType.name)
+            android.os.Bundle().apply {
+                putString(EXTRA_SOURCE_TYPE, sourceType.name)
+            },
         )
         onSourceSelected?.invoke(sourceType)
         dismiss()
@@ -126,13 +127,13 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
             cameraDisabledReason: String? = null
         ): SharedSourcePickerSheet {
             return SharedSourcePickerSheet().apply {
-                arguments = bundleOf(
-                    ARG_REQUEST_KEY to requestKey,
-                    ARG_TITLE to title,
-                    ARG_MODE to mode.name,
-                    ARG_CAMERA_ENABLED to isCameraEnabled,
-                    ARG_CAMERA_DISABLED_REASON to cameraDisabledReason
-                )
+                arguments = android.os.Bundle().apply {
+                    putString(ARG_REQUEST_KEY, requestKey)
+                    putString(ARG_TITLE, title)
+                    putString(ARG_MODE, mode.name)
+                    putBoolean(ARG_CAMERA_ENABLED, isCameraEnabled)
+                    putString(ARG_CAMERA_DISABLED_REASON, cameraDisabledReason)
+                }
             }
         }
 

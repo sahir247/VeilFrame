@@ -1,6 +1,7 @@
 package com.veilframe.app.tools
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.annotation.DrawableRes
 import com.veilframe.app.R
 
@@ -75,7 +76,7 @@ object ToolUsageTracker {
     fun recordToolLaunch(context: Context, tool: TrackedTool) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val currentCount = prefs.getInt(KEY_PREFIX + tool.key, 0)
-        prefs.edit().putInt(KEY_PREFIX + tool.key, currentCount + 1).apply()
+        prefs.edit { putInt(KEY_PREFIX + tool.key, currentCount + 1) }
     }
 
     /**
@@ -87,7 +88,7 @@ object ToolUsageTracker {
         var maxCount = 0
         var topTool = TrackedTool.IMAGE_UPSCALER
 
-        for (tool in TrackedTool.values()) {
+        for (tool in TrackedTool.entries) {
             val count = prefs.getInt(KEY_PREFIX + tool.key, 0)
             if (count > maxCount) {
                 maxCount = count

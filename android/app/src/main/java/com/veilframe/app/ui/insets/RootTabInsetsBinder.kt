@@ -2,6 +2,7 @@ package com.veilframe.app.ui.insets
 
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import com.veilframe.app.databinding.ActivityMainBinding
 
 /** Root pages keep full opaque surfaces for predictive back; their content reserves
@@ -40,9 +41,9 @@ internal class RootTabInsetsBinder(private val binding: ActivityMainBinding) {
         if (!hasInsets) return
         val rail = binding.navigationRail
         val bar = binding.bottomNavigation
-        if (rail.visibility == View.VISIBLE && rail.width > 0) railWidth = rail.width
-        if (bar.visibility == View.VISIBLE && bar.height > 0) barHeight = bar.height
-        if (binding.appBarLayout.visibility == View.VISIBLE && binding.appBarLayout.height > 0) {
+        if (rail.isVisible && rail.width > 0) railWidth = rail.width
+        if (bar.isVisible && bar.height > 0) barHeight = bar.height
+        if (binding.appBarLayout.isVisible && binding.appBarLayout.height > 0) {
             appBarHeight = binding.appBarLayout.height
         }
         val useRail = AdaptiveNavigationPolicy.usesRail(binding.rootCoordinator.width, left, right, density,

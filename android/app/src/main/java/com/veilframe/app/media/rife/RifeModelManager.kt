@@ -3,6 +3,7 @@ package com.veilframe.app.media.rife
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -200,7 +201,7 @@ class RifeModelManager(private val context: Context) {
     }
 
     fun setSelectedModel(spec: RifeModelSpec) {
-        prefs.edit().putString(RifeModelRegistry.PREF_SELECTED_MODEL_ID, spec.id).apply()
+        prefs.edit { putString(RifeModelRegistry.PREF_SELECTED_MODEL_ID, spec.id) }
     }
 
     /**
@@ -306,7 +307,7 @@ class RifeModelManager(private val context: Context) {
             if (nextAvailable != null) {
                 setSelectedModel(nextAvailable)
             } else {
-                prefs.edit().remove(RifeModelRegistry.PREF_SELECTED_MODEL_ID).apply()
+                prefs.edit { remove(RifeModelRegistry.PREF_SELECTED_MODEL_ID) }
             }
         }
 
@@ -506,7 +507,7 @@ class RifeModelManager(private val context: Context) {
                 break
             }
 
-            val conn = connection ?: throw IllegalStateException("Connection null")
+            val conn = connection
             val totalBytes = conn.contentLengthLong
             if (totalBytes > maxBytes) {
                 throw SecurityException("Reported file size ($totalBytes bytes) exceeds maximum limit ($maxBytes bytes)")

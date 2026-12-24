@@ -175,7 +175,6 @@ class PdfThumbnailLoader(context: Context) {
             when {
                 level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> clearAllCaches()
                 level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> memoryCache.trimToSize(cacheMaxBytes / 4)
-                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> memoryCache.trimToSize(cacheMaxBytes / 2)
             }
         }
 

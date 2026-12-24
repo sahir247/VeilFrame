@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.GestureDetector
+import androidx.core.graphics.scale
 import com.veilframe.app.R
 import kotlin.math.roundToInt
 import android.view.HapticFeedbackConstants
@@ -268,7 +269,7 @@ class BeforeAfterSplitView @JvmOverloads constructor(
             if(w==bitmap.width && h==bitmap.height && bitmap.allocationByteCount<=8*1024*1024 &&
                 bitmap.config!=Bitmap.Config.HARDWARE) return bitmap
             try {
-                val scaled=Bitmap.createScaledBitmap(bitmap,w,h,true)
+                val scaled=bitmap.scale(w,h)
                 if(scaled.config!=Bitmap.Config.HARDWARE) return scaled
                 // Hardware-only bitmaps are not guaranteed to be drawable on software canvases.
                 val software=scaled.copy(Bitmap.Config.ARGB_8888,false)

@@ -1,6 +1,7 @@
 package com.veilframe.app.ui.dialogs
 
 import android.view.View
+import androidx.core.view.isVisible
 import com.google.android.material.snackbar.Snackbar
 import java.lang.ref.WeakReference
 
@@ -41,7 +42,7 @@ object VfFeedback {
     private fun resolveSafeAnchor(view: View): View? {
         val root = view.rootView ?: return null
         val nav = root.findViewById<View?>(com.veilframe.app.R.id.bottomNavigation)
-        if (nav != null && nav.visibility == View.VISIBLE && nav.height > 0) return nav
+        if (nav != null && nav.isVisible && nav.height > 0) return nav
         return null
     }
 }

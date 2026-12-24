@@ -311,7 +311,7 @@ class ModelDownloadBackgroundService : Service() {
                 }
             }
 
-            override fun onSuccess(m: UpscaleModel, destinationFile: File) {
+            override fun onSuccess(model: UpscaleModel, destinationFile: File) {
                 activeDownloads.remove(modelId)
                 downloadJobs.remove(modelId)
                 listeners.forEach { it.onSuccess(modelId, "UPSCALE") }
@@ -365,7 +365,7 @@ class ModelDownloadBackgroundService : Service() {
                 }
             }
 
-            override fun onSuccess(m: RembgModel, destinationFile: File) {
+            override fun onSuccess(model: RembgModel, destinationFile: File) {
                 activeDownloads.remove(modelId)
                 downloadJobs.remove(modelId)
                 listeners.forEach { it.onSuccess(modelId, "REMBG") }

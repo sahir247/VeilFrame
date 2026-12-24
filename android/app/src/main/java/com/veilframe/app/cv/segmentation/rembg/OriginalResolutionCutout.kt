@@ -59,10 +59,10 @@ internal object OriginalResolutionCutout {
             var geometry: ExifRasterGeometry? = null
             if(info.format in setOf("image/jpeg","image/png","image/webp")) {
                 try {
-                    decoder=BitmapRegionDecoder.newInstance(source.file.absolutePath,false)
-                    geometry=decoder?.let { ExifRasterGeometry(it.width,it.height,RembgImageUtils.readOrientation(source)) }
-                    if(geometry?.width!=info.width || geometry?.height!=info.height) {
-                        decoder?.recycle();decoder=null;geometry=null
+                    decoder=BitmapRegionDecoder.newInstance(source.file.absolutePath)
+                    geometry=ExifRasterGeometry(decoder.width,decoder.height,RembgImageUtils.readOrientation(source))
+                    if(geometry.width!=info.width || geometry.height!=info.height) {
+                        decoder.recycle();decoder=null;geometry=null
                     }
                 } catch(e: IOException) { decoder?.recycle();decoder=null;geometry=null }
                 catch(e: IllegalArgumentException) { decoder?.recycle();decoder=null;geometry=null }

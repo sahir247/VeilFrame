@@ -3,7 +3,6 @@ package com.veilframe.app.media.dialogs
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
-import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -18,6 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.scale
 import androidx.core.graphics.toColorInt
 import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageBlurType
@@ -76,7 +78,7 @@ class ImageStudioDialogController(
             if (fullscreen) {
                 setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             } else {
-                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
                 setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
                 setDimAmount(0.6f)
@@ -488,20 +490,20 @@ class ImageStudioDialogController(
             return existingMask
         }
         return when (scope) {
-            ImageBlurScope.FULL -> Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            ImageBlurScope.FULL -> createBitmap(width, height).apply {
                 eraseColor(Color.WHITE)
             }
             ImageBlurScope.BACKGROUND -> {
                 if (subjectCutout == null || subjectCutout.isRecycled) {
-                    Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+                    createBitmap(width, height).apply {
                         eraseColor(Color.WHITE)
                     }
                 } else {
                     val scaledCutout = if (subjectCutout.width != width || subjectCutout.height != height) {
-                        Bitmap.createScaledBitmap(subjectCutout, width, height, true)
+                        subjectCutout.scale(width, height)
                     } else subjectCutout
                     try {
-                        val mask = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        val mask = createBitmap(width, height)
                         val rowCount = 128
                         val srcRow = IntArray(width * rowCount)
                         val dstRow = IntArray(width * rowCount)

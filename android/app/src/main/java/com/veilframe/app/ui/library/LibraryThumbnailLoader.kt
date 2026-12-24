@@ -12,6 +12,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
 import android.util.Size
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -166,7 +168,7 @@ object LibraryThumbnailLoader {
                 val scale = maxEdgePx.toFloat() / longest
                 val w = (page.width * scale).toInt().coerceAtLeast(1)
                 val h = (page.height * scale).toInt().coerceAtLeast(1)
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val bmp = createBitmap(w, h)
                 Canvas(bmp).drawColor(Color.WHITE)
                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bmp
@@ -177,11 +179,9 @@ object LibraryThumbnailLoader {
         val longest = max(src.width, src.height).coerceAtLeast(1)
         if (longest <= maxEdgePx) return src
         val scale = maxEdgePx.toFloat() / longest
-        val dst = Bitmap.createScaledBitmap(
-            src,
+        val dst = src.scale(
             (src.width * scale).toInt().coerceAtLeast(1),
             (src.height * scale).toInt().coerceAtLeast(1),
-            true,
         )
         if (dst !== src) src.recycle()
         return dst

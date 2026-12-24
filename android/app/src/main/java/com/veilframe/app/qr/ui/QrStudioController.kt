@@ -27,6 +27,7 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.edit
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -174,7 +175,7 @@ class QrStudioController(
     internal var hasRequestedPermissionOnce: Boolean
         get() = activity.getSharedPreferences("qr_scan_prefs", Context.MODE_PRIVATE).getBoolean("has_req_cam", false)
         set(value) {
-            activity.getSharedPreferences("qr_scan_prefs", Context.MODE_PRIVATE).edit().putBoolean("has_req_cam", value).apply()
+            activity.getSharedPreferences("qr_scan_prefs", Context.MODE_PRIVATE).edit { putBoolean("has_req_cam", value) }
         }
 
     // =========================================================================

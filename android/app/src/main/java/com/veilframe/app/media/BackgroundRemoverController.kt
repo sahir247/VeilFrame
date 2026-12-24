@@ -8,7 +8,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -29,6 +28,8 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.graphics.scale
 import com.veilframe.app.cv.core.CvPriority
 import com.veilframe.app.cv.core.CvRuntime
 import com.veilframe.app.cv.segmentation.rembg.CelBackgroundRemover
@@ -880,7 +881,7 @@ class BackgroundRemoverController(
         attachVeilFrameDialogOwners(dlg, activity)
         dlg.setContentView(view)
         dlg.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setDimAmount(0.6f)
@@ -899,7 +900,7 @@ class BackgroundRemoverController(
             try {
                 val (w, h) = BeforeAfterSplitView.previewDimensions(res.width, res.height, edge)
                 val candidate = if (w == res.width && h == res.height) res
-                else Bitmap.createScaledBitmap(res, w, h, true)
+                else res.scale(w, h)
                 working = candidate
                 if (!probe.canEdit(candidate)) continue
                 selected = candidate
@@ -1156,6 +1157,9 @@ class BackgroundRemoverController(
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 check(resolver.update(target, values, null, null) > 0) { "Could not publish sticker" }
                 success = true
+            } catch (cancelled: CancellationException) {
+                savedUri?.let { runCatching { resolver.delete(it, null, null) } }
+                throw cancelled
             } catch (e: Exception) {
                 savedUri?.let { runCatching { resolver.delete(it, null, null) } }
                 Log.e(TAG, "Save sticker failed", e)
@@ -1195,9 +1199,12 @@ class BackgroundRemoverController(
                     clipboard.setPrimaryClip(clip)
                     Toast.makeText(activity, "Cutout copied to clipboard", Toast.LENGTH_SHORT).show()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Copy to clipboard failed", e)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     Toast.makeText(activity, "Could not copy image: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1230,9 +1237,12 @@ class BackgroundRemoverController(
                     }
                     activity.startActivity(Intent.createChooser(shareIntent, "Share Cutout"))
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Share failed", e)
                 withContext(Dispatchers.Main) {
+                    if (capturedGeneration != sourceGeneration) return@withContext
                     Toast.makeText(activity, "Share failed: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
             }

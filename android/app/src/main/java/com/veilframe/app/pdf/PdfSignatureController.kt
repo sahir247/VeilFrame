@@ -26,6 +26,7 @@ import com.veilframe.app.ui.compose.pdf.showPdfCertDetailsComposeDialog
 import com.veilframe.app.ui.compose.pdf.showPdfPasswordComposeDialog
 import com.veilframe.app.ui.compose.pdf.showPdfTrustManagerComposeDialog
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -386,6 +387,8 @@ class PdfSignatureController(
                         Toast.makeText(activity, "Invalid certificate file format.", Toast.LENGTH_SHORT).show()
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     Toast.makeText(activity, "Import failed: ${e.message}", Toast.LENGTH_LONG).show()
