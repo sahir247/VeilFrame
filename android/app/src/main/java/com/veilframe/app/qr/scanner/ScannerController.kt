@@ -139,7 +139,9 @@ class ScannerController(
      * Evaluates a raw decoded payload from ML Kit or ZXing.
      * Returns true if the payload has reached stability and should be presented to the user.
      */
-    fun onPayloadDecoded(payload: String): Boolean {
+    @Synchronized
+    fun onPayloadDecoded(payload: String, token: FrameToken? = null): Boolean {
+        if (token != null && !isTokenActive(token)) return false
         if (payload.isBlank()) {
             onFrameMiss()
             return false
@@ -182,7 +184,9 @@ class ScannerController(
         _state.value = ScannerState.PRESENTED
     }
 
-    fun onFrameMiss() {
+    @Synchronized
+    fun onFrameMiss(token: FrameToken? = null) {
+        if (token != null && !isTokenActive(token)) return
         val now = System.currentTimeMillis()
         consecutiveMisses++
         val expired = lastCandidateTimeMs > 0L && now - lastCandidateTimeMs > candidateExpiryMs
@@ -197,17 +201,23 @@ class ScannerController(
         }
     }
 
+    // Invalidate results across picker/result pauses. The decoder still owns
+    // its image until completion, and duplicate suppression survives the pause.
+    @Synchronized
+    internal fun discardPendingFrames() {
+        activeTokenId = 0L
+        lastAnalyzedTimeMs = 0L
+        candidateFrameCount = 0
+        lastCandidatePayload = null
+        lastCandidateTimeMs = 0L
+        consecutiveMisses = 0
+        _state.value = ScannerState.IDLE
+    }
+
+    @Synchronized
     fun reset() {
-        synchronized(this) {
-            activeTokenId = 0L
-            lastAnalyzedTimeMs = 0L
-            candidateFrameCount = 0
-            lastCandidatePayload = null
-            lastCandidateTimeMs = 0L
-            consecutiveMisses = 0
-            lastPresentedPayload = null
-            lastPresentedTimeMs = 0L
-            _state.value = ScannerState.IDLE
-        }
+        discardPendingFrames()
+        lastPresentedPayload = null
+        lastPresentedTimeMs = 0L
     }
 }

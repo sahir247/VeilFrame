@@ -108,15 +108,23 @@ class WeChatQrEngine private constructor(
 
     private fun cornersOf(pointsMat: Mat): List<Point>? {
         return try {
-            val elements = pointsMat.total().toInt()
-            val channels = pointsMat.channels()
-            if (elements <= 0 || channels < 2) {
-                null
-            } else {
-                val data = DoubleArray(elements * channels)
-                pointsMat.get(0, 0, data)
-                (0 until elements).map { i -> Point(data[i * channels], data[i * channels + 1]) }
+            // WeChat returns four (x, y) pairs, normally a 4x2 CV_32FC1 matrix.
+            // Some bindings use four two-channel points. A DoubleArray bulk read
+            // only works for CV_64F and silently lost all float corners here.
+            if (pointsMat.total() * pointsMat.channels() != 8L) return null
+            val coords = when (pointsMat.depth()) {
+                org.opencv.core.CvType.CV_32F -> {
+                    val floats = FloatArray(8)
+                    if (pointsMat.get(0, 0, floats) <= 0) return null
+                    DoubleArray(8) { floats[it].toDouble() }
+                }
+                org.opencv.core.CvType.CV_64F -> DoubleArray(8).also {
+                    if (pointsMat.get(0, 0, it) <= 0) return null
+                }
+                else -> return null
             }
+            if (coords.any { !it.isFinite() }) return null
+            List(4) { i -> Point(coords[2 * i], coords[2 * i + 1]) }
         } catch (e: org.opencv.core.CvException) {
             null
         } catch (e: Exception) {

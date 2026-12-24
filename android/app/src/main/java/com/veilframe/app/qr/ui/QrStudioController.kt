@@ -154,7 +154,6 @@ class QrStudioController(
     internal var attachedPreviewView: PreviewView? = null
     internal val cameraExecutor = Executors.newSingleThreadExecutor()
     internal val cameraRequests = QrCameraRequestGate()
-    internal var galleryGeneration = 0L
     internal var galleryJob: Job? = null
     internal var boundPreview: Preview? = null
     internal var boundAnalysis: ImageAnalysis? = null
@@ -186,10 +185,14 @@ class QrStudioController(
         if (!destroyed && currentMode == Mode.SCAN) checkPermissionState()
     }
 
-    fun handleGalleryDecode(uri: Uri) {
+    fun handleGalleryDecode(uri: Uri?) {
         if (destroyed || currentMode != Mode.SCAN) return
-        val request = ++galleryGeneration
-        galleryJob?.cancel()
+        val request = cameraRequests.pendingGallery ?: return
+        if (uri == null) {
+            cameraRequests.finishGallery(request)
+            activeQrScanner?.resumeAnalysis()
+            return
+        }
         galleryJob = activity.lifecycleScope.launch(Dispatchers.IO) {
             val raw = try {
                 decodeGalleryUri(activity, uri)
@@ -199,10 +202,12 @@ class QrStudioController(
                 null
             }
             withContext(Dispatchers.Main) {
-                if (destroyed || currentMode != Mode.SCAN || request != galleryGeneration) return@withContext
-                if (raw != null) {
+                if (destroyed || currentMode != Mode.SCAN || !cameraRequests.finishGallery(request)) return@withContext
+                galleryJob = null
+                if (!raw.isNullOrBlank()) {
                     handleScanResult(raw)
                 } else {
+                    activeQrScanner?.resumeAnalysis()
                     Snackbar.make(composeView, "No QR code found in image", Snackbar.LENGTH_SHORT).show()
                 }
             }
@@ -565,10 +570,7 @@ class QrStudioController(
     fun handleBackPressed(): Boolean {
         if (currentMode == Mode.SCAN) {
             if (currentUiState == CameraUiState.RESULT_PRESENTED) {
-                isScanningPaused = false
-                scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
-                activeQrScanner?.resumeAnalysis()
-                updateCameraUiState(CameraUiState.READY)
+                dismissScanResult()
                 return true
             }
             switchMode(Mode.GENERATE)

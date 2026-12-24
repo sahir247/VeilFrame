@@ -6,15 +6,31 @@ internal class QrCameraRequestGate {
         private set
     private var active = false
 
+    private var galleryGeneration = 0L
+    var pendingGallery: Long? = null
+        private set
+
+    // Reserve the result slot before leaving for the picker. Camera callbacks
+    // may already be queued on the main thread when analysis is paused.
+    fun beginGallery(): Long = (++galleryGeneration).also { pendingGallery = it }
+
+    fun finishGallery(request: Long): Boolean {
+        if (pendingGallery != request) return false
+        pendingGallery = null
+        return true
+    }
+
     fun begin(): Long {
+        pendingGallery = null
         active = true
         return ++currentToken
     }
 
     fun retire() {
+        pendingGallery = null
         active = false
         ++currentToken
     }
 
-    fun isCurrent(token: Long): Boolean = active && currentToken == token
+    fun isCurrent(token: Long): Boolean = active && currentToken == token && pendingGallery == null
 }

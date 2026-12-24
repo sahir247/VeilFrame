@@ -177,4 +177,30 @@ class ScannerControllerTest {
         assertFalse(controller.onPayloadDecoded("   \n\t  "))
         assertEquals(ScannerState.IDLE, controller.state.value)
     }
+
+    @Test fun pickerPauseRejectsLateDecodesEvenAfterResumeAndReleasesOnce() {
+        val controller = ScannerController(frameThrottleMs = 0)
+        val scanner = com.veilframe.app.qr.scanner.QrScanner(controller) {}
+        var closed = 0
+        val pending = controller.acquireFrameToken(createMockProxy { closed++ })!!
+        assertFalse(controller.onPayloadDecoded("old", pending))
+        scanner.pauseAnalysis()
+        assertEquals(0, closed)
+        scanner.resumeAnalysis()
+        assertFalse(controller.onPayloadDecoded("old", pending))
+        controller.finishFrameProcessing(pending)
+        controller.finishFrameProcessing(pending)
+        assertEquals(1, closed)
+        val fresh = controller.acquireFrameToken(createMockProxy())!!
+        assertFalse(controller.onPayloadDecoded("old", fresh))
+        controller.finishFrameProcessing(fresh)
+    }
+
+    @Test fun pausingForResultsKeepsDuplicateCooldown() {
+        val controller = ScannerController(requiredStableFrames = 1)
+        assertTrue(controller.onPayloadDecoded("same"))
+        controller.discardPendingFrames()
+        assertFalse(controller.onPayloadDecoded("same"))
+        assertTrue(controller.onPayloadDecoded("different"))
+    }
 }

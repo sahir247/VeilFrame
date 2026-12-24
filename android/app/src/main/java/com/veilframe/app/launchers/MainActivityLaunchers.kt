@@ -428,10 +428,9 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private val qrGalleryDecodeLauncher = activity.registerForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            if (activity.isQrStudioControllerInitialized) {
-                activity.qrStudioController.handleGalleryDecode(it)
-            }
+        if (activity.isQrStudioControllerInitialized) {
+            // A cancelled picker must release the live scanner too.
+            activity.qrStudioController.handleGalleryDecode(uri)
         }
     }
 

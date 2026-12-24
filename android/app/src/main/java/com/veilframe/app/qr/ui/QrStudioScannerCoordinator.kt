@@ -80,7 +80,19 @@ internal fun QrStudioController.ScannerContent() {
         },
         onToggleTorch = { toggleTorch() },
         onSelectZoom = { setCameraZoom(it) },
-        onPickFromGallery = { (activity as? MainActivity)?.launchers?.launchQrGalleryDecode() },
+        onPickFromGallery = {
+            val launchers = (activity as? MainActivity)?.launchers ?: return@QrScannerComposeScreen
+            cameraRequests.beginGallery()
+            galleryJob?.cancel()
+            galleryJob = null
+            activeQrScanner?.pauseAnalysis()
+            try {
+                launchers.launchQrGalleryDecode()
+            } catch (_: android.content.ActivityNotFoundException) {
+                handleGalleryDecode(null)
+                Snackbar.make(composeView, "No image picker available", Snackbar.LENGTH_SHORT).show()
+            }
+        },
         onAllowCamera = { (activity as? MainActivity)?.launchers?.launchQrCameraPermission() },
         onOpenSettings = {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -97,12 +109,7 @@ internal fun QrStudioController.ScannerContent() {
                 resultSummary = action?.let { QrStudioController.formatActionSummary(it, isPasswordMasked) }.orEmpty(),
             )
         },
-        onScanAnother = {
-            isScanningPaused = false
-            activeQrScanner?.resumeAnalysis()
-            scannerUiState = scannerUiState.copy(guidanceText = "Point camera at a QR code")
-            updateCameraUiState(CameraUiState.READY)
-        },
+        onScanAnother = { dismissScanResult() },
         onExecuteResultAction = {
             currentScannedAction?.let { executeAction(it) }
         },
@@ -339,7 +346,6 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
 
 internal fun QrStudioController.stopCamera() {
     cameraRequests.retire()
-    ++galleryGeneration
     galleryJob?.cancel()
     galleryJob = null
     setTorch(false)
@@ -367,6 +373,26 @@ internal fun QrStudioController.stopCamera() {
             resultSummary = "",
             hasMaskedWifiPassword = false,
         )
+    }
+}
+
+internal fun QrStudioController.dismissScanResult() {
+    if (currentUiState != CameraUiState.RESULT_PRESENTED) return
+    currentScannedAction = null
+    isScanningPaused = false
+    isPasswordMasked = true
+    scannerUiState = scannerUiState.copy(
+        resultSummary = "",
+        hasMaskedWifiPassword = false,
+        isPasswordMasked = true,
+        guidanceText = "Point camera at a QR code",
+    )
+    // Gallery scans are available from permission and camera-error screens too.
+    if (activeCamera == null || activeQrScanner == null) {
+        checkPermissionState()
+    } else {
+        activeQrScanner?.resumeAnalysis()
+        updateCameraUiState(CameraUiState.READY)
     }
 }
 

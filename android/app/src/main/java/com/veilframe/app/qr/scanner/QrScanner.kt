@@ -10,6 +10,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.veilframe.app.cv.qr.QrCvDetection
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -89,8 +90,9 @@ class QrScanner(
     @Volatile
     var isAnalysisPaused: Boolean = false
 
-    fun pauseAnalysis() {
+    fun pauseAnalysis() = synchronized(controller) {
         isAnalysisPaused = true
+        controller.discardPendingFrames()
     }
 
     fun resumeAnalysis() {
@@ -99,14 +101,14 @@ class QrScanner(
 
     @ExperimentalGetImage
     override fun analyze(imageProxy: ImageProxy) {
-        // Fast drop if scanner analysis pipeline is paused (e.g. presenting result / scan another)
-        if (isAnalysisPaused) {
-            imageProxy.close()
-            return
+        // A pause cannot fall between checking the flag and acquiring a frame.
+        val token = synchronized(controller) {
+            if (isAnalysisPaused) {
+                imageProxy.close()
+                return
+            }
+            controller.acquireFrameToken(imageProxy) ?: return
         }
-
-        // 1. Frame gate throttling (~8-10 processed FPS) & single-flight acquisition.
-        val token = controller.acquireFrameToken(imageProxy) ?: return
 
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
@@ -152,45 +154,44 @@ class QrScanner(
             return
         }
 
+        if (!controller.isTokenActive(token)) {
+            token.close()
+            return
+        }
+
         // 3. Secondary Path: Bundled ML Kit processing mediaImage directly
         try {
             val inputImage = InputImage.fromMediaImage(mediaImage, rotationDegrees)
+            // Keep pixel packing and ZXing on the completing worker. Cancellation
+            // also completes a Task, but never invokes success/failure listeners.
             mlKitScanner.process(inputImage)
-                .addOnSuccessListener { barcodes ->
-                    if (!controller.isTokenActive(token)) {
-                        token.close()
-                        return@addOnSuccessListener
-                    }
-
-                    // A: Successfully decoded barcode (reject blank/whitespace payloads)
-                    val decodedBarcode = findBestDecodedBarcode(barcodes, inputImage.width, inputImage.height)
-                    val payload = decodedBarcode?.rawValue?.takeIf { it.isNotBlank() }
-                    if (payload != null) {
-                        if (controller.onPayloadDecoded(payload)) {
-                            onResult(payload)
-                        }
+                .addOnCompleteListener(java.util.concurrent.Executor { it.run() }) { task ->
+                    if (!controller.isTokenActive(token) || task.isCanceled) {
                         controller.finishFrameProcessing(token)
-                        return@addOnSuccessListener
+                        return@addOnCompleteListener
+                    }
+                    if (!task.isSuccessful) {
+                        fallbackToZxing(token, mediaImage, null, rotationDegrees)
+                        return@addOnCompleteListener
+                    }
+                    val barcodes = task.result
+                    // ML Kit boxes are upright, but InputImage dimensions describe the sensor buffer.
+                    val rotated = rotationDegrees == 90 || rotationDegrees == 270
+                    val frameW = if (rotated) inputImage.height else inputImage.width
+                    val frameH = if (rotated) inputImage.width else inputImage.height
+                    val payload = nearestBarcode(barcodes, frameW, frameH, decoded = true)?.rawValue
+                    if (payload != null) {
+                        try {
+                            if (controller.onPayloadDecoded(payload, token)) onResult(payload)
+                        } finally {
+                            controller.finishFrameProcessing(token)
+                        }
+                        return@addOnCompleteListener
                     }
 
-                    // B: Potential barcode candidate localization
-                    val potentialBarcode = findBestPotentialBarcode(barcodes, inputImage.width, inputImage.height)
-                    val candidateBox = potentialBarcode?.boundingBox
-
-                    // Auto-zoom suggestion if candidate is distant/small
-                    if (candidateBox != null) {
-                        considerZoomSuggestion(candidateBox, inputImage.width, inputImage.height)
-                    }
-
-                    // C: Fallback to secondary localized ZXing engine
+                    val candidateBox = nearestBarcode(barcodes, frameW, frameH, decoded = false)?.boundingBox
+                    if (candidateBox != null) considerZoomSuggestion(candidateBox, frameW, frameH)
                     fallbackToZxing(token, mediaImage, candidateBox, rotationDegrees)
-                }
-                .addOnFailureListener {
-                    if (!controller.isTokenActive(token)) {
-                        token.close()
-                        return@addOnFailureListener
-                    }
-                    fallbackToZxing(token, mediaImage, null, rotationDegrees)
                 }
         } catch (_: Exception) {
             fallbackToZxing(token, mediaImage, null, rotationDegrees)
@@ -208,9 +209,9 @@ class QrScanner(
         if (!engine.isAvailable) return false
         return try {
             val mat = yPlaneToMat(mediaImage, rotationDegrees) ?: return false
-            var detection: com.veilframe.app.cv.qr.QrCvDetection? = null
+            var detection: QrCvDetection?
             try {
-                detection = engine.decode(mat).firstOrNull { it.rawValue.isNotBlank() }
+                detection = nearestDetection(engine.decode(mat), mat.cols(), mat.rows())
                 // Single fast unsharp-mask retry rescues slight motion blur from shaky hands.
                 if (detection == null && controller.isTokenActive(token)) {
                     val blurred = org.opencv.core.Mat()
@@ -220,7 +221,7 @@ class QrScanner(
                             mat, blurred, org.opencv.core.Size(0.0, 0.0), 1.6
                         )
                         org.opencv.core.Core.addWeighted(mat, 1.7, blurred, -0.7, 0.0, sharpened)
-                        detection = engine.decode(sharpened).firstOrNull { it.rawValue.isNotBlank() }
+                        detection = nearestDetection(engine.decode(sharpened), mat.cols(), mat.rows())
                     } finally {
                         blurred.release()
                         sharpened.release()
@@ -231,7 +232,7 @@ class QrScanner(
             }
             if (detection != null && detection.rawValue.isNotBlank()) {
                 if (controller.isTokenActive(token)) {
-                    if (controller.onPayloadDecoded(detection.rawValue)) {
+                    if (controller.onPayloadDecoded(detection.rawValue, token)) {
                         onResult(detection.rawValue)
                     }
                     controller.finishFrameProcessing(token)
@@ -324,43 +325,13 @@ class QrScanner(
         }
     }
 
-    private fun findBestDecodedBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int): Barcode? {
-        val decoded = barcodes.filter { it.rawValue != null }
-        if (decoded.isEmpty()) return null
-        if (decoded.size == 1) return decoded[0]
-
-        val centerX = frameW / 2f
-        val centerY = frameH / 2f
-        return decoded.minByOrNull { b ->
-            val box = b.boundingBox
-            if (box != null) {
-                val cX = (box.left + box.right) / 2f
-                val cY = (box.top + box.bottom) / 2f
-                val dx = cX - centerX
-                val dy = cY - centerY
-                dx * dx + dy * dy
-            } else {
-                Float.MAX_VALUE
+    private fun nearestBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int, decoded: Boolean): Barcode? =
+        barcodes.asSequence()
+            .filter { if (decoded) !it.rawValue.isNullOrBlank() else it.boundingBox != null }
+            .minByOrNull { barcode ->
+                val box = barcode.boundingBox ?: return@minByOrNull Double.POSITIVE_INFINITY
+                distanceSquared(box.exactCenterX().toDouble(), box.exactCenterY().toDouble(), frameW, frameH)
             }
-        }
-    }
-
-    private fun findBestPotentialBarcode(barcodes: List<Barcode>, frameW: Int, frameH: Int): Barcode? {
-        val candidates = barcodes.filter { it.boundingBox != null }
-        if (candidates.isEmpty()) return null
-        if (candidates.size == 1) return candidates[0]
-
-        val centerX = frameW / 2f
-        val centerY = frameH / 2f
-        return candidates.minByOrNull { b ->
-            val box = b.boundingBox!!
-            val cX = (box.left + box.right) / 2f
-            val cY = (box.top + box.bottom) / 2f
-            val dx = cX - centerX
-            val dy = cY - centerY
-            dx * dx + dy * dy
-        }
-    }
 
     private fun considerZoomSuggestion(box: Rect, frameWidth: Int, frameHeight: Int) {
         val now = System.currentTimeMillis()
@@ -487,14 +458,14 @@ class QrScanner(
             }
 
             if (!decodedText.isNullOrBlank()) {
-                if (controller.onPayloadDecoded(decodedText)) {
+                if (controller.onPayloadDecoded(decodedText, token)) {
                     onResult(decodedText)
                 }
             } else {
-                controller.onFrameMiss()
+                controller.onFrameMiss(token)
             }
         } catch (_: Exception) {
-            controller.onFrameMiss()
+            controller.onFrameMiss(token)
         } finally {
             zxingReader.reset()
             controller.finishFrameProcessing(token)
@@ -508,6 +479,25 @@ class QrScanner(
     }
 
     companion object {
+        private fun distanceSquared(x: Double, y: Double, width: Int, height: Int): Double {
+            val dx = x - width / 2.0
+            val dy = y - height / 2.0
+            return dx * dx + dy * dy
+        }
+
+        // Rank in the same upright, resized space as the detector. Keep a lone
+        // off-centre code and preserve decoder order when no locations are known.
+        internal fun nearestDetection(hits: List<QrCvDetection>, width: Int, height: Int): QrCvDetection? =
+            hits.asSequence().filter { it.rawValue.isNotBlank() }.minByOrNull { hit ->
+                val points = hit.corners
+                if (points.isNullOrEmpty()) return@minByOrNull Double.POSITIVE_INFINITY
+                distanceSquared(
+                    points.sumOf { it.x } / points.size,
+                    points.sumOf { it.y } / points.size,
+                    width, height,
+                )
+            }
+
         // A timed-out Tasks.await does not stop native ML Kit reading the input.
         // Allow only one outstanding gallery client, even across picker replacements.
         private val galleryMlKitBusy = java.util.concurrent.atomic.AtomicBoolean(false)

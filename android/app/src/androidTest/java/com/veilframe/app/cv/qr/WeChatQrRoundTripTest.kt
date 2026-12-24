@@ -68,6 +68,7 @@ class WeChatQrRoundTripTest {
             assertTrue("WeChatQRCode decoded nothing", detections.isNotEmpty())
             assertEquals(payload, detections.first().rawValue)
             assertEquals(QrDecodeSource.WECHAT, detections.first().source)
+            assertEquals("Live scanner needs the four native corners", 4, detections.first().corners?.size)
         } finally {
             mat.release()
         }
