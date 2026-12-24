@@ -127,11 +127,10 @@ class PdfWatermarker {
 
         when (pattern) {
             WatermarkFillPattern.SINGLE_CENTER -> {
-                canvas.save()
-                canvas.translate(width / 2f, height / 2f)
-                canvas.rotate(customAngle)
-                canvas.drawText(text, 0f, textHeight / 2f, paint)
-                canvas.restore()
+                canvas.withTranslation(width / 2f, height / 2f) {
+                    rotate(customAngle)
+                    drawText(text, 0f, textHeight / 2f, paint)
+                }
             }
             WatermarkFillPattern.FILL_HORIZONTAL -> {
                 val stepY = textHeight * 4.5f

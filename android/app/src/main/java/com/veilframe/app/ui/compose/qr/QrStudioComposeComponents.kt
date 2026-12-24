@@ -391,8 +391,8 @@ internal fun <T> QrChipStrip(
 internal fun QrMediaTile(
     label: String,
     bitmap: Bitmap?,
-    isAnimated: Boolean = false,
     modifier: Modifier = Modifier,
+    isAnimated: Boolean = false,
     onPick: () -> Unit,
     onRemove: () -> Unit,
 ) {

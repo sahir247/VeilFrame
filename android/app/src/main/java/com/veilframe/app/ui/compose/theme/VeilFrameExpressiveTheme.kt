@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -44,23 +45,37 @@ object VeilFrameTypographyBus {
 
 fun veilFrameFontFamily(style: ThemeSettingsManager.TypographyStyle): FontFamily = when (style) {
     ThemeSettingsManager.TypographyStyle.SYSTEM -> FontFamily.Default
+    // Montserrat Regular and Granite Fixed C Regular are single-weight (400) static TTFs;
+    // declare only FontWeight.Normal so Compose can synthesize heavier weights honestly rather
+    // than mapping static Regular glyphs as native Medium/SemiBold/Bold.
     ThemeSettingsManager.TypographyStyle.DEFAULT -> FontFamily(
         Font(R.font.font_sans, weight = FontWeight.Normal),
-        Font(R.font.font_sans, weight = FontWeight.Medium),
-        Font(R.font.font_sans, weight = FontWeight.SemiBold),
-        Font(R.font.font_sans, weight = FontWeight.Bold),
     )
     ThemeSettingsManager.TypographyStyle.MONOSPACE -> FontFamily(
         Font(R.font.font_mono, weight = FontWeight.Normal),
-        Font(R.font.font_mono, weight = FontWeight.Medium),
-        Font(R.font.font_mono, weight = FontWeight.SemiBold),
-        Font(R.font.font_mono, weight = FontWeight.Bold),
     )
+    // Podkova is a true variable font (wght 400..800); pass explicit FontVariation axes.
     ThemeSettingsManager.TypographyStyle.SERIF -> FontFamily(
-        Font(R.font.font_serif, weight = FontWeight.Normal),
-        Font(R.font.font_serif, weight = FontWeight.Medium),
-        Font(R.font.font_serif, weight = FontWeight.SemiBold),
-        Font(R.font.font_serif, weight = FontWeight.Bold),
+        Font(
+            R.font.font_serif,
+            weight = FontWeight.Normal,
+            variationSettings = FontVariation.Settings(FontVariation.weight(400)),
+        ),
+        Font(
+            R.font.font_serif,
+            weight = FontWeight.Medium,
+            variationSettings = FontVariation.Settings(FontVariation.weight(500)),
+        ),
+        Font(
+            R.font.font_serif,
+            weight = FontWeight.SemiBold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(600)),
+        ),
+        Font(
+            R.font.font_serif,
+            weight = FontWeight.Bold,
+            variationSettings = FontVariation.Settings(FontVariation.weight(700)),
+        ),
     )
 }
 

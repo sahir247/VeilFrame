@@ -166,9 +166,9 @@ internal fun PdfEmptyPickerState(
     body: String,
     primaryLabel: String,
     onPickPrimary: () -> Unit,
+    modifier: Modifier = Modifier,
     secondaryLabel: String? = null,
     onPickSecondary: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier = modifier
@@ -291,9 +291,9 @@ internal fun PdfDocumentSummaryRow(
 internal fun PdfPreviewFrame(
     bitmap: Bitmap?,
     isLoading: Boolean,
-    caption: String? = null,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    caption: String? = null,
     minHeightDp: Int = 220,
     maxHeightDp: Int = 380,
     overlay: @Composable (() -> Unit)? = null,

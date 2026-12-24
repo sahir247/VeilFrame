@@ -161,18 +161,46 @@ internal fun QrColorsMediaTab(
 
         QrSectionHeader("Media Assets")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QrMediaTile("Logo", state.logo ?: state.logoAnimatedFrames.firstOrNull(), state.logoAnimatedFrames.size > 1, Modifier.weight(1f), actions.onPickLogo, actions.onRemoveLogo)
+            QrMediaTile(
+                label = "Logo",
+                bitmap = state.logo ?: state.logoAnimatedFrames.firstOrNull(),
+                modifier = Modifier.weight(1f),
+                isAnimated = state.logoAnimatedFrames.size > 1,
+                onPick = actions.onPickLogo,
+                onRemove = actions.onRemoveLogo,
+            )
             if (styleDef.supportsSourceImage) {
-                QrMediaTile("Source", state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap, state.animatedFrames.size > 1, Modifier.weight(1f), actions.onPickSource, actions.onRemoveSource)
+                QrMediaTile(
+                    label = "Source",
+                    bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
+                    modifier = Modifier.weight(1f),
+                    isAnimated = state.animatedFrames.size > 1,
+                    onPick = actions.onPickSource,
+                    onRemove = actions.onRemoveSource,
+                )
             }
         }
         if (showMediaRow && (styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (styleDef.supportsBackgroundImage) {
-                    QrMediaTile("BG Photo", state.backgroundImage, false, Modifier.weight(1f), actions.onPickBgPhoto, actions.onRemoveBgPhoto)
+                    QrMediaTile(
+                        label = "BG Photo",
+                        bitmap = state.backgroundImage,
+                        modifier = Modifier.weight(1f),
+                        isAnimated = false,
+                        onPick = actions.onPickBgPhoto,
+                        onRemove = actions.onRemoveBgPhoto,
+                    )
                 }
                 if (styleDef.supportsBackdropCard) {
-                    QrMediaTile("Backdrop", state.backdropImage, false, Modifier.weight(1f), actions.onPickBackdrop, actions.onRemoveBackdrop)
+                    QrMediaTile(
+                        label = "Backdrop",
+                        bitmap = state.backdropImage,
+                        modifier = Modifier.weight(1f),
+                        isAnimated = false,
+                        onPick = actions.onPickBackdrop,
+                        onRemove = actions.onRemoveBackdrop,
+                    )
                 }
             }
         }

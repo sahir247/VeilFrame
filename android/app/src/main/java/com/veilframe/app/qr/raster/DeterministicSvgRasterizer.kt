@@ -598,40 +598,40 @@ object DeterministicSvgRasterizer {
                     val h = el.getAttribute("height").toFloatOrNull() ?: vbH
                     val opacity = (el.getAttribute("opacity").toFloatOrNull() ?: 1.0f) * inheritedOpacity
 
-                    val count = canvas.save()
-                    applyTransform(el.getAttribute("transform"), canvas)
-                    val clipId = extractUrlId(el.getAttribute("clip-path"))
-                    if (clipId != null && clipPaths.containsKey(clipId)) {
-                        canvas.clipPath(clipPaths[clipId]!!)
-                    }
+                    canvas.withSave {
+                        applyTransform(el.getAttribute("transform"), this)
+                        val clipId = extractUrlId(el.getAttribute("clip-path"))
+                        if (clipId != null && clipPaths.containsKey(clipId)) {
+                            clipPath(clipPaths[clipId]!!)
+                        }
 
-                    val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                        alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
-                    }
-                    val par = el.getAttribute("preserveAspectRatio").trim().lowercase(Locale.US)
-                    val imgW = bmp.width.toFloat()
-                    val imgH = bmp.height.toFloat()
+                        val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                            alpha = (opacity.coerceIn(0f, 1f) * 255).toInt()
+                        }
+                        val par = el.getAttribute("preserveAspectRatio").trim().lowercase(Locale.US)
+                        val imgW = bmp.width.toFloat()
+                        val imgH = bmp.height.toFloat()
 
-                    if (par == "none") {
-                        canvas.drawBitmap(bmp, null, RectF(x, y, x + w, y + h), imgPaint)
-                    } else if (par.contains("slice")) {
-                        val s = maxOf(w / imgW, h / imgH)
-                        val dw = imgW * s
-                        val dh = imgH * s
-                        val dx = x + (w - dw) / 2f
-                        val dy = y + (h - dh) / 2f
-                        canvas.withClip(x, y, x + w, y + h) {
+                        if (par == "none") {
+                            drawBitmap(bmp, null, RectF(x, y, x + w, y + h), imgPaint)
+                        } else if (par.contains("slice")) {
+                            val s = maxOf(w / imgW, h / imgH)
+                            val dw = imgW * s
+                            val dh = imgH * s
+                            val dx = x + (w - dw) / 2f
+                            val dy = y + (h - dh) / 2f
+                            withClip(x, y, x + w, y + h) {
+                                drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
+                            }
+                        } else { // default "meet" or xMidYMid meet
+                            val s = minOf(w / imgW, h / imgH)
+                            val dw = imgW * s
+                            val dh = imgH * s
+                            val dx = x + (w - dw) / 2f
+                            val dy = y + (h - dh) / 2f
                             drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
                         }
-                    } else { // default "meet" or xMidYMid meet
-                        val s = minOf(w / imgW, h / imgH)
-                        val dw = imgW * s
-                        val dh = imgH * s
-                        val dx = x + (w - dw) / 2f
-                        val dy = y + (h - dh) / 2f
-                        canvas.drawBitmap(bmp, null, RectF(dx, dy, dx + dw, dy + dh), imgPaint)
                     }
-                    canvas.restoreToCount(count)
                 }
             }
             "use" -> {

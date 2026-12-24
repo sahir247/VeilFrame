@@ -97,8 +97,8 @@ fun VfProgressSection(
     message: String,
     progressPercent: Int,
     indeterminate: Boolean,
-    details: String = "",
     modifier: Modifier = Modifier,
+    details: String = "",
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
