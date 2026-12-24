@@ -196,7 +196,11 @@ internal fun MotionModelSelectorSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${row.spec.sizeFormatted} · ${row.spec.requiredPadding}px padding · ${row.spec.benchmarkNote}",
+                                text = if (row.spec.benchmarkNote.contains("padding", ignoreCase = true)) {
+                                    "${row.spec.sizeFormatted} · ${row.spec.benchmarkNote}"
+                                } else {
+                                    "${row.spec.sizeFormatted} · ${row.spec.requiredPadding}px padding · ${row.spec.benchmarkNote}"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.outline,
                             )

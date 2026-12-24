@@ -354,20 +354,22 @@ class DocumentScannerController(
         val pageId = session.currentPage?.id ?: return
         val sessionId = session.id
         val count = session.pageCount
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(
-            activity, com.veilframe.app.R.style.ThemeOverlay_VeilFrame_MaterialAlertDialog,
-        )
-            .setTitle(if (count == 1) "Delete this scan?" else "Remove this page?")
-            .setMessage(
-                if (count == 1) "Removing the last page also deletes the saved scan from Library."
-                else "This page and its edits will be removed from the scan.",
-            )
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(if (count == 1) "Delete scan" else "Remove page") { _, _ ->
+        com.veilframe.app.ui.compose.components.showVfConfirmDialog(
+            activity = activity,
+            title = if (count == 1) "Delete this scan?" else "Remove this page?",
+            message = if (count == 1) {
+                "Removing the last page also deletes the saved scan from Library."
+            } else {
+                "This page and its edits will be removed from the scan."
+            },
+            confirmLabel = if (count == 1) "Delete scan" else "Remove page",
+            isDestructive = true,
+            onConfirm = {
                 if (session.id == sessionId && session.currentPage?.id == pageId && session.pageCount == count) {
                     removeCurrentPage()
                 }
-            }.show()
+            },
+        )
     }
 
     private fun removeCurrentPage() {

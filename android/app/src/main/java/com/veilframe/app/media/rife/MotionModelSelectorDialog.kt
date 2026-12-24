@@ -15,7 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.compose.motion.MotionModelRowUi
 import com.veilframe.app.ui.compose.motion.MotionModelSelectorSheet
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
@@ -169,16 +169,18 @@ class MotionModelSelectorDialog(
         } else {
             "Remove downloaded weights for ${spec.displayName} (${spec.sizeFormatted})? You can redownload them anytime."
         }
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("Delete Model?")
-            .setMessage(confirmMsg)
-            .setPositiveButton("Delete ${spec.sizeFormatted}") { _, _ ->
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Delete model?",
+            message = confirmMsg,
+            confirmLabel = "Delete ${spec.sizeFormatted}",
+            isDestructive = true,
+            onConfirm = {
                 rifeManager.deleteModel(spec)
                 Toast.makeText(activity, "Deleted ${spec.displayName}", Toast.LENGTH_SHORT).show()
                 onModelSelected(rifeManager.getSelectedModel())
                 refreshTick++
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+            },
+        )
     }
 }

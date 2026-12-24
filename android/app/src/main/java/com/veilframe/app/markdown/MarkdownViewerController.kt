@@ -15,7 +15,9 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import com.veilframe.app.ui.compose.components.VfDialogOption
+import com.veilframe.app.ui.compose.components.showVfChoiceDialog
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -542,16 +544,19 @@ class MarkdownViewerController(
             return true
         }
         if (state.isModified) {
-            AlertDialog.Builder(activity)
-                .setTitle("Unsaved changes")
-                .setMessage("You have unsaved changes in '${state.documentTitle}'. Do you want to save before leaving?")
-                .setPositiveButton("Save") { _, _ -> saveCurrentDocument { onNavigateBack() } }
-                .setNegativeButton("Discard") { _, _ ->
+            showVfConfirmDialog(
+                activity = activity,
+                title = "Unsaved changes",
+                message = "You have unsaved changes in '${state.documentTitle}'. Save before leaving?",
+                confirmLabel = "Save",
+                cancelLabel = "Discard",
+                neutralLabel = "Cancel",
+                onCancel = {
                     state.isModified = false
                     onNavigateBack()
-                }
-                .setNeutralButton("Cancel", null)
-                .show()
+                },
+                onConfirm = { saveCurrentDocument { onNavigateBack() } },
+            )
             return true
         }
         return false
@@ -857,26 +862,30 @@ class MarkdownViewerController(
             action()
             return
         }
-        AlertDialog.Builder(activity)
-            .setTitle("Unsaved changes")
-            .setMessage("Discard current edits before opening another document?")
-            .setPositiveButton("Discard") { _, _ -> action() }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfConfirmDialog(
+            activity = activity,
+            title = "Unsaved changes",
+            message = "Discard current edits before opening another document?",
+            confirmLabel = "Discard",
+            isDestructive = true,
+            onConfirm = action,
+        )
     }
 
     private fun checkAndPromptRemoteContent(content: String) {
         if (!hasPromptedNetworkAccess && !networkAccessConsent && MarkdownSecurityPolicy.hasRemoteImageResources(content)) {
             hasPromptedNetworkAccess = true
             val generation = documentEpoch.current
-            AlertDialog.Builder(activity)
-                .setTitle("Load Remote Images & Badges?")
-                .setMessage("This Markdown document contains external web images or badges (such as shields.io badges). VeilFrame keeps documents offline by default to protect your privacy. Would you like to enable internet access to load these external images?")
-                .setPositiveButton("Allow") { _, _ ->
+            showVfConfirmDialog(
+                activity = activity,
+                title = "Load remote images?",
+                message = "This document references external web images or badges. VeilFrame keeps documents offline by default. Allow internet access for this document?",
+                confirmLabel = "Allow",
+                cancelLabel = "Keep offline",
+                onConfirm = {
                     if (documentEpoch.matches(generation) && documentReady) enableInternetAccess()
-                }
-                .setNegativeButton("Keep Offline", null)
-                .show()
+                },
+            )
         }
     }
 
@@ -896,18 +905,15 @@ class MarkdownViewerController(
     }
 
     fun showExportAsDialog() {
-        val options = arrayOf("Markdown Document (.md)", "PDF Document (.pdf)", "Word Document (.docx)")
-        AlertDialog.Builder(activity)
-            .setTitle("Save As")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> saveAsDocument()
-                    1 -> showPdfThemeDialog()
-                    2 -> exportToDocx()
-                }
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfChoiceDialog(
+            activity = activity,
+            title = "Save as",
+            options = listOf(
+                VfDialogOption("Markdown (.md)", "Source document", onClick = { saveAsDocument() }),
+                VfDialogOption("PDF (.pdf)", "Rendered print layout", onClick = { showPdfThemeDialog() }),
+                VfDialogOption("Word (.docx)", "Editable Office document", onClick = { exportToDocx() }),
+            ),
+        )
     }
 
     fun exportToPdfWithTheme(targetTheme: MarkdownTheme) {
@@ -933,16 +939,16 @@ class MarkdownViewerController(
     }
 
     fun showPdfThemeDialog() {
-        val themeOptions = arrayOf("Dark Theme PDF", "Light Theme (White Background) PDF")
         val defaultChoice = if (state.theme == MarkdownTheme.DARK) 0 else 1
-        AlertDialog.Builder(activity)
-            .setTitle("Select PDF Appearance")
-            .setSingleChoiceItems(themeOptions, defaultChoice) { dialog, which ->
-                dialog.dismiss()
-                exportToPdfWithTheme(if (which == 0) MarkdownTheme.DARK else MarkdownTheme.LIGHT)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfChoiceDialog(
+            activity = activity,
+            title = "PDF appearance",
+            selectedIndex = defaultChoice,
+            options = listOf(
+                VfDialogOption("Dark theme PDF", "Dark background and light text", onClick = { exportToPdfWithTheme(MarkdownTheme.DARK) }),
+                VfDialogOption("Light theme PDF", "White background for printing", onClick = { exportToPdfWithTheme(MarkdownTheme.LIGHT) }),
+            ),
+        )
     }
 
     private fun exportRenderedToPdf() {
@@ -1032,14 +1038,14 @@ class MarkdownViewerController(
             state.textScale <= 1.30f -> 2
             else -> 3
         }
-        AlertDialog.Builder(activity)
-            .setTitle("Text Size")
-            .setSingleChoiceItems(sizes, currentIndex) { dialog, which ->
-                setTextScale(scales[which])
-                dialog.dismiss()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        showVfChoiceDialog(
+            activity = activity,
+            title = "Text size",
+            selectedIndex = currentIndex,
+            options = sizes.mapIndexed { idx, label ->
+                VfDialogOption(label, onClick = { setTextScale(scales[idx]) })
+            },
+        )
     }
 
     private fun copyRawMarkdown() {

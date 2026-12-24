@@ -20,7 +20,7 @@ import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import com.arthenica.ffmpegkit.ReturnCode
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.ui.dialogs.showWithTypography
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.theme.attachVeilFrameDialogOwners
@@ -372,14 +372,16 @@ class MotionLabController(
 
             if (!restoringCompleted && durationMs > MotionLabTimingContract.MAX_DURATION_MS) {
                 applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
-                MaterialAlertDialogBuilder(activity)
-                    .setTitle(R.string.ui_motion_trim_required_title)
-                    .setMessage(activity.getString(R.string.ui_motion_trim_required_msg, durationS))
-                    .setPositiveButton("Trim video") { _, _ ->
+                showVfConfirmDialog(
+                    activity = activity,
+                    title = activity.getString(R.string.ui_motion_trim_required_title),
+                    message = activity.getString(R.string.ui_motion_trim_required_msg, durationS),
+                    confirmLabel = "Trim video",
+                    cancelLabel = "Later",
+                    onConfirm = {
                         if (!isProcessing) openTrimDialog()
-                    }
-                    .setNegativeButton("Later", null)
-                    .showWithTypography()
+                    },
+                )
             } else if (!restoringCompleted && durationS > WARN_DURATION_S && !skipWarning) {
                 applySourceInternal(uri, durationMs, durationS, initialFpsHint, name)
                 MotionLabDialogs.showLongVideoWarningDialog(activity, durationS)
@@ -690,11 +692,14 @@ class MotionLabController(
             val message = storageFailure.message ?: "Insufficient free storage for Motion Lab"
             uiState = uiState.copy(statusText = message)
             updateControlStates()
-            MaterialAlertDialogBuilder(activity)
-                .setTitle(R.string.vf_insufficient_storage)
-                .setMessage(message)
-                .setPositiveButton(android.R.string.ok, null)
-                .showWithTypography()
+            showVfConfirmDialog(
+                activity = activity,
+                title = activity.getString(R.string.vf_insufficient_storage),
+                message = message,
+                confirmLabel = activity.getString(android.R.string.ok),
+                cancelLabel = "Close",
+                onConfirm = {},
+            )
             return
         }
 
