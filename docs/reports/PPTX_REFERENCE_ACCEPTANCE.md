@@ -1,6 +1,16 @@
 # PowerPoint reference-rendering acceptance
 
-Status: **not run against Microsoft PowerPoint**. Source-level tests and emulator pixel witnesses do not establish reference fidelity.
+Status: **first synthetic 3-slide run executed against licensed Microsoft PowerPoint `16.0` (build `20326`) on 2026-12-24** — exact pixel identity not achieved (font metrics + default table-band tint delta measured below). Not a universal Office parity claim.
+
+## Initial measured run (2026-12-24)
+
+- **Reference**: Microsoft PowerPoint `16.0` (`Windows NT 10.0.29639.0`), synthetic `fixture.pptx` (`40,633 B`, SHA-256 `86b6b62709ab644c7dd42bc931db1eb27d484a92450eec0d0ea8088f1c184608`), exported via `scripts/export_powerpoint_reference.ps1` at `1920×1080`.
+- **Candidate**: VeilFrame Android (`emulator-5554`, `sdk_gphone64_x86_64`, API 37, `libndk_translation`, built from `26d47077` + Wave 15 `<a:spAutoFit/>` fix), captured via `OfficeRenderingDeviceTest#capturePowerPointReferenceCandidate`.
+- **Real bug caught & fixed**: PowerPoint 16.0's default `AddTextbox` emits `<a:spAutoFit/>` with tight `cy` (`43.62 pt`), which previously triggered `OfficeTextEncodingException` under Android font metrics. Parsed `<a:spAutoFit/>` in `PptxShapeTransform` and passed `allowAutoFitOverflow` through `PptxToPdfRenderer` → `PptxTextLayout` while keeping fixed boxes fail-closed.
+- **Comparison (`scripts/compare_pptx_reference.py`, no resampling/tolerance)**:
+  - Slide 1 (shapes, rounded rect w/ border, rotated oval, bold Arial title): `30,971` differing pixels (`1.49%`), `meanAbsChErr = 2.43`, `max = 255` (glyph metrics + rotated oval outline color).
+  - Slide 2 (3×3 table with merged header): `633,754` differing pixels (`30.56%`), `meanAbsChErr = 4.16`, `max = 245` (subtle `accent1` table-band tint mismatch; layout/merge/text positions aligned visually).
+  - Slide 3 (triangle + horizontally flipped arrow + title): `18,034` differing pixels (`0.87%`), `meanAbsChErr = 0.99`, `max = 255` (font metrics + AA edges).
 
 Use trusted, synthetic PPTX fixtures with no user data. Include isolated slides for CJK punctuation and mixed Latin, Mongolian connected words and column order, mirrored and nested nonuniform/sheared upright shapes, inherited text properties, vertical WordArt, crop/rotation, charts, tables and themes. Use the same fonts where licensing and platform support permit; record font substitutions separately. A whole deck must fit the current Android batch raster limit (32 million pixels); use small independent decks for larger corpora.
 

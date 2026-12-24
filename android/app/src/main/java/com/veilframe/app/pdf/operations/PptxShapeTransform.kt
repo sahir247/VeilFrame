@@ -99,11 +99,20 @@ internal object PptxShapeTransform {
         val bounds = rect(node,"off","ext",allowLine)
         return Transform(bounds,orientation(node,bounds))
     }
-    data class TextBody(val upright: Boolean,val direction: String?,val rotation: Double? = null)
+    data class TextBody(
+        val upright: Boolean,
+        val direction: String?,
+        val rotation: Double? = null,
+        val spAutoFit: Boolean = false,
+    )
+    private fun bodyPrNode(root: Node): Node? =
+        (properties(root,"txBody") ?: one(root,"txBody",drawing))?.let { one(it,"bodyPr",drawing) }
     private fun bodyAttribute(root: Node,key: String): String? =
-        (properties(root,"txBody") ?: one(root,"txBody",drawing))?.let { one(it,"bodyPr",drawing) }?.let { attr(it,key) }
+        bodyPrNode(root)?.let { attr(it,key) }
+    private fun bodyHasSpAutoFit(root: Node): Boolean =
+        bodyPrNode(root)?.let { one(it,"spAutoFit",drawing) != null } == true
 
-    internal fun resolveTextBody(resolve: (String)->String?): TextBody {
+    internal fun resolveTextBody(spAutoFit: Boolean = false, resolve: (String)->String?): TextBody {
         val upright = when(resolve("upright")) {
             null,"0","false" -> false
             "1","true" -> true
@@ -112,23 +121,40 @@ internal object PptxShapeTransform {
         val rotation = resolve("rot")?.let {
             (it.toLongOrNull() ?: throw IOException("Invalid slide text rotation"))/60000.0
         }
-        return TextBody(upright,resolve("vert"),rotation)
+        return TextBody(upright,resolve("vert"),rotation,spAutoFit)
     }
-    fun textBody(root: Node): TextBody = resolveTextBody { bodyAttribute(root,it) }
+    fun textBody(root: Node): TextBody = resolveTextBody(bodyHasSpAutoFit(root)) { bodyAttribute(root,it) }
 
     /** Resolve each property separately: a local empty bodyPr does not erase inheritance.
      * POI uses slide -> matching layout placeholder -> master placeholder precedence.
      */
-    fun textBody(shape: org.apache.poi.xslf.usermodel.XSLFShape): TextBody = resolveTextBody { key ->
-        var found: String? = null
-        shape.fetchShapeProperty(object: org.apache.poi.xslf.model.PropertyFetcher<String>() {
+    fun textBody(shape: org.apache.poi.xslf.usermodel.XSLFShape): TextBody {
+        var autoFit = false
+        shape.fetchShapeProperty(object: org.apache.poi.xslf.model.PropertyFetcher<Boolean>() {
             override fun fetch(candidate: org.apache.poi.xslf.usermodel.XSLFShape): Boolean {
-                val value = bodyAttribute(candidate.xmlObject.domNode,key) ?: return false
-                found = value
-                return true
+                val bp = bodyPrNode(candidate.xmlObject.domNode) ?: return false
+                if (one(bp,"spAutoFit",drawing) != null) {
+                    autoFit = true
+                    return true
+                }
+                if (one(bp,"noAutofit",drawing) != null || one(bp,"normAutofit",drawing) != null) {
+                    autoFit = false
+                    return true
+                }
+                return false
             }
         })
-        found
+        return resolveTextBody(autoFit) { key ->
+            var found: String? = null
+            shape.fetchShapeProperty(object: org.apache.poi.xslf.model.PropertyFetcher<String>() {
+                override fun fetch(candidate: org.apache.poi.xslf.usermodel.XSLFShape): Boolean {
+                    val value = bodyAttribute(candidate.xmlObject.domNode,key) ?: return false
+                    found = value
+                    return true
+                }
+            })
+            found
+        }
     }
     private fun direction(raw: String?): Boolean? = when(raw) {
         null -> null

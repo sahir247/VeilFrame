@@ -113,6 +113,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            isPseudoLocalesEnabled = true
             // Normal debug is ARM64; only the explicit CV test build is x86_64.
             ndk {
                 abiFilters.clear()
@@ -352,8 +353,8 @@ dependencies {
     implementation(project(":opencv-sdk"))
 
     // Google AI Edge LiteRT CompiledModel runtime and GPU accelerator (offline, bundled).
-    implementation("com.google.ai.edge.litert:litert:2.3.2")
-    implementation("com.google.ai.edge.litert:litert-gpu:2.3.2")
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.5.0")
 
     // PDFBox Android & BouncyCastle (Offline PDF Engine: Decryption & Digital Signature Validation)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0") {

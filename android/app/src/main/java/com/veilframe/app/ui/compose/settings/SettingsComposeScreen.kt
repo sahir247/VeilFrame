@@ -59,7 +59,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -91,16 +93,16 @@ data class SettingsUiState(
 
 private data class PaletteSwatch(
     val palette: ThemeSettingsManager.AccentPalette,
-    val label: String,
+    @StringRes val labelRes: Int,
     val color: Color,
 )
 
 private val SWATCHES = listOf(
-    PaletteSwatch(ThemeSettingsManager.AccentPalette.MONOCHROME, "Monochrome", Color(0xFF334155)),
-    PaletteSwatch(ThemeSettingsManager.AccentPalette.SAGE, "Sage", Color(0xFF2E7D32)),
-    PaletteSwatch(ThemeSettingsManager.AccentPalette.OCEAN, "Ocean", Color(0xFF1976D2)),
-    PaletteSwatch(ThemeSettingsManager.AccentPalette.AMBER, "Amber", Color(0xFFD97706)),
-    PaletteSwatch(ThemeSettingsManager.AccentPalette.VIOLET, "Violet", Color(0xFF7C3AED)),
+    PaletteSwatch(ThemeSettingsManager.AccentPalette.MONOCHROME, R.string.vf_settings_palette_monochrome, Color(0xFF334155)),
+    PaletteSwatch(ThemeSettingsManager.AccentPalette.SAGE, R.string.vf_settings_palette_sage, Color(0xFF2E7D32)),
+    PaletteSwatch(ThemeSettingsManager.AccentPalette.OCEAN, R.string.vf_settings_palette_ocean, Color(0xFF1976D2)),
+    PaletteSwatch(ThemeSettingsManager.AccentPalette.AMBER, R.string.vf_settings_palette_amber, Color(0xFFD97706)),
+    PaletteSwatch(ThemeSettingsManager.AccentPalette.VIOLET, R.string.vf_settings_palette_violet, Color(0xFF7C3AED)),
 )
 
 /**
@@ -150,7 +152,7 @@ fun SettingsScreen(
                 windowInsets = WindowInsets(0, 0, 0, 0),
                 title = {
                     Text(
-                        text = "Settings",
+                        text = stringResource(R.string.vf_settings_title),
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -160,7 +162,7 @@ fun SettingsScreen(
                     IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.vf_settings_back),
                         )
                     }
                 },
@@ -186,12 +188,12 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
             // APPEARANCE
-            SettingsSection(title = "Appearance") {
+            SettingsSection(title = stringResource(R.string.vf_settings_section_appearance)) {
                 val modes = listOf(
-                    ThemeSettingsManager.ThemeMode.SYSTEM to "System",
-                    ThemeSettingsManager.ThemeMode.LIGHT to "Light",
-                    ThemeSettingsManager.ThemeMode.DARK to "Dark",
-                    ThemeSettingsManager.ThemeMode.AMOLED to "OLED",
+                    ThemeSettingsManager.ThemeMode.SYSTEM to stringResource(R.string.vf_settings_theme_system),
+                    ThemeSettingsManager.ThemeMode.LIGHT to stringResource(R.string.vf_settings_theme_light),
+                    ThemeSettingsManager.ThemeMode.DARK to stringResource(R.string.vf_settings_theme_dark),
+                    ThemeSettingsManager.ThemeMode.AMOLED to stringResource(R.string.vf_settings_theme_oled),
                 )
                 ResponsiveConnectedToggleGroup(
                     options = modes,
@@ -222,7 +224,7 @@ fun SettingsScreen(
                             Switch(checked = state.dynamicColor, onCheckedChange = null)
                         },
                     ) {
-                        Text("Dynamic color", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_dynamic_color), style = MaterialTheme.typography.bodyLarge)
                     }
 
                     SegmentedListItem(
@@ -247,6 +249,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 SWATCHES.forEach { swatch ->
+                                    val swatchLabel = stringResource(swatch.labelRes)
                                     val isSelected = !state.dynamicColor && state.accentPalette == swatch.palette
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -257,7 +260,7 @@ fun SettingsScreen(
                                                 onSelectPalette(swatch.palette)
                                             }
                                             .semantics {
-                                                contentDescription = swatch.label
+                                                contentDescription = swatchLabel
                                                 selected = isSelected
                                             },
                                     ) {
@@ -293,7 +296,7 @@ fun SettingsScreen(
                             }
                         },
                     ) {
-                        Text("Palette", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_palette), style = MaterialTheme.typography.bodyLarge)
                     }
 
                     SegmentedListItem(
@@ -311,10 +314,10 @@ fun SettingsScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
                             val fonts = listOf(
-                                ThemeSettingsManager.TypographyStyle.SYSTEM to "System",
-                                ThemeSettingsManager.TypographyStyle.DEFAULT to "Sans",
-                                ThemeSettingsManager.TypographyStyle.MONOSPACE to "Mono",
-                                ThemeSettingsManager.TypographyStyle.SERIF to "Serif",
+                                ThemeSettingsManager.TypographyStyle.SYSTEM to stringResource(R.string.vf_settings_font_system),
+                                ThemeSettingsManager.TypographyStyle.DEFAULT to stringResource(R.string.vf_settings_font_sans),
+                                ThemeSettingsManager.TypographyStyle.MONOSPACE to stringResource(R.string.vf_settings_font_mono),
+                                ThemeSettingsManager.TypographyStyle.SERIF to stringResource(R.string.vf_settings_font_serif),
                             )
                             ResponsiveConnectedToggleGroup(
                                 options = fonts,
@@ -328,13 +331,13 @@ fun SettingsScreen(
                             )
                         },
                     ) {
-                        Text("Font", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_font), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
 
             // STORAGE
-            SettingsSection(title = "Storage") {
+            SettingsSection(title = stringResource(R.string.vf_settings_section_storage)) {
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     SegmentedListItem(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
@@ -351,11 +354,11 @@ fun SettingsScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                         supportingContent = {
                             val quotas = listOf(
-                                StorageGovernor.LIMIT_1_GB to "1 GB",
-                                StorageGovernor.LIMIT_2_GB to "2 GB",
-                                StorageGovernor.LIMIT_4_GB to "4 GB",
-                                StorageGovernor.LIMIT_8_GB to "8 GB",
-                                StorageGovernor.LIMIT_UNLIMITED to "Unlimited",
+                                StorageGovernor.LIMIT_1_GB to stringResource(R.string.vf_settings_limit_1gb),
+                                StorageGovernor.LIMIT_2_GB to stringResource(R.string.vf_settings_limit_2gb),
+                                StorageGovernor.LIMIT_4_GB to stringResource(R.string.vf_settings_limit_4gb),
+                                StorageGovernor.LIMIT_8_GB to stringResource(R.string.vf_settings_limit_8gb),
+                                StorageGovernor.LIMIT_UNLIMITED to stringResource(R.string.vf_settings_limit_unlimited),
                             )
                             ResponsiveConnectedToggleGroup(
                                 options = quotas,
@@ -369,7 +372,7 @@ fun SettingsScreen(
                             )
                         },
                     ) {
-                        Text("Cache limit", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_cache_limit), style = MaterialTheme.typography.bodyLarge)
                     }
 
                     SegmentedListItem(
@@ -397,19 +400,19 @@ fun SettingsScreen(
                         },
                         trailingContent = {
                             Text(
-                                text = if (state.clearingCache) "Clearing…" else if (state.cacheBytes > 0L) state.cacheSizeLabel else "Empty",
+                                text = if (state.clearingCache) stringResource(R.string.vf_settings_clearing) else if (state.cacheBytes > 0L) state.cacheSizeLabel else stringResource(R.string.vf_settings_empty),
                                 style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
                     ) {
-                        Text("Clear cache", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_clear_cache), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
 
             // ENGINE
-            SettingsSection(title = "Engine") {
+            SettingsSection(title = stringResource(R.string.vf_settings_section_engine)) {
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     SegmentedListItem(
                         onClick = onOpenDiagnostics,
@@ -442,7 +445,7 @@ fun SettingsScreen(
                             )
                         },
                     ) {
-                        Text("Diagnostics", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_diagnostics), style = MaterialTheme.typography.bodyLarge)
                     }
 
                     SegmentedListItem(
@@ -476,13 +479,13 @@ fun SettingsScreen(
                             )
                         },
                     ) {
-                        Text("OCR models", style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.vf_settings_ocr_models), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
 
             // APP
-            SettingsSection(title = "App") {
+            SettingsSection(title = stringResource(R.string.vf_settings_section_app)) {
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     SegmentedListItem(
                         shapes = ListItemDefaults.segmentedShapes(index = 0, count = 2),
@@ -513,7 +516,7 @@ fun SettingsScreen(
                                             LoadingIndicator(modifier = Modifier.size(18.dp))
                                         }
                                         Text(
-                                            text = state.updateStatus.ifBlank { "Checking…" },
+                                            text = state.updateStatus.ifBlank { stringResource(R.string.vf_settings_checking) },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -528,7 +531,7 @@ fun SettingsScreen(
                                             .weight(1f)
                                             .heightIn(min = 38.dp),
                                     ) {
-                                        Text("Repair", style = MaterialTheme.typography.labelLarge)
+                                        Text(stringResource(R.string.vf_settings_repair), style = MaterialTheme.typography.labelLarge)
                                     }
                                     FilledTonalButton(
                                         onClick = onCheckUpdates,
@@ -538,7 +541,7 @@ fun SettingsScreen(
                                             .weight(1f)
                                             .heightIn(min = 38.dp),
                                     ) {
-                                        Text("Update", style = MaterialTheme.typography.labelLarge)
+                                        Text(stringResource(R.string.vf_settings_update), style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
@@ -597,16 +600,16 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     TextButton(onClick = { onOpenUrl("https://github.com/sahir247/VeilFrame") }) {
-                        Text("GitHub", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.vf_settings_link_github), style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(onClick = { onOpenUrl("https://github.com/sahir247/VeilFrame#readme") }) {
-                        Text("Docs", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.vf_settings_link_docs), style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(onClick = { onOpenUrl("https://github.com/sahir247/VeilFrame/blob/main/RELEASE_NOTES.md") }) {
-                        Text("Changelog", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.vf_settings_link_changelog), style = MaterialTheme.typography.labelMedium)
                     }
                     TextButton(onClick = onShowAbout) {
-                        Text("About", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.vf_settings_link_about), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

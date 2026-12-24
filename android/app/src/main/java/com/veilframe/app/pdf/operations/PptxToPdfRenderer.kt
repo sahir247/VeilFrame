@@ -260,7 +260,7 @@ internal object PptxToPdfRenderer {
                                     textWidth,textHeight,vertical,frame.columnsRtl)
                                 else if(frame.stacked) PptxTextLayout.drawStacked(canvas,rendered,textLeft,textTop,
                                     textWidth,textHeight,vertical,frame.columnsRtl)
-                                else PptxTextLayout.draw(canvas,rendered,textLeft,textTop,textWidth,textHeight,vertical)
+                                else PptxTextLayout.draw(canvas,rendered,textLeft,textTop,textWidth,textHeight,vertical,body.spAutoFit)
                             } finally { canvas.restoreToCount(textSave) }
                         }
                     }

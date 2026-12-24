@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
+import androidx.core.graphics.withSave
 import kotlin.math.min
 
 /**
@@ -24,9 +25,7 @@ class QrScanOverlayView @JvmOverloads constructor(
     )
 
     private val dimPaint = Paint().apply { color = 0xAA000000.toInt() }
-    private val clearPaint = Paint().apply {
-        xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-    }
+    private val holePath = Path()
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = themePrimaryColor
         strokeWidth = 4f * density
@@ -54,14 +53,18 @@ class QrScanOverlayView @JvmOverloads constructor(
         val side = min(w, h) * 0.7f
         val cx = w / 2f; val cy = h / 2f
         finderRect.set(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+        holePath.reset()
+        holePath.addRoundRect(finderRect, cornerRadius, cornerRadius, Path.Direction.CW)
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
-        // Dim overlay with clear viewfinder hole
-        canvas.drawPaint(dimPaint)
-        canvas.drawRoundRect(finderRect, cornerRadius, cornerRadius, clearPaint)
+        // Dim overlay clipped around the viewfinder hole (avoids black box with CLEAR on HW layers)
+        canvas.withSave {
+            clipOutPath(holePath)
+            drawPaint(dimPaint)
+        }
 
         // Corner brackets
         val l = finderRect.left; val t = finderRect.top

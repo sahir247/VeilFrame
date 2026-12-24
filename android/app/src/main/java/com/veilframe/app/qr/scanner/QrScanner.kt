@@ -33,7 +33,12 @@ import androidx.core.graphics.scale
  * 6. Throttled frame gating to ~8–10 processed FPS via [ScannerController].
  */
 class QrScanner(
-    private val controller: ScannerController = ScannerController(),
+    private val controller: ScannerController = ScannerController(
+        frameThrottleMs = 80L,
+        requiredStableFrames = 2,
+        missGraceFrames = 4,
+        candidateExpiryMs = 1500L,
+    ),
     var onZoomSuggestion: ((zoomMultiplier: Float) -> Unit)? = null,
     var onLowLightDetected: ((isLowLight: Boolean) -> Unit)? = null,
     private val onResult: (String) -> Unit
@@ -143,7 +148,7 @@ class QrScanner(
         // 2. PRIMARY engine: cv::wechat_qrcode::WeChatQRCode (detector + super
         //    resolution) on the camera luma plane. ML Kit below is the secondary
         //    fallback; ZXing stays as the last resort.
-        if (tryWeChatDecode(mediaImage, token)) {
+        if (tryWeChatDecode(mediaImage, rotationDegrees, token)) {
             return
         }
 
@@ -157,10 +162,10 @@ class QrScanner(
                         return@addOnSuccessListener
                     }
 
-                    // A: Successfully decoded barcode
+                    // A: Successfully decoded barcode (reject blank/whitespace payloads)
                     val decodedBarcode = findBestDecodedBarcode(barcodes, inputImage.width, inputImage.height)
-                    if (decodedBarcode?.rawValue != null) {
-                        val payload = decodedBarcode.rawValue!!
+                    val payload = decodedBarcode?.rawValue?.takeIf { it.isNotBlank() }
+                    if (payload != null) {
                         if (controller.onPayloadDecoded(payload)) {
                             onResult(payload)
                         }
@@ -198,17 +203,33 @@ class QrScanner(
      * @return true when the frame was fully handled (payload delivered and the
      *         frame token finished), false to let the secondary chain run.
      */
-    private fun tryWeChatDecode(mediaImage: android.media.Image, token: FrameToken): Boolean {
+    private fun tryWeChatDecode(mediaImage: android.media.Image, rotationDegrees: Int, token: FrameToken): Boolean {
         val engine = com.veilframe.app.cv.qr.WeChatQrEngine.get()
         if (!engine.isAvailable) return false
         return try {
-            val mat = yPlaneToMat(mediaImage) ?: return false
-            val detection = try {
-                engine.decode(mat).firstOrNull()
+            val mat = yPlaneToMat(mediaImage, rotationDegrees) ?: return false
+            var detection: com.veilframe.app.cv.qr.QrCvDetection? = null
+            try {
+                detection = engine.decode(mat).firstOrNull { it.rawValue.isNotBlank() }
+                // Single fast unsharp-mask retry rescues slight motion blur from shaky hands.
+                if (detection == null && controller.isTokenActive(token)) {
+                    val blurred = org.opencv.core.Mat()
+                    val sharpened = org.opencv.core.Mat()
+                    try {
+                        org.opencv.imgproc.Imgproc.GaussianBlur(
+                            mat, blurred, org.opencv.core.Size(0.0, 0.0), 1.6
+                        )
+                        org.opencv.core.Core.addWeighted(mat, 1.7, blurred, -0.7, 0.0, sharpened)
+                        detection = engine.decode(sharpened).firstOrNull { it.rawValue.isNotBlank() }
+                    } finally {
+                        blurred.release()
+                        sharpened.release()
+                    }
+                }
             } finally {
                 mat.release()
             }
-            if (detection != null && detection.rawValue.isNotEmpty()) {
+            if (detection != null && detection.rawValue.isNotBlank()) {
                 if (controller.isTokenActive(token)) {
                     if (controller.onPayloadDecoded(detection.rawValue)) {
                         onResult(detection.rawValue)
@@ -226,45 +247,71 @@ class QrScanner(
         }
     }
 
-    /** Camera Y plane -> CV_8UC1 Mat, decimated to <=1024px on the long edge. */
-    private fun yPlaneToMat(mediaImage: android.media.Image): org.opencv.core.Mat? {
+    /** Camera Y plane -> upright CV_8UC1 Mat (pooled buffer, pixelStride-safe, <=1024px long edge). */
+    private fun yPlaneToMat(mediaImage: android.media.Image, rotationDegrees: Int): org.opencv.core.Mat? {
         val plane = mediaImage.planes.firstOrNull() ?: return null
         val width = mediaImage.width
         val height = mediaImage.height
         if (width <= 0 || height <= 0) return null
         val buffer = plane.buffer.duplicate()
         val rowStride = plane.rowStride
-        val data = ByteArray(width * height)
+        val pixelStride = plane.pixelStride
+        val data = getOrCreateYBuffer(width * height)
         try {
-            if (rowStride == width) {
+            if (rowStride == width && pixelStride == 1) {
                 buffer.position(0)
                 buffer.get(data, 0, width * height)
-            } else {
+            } else if (pixelStride == 1) {
                 var offset = 0
                 for (row in 0 until height) {
                     buffer.position(row * rowStride)
                     buffer.get(data, offset, width)
                     offset += width
                 }
+            } else {
+                for (row in 0 until height) {
+                    val rowStart = row * rowStride
+                    val rowDest = row * width
+                    for (col in 0 until width) {
+                        data[rowDest + col] = buffer.get(rowStart + col * pixelStride)
+                    }
+                }
             }
         } catch (_: Throwable) {
             return null
         }
         val full = org.opencv.core.Mat(height, width, org.opencv.core.CvType.CV_8UC1)
-        full.put(0, 0, data)
-        val maxEdge = maxOf(width, height)
+        full.put(0, 0, data, 0, width * height)
+        val rotated = when (rotationDegrees) {
+            90 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_90_CLOCKWISE)
+                full.release()
+            }
+            180 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_180)
+                full.release()
+            }
+            270 -> org.opencv.core.Mat().also {
+                org.opencv.core.Core.rotate(full, it, org.opencv.core.Core.ROTATE_90_COUNTERCLOCKWISE)
+                full.release()
+            }
+            else -> full
+        }
+        val rw = rotated.cols()
+        val rh = rotated.rows()
+        val maxEdge = maxOf(rw, rh)
         if (maxEdge <= 1024) {
-            return full
+            return rotated
         }
         val scaled = org.opencv.core.Mat()
         return try {
             val scale = 1024.0 / maxEdge
             org.opencv.imgproc.Imgproc.resize(
-                full,
+                rotated,
                 scaled,
                 org.opencv.core.Size(
-                    maxOf(1, Math.round(width * scale).toInt()).toDouble(),
-                    maxOf(1, Math.round(height * scale).toInt()).toDouble(),
+                    maxOf(1, Math.round(rw * scale).toInt()).toDouble(),
+                    maxOf(1, Math.round(rh * scale).toInt()).toDouble(),
                 ),
                 0.0, 0.0, org.opencv.imgproc.Imgproc.INTER_AREA,
             )
@@ -273,8 +320,7 @@ class QrScanner(
             scaled.release()
             throw t
         } finally {
-            // CV-4: previously leaked the full-size Mat when resize threw.
-            full.release()
+            rotated.release()
         }
     }
 
@@ -440,7 +486,7 @@ class QrScanner(
                 }
             }
 
-            if (decodedText != null) {
+            if (!decodedText.isNullOrBlank()) {
                 if (controller.onPayloadDecoded(decodedText)) {
                     onResult(decodedText)
                 }
@@ -553,7 +599,7 @@ class QrScanner(
                     .recoverWithWeChat(bitmap)
                     .detection
                     ?.rawValue
-                if (!wechatHit.isNullOrEmpty()) return wechatHit
+                if (!wechatHit.isNullOrBlank()) return wechatHit
             } catch (_: Throwable) {}
 
             // Stage 1: ML Kit gets its own leased bitmap; the caller may
@@ -582,7 +628,7 @@ class QrScanner(
                     }
                     taskOwnsInput = true
                     val barcodes = Tasks.await(task, 2500, TimeUnit.MILLISECONDS)
-                    val direct = barcodes.firstOrNull { it.rawValue != null }?.rawValue
+                    val direct = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
                     if (direct != null) return direct
 
                     val candidateBox = barcodes.firstOrNull { it.boundingBox != null }?.boundingBox

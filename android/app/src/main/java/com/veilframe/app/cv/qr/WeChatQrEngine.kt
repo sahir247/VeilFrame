@@ -91,7 +91,7 @@ class WeChatQrEngine private constructor(
                 return@synchronized QrDecodeReport(emptyList(), engineError)
             }
             val detections = texts.mapIndexedNotNull { index, text ->
-                if (text.isNullOrEmpty()) return@mapIndexedNotNull null
+                if (text.isNullOrBlank()) return@mapIndexedNotNull null
                 val corners = points.getOrNull(index)?.let { cornersOf(it) }
                 QrCvDetection(
                     rawValue = text,

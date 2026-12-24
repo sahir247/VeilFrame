@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -123,7 +125,7 @@ fun ToolsComposeScreen(
                         onSearch = {},
                         placeholder = {
                             Text(
-                                text = "Search tools, Word, Excel, OCR",
+                                text = stringResource(R.string.vf_tools_search_placeholder),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -139,7 +141,7 @@ fun ToolsComposeScreen(
                                 IconButton(onClick = { textFieldState.clearText() }) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_close),
-                                        contentDescription = "Clear search",
+                                        contentDescription = stringResource(R.string.vf_tools_clear_search),
                                     )
                                 }
                             }
@@ -159,7 +161,7 @@ fun ToolsComposeScreen(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All", maxLines = 1) },
+                        label = { Text(stringResource(R.string.vf_tools_filter_all), maxLines = 1) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
@@ -191,18 +193,22 @@ fun ToolsComposeScreen(
             if (mode == 0) {
                 if (crossCategoryMatches.isNotEmpty()) {
                     VfEmptyState(
-                        title = "No matches in ${selectedCategory?.title.orEmpty()}",
-                        body = "Found ${crossCategoryMatches.size} match(es) in other categories.",
+                        title = stringResource(R.string.vf_tools_no_matches_in, selectedCategory?.title.orEmpty()),
+                        body = pluralStringResource(
+                            R.plurals.vf_tools_other_category_matches,
+                            crossCategoryMatches.size,
+                            crossCategoryMatches.size,
+                        ),
                         iconRes = R.drawable.ic_search,
-                        actionLabel = "Search all tools",
+                        actionLabel = stringResource(R.string.vf_tools_search_all),
                         onAction = { selectedCategory = null },
                     )
                 } else {
                     VfEmptyState(
-                        title = "No matching tools",
-                        body = "Try another keyword like PDF, Word, Excel, Blur, or QR.",
+                        title = stringResource(R.string.vf_tools_no_matches),
+                        body = stringResource(R.string.vf_tools_no_matches_hint),
                         iconRes = R.drawable.ic_search,
-                        actionLabel = "Clear filters",
+                        actionLabel = stringResource(R.string.vf_tools_clear_filters),
                         onAction = {
                             selectedCategory = null
                             textFieldState.clearText()
@@ -303,7 +309,7 @@ fun ToolsComposeScreen(
                                         },
                                         trailingContent = {
                                             if (op.status == WorkspaceStatus.ALPHA) {
-                                                VfStatusBadge(label = "Experimental", tone = VfStatusTone.WARNING)
+                                                VfStatusBadge(label = stringResource(R.string.vf_tools_experimental), tone = VfStatusTone.WARNING)
                                             } else {
                                                 Icon(
                                                     painter = painterResource(R.drawable.ic_arrow_forward),
@@ -418,7 +424,7 @@ private fun ToolGridItem(
                 }
                 if (op.status == WorkspaceStatus.ALPHA) {
                     Text(
-                        text = "Experimental",
+                        text = stringResource(R.string.vf_tools_experimental),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

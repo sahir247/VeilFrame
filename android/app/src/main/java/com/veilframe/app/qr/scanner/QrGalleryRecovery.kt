@@ -136,7 +136,7 @@ internal object QrGalleryRecovery {
                     cc.ensureActive()
                     if (region.width > TILE_EDGE || region.height > TILE_EDGE ||
                         region.allocationByteCount.toLong() > OVERVIEW_PIXELS * 4) continue
-                    QrScanner.decodeRegionPixels(region)?.let { return it }
+                    QrScanner.decode(region)?.takeIf { it.isNotBlank() }?.let { return it }
                 } finally { region.recycle() }
             }
             return null

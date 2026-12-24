@@ -147,4 +147,34 @@ class ScannerControllerTest {
         controller.finishFrameProcessing(token4)
         assertFalse("Token4 is now finished", controller.isTokenActive(token4))
     }
+
+    @Test
+    fun testMissGraceFramesPreservesCandidateDuringHandShake() {
+        val controller = ScannerController(
+            requiredStableFrames = 2,
+            missGraceFrames = 4,
+            candidateExpiryMs = 1500L,
+        )
+
+        assertFalse(controller.onPayloadDecoded("https://veilframe.app"))
+        assertEquals(ScannerState.DETECTED, controller.state.value)
+
+        // Up to 3 blurry/missed frames must not wipe the candidate.
+        repeat(3) {
+            controller.onFrameMiss()
+            assertEquals(ScannerState.DETECTED, controller.state.value)
+        }
+
+        // Next sharp frame locks immediately instead of starting over.
+        assertTrue(controller.onPayloadDecoded("https://veilframe.app"))
+        assertEquals(ScannerState.STABLE, controller.state.value)
+    }
+
+    @Test
+    fun testBlankPayloadIsRejectedAndNeverTriggersStable() {
+        val controller = ScannerController(requiredStableFrames = 1, missGraceFrames = 1)
+        assertFalse(controller.onPayloadDecoded(""))
+        assertFalse(controller.onPayloadDecoded("   \n\t  "))
+        assertEquals(ScannerState.IDLE, controller.state.value)
+    }
 }

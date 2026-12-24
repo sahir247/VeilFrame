@@ -83,6 +83,7 @@ fun QrScannerComposeScreen(
     onAttachPreviewView: (PreviewView) -> Unit,
     onDetachPreviewView: () -> Unit,
     scaleGestureDetectorProvider: () -> ScaleGestureDetector?,
+    onTapToFocus: (Float, Float) -> Unit = { _, _ -> },
     onToggleTorch: () -> Unit,
     onSelectZoom: (Float) -> Unit,
     onPickFromGallery: () -> Unit,
@@ -94,7 +95,7 @@ fun QrScannerComposeScreen(
     onExecuteResultAction: () -> Unit,
 ) {
     val isReady = state.mode == QrScannerScreenState.READY
-    val isResult = state.mode == QrScannerScreenState.RESULT_PRESENTED
+    val isResult = state.mode == QrScannerScreenState.RESULT_PRESENTED && state.resultSummary.isNotBlank()
     val isPerm = state.mode == QrScannerScreenState.PERMISSION_REQUIRED || state.mode == QrScannerScreenState.PERMISSION_DENIED
     val isError = state.mode == QrScannerScreenState.ERROR
 
@@ -111,6 +112,7 @@ fun QrScannerComposeScreen(
                         val detector = scaleGestureDetectorProvider()
                         detector?.onTouchEvent(event)
                         if (event.action == MotionEvent.ACTION_UP && detector?.isInProgress != true) {
+                            onTapToFocus(event.x, event.y)
                             v.performClick()
                         }
                         true

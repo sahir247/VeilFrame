@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -138,7 +139,7 @@ fun HomeComposeScreen(
                 ) {
                     if (!intake.hasFile) {
                         Text(
-                            text = "Start with a file",
+                            text = stringResource(R.string.vf_home_start_with_file),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -147,19 +148,19 @@ fun HomeComposeScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             HomePickerTile(
-                                label = "Photo",
+                                label = stringResource(R.string.vf_home_pick_photo),
                                 iconRes = R.drawable.ic_tab_image,
                                 modifier = Modifier.weight(1f),
                                 onClick = onPickPhoto,
                             )
                             HomePickerTile(
-                                label = "Video",
+                                label = stringResource(R.string.vf_home_pick_video),
                                 iconRes = R.drawable.ic_tab_video,
                                 modifier = Modifier.weight(1f),
                                 onClick = onPickVideo,
                             )
                             HomePickerTile(
-                                label = "Document",
+                                label = stringResource(R.string.vf_home_pick_document),
                                 iconRes = R.drawable.ic_pdf_file,
                                 modifier = Modifier.weight(1f),
                                 onClick = onPickDocument,
@@ -178,7 +179,7 @@ fun HomeComposeScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Browse files")
+                            Text(stringResource(R.string.vf_home_browse_files))
                         }
                     } else {
                         Row(
@@ -213,7 +214,7 @@ fun HomeComposeScreen(
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
                             ) {
                                 Text(
-                                    text = intake.displayName.ifBlank { "Loading file…" },
+                                    text = intake.displayName.ifBlank { stringResource(R.string.vf_home_loading_file) },
                                     style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFamily = FontFamily.Monospace),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
@@ -238,7 +239,7 @@ fun HomeComposeScreen(
                                 onClick = onChangeIntakeFile,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text("Change")
+                                Text(stringResource(R.string.vf_home_change))
                             }
                             TextButton(
                                 onClick = onClearIntakeFile,
@@ -247,7 +248,7 @@ fun HomeComposeScreen(
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text("Remove")
+                                Text(stringResource(R.string.vf_home_remove))
                             }
                         }
 
@@ -331,7 +332,7 @@ fun HomeComposeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Quick tools",
+                        text = stringResource(R.string.vf_home_quick_tools),
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
@@ -342,7 +343,7 @@ fun HomeComposeScreen(
                         onClick = onSeeAllTools,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text("See all")
+                        Text(stringResource(R.string.vf_home_see_all))
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {

@@ -6,11 +6,21 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import android.view.ScaleGestureDetector
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CaptureRequest
+import android.util.Size
+import java.util.concurrent.TimeUnit
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
@@ -56,6 +66,18 @@ internal fun QrStudioController.ScannerContent() {
             attachedPreviewView = null
         },
         scaleGestureDetectorProvider = { scaleGestureDetector },
+        onTapToFocus = { x, y ->
+            val cam = activeCamera ?: return@QrScannerComposeScreen
+            val pv = attachedPreviewView ?: return@QrScannerComposeScreen
+            runCatching {
+                val point = pv.meteringPointFactory.createPoint(x, y)
+                val action = FocusMeteringAction.Builder(
+                    point,
+                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+                ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                cam.cameraControl.startFocusAndMetering(action)
+            }
+        },
         onToggleTorch = { toggleTorch() },
         onSelectZoom = { setCameraZoom(it) },
         onPickFromGallery = { (activity as? MainActivity)?.launchers?.launchQrGalleryDecode() },
@@ -169,27 +191,88 @@ internal fun QrStudioController.startCamera() {
     }, ContextCompat.getMainExecutor(activity))
 }
 
-@androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
+@androidx.annotation.OptIn(
+    androidx.camera.core.ExperimentalGetImage::class,
+    ExperimentalCamera2Interop::class,
+)
 internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequests.currentToken) {
     if (!acceptsCameraCallback(request)) return
     val provider = cameraProvider ?: return
-    val preview = Preview.Builder().build().also { p ->
+    val previewBuilder = Preview.Builder()
+    val previewExtender = Camera2Interop.Extender(previewBuilder)
+        .setCaptureRequestOption(
+            CaptureRequest.CONTROL_AF_MODE,
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+        )
+        .setCaptureRequestOption(
+            CaptureRequest.CONTROL_AE_MODE,
+            CaptureRequest.CONTROL_AE_MODE_ON,
+        )
+
+    // Target 1280x720 instead of CameraX default 640x480 so slightly blurred / distant QR
+    // modules stay well above Nyquist sampling density without stalling frame throughput.
+    val resolutionSelector = ResolutionSelector.Builder()
+        .setResolutionStrategy(
+            ResolutionStrategy(
+                Size(1280, 720),
+                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+            )
+        )
+        .build()
+    val analysisBuilder = ImageAnalysis.Builder()
+        .setResolutionSelector(resolutionSelector)
+        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+    val analysisExtender = Camera2Interop.Extender(analysisBuilder)
+        .setCaptureRequestOption(
+            CaptureRequest.CONTROL_AF_MODE,
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE,
+        )
+        .setCaptureRequestOption(
+            CaptureRequest.CONTROL_AE_MODE,
+            CaptureRequest.CONTROL_AE_MODE_ON,
+        )
+    // Prefer optical/video stabilization when hardware reports support (reduces shaky-hand blur).
+    runCatching {
+        val backInfo = provider.availableCameraInfos.firstOrNull {
+            CameraSelector.DEFAULT_BACK_CAMERA.filter(listOf(it)).isNotEmpty()
+        }
+        val c2 = backInfo?.let { Camera2CameraInfo.from(it) }
+        val oisModes = c2?.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION)
+        if (oisModes?.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON) == true) {
+            previewExtender.setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
+            )
+            analysisExtender.setCaptureRequestOption(
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE,
+                CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_ON,
+            )
+        } else {
+            val eisModes = c2?.getCameraCharacteristic(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES)
+            if (eisModes?.contains(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON) == true) {
+                previewExtender.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+                )
+                analysisExtender.setCaptureRequestOption(
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                    CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_ON,
+                )
+            }
+        }
+    }
+
+    val preview = previewBuilder.build().also { p ->
         attachedPreviewView?.surfaceProvider?.let { p.setSurfaceProvider(it) }
     }
 
     val scanner = QrScanner(
-        onZoomSuggestion = { zoomMultiplier ->
+        onZoomSuggestion = { _ ->
             activity.runOnUiThread {
-                if (!acceptsCameraCallback(request)) return@runOnUiThread
-                scannerUiState = scannerUiState.copy(guidanceText = "Move closer or zoom in")
-                val cam = activeCamera ?: return@runOnUiThread
-                val zoomState = cam.cameraInfo.zoomState.value ?: return@runOnUiThread
-                val targetZoom = (zoomState.zoomRatio * zoomMultiplier)
-                    .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio.coerceAtMost(5.0f))
-                if (targetZoom > zoomState.zoomRatio * 1.05f) {
-                    cam.cameraControl.setZoomRatio(targetZoom)
-                    scannerUiState = scannerUiState.copy(zoomRatio = targetZoom)
-                }
+                if (!acceptsCameraCallback(request) || isScanningPaused) return@runOnUiThread
+                // Do not hijack zoom automatically — jumping digital zoom mid-shake magnifies
+                // hand tremor and ruins autofocus. Offer steady guidance instead.
+                scannerUiState = scannerUiState.copy(guidanceText = "Move closer or tap 2×")
             }
         },
         onLowLightDetected = { isLow ->
@@ -210,14 +293,11 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
         }
     }.also { activeQrScanner = it }
 
-    val imageAnalysis = ImageAnalysis.Builder()
-        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-        .build()
-        .also { analysis ->
-            analysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                scanner.analyze(imageProxy)
-            }
+    val imageAnalysis = analysisBuilder.build().also { analysis ->
+        analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+            scanner.analyze(imageProxy)
         }
+    }
 
     try {
         boundPreview = preview
@@ -228,6 +308,20 @@ internal fun QrStudioController.bindCameraUseCases(request: Long = cameraRequest
             preview,
             imageAnalysis,
         )
+        // Trigger an initial center AF/AE lock on bind so handheld scanning sharpens immediately.
+        attachedPreviewView?.let { pv ->
+            runCatching {
+                val center = pv.meteringPointFactory.createPoint(
+                    (pv.width.takeIf { it > 0 } ?: 1000) * 0.5f,
+                    (pv.height.takeIf { it > 0 } ?: 1000) * 0.5f,
+                )
+                val afAction = FocusMeteringAction.Builder(
+                    center,
+                    FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+                ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+                activeCamera?.cameraControl?.startFocusAndMetering(afAction)
+            }
+        }
         scannerUiState = scannerUiState.copy(
             guidanceText = "Point camera at a QR code",
             zoomRatio = activeCamera?.cameraInfo?.zoomState?.value?.zoomRatio ?: 1.0f,
@@ -278,6 +372,11 @@ internal fun QrStudioController.stopCamera() {
 
 internal fun QrStudioController.handleScanResult(raw: String) {
     if (destroyed || currentMode != Mode.SCAN || isScanningPaused) return
+    // Never present an empty/blank "RAW" card when a decoder returns whitespace or empty payload.
+    if (raw.isBlank()) {
+        Snackbar.make(composeView, "No readable QR content found", Snackbar.LENGTH_SHORT).show()
+        return
+    }
     isScanningPaused = true
     activeQrScanner?.pauseAnalysis()
 
@@ -285,9 +384,18 @@ internal fun QrStudioController.handleScanResult(raw: String) {
     currentScannedAction = action
     isPasswordMasked = true
 
+    val summary = QrStudioController.formatActionSummary(action, maskWifiPassword = true)
+    if (summary.isBlank()) {
+        isScanningPaused = false
+        activeQrScanner?.resumeAnalysis()
+        currentScannedAction = null
+        Snackbar.make(composeView, "No readable QR content found", Snackbar.LENGTH_SHORT).show()
+        return
+    }
+
     scannerUiState = scannerUiState.copy(
-        resultType = action.javaClass.simpleName,
-        resultSummary = QrStudioController.formatActionSummary(action, maskWifiPassword = true),
+        resultType = if (action is QrAction.Raw) "Text" else action.javaClass.simpleName,
+        resultSummary = summary,
         resultActionLabel = formatActionCta(action),
         hasMaskedWifiPassword = action is QrAction.Wifi && action.password.isNotBlank(),
         isPasswordMasked = true,

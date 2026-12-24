@@ -81,7 +81,7 @@ object ColorOsMattingPlugin {
         val repository = RembgModelRepository(appContext)
         val expected = RembgModel.COLOROS_LIFT_SHIFT
         val environment = LiteRtEnvironment.get(appContext)
-        val gpuAvailable = runCatching {
+        val gpuAvailable = LiteRtEnvironment.isGpuAcceleratorSafe() && runCatching {
             environment.getAvailableAccelerators().contains(Accelerator.GPU)
         }.getOrDefault(false)
         val cpuThreads = minOf(4, maxOf(2, Runtime.getRuntime().availableProcessors() / 2))

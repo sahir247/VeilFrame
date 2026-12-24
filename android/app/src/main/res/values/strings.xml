@@ -30,4 +30,73 @@
         <item quantity="one">%d page</item>
         <item quantity="other">%d pages</item>
     </plurals>
+
+    <!-- Home Compose (W7.3) -->
+    <string name="vf_home_start_with_file">Start with a file</string>
+    <string name="vf_home_pick_photo">Photo</string>
+    <string name="vf_home_pick_video">Video</string>
+    <string name="vf_home_pick_document">Document</string>
+    <string name="vf_home_browse_files">Browse files</string>
+    <string name="vf_home_loading_file">Loading file…</string>
+    <string name="vf_home_change">Change</string>
+    <string name="vf_home_remove">Remove</string>
+    <string name="vf_home_quick_tools">Quick tools</string>
+    <string name="vf_home_see_all">See all</string>
+
+    <!-- Tools Compose (W7.3) -->
+    <string name="vf_tools_search_placeholder">Search tools, Word, Excel, OCR</string>
+    <string name="vf_tools_clear_search">Clear search</string>
+    <string name="vf_tools_filter_all">All</string>
+    <string name="vf_tools_no_matches_in">No matches in %1$s</string>
+    <plurals name="vf_tools_other_category_matches">
+        <item quantity="one">Found %1$d match in other categories.</item>
+        <item quantity="other">Found %1$d matches in other categories.</item>
+    </plurals>
+    <string name="vf_tools_search_all">Search all tools</string>
+    <string name="vf_tools_no_matches">No matching tools</string>
+    <string name="vf_tools_no_matches_hint">Try another keyword like PDF, Word, Excel, Blur, or QR.</string>
+    <string name="vf_tools_clear_filters">Clear filters</string>
+    <string name="vf_tools_experimental">Experimental</string>
+
+    <!-- Settings Compose (W7.3) -->
+    <string name="vf_settings_title">Settings</string>
+    <string name="vf_settings_back">Back</string>
+    <string name="vf_settings_section_appearance">Appearance</string>
+    <string name="vf_settings_theme_system">System</string>
+    <string name="vf_settings_theme_light">Light</string>
+    <string name="vf_settings_theme_dark">Dark</string>
+    <string name="vf_settings_theme_oled">OLED</string>
+    <string name="vf_settings_dynamic_color">Dynamic color</string>
+    <string name="vf_settings_palette">Palette</string>
+    <string name="vf_settings_palette_monochrome">Monochrome</string>
+    <string name="vf_settings_palette_sage">Sage</string>
+    <string name="vf_settings_palette_ocean">Ocean</string>
+    <string name="vf_settings_palette_amber">Amber</string>
+    <string name="vf_settings_palette_violet">Violet</string>
+    <string name="vf_settings_font">Font</string>
+    <string name="vf_settings_font_system">System</string>
+    <string name="vf_settings_font_sans">Sans</string>
+    <string name="vf_settings_font_mono">Mono</string>
+    <string name="vf_settings_font_serif">Serif</string>
+    <string name="vf_settings_section_storage">Storage</string>
+    <string name="vf_settings_cache_limit">Cache limit</string>
+    <string name="vf_settings_limit_1gb">1 GB</string>
+    <string name="vf_settings_limit_2gb">2 GB</string>
+    <string name="vf_settings_limit_4gb">4 GB</string>
+    <string name="vf_settings_limit_8gb">8 GB</string>
+    <string name="vf_settings_limit_unlimited">Unlimited</string>
+    <string name="vf_settings_clear_cache">Clear cache</string>
+    <string name="vf_settings_clearing">Clearing…</string>
+    <string name="vf_settings_empty">Empty</string>
+    <string name="vf_settings_section_engine">Engine</string>
+    <string name="vf_settings_diagnostics">Diagnostics</string>
+    <string name="vf_settings_ocr_models">OCR models</string>
+    <string name="vf_settings_section_app">App</string>
+    <string name="vf_settings_checking">Checking…</string>
+    <string name="vf_settings_repair">Repair</string>
+    <string name="vf_settings_update">Update</string>
+    <string name="vf_settings_link_github">GitHub</string>
+    <string name="vf_settings_link_docs">Docs</string>
+    <string name="vf_settings_link_changelog">Changelog</string>
+    <string name="vf_settings_link_about">About</string>
 </resources>

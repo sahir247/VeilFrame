@@ -67,11 +67,15 @@ class WorkspaceCatalogueContractTest {
     @Test
     fun `Compose SettingsComposeScreen uses scrollable layout with FlowRow controls`() {
         val settingsFile = resolveRepoFile("src/main/java/com/veilframe/app/ui/compose/settings/SettingsComposeScreen.kt")
+        val stringsFile = resolveRepoFile("src/main/res/values/strings.xml")
         assertTrue("SettingsComposeScreen.kt must exist", settingsFile.exists())
+        assertTrue("strings.xml must exist", stringsFile.exists())
         val code = settingsFile.readText()
+        val stringsXml = stringsFile.readText()
         assertTrue(code.contains("verticalScroll"))
         assertTrue(code.contains("FlowRow"))
-        assertTrue(code.contains("\"Unlimited\""))
+        assertTrue(code.contains("R.string.vf_settings_limit_unlimited"))
+        assertTrue(stringsXml.contains("<string name=\"vf_settings_limit_unlimited\">Unlimited</string>"))
         assertFalse("Legacy Max cache label must stay replaced by Unlimited", code.contains("\"Max\""))
     }
 

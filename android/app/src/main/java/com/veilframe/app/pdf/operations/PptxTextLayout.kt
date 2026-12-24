@@ -386,7 +386,7 @@ internal object PptxTextLayout {
 
     /** Preflight the entire text box before drawing any paragraph. */
     fun draw(canvas: Canvas,paragraphs: List<Paragraph>,left: Float,top: Float,width: Float,height: Float,
-        vertical: String = "TOP") {
+        vertical: String = "TOP",allowAutoFitOverflow: Boolean = false) {
         if (paragraphs.isEmpty()) return
         if (!left.isFinite() || !top.isFinite() || !width.isFinite() || !height.isFinite() ||
             width !in 4f..8192f || height !in 1f..8192f || paragraphs.size>1024 ||
@@ -405,7 +405,12 @@ internal object PptxTextLayout {
             }
             positions.add(Positioned(layout,p.marginLeft,y,fixed))
             y += (fixed?.maxOf { it.bottom } ?: layout.height.toFloat())+p.after
-            if (y>height+1f) throw OfficeTextEncodingException("Slide text exceeds its visible text box; export refused instead of omitting text")
+            if (!allowAutoFitOverflow && y>height+1f) {
+                throw OfficeTextEncodingException("Slide text exceeds its visible text box; export refused instead of omitting text")
+            }
+            if (allowAutoFitOverflow && y>8192f) {
+                throw OfficeTextEncodingException("Slide auto-fit text box exceeds rendering budget")
+            }
         }
         val spare = (height-y).coerceAtLeast(0f)
         val offset = when(vertical) {
