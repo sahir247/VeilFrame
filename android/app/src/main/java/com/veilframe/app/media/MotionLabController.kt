@@ -302,20 +302,11 @@ class MotionLabController(
         val selected = rifeManager?.getSelectedModel()
         val isDownloaded = if (rifeManager != null && selected != null) rifeManager.isModelDownloaded(selected) else false
         val details = if (rifeManager != null && selected != null) {
-            val statusSuffix = activity.getString(
-                if (isDownloaded) R.string.ui_motion_ready else R.string.ui_motion_download_needed,
-            )
             val vfrBadge = activity.getString(
                 if (rifeManager.supportsVfrInterpolation(selected)) R.string.ui_motion_vfr_supported
                 else R.string.ui_motion_vfr_fixed_only,
             )
-            activity.getString(
-                R.string.ui_motion_model_details_fmt,
-                selected.sizeFormatted,
-                selected.requiredPadding,
-                vfrBadge,
-                statusSuffix,
-            )
+            "${selected.sizeFormatted} • $vfrBadge • ${selected.requiredPadding}px pad"
         } else {
             ""
         }

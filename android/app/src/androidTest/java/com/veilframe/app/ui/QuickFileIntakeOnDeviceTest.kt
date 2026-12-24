@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -34,6 +35,7 @@ class QuickFileIntakeOnDeviceTest {
     @Before
     fun setup() {
         context = InstrumentationRegistry.getInstrumentation().targetContext
+        PDFBoxResourceLoader.init(context)
         val imgFile = File(context.cacheDir, "test_intake_photo.png")
         val bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.DKGRAY) }
         FileOutputStream(imgFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -64,9 +66,16 @@ class QuickFileIntakeOnDeviceTest {
         testMarkdownUri = Uri.fromFile(mdFile)
     }
 
-    private fun awaitState(activity: MainActivity, timeoutMs: Long = 3_000L, predicate: () -> Boolean) {
+    private fun awaitState(
+        scenario: ActivityScenario<MainActivity>,
+        timeoutMs: Long = 3_000L,
+        predicate: (MainActivity) -> Boolean,
+    ) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && !predicate()) {
+        while (System.currentTimeMillis() < deadline) {
+            var matched = false
+            scenario.onActivity { activity -> matched = predicate(activity) }
+            if (matched) return
             Thread.sleep(25)
         }
     }
@@ -86,13 +95,13 @@ class QuickFileIntakeOnDeviceTest {
         scenario.onActivity { activity ->
             activity.handleHomeFileIntake(testImageUri)
         }
+        awaitState(scenario) { activity ->
+            val st = activity.homeFileIntakeCoordinator.uiState
+            st.hasFile && !st.isLoadingMetadata && st.actions.isNotEmpty()
+        }
         var labels = emptyList<String>()
         var kind: HomeIntakeKind? = null
         scenario.onActivity { activity ->
-            awaitState(activity) {
-                val st = activity.homeFileIntakeCoordinator.uiState
-                st.hasFile && !st.isLoadingMetadata && st.actions.isNotEmpty()
-            }
             val st = activity.homeFileIntakeCoordinator.uiState
             kind = st.kind
             labels = st.actions.map { it.label }
@@ -112,13 +121,13 @@ class QuickFileIntakeOnDeviceTest {
             Triple(testMarkdownUri, HomeIntakeKind.MARKDOWN, "View Markdown"),
         )) {
             scenario.onActivity { activity -> activity.handleHomeFileIntake(uri) }
+            awaitState(scenario) { activity ->
+                val st = activity.homeFileIntakeCoordinator.uiState
+                st.kind == expectedKind && !st.isLoadingMetadata && st.actions.isNotEmpty()
+            }
             var actualKind: HomeIntakeKind? = null
             var labels = emptyList<String>()
             scenario.onActivity { activity ->
-                awaitState(activity) {
-                    val st = activity.homeFileIntakeCoordinator.uiState
-                    st.kind == expectedKind && !st.isLoadingMetadata && st.actions.isNotEmpty()
-                }
                 val st = activity.homeFileIntakeCoordinator.uiState
                 actualKind = st.kind
                 labels = st.actions.map { it.label }

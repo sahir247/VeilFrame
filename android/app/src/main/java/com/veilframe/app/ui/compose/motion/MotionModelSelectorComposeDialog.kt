@@ -148,13 +148,14 @@ internal fun MotionModelSelectorSheet(
                     .heightIn(max = 460.dp),
             ) {
                 itemsIndexed(rows, key = { _, r -> r.spec.id }) { _, row ->
+                    val isActiveInstalled = row.isSelected && row.isDownloaded
                     val statusLabel = when {
-                        row.isSelected -> "Active"
+                        isActiveInstalled -> "Active"
                         row.isDownloaded -> "Downloaded"
                         else -> "Available"
                     }
                     val statusTone = when {
-                        row.isSelected -> VfStatusTone.INFO
+                        isActiveInstalled -> VfStatusTone.INFO
                         row.isDownloaded -> VfStatusTone.SUCCESS
                         else -> VfStatusTone.NEUTRAL
                     }
@@ -164,7 +165,7 @@ internal fun MotionModelSelectorSheet(
                                 if (row.isDownloaded) onSelect(row.spec) else onDownload(row.spec)
                             }
                         },
-                        color = if (row.isSelected) {
+                        color = if (isActiveInstalled) {
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerLow
