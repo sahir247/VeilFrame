@@ -35,6 +35,7 @@ import com.veilframe.app.ui.compose.scanner.DocumentScannerUiState
 import com.veilframe.app.ui.compose.scanner.FocusRingEvent
 import com.veilframe.app.ui.compose.scanner.ScannerFilterOption
 import com.veilframe.app.ui.compose.scanner.ScannerThumbnailUiItem
+import com.veilframe.app.ui.compose.scanner.ScannerTrackingState
 import com.veilframe.app.ui.compose.scanner.ScannerWmPosition
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 import com.veilframe.app.ui.views.DocumentQuadOverlayView
@@ -106,6 +107,22 @@ data class ScanResult(
     val stabilizerState: QuadStabilizer.State = QuadStabilizer.State.SEARCHING,
     val cameraGeneration: Long = -1L,
 )
+
+internal val ScannerFilterOption.documentMode: DocumentScanner.DocumentMode
+    get() = when (this) {
+        ScannerFilterOption.ENHANCED -> DocumentScanner.DocumentMode.ENHANCED
+        ScannerFilterOption.BW -> DocumentScanner.DocumentMode.BLACK_AND_WHITE
+        ScannerFilterOption.GRAYSCALE -> DocumentScanner.DocumentMode.GRAYSCALE
+        ScannerFilterOption.RECEIPT -> DocumentScanner.DocumentMode.RECEIPT
+        ScannerFilterOption.ID_DOC -> DocumentScanner.DocumentMode.ID_DOCUMENT
+        ScannerFilterOption.ORIGINAL, ScannerFilterOption.SEPIA, ScannerFilterOption.VINTAGE,
+        ScannerFilterOption.COOL, ScannerFilterOption.WARM -> DocumentScanner.DocumentMode.ORIGINAL
+    }
+
+internal fun scannerFilterFor(mode: DocumentScanner.DocumentMode, preset: String): ScannerFilterOption =
+    ScannerFilterOption.entries.firstOrNull { it.preset != "None" && it.preset == preset }
+        ?: ScannerFilterOption.entries.firstOrNull { it.preset == "None" && it.documentMode == mode }
+        ?: ScannerFilterOption.ENHANCED
 
 /**
  * Controller orchestrating the dedicated Document Scanner workspace:
@@ -261,7 +278,7 @@ class DocumentScannerController(
                     uiState = uiState.copy(showingBefore = visible)
                 }
             },
-            onSelectFilter = { opt -> applyFilterToCurrentPage(opt.mode, opt.preset) },
+            onSelectFilter = { opt -> applyFilterToCurrentPage(opt.documentMode, opt.preset) },
             onCommitAdjustments = { exp, con, sat, warmth, sharpen, denoise ->
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
                 page.exposureStops = exp.toDouble()
@@ -273,7 +290,11 @@ class DocumentScannerController(
                 renderCurrentPage()
             },
             onWatermarkTextChange = { text ->
+                val page = session.currentPage ?: return@DocumentScannerCallbacks
                 uiState = uiState.copy(watermarkText = text)
+                page.stageWatermarkText(text)?.let { revision ->
+                    renderPage(page, textRevision = revision)
+                }
             },
             onCommitWatermark = { text, pos, size, opacityPct ->
                 val page = session.currentPage ?: return@DocumentScannerCallbacks
@@ -456,7 +477,7 @@ class DocumentScannerController(
         quadStabilizer.reset()
         lastStabState = QuadStabilizer.State.SEARCHING
         isCapturing = false
-        uiState = uiState.copy(shutterEnabled = false)
+        uiState = uiState.copy(shutterEnabled = false, stabilizerState = ScannerTrackingState.SEARCHING, focusRing = null)
         runCatching { camera?.cameraControl?.enableTorch(false) }
         val cases = ownedCameraCases
         ownedCameraCases = emptyList()
@@ -636,15 +657,12 @@ class DocumentScannerController(
                     sourceHeight = result.frameHeight,
                     frameId = result.frameId,
                 )
-                val statusText = when (result.stabilizerState) {
-                    QuadStabilizer.State.STABLE -> "Ready — tap shutter"
-                    QuadStabilizer.State.TRACKING -> "Document detected — hold still"
-                    QuadStabilizer.State.SEARCHING -> "Align document inside frame"
+                val tracking = when (result.stabilizerState) {
+                    QuadStabilizer.State.STABLE -> ScannerTrackingState.STABLE
+                    QuadStabilizer.State.TRACKING -> ScannerTrackingState.TRACKING
+                    QuadStabilizer.State.SEARCHING -> ScannerTrackingState.SEARCHING
                 }
-                uiState = uiState.copy(
-                    stabilizerState = result.stabilizerState,
-                    cameraStatusText = statusText,
-                )
+                uiState = uiState.copy(stabilizerState = tracking)
             }
         }
     }
@@ -1100,18 +1118,23 @@ class DocumentScannerController(
         renderPage(page, onComplete)
     }
 
-    private fun renderPage(page: ScannedPage, onComplete: (() -> Unit)? = null) {
+    private fun renderPage(page: ScannedPage, onComplete: (() -> Unit)? = null, textRevision: Long? = null) {
         if (session.pages.none { it === page }) return
         attemptedRecoveryRenders.add(page.id)
-        val targetVersion = ++page.editVersion
+        val targetVersion = textRevision ?: ++page.editVersion
         val generation = sessionGeneration
         val pageId = page.id
         val borrowed = page.originalBitmapCache?.takeUnless { it.isRecycled }
         val renderSnapshot = page.copy(corners = page.corners?.map { Point(it.x, it.y) },
             originalBitmapCache = borrowed, processedBitmapCache = null, thumbnailBitmapCache = null)
-        persistSession()
+        if (textRevision == null) persistSession()
         if (session.currentPage === page) updateSelectedPreview()
         pageJobs.replace(page.id) {
+            if (textRevision != null) {
+                kotlinx.coroutines.delay(300)
+                if (generation != sessionGeneration || page.editVersion != targetVersion) return@replace
+                persistSession()
+            }
             val dimensions = withContext(Dispatchers.IO) {
                 if (borrowed != null) borrowed.width to borrowed.height else {
                     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -1537,7 +1560,7 @@ class DocumentScannerController(
             activePageIndex = session.activePageIndex,
             canMoveLeft = session.activePageIndex > 0,
             canMoveRight = session.activePageIndex < session.pageCount - 1,
-            filterOption = currentPage?.let { ScannerFilterOption.fromPage(it.mode, it.filterPreset) }
+            filterOption = currentPage?.let { scannerFilterFor(it.mode, it.filterPreset) }
                 ?: ScannerFilterOption.ENHANCED,
             exposureStops = currentPage?.exposureStops?.toFloat()?.coerceIn(-2f, 2f) ?: 0f,
             contrast = currentPage?.contrast?.toFloat()?.coerceIn(0.5f, 2f) ?: 1f,

@@ -12,6 +12,30 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class DocumentSessionPersistenceTest {
     @Test
+    fun typingAndClearingWatermarkInvalidateExportBeforeImeDoneOrPreview() {
+        val session = DocumentSession()
+        val page = ScannedPage()
+        session.addPage(page)
+
+        val revision = requireNotNull(page.stageWatermarkText("CONFIDENTIAL"))
+        assertNull(page.stageWatermarkText("CONFIDENTIAL"))
+        val typed = session.snapshotForExport().pages.single()
+        assertEquals("CONFIDENTIAL", typed.watermarkText)
+        assertEquals(revision, typed.editVersion)
+        assertNotEquals(typed.renderedVersion, typed.editVersion)
+        assertNotEquals(typed.persistedRenderVersion, typed.editVersion)
+
+        page.renderedVersion = revision
+        page.persistedRenderVersion = revision
+        page.stageWatermarkText("")
+        val cleared = session.snapshotForExport().pages.single()
+        assertEquals("", cleared.watermarkText)
+        assertNotEquals(cleared.renderedVersion, cleared.editVersion)
+        assertNotEquals(cleared.persistedRenderVersion, cleared.editVersion)
+        assertEquals("CONFIDENTIAL", typed.watermarkText)
+    }
+
+    @Test
     fun reducedImportProvenanceSurvivesManifestReload() {
         val context = RuntimeEnvironment.getApplication()
         val session = DocumentSession()

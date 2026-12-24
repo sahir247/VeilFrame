@@ -57,16 +57,18 @@ object WatermarkEngine {
     }
 
     fun applyWatermark(src: Bitmap, state: ImageEditState): Bitmap {
-        val prepared = prepareWatermark(src.width, src.height, state) ?: return src
-
-        return try {
-            val config = src.config ?: Bitmap.Config.ARGB_8888
-            val mutableBmp = src.copy(config, true) ?: return src
-            val canvas = Canvas(mutableBmp)
-            canvas.drawText(prepared.text, prepared.baselineX, prepared.baselineY, prepared.paint)
-            mutableBmp
-        } catch (_: Exception) {
-            src
+        if (state.watermarkText.isBlank()) return src
+        val prepared = checkNotNull(prepareWatermark(src.width, src.height, state)) {
+            "Cannot watermark an empty image"
+        }
+        val config = src.config?.takeUnless { it == Bitmap.Config.HARDWARE } ?: Bitmap.Config.ARGB_8888
+        val stamped = checkNotNull(src.copy(config, true)) { "Unable to allocate watermarked image" }
+        try {
+            Canvas(stamped).drawText(prepared.text, prepared.baselineX, prepared.baselineY, prepared.paint)
+            return stamped
+        } catch (failure: Throwable) {
+            stamped.recycle()
+            throw failure
         }
     }
 

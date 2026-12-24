@@ -3,44 +3,29 @@ package com.veilframe.app.ui.compose.scanner
 import android.graphics.Bitmap
 import android.widget.ImageView
 import androidx.camera.view.PreviewView
-import com.veilframe.app.cv.document.DocumentScanner
-import com.veilframe.app.cv.document.QuadStabilizer
 import com.veilframe.app.ui.views.DocumentQuadOverlayView
 
 enum class ScannerFilterOption(
     val id: String,
     val label: String,
-    val mode: DocumentScanner.DocumentMode,
     val preset: String = "None",
 ) {
-    ORIGINAL("original", "Original", DocumentScanner.DocumentMode.ORIGINAL),
-    ENHANCED("enhanced", "Enhanced", DocumentScanner.DocumentMode.ENHANCED),
-    BW("bw", "B&W", DocumentScanner.DocumentMode.BLACK_AND_WHITE),
-    GRAYSCALE("grayscale", "Grayscale", DocumentScanner.DocumentMode.GRAYSCALE),
-    RECEIPT("receipt", "Receipt", DocumentScanner.DocumentMode.RECEIPT),
-    ID_DOC("id_doc", "ID Doc", DocumentScanner.DocumentMode.ID_DOCUMENT),
-    SEPIA("sepia", "Sepia", DocumentScanner.DocumentMode.ORIGINAL, "Sepia"),
-    VINTAGE("vintage", "Vintage", DocumentScanner.DocumentMode.ORIGINAL, "Vintage"),
-    COOL("cool", "Cool", DocumentScanner.DocumentMode.ORIGINAL, "Cool"),
-    WARM("warm", "Warm", DocumentScanner.DocumentMode.ORIGINAL, "Warm"),
-    ;
+    ORIGINAL("original", "Original"),
+    ENHANCED("enhanced", "Enhanced"),
+    BW("bw", "B&W"),
+    GRAYSCALE("grayscale", "Grayscale"),
+    RECEIPT("receipt", "Receipt"),
+    ID_DOC("id_doc", "ID Doc"),
+    SEPIA("sepia", "Sepia", "Sepia"),
+    VINTAGE("vintage", "Vintage", "Vintage"),
+    COOL("cool", "Cool", "Cool"),
+    WARM("warm", "Warm", "Warm"),
+}
 
-    companion object {
-        fun fromPage(mode: DocumentScanner.DocumentMode, preset: String): ScannerFilterOption = when (preset) {
-            "Sepia" -> SEPIA
-            "Vintage" -> VINTAGE
-            "Cool" -> COOL
-            "Warm" -> WARM
-            else -> when (mode) {
-                DocumentScanner.DocumentMode.ORIGINAL -> ORIGINAL
-                DocumentScanner.DocumentMode.BLACK_AND_WHITE -> BW
-                DocumentScanner.DocumentMode.GRAYSCALE -> GRAYSCALE
-                DocumentScanner.DocumentMode.RECEIPT -> RECEIPT
-                DocumentScanner.DocumentMode.ID_DOCUMENT -> ID_DOC
-                else -> ENHANCED
-            }
-        }
-    }
+enum class ScannerTrackingState(val label: String) {
+    SEARCHING("Align document inside frame"),
+    TRACKING("Document detected — hold still"),
+    STABLE("Ready — tap shutter"),
 }
 
 enum class ScannerWmPosition(val id: String, val label: String) {
@@ -99,8 +84,7 @@ data class DocumentScannerUiState(
     val shutterEnabled: Boolean = false,
     val isFlashOn: Boolean = false,
     val zoomRatio: Float = 1f,
-    val stabilizerState: QuadStabilizer.State = QuadStabilizer.State.SEARCHING,
-    val cameraStatusText: String = "Align document inside frame",
+    val stabilizerState: ScannerTrackingState = ScannerTrackingState.SEARCHING,
     val focusRing: FocusRingEvent? = null,
 )
 

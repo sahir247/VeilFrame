@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
-import com.veilframe.app.cv.document.QuadStabilizer
 import com.veilframe.app.ui.compose.components.VfMorphShape
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
 import com.veilframe.app.ui.compose.components.vfPressScale
@@ -129,11 +128,11 @@ internal fun DocumentScannerCameraScreen(
             Spacer(Modifier.width(4.dp))
             VfMorphingIconBadge(
                 iconRes = when (state.stabilizerState) {
-                    QuadStabilizer.State.STABLE -> R.drawable.ic_check_circle
-                    QuadStabilizer.State.TRACKING -> R.drawable.ic_search
-                    QuadStabilizer.State.SEARCHING -> R.drawable.ic_crop
+                    ScannerTrackingState.STABLE -> R.drawable.ic_check_circle
+                    ScannerTrackingState.TRACKING -> R.drawable.ic_search
+                    ScannerTrackingState.SEARCHING -> R.drawable.ic_crop
                 },
-                active = state.stabilizerState == QuadStabilizer.State.STABLE,
+                active = state.stabilizerState == ScannerTrackingState.STABLE,
                 size = 30.dp,
                 iconSize = 16.dp,
                 inactivePolygon = MaterialShapes.Circle,
@@ -146,7 +145,7 @@ internal fun DocumentScannerCameraScreen(
             )
             Spacer(Modifier.width(8.dp))
             AnimatedContent(
-                targetState = state.cameraStatusText,
+                targetState = state.stabilizerState.label,
                 transitionSpec = {
                     fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
                 },
@@ -241,7 +240,7 @@ internal fun DocumentScannerCameraScreen(
 
             MorphingShutterButton(
                 enabled = state.shutterEnabled,
-                isStable = state.stabilizerState == QuadStabilizer.State.STABLE,
+                isStable = state.stabilizerState == ScannerTrackingState.STABLE,
                 onClick = cb.onShutter,
             )
 

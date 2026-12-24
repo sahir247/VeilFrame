@@ -201,6 +201,42 @@ class DocumentExportEngineTest {
     }
 
     @Test
+    fun currentPageKeepsRequestedArchiveAndOriginalPageNumber() = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val bitmap = Bitmap.createBitmap(24, 18, Bitmap.Config.ARGB_8888)
+        val page = ScannedPage(processedBitmapCache = bitmap)
+        try {
+            for (format in listOf(DocumentExportEngine.OutputFormat.IMAGES_ZIP,
+                DocumentExportEngine.OutputFormat.IMAGES)) {
+                val options = DocumentExportEngine.ExportOptions(
+                    format = format, imageFormat = DocumentExportEngine.ImageFormat.PNG,
+                    isZipArchive = format == DocumentExportEngine.OutputFormat.IMAGES
+                )
+                var staged = 0
+                val result = DocumentExportEngine.exportSinglePage(context, page, 2, "only", options) { staged++ }
+                try {
+                    assertEquals(1, staged)
+                    assertEquals(1, result.pageCount)
+                    assertEquals("application/zip", result.mimeType)
+                    assertEquals("zip", result.file.extension)
+                    ZipFile(result.file).use { zip ->
+                        val entry = java.util.Collections.list(zip.entries()).single()
+                        assertEquals("Page_3.png", entry.name)
+                        val pixels = zip.getInputStream(entry).use { android.graphics.BitmapFactory.decodeStream(it) }
+                        assertEquals(24, requireNotNull(pixels).width)
+                        pixels.recycle()
+                    }
+                    assertFalse(bitmap.isRecycled)
+                } finally {
+                    result.file.delete()
+                }
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test
     fun `failed zip page removes incomplete archive instead of reporting success`() = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val validBitmap = Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)

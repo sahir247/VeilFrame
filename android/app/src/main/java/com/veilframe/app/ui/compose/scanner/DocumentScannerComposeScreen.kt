@@ -820,7 +820,6 @@ private fun WatermarkControls(
         itemsIndexed(presets) { _, label ->
             AssistChip(
                 onClick = {
-                    cb.onWatermarkTextChange(label)
                     commit(text = label)
                 },
                 label = { Text(label, maxLines = 1) },

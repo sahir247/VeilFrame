@@ -31,6 +31,33 @@ class DocumentSessionDevicePersistenceTest {
 
     private fun appContext() = InstrumentationRegistry.getInstrumentation().targetContext
 
+    // Android PdfDocument requires a real native PDF writer.
+    @Test
+    fun separatePdfOfCurrentPageRemainsAZip() = kotlinx.coroutines.runBlocking {
+        val bitmap = Bitmap.createBitmap(120, 96, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(Color.WHITE)
+        try {
+            val result = DocumentExportEngine.exportSinglePage(
+                appContext(), ScannedPage(processedBitmapCache = bitmap), 2, "only",
+                DocumentExportEngine.ExportOptions(format = DocumentExportEngine.OutputFormat.SEPARATE_PDFS)
+            )
+            try {
+                assertEquals("application/zip", result.mimeType)
+                java.util.zip.ZipFile(result.file).use { zip ->
+                    val entry = java.util.Collections.list(zip.entries()).single()
+                    assertEquals("Page_3.pdf", entry.name)
+                    val pdf = zip.getInputStream(entry).use { it.readBytes() }
+                    assertTrue(pdf.decodeToString(0, 5) == "%PDF-")
+                }
+                assertFalse(bitmap.isRecycled)
+            } finally {
+                result.file.delete()
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test
     fun duplicateSharesImmutableOriginalAndPersistsTwiceAtomically() {
         val context = appContext()

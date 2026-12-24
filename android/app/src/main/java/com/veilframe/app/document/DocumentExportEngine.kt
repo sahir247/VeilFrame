@@ -93,7 +93,10 @@ object DocumentExportEngine {
         val fit: PageFit = PageFit.FIT_PAGE,
         val margin: Margin = Margin.NORMAL,
         val quality: ExportQuality = ExportQuality.ORIGINAL
-    )
+    ) {
+        internal val effectiveFormat: OutputFormat
+            get() = if (format == OutputFormat.IMAGES && isZipArchive) OutputFormat.IMAGES_ZIP else format
+    }
 
     data class ExportResult(
         val file: File,
@@ -113,28 +116,14 @@ object DocumentExportEngine {
         val timestamp = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}"
 
         require(!session.isEmpty) { "No document pages to export" }
-        val effectiveFormat = if (options.format == OutputFormat.IMAGES && options.isZipArchive) {
-            OutputFormat.IMAGES_ZIP
-        } else {
-            options.format
-        }
-
-        when (effectiveFormat) {
+        when (options.effectiveFormat) {
             OutputFormat.SINGLE_PDF -> {
                 val outFile = File(exportDir, "${sanitizeFileName(session.title)}_$timestamp.pdf")
                 deletePartialOutput(outFile) { createSinglePdf(context, session, options, outFile) }
                 ExportResult(outFile, listOf(outFile), session.pageCount, options.format.mimeType)
             }
-            OutputFormat.SEPARATE_PDFS -> {
-                val outFile = File(exportDir, "${sanitizeFileName(session.title)}_Separate_PDFs_$timestamp.zip")
-                deletePartialOutput(outFile) { createSeparatePdfsZip(context, session, options, outFile) }
-                ExportResult(outFile, listOf(outFile), session.pageCount, options.format.mimeType)
-            }
-            OutputFormat.IMAGES_ZIP -> {
-                val outFile = File(exportDir, "${sanitizeFileName(session.title)}_Images_$timestamp.zip")
-                deletePartialOutput(outFile) { createImagesZip(context, session, options, outFile) }
-                ExportResult(outFile, listOf(outFile), session.pageCount, "application/zip")
-            }
+            OutputFormat.SEPARATE_PDFS, OutputFormat.IMAGES_ZIP ->
+                exportArchive(context, session.pages, 0, options, exportDir, session.title, timestamp)
             OutputFormat.IMAGES -> {
                 val outFiles = createIndividualImages(context, session, options, exportDir, timestamp)
                 val primary = outFiles.firstOrNull() ?: File(exportDir, "empty.${options.imageFormat.extension}")
@@ -154,12 +143,15 @@ object DocumentExportEngine {
         currentCoroutineContext().ensureActive()
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
         val timestamp = "${System.currentTimeMillis()}_${java.util.UUID.randomUUID()}"
-        val exportBitmap = requireExportBitmap(context, page, pageIndex)
+        val format = options.effectiveFormat
+        if (format == OutputFormat.SEPARATE_PDFS || format == OutputFormat.IMAGES_ZIP) {
+            return@withContext exportArchive(context, listOf(page), pageIndex, options, exportDir, title, timestamp)
+                .also(onStaged)
+        }
 
-        exportBitmap.use { owned ->
+        requireExportBitmap(context, page, pageIndex).use { owned ->
             val bmp = owned.bitmap
-            when (options.format) {
-            OutputFormat.SINGLE_PDF, OutputFormat.SEPARATE_PDFS -> {
+            if (format == OutputFormat.SINGLE_PDF) {
                 val outFile = File(exportDir, "${sanitizeFileName(title)}_page_${pageIndex + 1}_$timestamp.pdf")
                 val pdfDoc = PdfDocument()
                 try {
@@ -175,8 +167,7 @@ object DocumentExportEngine {
                     pdfDoc.close()
                 }
                 ExportResult(outFile, listOf(outFile), 1, "application/pdf")
-            }
-            OutputFormat.IMAGES, OutputFormat.IMAGES_ZIP -> {
+            } else {
                 val ext = options.imageFormat.extension
                 val quality = if (options.imageFormat == ImageFormat.PNG) 100 else options.quality.jpegQuality
                 val outFile = File(exportDir, "${sanitizeFileName(title)}_page_${pageIndex + 1}_$timestamp.$ext")
@@ -189,8 +180,21 @@ object DocumentExportEngine {
                 }
                 ExportResult(outFile, listOf(outFile), 1, options.imageFormat.mimeType)
             }
-            }
         }.also(onStaged)
+    }
+
+    private suspend fun exportArchive(
+        context: Context, pages: List<ScannedPage>, firstIndex: Int, options: ExportOptions,
+        exportDir: File, title: String, timestamp: String
+    ): ExportResult {
+        val pdfs = options.effectiveFormat == OutputFormat.SEPARATE_PDFS
+        val suffix = if (pdfs) "Separate_PDFs" else "Images"
+        val file = File(exportDir, "${sanitizeFileName(title)}_${suffix}_$timestamp.zip")
+        deletePartialOutput(file) {
+            if (pdfs) createSeparatePdfsZip(context, pages, firstIndex, options, file)
+            else createImagesZip(context, pages, firstIndex, options, file)
+        }
+        return ExportResult(file, pageCount = pages.size, mimeType = "application/zip")
     }
 
     private suspend fun createSinglePdf(
@@ -223,12 +227,14 @@ object DocumentExportEngine {
 
     private suspend fun createSeparatePdfsZip(
         context: Context,
-        session: DocumentSession,
+        pages: List<ScannedPage>,
+        firstIndex: Int,
         options: ExportOptions,
         outFile: File
     ) {
         ZipOutputStream(FileOutputStream(outFile).buffered()).use { zos ->
-            for ((index, page) in session.pages.withIndex()) {
+            for ((offset, page) in pages.withIndex()) {
+                val index = firstIndex + offset
                 currentCoroutineContext().ensureActive()
                 val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->
@@ -259,7 +265,8 @@ object DocumentExportEngine {
 
     private suspend fun createImagesZip(
         context: Context,
-        session: DocumentSession,
+        pages: List<ScannedPage>,
+        firstIndex: Int,
         options: ExportOptions,
         outFile: File
     ) {
@@ -267,7 +274,8 @@ object DocumentExportEngine {
         val quality = if (options.imageFormat == ImageFormat.PNG) 100 else options.quality.jpegQuality
 
         ZipOutputStream(FileOutputStream(outFile).buffered()).use { zos ->
-            for ((index, page) in session.pages.withIndex()) {
+            for ((offset, page) in pages.withIndex()) {
+                val index = firstIndex + offset
                 currentCoroutineContext().ensureActive()
                 val exportBitmap = requireExportBitmap(context, page, index)
                 exportBitmap.use { owned ->

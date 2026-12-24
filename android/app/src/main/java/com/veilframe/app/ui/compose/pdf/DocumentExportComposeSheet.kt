@@ -173,7 +173,7 @@ private fun DocumentExportSheetBody(
                 FilterChip(
                     selected = formatChoice == ExportFormatChoice.SEPARATE_PDFS,
                     onClick = { formatChoice = ExportFormatChoice.SEPARATE_PDFS },
-                    label = { Text("Separate PDFs") },
+                    label = { Text("Separate PDFs (ZIP)") },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }

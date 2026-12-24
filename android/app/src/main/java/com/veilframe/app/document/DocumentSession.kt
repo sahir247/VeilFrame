@@ -135,6 +135,13 @@ data class ScannedPage(
     @Transient var processedBitmapCache: Bitmap? = null,
     @Transient var thumbnailBitmapCache: Bitmap? = null
 ) {
+    /** Mark old preview and persisted pixels stale before a debounced render can begin. */
+    internal fun stageWatermarkText(text: String): Long? {
+        if (watermarkText == text) return null
+        watermarkText = text
+        return ++editVersion
+    }
+
     var appliedQuad: List<org.opencv.core.Point>?
         get() = corners
         set(value) { corners = value }
