@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.veilframe.app.document.DocumentScannerController
 import com.veilframe.app.launchers.MainActivityLaunchers
 import com.veilframe.app.logging.ConsoleLogController
+import com.veilframe.app.markdown.MarkdownTheme
 import com.veilframe.app.markdown.MarkdownViewerController
 import com.veilframe.app.media.BackgroundRemoverController
 import com.veilframe.app.media.ImageQualityController
@@ -381,9 +382,9 @@ class MainWorkspaceRegistry(
         consoleLogController.log("[UI] Opened QR Studio workspace.")
     }
 
-    fun openMarkdownViewer(uri: Uri, title: String? = null) = prepareWorkspaceNavigation {
+    fun openMarkdownViewer(uri: Uri, title: String? = null, printTheme: MarkdownTheme? = null) = prepareWorkspaceNavigation {
         navigationController.showMarkdownViewerScreen()
-        markdownViewerController.loadMarkdown(uri, title)
+        markdownViewerController.openDocument(uri, title, printTheme)
         consoleLogController.log("[MARKDOWN] Opened viewer: ${title ?: uri.lastPathSegment}")
     }
 

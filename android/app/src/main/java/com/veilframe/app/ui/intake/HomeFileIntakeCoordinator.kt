@@ -26,6 +26,8 @@ import com.veilframe.app.ui.compose.pdf.PdfQuickToolOptionItem
 import com.veilframe.app.ui.compose.pdf.showPdfPasswordComposeDialog
 import com.veilframe.app.ui.compose.pdf.showFileActionsComposeSheet
 import com.veilframe.app.markdown.MarkdownDocxExporter
+import com.veilframe.app.markdown.MarkdownTextInput
+import com.veilframe.app.markdown.deliverMarkdownAttachment
 import com.veilframe.app.markdown.MarkdownTheme
 import com.veilframe.app.pdf.PdfFileExport
 import com.veilframe.app.pdf.PdfInitialCheck
@@ -75,6 +77,7 @@ class HomeFileIntakeCoordinator(
 
     fun handleHomeFileIntake(uri: Uri, source: HomeIntakeSource = HomeIntakeSource.ANY) {
         activeIntakeJob?.cancel()
+        conversionJob?.cancel()
         val token = tokenGate.begin()
         currentHomeIntakeUri = uri
         currentHomeIntakePdfBytes = null
@@ -581,28 +584,28 @@ class HomeFileIntakeCoordinator(
             title = "PDF appearance",
             options = listOf(
                 VfDialogOption("Dark theme PDF", "Dark background and light text") {
-                    activity.openMarkdownViewer(uri, displayName)
-                    activity.markdownViewerController.exportToPdfWithTheme(MarkdownTheme.DARK)
+                    if (uri == currentHomeIntakeUri) activity.openMarkdownViewer(uri, displayName, MarkdownTheme.DARK)
                 },
                 VfDialogOption("Light theme PDF", "White background for printing") {
-                    activity.openMarkdownViewer(uri, displayName)
-                    activity.markdownViewerController.exportToPdfWithTheme(MarkdownTheme.LIGHT)
+                    if (uri == currentHomeIntakeUri) activity.openMarkdownViewer(uri, displayName, MarkdownTheme.LIGHT)
                 },
             ),
         )
     }
 
     fun exportMarkdownToDocx(uri: Uri, displayName: String) {
-        activity.lifecycleScope.launch(Dispatchers.IO) {
+        if (uri != currentHomeIntakeUri || conversionJob?.isActive == true) return
+        val baseName = SafStorageManager.sanitizeLeafFilename(displayName.substringBeforeLast("."), "document")
+        conversionJob = activity.lifecycleScope.launch {
             try {
-                val content = activity.contentResolver.openInputStream(uri)?.use {
-                    it.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
-                val rawBaseName = displayName.substringBeforeLast(".")
-                val baseName = SafStorageManager.sanitizeLeafFilename(rawBaseName, "document")
-                val docxFile = SafStorageManager.safeStagingChild(activity.cacheDir, "$baseName.docx")
-                MarkdownDocxExporter.exportToDocx(content, docxFile, baseName)
-                withContext(Dispatchers.Main) {
+                deliverMarkdownAttachment(activity.cacheDir, "$baseName.docx", { file, checkpoint ->
+                    val content = activity.contentResolver.openInputStream(uri)?.use {
+                        MarkdownTextInput.read(it, checkpoint)
+                    } ?: throw java.io.IOException("No document stream available")
+                    MarkdownDocxExporter.exportToDocx(content, file, baseName, checkpoint)
+                }) { docxFile ->
+                    if (uri != currentHomeIntakeUri || activity.isFinishing || activity.isDestroyed ||
+                        !onScreen(ScreenState.HOME)) return@deliverMarkdownAttachment false
                     val shareUri = FileProvider.getUriForFile(
                         activity,
                         "${activity.packageName}.provider",
@@ -616,17 +619,20 @@ class HomeFileIntakeCoordinator(
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     activity.startActivity(Intent.createChooser(intent, "Save or Share DOCX"))
-                    Toast.makeText(activity, "DOCX created: ${docxFile.name}", Toast.LENGTH_SHORT).show()
+                    true
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    private var conversionJob: Job? = null
+
     fun clearHomeFileIntake() {
+        conversionJob?.cancel()
         tokenGate.invalidate()
         activeIntakeJob?.cancel()
         activeIntakeJob = null

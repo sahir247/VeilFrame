@@ -18,6 +18,7 @@ import com.veilframe.app.databinding.*
 import com.veilframe.app.document.DocumentScannerController
 import com.veilframe.app.launchers.MainActivityLaunchers
 import com.veilframe.app.logging.ConsoleLogController
+import com.veilframe.app.markdown.MarkdownTheme
 import com.veilframe.app.markdown.MarkdownViewerController
 import com.veilframe.app.media.BackgroundRemoverController
 import com.veilframe.app.media.ImageQualityController
@@ -608,7 +609,7 @@ class MainActivity : AppCompatActivity() {
     internal fun openVideoStudio() = workspaceRegistry.openVideoStudio()
     fun openImageUpscaler() = workspaceRegistry.openImageUpscaler()
     fun openQrStudio() = workspaceRegistry.openQrStudio()
-    fun openMarkdownViewer(uri: Uri, title: String? = null) = workspaceRegistry.openMarkdownViewer(uri, title)
+    fun openMarkdownViewer(uri: Uri, title: String? = null, printTheme: MarkdownTheme? = null) = workspaceRegistry.openMarkdownViewer(uri, title, printTheme)
     fun openMarkdownViewer(file: File, title: String? = null) = workspaceRegistry.openMarkdownViewer(file, title)
     fun openDocumentScanner() = workspaceRegistry.openDocumentScanner()
     fun openBackgroundRemover() = workspaceRegistry.openBackgroundRemover()

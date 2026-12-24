@@ -82,9 +82,11 @@ class MarkdownViewerController(
     private var webSurface: FrameLayout? = null
     private var webView: WebView? = null
     private var released = false
+    private var attachmentJob: kotlinx.coroutines.Job? = null
     private val documentEpoch = MarkdownDocumentEpoch()
     val saveGeneration: Long get() = documentEpoch.current
     private var documentReady = false
+    private val renders = MarkdownRenderRequests()
     private var directSaveActive = false
     private var pendingSaveAsGeneration: Long? = null
     private val resourceResolver = MarkdownResourceResolver(activity)
@@ -115,6 +117,8 @@ class MarkdownViewerController(
     }
 
     private fun beginDocument(ready: Boolean): Long {
+        attachmentJob?.cancel()
+        renders.invalidate()
         pendingRenderTask = null
         resourceResolver.setDocumentBase(null)
         hasPromptedNetworkAccess = false
@@ -277,6 +281,7 @@ class MarkdownViewerController(
                     webView = null
                     webSurface?.removeView(instance)
                     instance.destroy()
+                    renders.invalidate()
                     state.lifecycleState = ViewerLifecycleState.ERROR
                     val msg = if (state.isEditMode) null else {
                         "Viewer renderer stopped (didCrash=${detail?.didCrash() ?: false}). Tap Retry to reload."
@@ -304,9 +309,9 @@ class MarkdownViewerController(
             }
 
             @JavascriptInterface
-            fun onStageChanged(stage: String) {
+            fun onStageChanged(id: String, stage: String) {
                 activity.runOnUiThread {
-                    if (released || webView !== instance) return@runOnUiThread
+                    if (released || webView !== instance || !renders.matches(id)) return@runOnUiThread
                     when (stage) {
                         "RENDERING" -> state.lifecycleState = ViewerLifecycleState.RENDERING
                         "MERMAID_LOADING" -> state.lifecycleState = ViewerLifecycleState.MERMAID_LOADING
@@ -316,31 +321,37 @@ class MarkdownViewerController(
             }
 
             @JavascriptInterface
-            fun onTableOfContents(json: String) {
+            fun onTableOfContents(id: String, json: String) {
                 activity.runOnUiThread {
-                    if (released || webView !== instance) return@runOnUiThread
+                    if (released || webView !== instance || !renders.matches(id)) return@runOnUiThread
                     parseTocJson(json)
                     syncUiState()
                 }
             }
 
             @JavascriptInterface
-            fun onRenderFinished() {
+            fun onRenderFinished(id: String) {
                 activity.runOnUiThread {
-                    if (released || webView !== instance) return@runOnUiThread
+                    if (released || webView !== instance || !renders.matches(id)) return@runOnUiThread
                     stopWatchdog()
                     state.lifecycleState = ViewerLifecycleState.RENDERED
                     syncUiState(isLoading = false, errorDetails = null)
                     val key = getDocumentKey()
                     val savedY = scrollPositions[key] ?: state.scrollPosition
                     if (savedY > 0) setScrollPosition(savedY)
+                    renders.takePrint(id)?.let {
+                        if (documentReady && !state.isEditMode && composeView.isShown) {
+                            printWhenDrawn(instance, id)
+                        } else setTheme(state.theme)
+                    }
                 }
             }
 
             @JavascriptInterface
-            fun onRenderError(stage: String, error: String) {
+            fun onRenderError(id: String, stage: String, error: String) {
                 activity.runOnUiThread {
-                    if (released || webView !== instance) return@runOnUiThread
+                    if (released || webView !== instance || !renders.matches(id)) return@runOnUiThread
+                    renders.invalidate()
                     Log.e(TAG, "[MARKDOWN] Render error in $stage: $error")
                     stopWatchdog()
                     state.lifecycleState = ViewerLifecycleState.ERROR
@@ -583,7 +594,7 @@ class MarkdownViewerController(
         }
     }
 
-    fun openDocument(uri: Uri, title: String? = null) {
+    fun openDocument(uri: Uri, title: String? = null, printTheme: MarkdownTheme? = null) {
         val generation = beginDocument(false)
         val resolvedTitle = title ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Document.md"
         state.documentUri = uri
@@ -616,7 +627,7 @@ class MarkdownViewerController(
                 editorFieldValue = TextFieldValue(content)
                 state.isEditMode = false
                 syncUiState(errorDetails = null)
-                loadMarkdown(content, uri, uri.toString())
+                renderPreview(content, uri, printTheme)
             }
         }
     }
@@ -669,7 +680,10 @@ class MarkdownViewerController(
         loadMarkdown(content, baseUri, title)
     }
 
-    override fun loadMarkdown(content: String, baseUri: Uri?, documentId: String?) {
+    override fun loadMarkdown(content: String, baseUri: Uri?, documentId: String?) =
+        renderPreview(content, baseUri, null)
+
+    private fun renderPreview(content: String, baseUri: Uri?, printTheme: MarkdownTheme?) {
         if (released) return
         if (webView == null) setupWebView()
         state.rawMarkdown = content
@@ -679,12 +693,15 @@ class MarkdownViewerController(
         val safeBaseUri = baseUri?.toString() ?: ""
 
         val generation = documentEpoch.current
+        val id = renders.start(printTheme)
         val execute: () -> Unit = execute@{
-            if (!documentEpoch.matches(generation)) return@execute
+            if (!renders.matches(id) || !documentEpoch.matches(generation)) return@execute
             state.lifecycleState = ViewerLifecycleState.RENDERING
             syncUiState(isLoading = true, errorDetails = null)
             startWatchdog()
-            val js = "window.VeilFrameMarkdown.render('${escapeJsString(sanitized)}', '${escapeJsString(safeBaseUri)}');"
+            val theme = (printTheme ?: state.theme).jsValue
+            val js = "window.VeilFrameMarkdown.setTheme('$theme', true);" +
+                "window.VeilFrameMarkdown.render('${escapeJsString(sanitized)}', '${escapeJsString(safeBaseUri)}', '$id');"
             webView?.evaluateJavascript(js, null)
         }
 
@@ -716,6 +733,8 @@ class MarkdownViewerController(
                     val generation = documentEpoch.current
                     instance.evaluateJavascript("window.VeilFrameMarkdown ? window.VeilFrameMarkdown.getDiagnostics() : '{}'") { diag ->
                         if (released || webView !== instance || !documentEpoch.matches(generation)) return@evaluateJavascript
+                        if (watchdogRunnable !== this || state.lifecycleState == ViewerLifecycleState.RENDERED) return@evaluateJavascript
+                        renders.invalidate()
                         Log.w(TAG, "[MARKDOWN] Watchdog timeout in stage $stageName: $diag")
                         state.lifecycleState = ViewerLifecycleState.ERROR
                         syncUiState(isLoading = false, errorDetails = "$stageName took longer than expected. Diagnostics: $diag")
@@ -766,6 +785,8 @@ class MarkdownViewerController(
     fun release() {
         if (released) return
         released = true
+        attachmentJob?.cancel()
+        renders.invalidate()
         documentEpoch.advance()
         documentReady = false
         pendingRenderTask = null
@@ -902,12 +923,7 @@ class MarkdownViewerController(
         syncUiState()
         Toast.makeText(activity, "Internet access enabled for remote images", Toast.LENGTH_SHORT).show()
         if (state.rawMarkdown.isNotEmpty()) {
-            val sanitized = MarkdownSecurityPolicy.sanitizeMarkdown(state.rawMarkdown)
-            val safeBaseUri = state.documentUri?.toString() ?: ""
-            webView?.evaluateJavascript(
-                "window.VeilFrameMarkdown.render('${escapeJsString(sanitized)}', '${escapeJsString(safeBaseUri)}');",
-                null,
-            )
+            loadMarkdown(state.rawMarkdown, state.documentUri, getDocumentKey())
         }
     }
 
@@ -931,18 +947,22 @@ class MarkdownViewerController(
             Toast.makeText(activity, "Open the finished preview before exporting PDF", Toast.LENGTH_SHORT).show()
             return
         }
-        val generation = documentEpoch.current
-        instance.evaluateJavascript("window.VeilFrameMarkdown.setTheme('${targetTheme.jsValue}');", null)
-        mainHandler.postDelayed({
-            if (!released && webView === instance && documentEpoch.matches(generation) &&
-                !state.isEditMode && state.lifecycleState == ViewerLifecycleState.RENDERED
-            ) {
-                exportRenderedToPdf()
+        renderPreview(state.rawMarkdown, state.documentUri, targetTheme)
+    }
+
+    private fun printWhenDrawn(instance: WebView, id: String) {
+        instance.postVisualStateCallback(id.toLong(), object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                if (released || instance !== webView || !renders.matches(id)) return
+                if (!composeView.isShown || state.isEditMode || activity.isFinishing || activity.isDestroyed) {
+                    setTheme(state.theme)
+                    return
+                }
+                exportRenderedToPdf(instance) {
+                    if (!released && instance === webView && renders.matches(id)) setTheme(state.theme)
+                }
             }
-            mainHandler.postDelayed({
-                if (!released && webView === instance) setTheme(state.theme)
-            }, 1200L)
-        }, 350L)
+        })
     }
 
     fun showPdfThemeDialog() {
@@ -958,7 +978,8 @@ class MarkdownViewerController(
         )
     }
 
-    private fun exportRenderedToPdf() {
+    private fun exportRenderedToPdf(instance: WebView, restore: () -> Unit) {
+        var handedOff = false
         try {
             val printManager = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager
             if (printManager == null) {
@@ -966,67 +987,67 @@ class MarkdownViewerController(
                 return
             }
             val jobName = "${state.documentTitle.substringBeforeLast(".")}_Rendered"
-            val printAdapter = webView?.createPrintDocumentAdapter(jobName) ?: return
+            val printAdapter = MarkdownPrintAdapter(instance.createPrintDocumentAdapter(jobName), restore)
             val printAttributes = PrintAttributes.Builder()
                 .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
                 .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
                 .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                 .build()
             printManager.print(jobName, printAdapter, printAttributes)
+            handedOff = true
         } catch (e: Exception) {
             Log.e(TAG, "Error printing rendered PDF: ${e.message}", e)
             Toast.makeText(activity, "Failed to export PDF: ${e.message}", Toast.LENGTH_SHORT).show()
+        } finally {
+            if (!handedOff) restore()
         }
     }
 
-    private fun exportToDocx() {
-        try {
-            val content = visibleContent()
-            val baseName = SafStorageManager.sanitizeLeafFilename(state.documentTitle.substringBeforeLast("."), "document")
-            val docxFileName = "$baseName.docx"
-            val tempFile = SafStorageManager.safeStagingChild(activity.cacheDir, docxFileName)
-            MarkdownDocxExporter.exportToDocx(content, tempFile, state.documentTitle)
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", tempFile)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, docxFileName)
-                clipData = ClipData.newUri(activity.contentResolver, docxFileName, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            activity.startActivity(Intent.createChooser(intent, "Share DOCX Document").apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
-            Toast.makeText(activity, "Exported $docxFileName", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error exporting DOCX: ${e.message}", e)
-            Toast.makeText(activity, "Failed to export DOCX: ${e.message}", Toast.LENGTH_SHORT).show()
-        }
-    }
+    private fun exportToDocx() = sendAttachment(word = true)
+    private fun openWithExternalApp() = sendAttachment(view = true)
+    private fun shareDocument() = sendAttachment()
 
-    private fun stageSharedMarkdownFile(content: String): File {
-        val shareDir = File(activity.cacheDir, "shared_markdown").apply { mkdirs() }
-        val fileName = ensureMarkdownFileName(state.documentTitle)
-        return SafStorageManager.safeStagingChild(shareDir, fileName).apply {
-            writeText(content, Charsets.UTF_8)
+    private fun sendAttachment(word: Boolean = false, view: Boolean = false) {
+        if (released || !documentReady || attachmentJob?.isActive == true) {
+            Toast.makeText(activity, "Document unavailable or export in progress", Toast.LENGTH_SHORT).show()
+            return
         }
-    }
-
-    private fun openWithExternalApp() {
-        try {
-            val file = stageSharedMarkdownFile(visibleContent())
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", file)
-            activity.startActivity(
-                Intent.createChooser(
-                    Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "text/markdown")
+        val generation = documentEpoch.current
+        val content = visibleContent()
+        val title = state.documentTitle
+        val name = if (word) {
+            SafStorageManager.sanitizeLeafFilename(title.substringBeforeLast("."), "document") + ".docx"
+        } else ensureMarkdownFileName(title)
+        attachmentJob = activity.lifecycleScope.launch {
+            try {
+                deliverMarkdownAttachment(activity.cacheDir, name, { file, checkpoint ->
+                    if (word) MarkdownDocxExporter.exportToDocx(content, file, title, checkpoint)
+                    else file.writeText(content, Charsets.UTF_8)
+                }) { file ->
+                    if (released || !isCurrentSave(generation, content) || activity.isFinishing ||
+                        activity.isDestroyed || !composeView.isShown) return@deliverMarkdownAttachment false
+                    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", file)
+                    val intent = Intent(if (view) Intent.ACTION_VIEW else Intent.ACTION_SEND).apply {
+                        if (view) {
+                            setDataAndType(uri, "text/markdown")
+                        } else {
+                            // OEM share targets may rename text/markdown to .bin.
+                            type = if (word) "application/vnd.openxmlformats-officedocument.wordprocessingml.document" else "text/plain"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_TITLE, name)
+                            putExtra(Intent.EXTRA_SUBJECT, name)
+                        }
+                        clipData = ClipData.newUri(activity.contentResolver, name, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                    "Open With",
-                ),
-            )
-        } catch (e: Exception) {
-            Toast.makeText(activity, "Could not open with external app: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }
+                    activity.startActivity(Intent.createChooser(intent, if (view) "Open With" else "Share $name"))
+                    true
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Toast.makeText(activity, "Could not prepare $name: ${e.message}", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -1051,30 +1072,16 @@ class MarkdownViewerController(
 
     private fun copyRawMarkdown() {
         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Markdown Document", visibleContent()))
-        Toast.makeText(activity, "Markdown copied to clipboard", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun shareDocument() {
-        try {
-            val file = stageSharedMarkdownFile(visibleContent())
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.provider", file)
-            // Use text/plain for ACTION_SEND because Android's MimeTypeMap often lacks text/markdown,
-            // which causes OEM share targets to rewrite the attachment extension to .bin.
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TITLE, file.name)
-                putExtra(Intent.EXTRA_SUBJECT, file.name)
-                clipData = ClipData.newUri(activity.contentResolver, file.name, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            activity.startActivity(Intent.createChooser(intent, "Share Markdown Document").apply {
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            })
-        } catch (e: Exception) {
-            Toast.makeText(activity, "Could not share: ${e.message}", Toast.LENGTH_SHORT).show()
+        val content = visibleContent()
+        // A large clipboard transaction can be refused by the system.
+        val copied = try {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Markdown Document", content))
+            true
+        } catch (_: Exception) {
+            false
         }
+        val message = if (copied) "Markdown copied to clipboard" else "Could not copy the full document. Use Share instead."
+        Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
     }
 
     private fun parseTocJson(json: String) {

@@ -2,6 +2,7 @@
   'use strict';
 
   let currentToc = [];
+  let activeRenderId = "";
   let searchMatches = [];
   let currentSearchIndex = -1;
   let isDarkMode = true;
@@ -23,10 +24,11 @@
   }, { passive: true });
 
   window.VeilFrameMarkdown = {
-    render: function(markdownText, baseUri) {
+    render: function(markdownText, baseUri, renderId = "") {
+      activeRenderId = renderId;
       try {
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-          window.VeilFrameBridge.onStageChanged('RENDERING');
+          window.VeilFrameBridge.onStageChanged(renderId, 'RENDERING');
         }
 
         currentToc = [];
@@ -42,10 +44,10 @@
           frontMatterEl.style.display = 'none';
           emptyEl.style.display = 'block';
           if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onTableOfContents === 'function') {
-            window.VeilFrameBridge.onTableOfContents('[]');
+            window.VeilFrameBridge.onTableOfContents(renderId, '[]');
           }
           if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-            window.VeilFrameBridge.onRenderFinished();
+            window.VeilFrameBridge.onRenderFinished(renderId);
           }
           return;
         }
@@ -313,18 +315,18 @@
 
         // 6. Notify TOC to Kotlin immediately
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onTableOfContents === 'function') {
-          window.VeilFrameBridge.onTableOfContents(JSON.stringify(currentToc));
+          window.VeilFrameBridge.onTableOfContents(renderId, JSON.stringify(currentToc));
         }
 
         // 7. Check for Mermaid Diagrams
         const hasMermaid = document.querySelectorAll('.mermaid').length > 0;
         if (hasMermaid) {
-          renderMermaidDiagrams();
+          renderMermaidDiagrams(renderId);
         } else {
           // No Mermaid: document is fully rendered immediately
           requestAnimationFrame(function() {
             if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-              window.VeilFrameBridge.onRenderFinished();
+              window.VeilFrameBridge.onRenderFinished(renderId);
             }
           });
         }
@@ -332,12 +334,12 @@
       } catch (renderErr) {
         console.error('[MARKDOWN] Render error:', renderErr);
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderError === 'function') {
-          window.VeilFrameBridge.onRenderError('RENDERING', renderErr.message || String(renderErr));
+          window.VeilFrameBridge.onRenderError(renderId, 'RENDERING', renderErr.message || String(renderErr));
         }
       }
     },
 
-    setTheme: function(theme) {
+    setTheme: function(theme, beforeRender = false) {
       isDarkMode = (theme === 'dark');
       document.body.className = document.body.className.replace(/theme-(dark|light)/g, '').trim();
       document.body.classList.add(isDarkMode ? 'theme-dark' : 'theme-light');
@@ -355,7 +357,7 @@
             securityLevel: 'strict',
             fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
           });
-          renderMermaidDiagrams();
+          if (!beforeRender) renderMermaidDiagrams(activeRenderId);
         } catch (e) {}
       }
     },
@@ -475,7 +477,7 @@
   let mermaidCallbacks = [];
   let mermaidLoadError = null;
 
-  function loadMermaidAsync(callback) {
+  function loadMermaidAsync(renderId, callback) {
     if (typeof mermaid !== 'undefined' && isMermaidLoaded) {
       callback(null);
       return;
@@ -490,7 +492,7 @@
     }
     isMermaidLoading = true;
     if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-      window.VeilFrameBridge.onStageChanged('MERMAID_LOADING');
+      window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_LOADING');
     }
 
     const script = document.createElement('script');
@@ -510,7 +512,7 @@
         console.warn('[MARKDOWN] Mermaid init error:', e);
       }
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-        window.VeilFrameBridge.onStageChanged('MERMAID_RENDERING');
+        window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_RENDERING');
       }
       const cbs = mermaidCallbacks.slice();
       mermaidCallbacks = [];
@@ -521,7 +523,7 @@
       mermaidLoadError = new Error('Failed to load local mermaid asset');
       console.error('[MARKDOWN] Failed to load local mermaid asset:', err);
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderError === 'function') {
-        window.VeilFrameBridge.onRenderError('MERMAID_LOADING', 'Failed to load local mermaid asset');
+        window.VeilFrameBridge.onRenderError(renderId, 'MERMAID_LOADING', 'Failed to load local mermaid asset');
       }
       const cbs = mermaidCallbacks.slice();
       mermaidCallbacks = [];
@@ -530,16 +532,17 @@
     document.head.appendChild(script);
   }
 
-  function renderMermaidDiagrams() {
+  function renderMermaidDiagrams(renderId) {
     const containers = document.querySelectorAll('.mermaid');
     if (containers.length === 0) {
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-        window.VeilFrameBridge.onRenderFinished();
+        window.VeilFrameBridge.onRenderFinished(renderId);
       }
       return;
     }
 
-    loadMermaidAsync(function(err) {
+    loadMermaidAsync(renderId, function(err) {
+      if (renderId !== activeRenderId) return;
       if (err) {
         containers.forEach(function(el) {
           const source = el.getAttribute('data-source') ? decodeURIComponent(el.getAttribute('data-source')) : el.textContent;
@@ -549,13 +552,13 @@
                          '</div>';
         });
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-          window.VeilFrameBridge.onRenderFinished();
+          window.VeilFrameBridge.onRenderFinished(renderId);
         }
         return;
       }
 
       if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onStageChanged === 'function') {
-        window.VeilFrameBridge.onStageChanged('MERMAID_RENDERING');
+        window.VeilFrameBridge.onStageChanged(renderId, 'MERMAID_RENDERING');
       }
 
       const promises = [];
@@ -575,7 +578,7 @@
 
       Promise.allSettled(promises).then(function() {
         if (window.VeilFrameBridge && typeof window.VeilFrameBridge.onRenderFinished === 'function') {
-          window.VeilFrameBridge.onRenderFinished();
+          window.VeilFrameBridge.onRenderFinished(renderId);
         }
       });
     });

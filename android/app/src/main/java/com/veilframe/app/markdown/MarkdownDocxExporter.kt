@@ -27,16 +27,9 @@ object MarkdownDocxExporter {
         CODE, IMAGE, LINK, MATH, BOLD_ITALIC, BOLD, STRIKE, ITALIC
     }
 
-    private data class MatchResultHolder(
-        val range: IntRange,
-        val type: TokenType,
-        val innerText: String,
-        val extra: String? = null
-    )
-
     private val codeRegex = Regex("""`([^`\n]+)`""")
-    private val imageRegex = Regex("""!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
-    private val linkRegex = Regex("""\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+    private val imageRegex = Regex("""!\[([^\[\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
+    private val linkRegex = Regex("""\[([^\[\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)""")
     private val mathRegex = Regex("""(?<!\$)\$(?!\$)(.+?)(?<!\$)\$(?!\$)""")
     private val boldItalicRegex = Regex("""(?:\*\*\*|___)(.+?)(?:\*\*\*|___)""")
     private val boldRegex = Regex("""(?:\*\*|__)(.+?)(?:\*\*|__)""")
@@ -44,29 +37,40 @@ object MarkdownDocxExporter {
     private val italicAsteriskRegex = Regex("""\*([^*\n]+?)\*""")
     private val italicUnderscoreRegex = Regex("""(?<=\s|^|[({\[])_([^_\n]+?)_(?=\s|$|[.,!?;:)}\]])""")
 
-    fun exportToDocx(markdownText: String, outputFile: File, title: String = "Document") {
+    private val tokens = listOf(
+        TokenType.CODE to codeRegex, TokenType.IMAGE to imageRegex, TokenType.LINK to linkRegex,
+        TokenType.MATH to mathRegex, TokenType.BOLD_ITALIC to boldItalicRegex,
+        TokenType.BOLD to boldRegex, TokenType.STRIKE to strikeRegex,
+        TokenType.ITALIC to italicAsteriskRegex, TokenType.ITALIC to italicUnderscoreRegex,
+    )
+    private val closingHashes = Regex("""\s+#+$""")
+    private val illegalXml = Regex("""[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]""")
+
+    fun exportToDocx(markdownText: String, outputFile: File, title: String = "Document", checkpoint: () -> Unit = {}) {
         outputFile.parentFile?.mkdirs()
         val linkMap = mutableMapOf<String, String>()
         val getLinkId: (String) -> String = { url ->
             linkMap.getOrPut(url) { "rId${linkMap.size + 1}" }
         }
-        val docXml = buildDocumentXml(markdownText, title, getLinkId)
 
-        ZipOutputStream(FileOutputStream(outputFile)).use { zos ->
+        ZipOutputStream(FileOutputStream(outputFile).buffered()).use { zos ->
             // 1. [Content_Types].xml
             writeEntry(zos, "[Content_Types].xml", buildContentTypesXml())
 
             // 2. _rels/.rels
             writeEntry(zos, "_rels/.rels", buildRelsXml())
 
-            // 3. word/_rels/document.xml.rels (if hyperlinks exist)
+            // Stream paragraphs directly to ZIP. Hyperlink IDs are assigned as we write.
+            zos.putNextEntry(ZipEntry("word/document.xml"))
+            val writer = zos.bufferedWriter()
+            writeDocumentXml(markdownText, writer, getLinkId, checkpoint)
+            writer.flush()
+            zos.closeEntry()
+
             if (linkMap.isNotEmpty()) {
                 val relsList = linkMap.map { (url, id) -> id to url }
                 writeEntry(zos, "word/_rels/document.xml.rels", buildDocumentRelsXml(relsList))
             }
-
-            // 4. word/document.xml
-            writeEntry(zos, "word/document.xml", docXml)
         }
     }
 
@@ -107,73 +111,65 @@ $rels
         isLink: Boolean = false,
         linkUrl: String? = null
     ): List<InlineRun> {
-        if (input.isEmpty()) return emptyList()
-        if (isCode) {
-            return listOf(InlineRun(input, isBold, isItalic, isStrike, isCode = true, isLink, linkUrl))
-        }
-
-        val matches = mutableListOf<MatchResultHolder>()
-        codeRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.CODE, it.groupValues[1])) }
-        imageRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.IMAGE, it.groupValues[1])) }
-        linkRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.LINK, it.groupValues[1], it.groupValues[2])) }
-        mathRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.MATH, it.groupValues[1])) }
-        boldItalicRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.BOLD_ITALIC, it.groupValues[1])) }
-        boldRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.BOLD, it.groupValues[1])) }
-        strikeRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.STRIKE, it.groupValues[1])) }
-        italicAsteriskRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.ITALIC, it.groupValues[1])) }
-        italicUnderscoreRegex.find(input)?.let { matches.add(MatchResultHolder(it.range, TokenType.ITALIC, it.groupValues[1])) }
-
-        if (matches.isEmpty()) {
-            return listOf(InlineRun(input, isBold, isItalic, isStrike, isCode, isLink, linkUrl))
-        }
-
-        val earliest = matches.minWithOrNull(compareBy({ it.range.first }, { -it.range.last }))!!
-        val before = input.substring(0, earliest.range.first)
-        val after = input.substring(earliest.range.last + 1)
-        val result = mutableListOf<InlineRun>()
-
-        if (before.isNotEmpty()) {
-            result.addAll(parseInline(before, isBold, isItalic, isStrike, isCode, isLink, linkUrl))
-        }
-
-        when (earliest.type) {
-            TokenType.CODE -> {
-                result.add(InlineRun(earliest.innerText, isBold, isItalic, isStrike, isCode = true, isLink, linkUrl))
-            }
-            TokenType.IMAGE -> {
-                val alt = earliest.innerText.trim()
-                val label = if (alt.isNotEmpty()) "[$alt]" else "[Image]"
-                result.add(InlineRun(label, isBold = false, isItalic = true, isStrike = false, isCode = false, isLink = false))
-            }
-            TokenType.LINK -> {
-                result.addAll(parseInline(earliest.innerText, isBold, isItalic, isStrike, isCode, isLink = true, linkUrl = earliest.extra))
-            }
-            TokenType.MATH -> {
-                result.add(InlineRun(earliest.innerText, isBold = false, isItalic = true, isStrike = false, isCode = false, isLink = false, isMath = true))
-            }
-            TokenType.BOLD_ITALIC -> {
-                result.addAll(parseInline(earliest.innerText, isBold = true, isItalic = true, isStrike, isCode, isLink, linkUrl))
-            }
-            TokenType.BOLD -> {
-                result.addAll(parseInline(earliest.innerText, isBold = true, isItalic, isStrike, isCode, isLink, linkUrl))
-            }
-            TokenType.STRIKE -> {
-                result.addAll(parseInline(earliest.innerText, isBold, isItalic, isStrike = true, isCode, isLink, linkUrl))
-            }
-            TokenType.ITALIC -> {
-                result.addAll(parseInline(earliest.innerText, isBold, isItalic = true, isStrike, isCode, isLink, linkUrl))
-            }
-        }
-
-        if (after.isNotEmpty()) {
-            result.addAll(parseInline(after, isBold, isItalic, isStrike, isCode, isLink, linkUrl))
-        }
-
-        return result
+        val runs = ArrayList<InlineRun>()
+        appendInline(input, InlineRun("", isBold, isItalic, isStrike, isCode, isLink, linkUrl), runs, 0)
+        return runs
     }
 
-    private fun buildDocumentXml(markdown: String, title: String, getLinkId: (String) -> String): String {
-        val bodyContent = StringBuilder()
+    private fun appendInline(input: String, style: InlineRun, runs: MutableList<InlineRun>, depth: Int) {
+        if (input.isEmpty()) return
+        if (style.isCode || depth >= 32) {
+            runs.add(style.copy(text = input))
+            return
+        }
+        // Siblings share a cursor. Only nested markup consumes stack, and a
+        // failed search is never retried on every remaining suffix.
+        val next = tokens.map { it.second.find(input) }.toMutableList()
+        var cursor = 0
+        while (cursor < input.length) {
+            var chosen = -1
+            var best: MatchResult? = null
+            for (index in tokens.indices) {
+                val previous = next[index] ?: continue
+                if (previous.range.first < cursor) next[index] = tokens[index].second.find(input, cursor)
+                val candidate = next[index] ?: continue
+                if (best == null || candidate.range.first < best.range.first ||
+                    (candidate.range.first == best.range.first && candidate.range.last > best.range.last)) {
+                    best = candidate
+                    chosen = index
+                }
+            }
+            val match = best ?: break
+            if (cursor < match.range.first) runs.add(style.copy(text = input.substring(cursor, match.range.first)))
+            val inner = match.groupValues[1]
+            val nested = when (tokens[chosen].first) {
+                TokenType.CODE -> style.copy(isCode = true)
+                TokenType.IMAGE -> {
+                    runs.add(InlineRun("[${inner.trim().ifEmpty { "Image" }}]", isItalic = true))
+                    null
+                }
+                TokenType.LINK -> style.copy(isLink = true, linkUrl = match.groupValues[2])
+                TokenType.MATH -> {
+                    runs.add(InlineRun(inner, isItalic = true, isMath = true))
+                    null
+                }
+                TokenType.BOLD_ITALIC -> style.copy(isBold = true, isItalic = true)
+                TokenType.BOLD -> style.copy(isBold = true)
+                TokenType.STRIKE -> style.copy(isStrike = true)
+                TokenType.ITALIC -> style.copy(isItalic = true)
+            }
+            if (nested != null) appendInline(inner, nested, runs, depth + 1)
+            cursor = match.range.last + 1
+        }
+        if (cursor < input.length) runs.add(style.copy(text = input.substring(cursor)))
+    }
+
+    private fun writeDocumentXml(
+        markdown: String, bodyContent: java.io.Writer, getLinkId: (String) -> String, checkpoint: () -> Unit
+    ) {
+        bodyContent.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>""")
         val lines = markdown.lines()
         var i = 0
         var inCodeBlock = false
@@ -181,6 +177,7 @@ $rels
         val codeBuffer = mutableListOf<String>()
 
         while (i < lines.size) {
+            checkpoint()
             val rawLine = lines[i]
             val line = rawLine.trimEnd()
             val trimmedLine = line.trim()
@@ -212,26 +209,24 @@ $rels
 
             // 2. Display LaTeX Math ($$ ... $$)
             if (trimmedLine.startsWith("$$")) {
-                if (trimmedLine.endsWith("$$") && trimmedLine.length > 2) {
-                    val mathText = trimmedLine.removePrefix("$$").removeSuffix("$$").trim()
-                    bodyContent.append(buildDisplayMathXml(mathText))
+                val first = trimmedLine.removePrefix("$$")
+                if (first.endsWith("$$")) {
+                    bodyContent.append(buildDisplayMathXml(first.removeSuffix("$$")))
                     i++
-                    continue
-                } else {
-                    val mathLines = mutableListOf<String>()
-                    i++
-                    while (i < lines.size) {
-                        val mLine = lines[i].trim()
-                        if (mLine.startsWith("$$")) {
-                            i++
-                            break
-                        }
-                        mathLines.add(lines[i])
-                        i++
-                    }
-                    bodyContent.append(buildDisplayMathXml(mathLines.joinToString("\n")))
                     continue
                 }
+                val end = (i + 1 until lines.size).firstOrNull { lines[it].trimEnd().endsWith("$$") }
+                if (end != null) {
+                    val formula = buildString {
+                        appendLine(first)
+                        for (row in i + 1 until end) appendLine(lines[row])
+                        append(lines[end].trimEnd().removeSuffix("$$"))
+                    }
+                    bodyContent.append(buildDisplayMathXml(formula))
+                    i = end + 1
+                    continue
+                }
+                // An unmatched delimiter is literal text, not the start of a formula through EOF.
             }
 
             // 3. Blank line
@@ -256,44 +251,44 @@ $rels
                     i++
                 }
 
-                bodyContent.append(buildTableXml(headers, alignments, dataRows, getLinkId))
+                writeTableXml(bodyContent, headers, alignments, dataRows, getLinkId, checkpoint)
                 continue
             }
 
             // 4. Headings
             when {
                 trimmedLine.startsWith("# ") -> {
-                    val text = trimmedLine.removePrefix("# ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("# ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 40, baseBold = true, spaceBefore = 280, spaceAfter = 120, getLinkId = getLinkId))
                     i++
                 }
                 trimmedLine.startsWith("## ") -> {
-                    val text = trimmedLine.removePrefix("## ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("## ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 32, baseBold = true, spaceBefore = 220, spaceAfter = 100, getLinkId = getLinkId))
                     i++
                 }
                 trimmedLine.startsWith("### ") -> {
-                    val text = trimmedLine.removePrefix("### ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("### ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 26, baseBold = true, spaceBefore = 180, spaceAfter = 80, getLinkId = getLinkId))
                     i++
                 }
                 trimmedLine.startsWith("#### ") -> {
-                    val text = trimmedLine.removePrefix("#### ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("#### ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 24, baseBold = true, spaceBefore = 140, spaceAfter = 60, getLinkId = getLinkId))
                     i++
                 }
                 trimmedLine.startsWith("##### ") -> {
-                    val text = trimmedLine.removePrefix("##### ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("##### ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 22, baseBold = true, spaceBefore = 100, spaceAfter = 40, getLinkId = getLinkId))
                     i++
                 }
                 trimmedLine.startsWith("###### ") -> {
-                    val text = trimmedLine.removePrefix("###### ").trimEnd('#').trim()
+                    val text = trimmedLine.removePrefix("###### ").replace(closingHashes, "").trim()
                     val runs = parseInline(text, isBold = true)
                     bodyContent.append(buildParagraphXml(runs, fontSizeHalfPts = 20, baseBold = true, spaceBefore = 80, spaceAfter = 40, colorHex = "57606A", getLinkId = getLinkId))
                     i++
@@ -442,16 +437,13 @@ $rels
             codeBuffer.clear()
         }
 
-        return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <w:body>
-    $bodyContent
+        bodyContent.append("""
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
       <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/>
     </w:sectPr>
   </w:body>
-</w:document>"""
+</w:document>""")
     }
 
     private fun buildParagraphXml(
@@ -687,15 +679,16 @@ $rels
         }
     }
 
-    private fun buildTableXml(
+    private fun writeTableXml(
+        sb: java.io.Writer,
         headers: List<String>,
         alignments: List<String>,
         rows: List<List<String>>,
-        getLinkId: ((String) -> String)? = null
-    ): String {
+        getLinkId: (String) -> String,
+        checkpoint: () -> Unit,
+    ) {
         val maxRowCols = rows.maxOfOrNull { it.size } ?: 0
         val numCols = maxOf(headers.size, maxRowCols).coerceAtLeast(1)
-        val sb = StringBuilder()
         sb.append("""
     <w:tbl>
       <w:tblPr>
@@ -746,6 +739,7 @@ $rels
 
         // Data rows
         for (row in rows) {
+            checkpoint()
             sb.append("\n      <w:tr>")
             for (c in 0 until numCols) {
                 val text = row.getOrElse(c) { "" }
@@ -772,16 +766,25 @@ $rels
     <w:p>
       <w:pPr><w:spacing w:before="0" w:after="80"/></w:pPr>
     </w:p>""")
-        return sb.toString()
     }
 
-    private fun stripHtmlTags(input: String): String {
-        return input.replace("&nbsp;", " ")
-            .replace(Regex("""<[^>]*>"""), "")
+    // Keep inline code, comparisons and generic types intact. Only remove
+    // recognized HTML formatting tags outside Markdown code spans.
+    private val htmlFormatting = Regex(
+        """`[^`\n]+`|</?(?:p|div|span|strong|em|b|i|u|s|br|sup|sub|small|mark|code|pre)(?:\s+[^<>]*)?/?>|&nbsp;""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun stripHtmlTags(input: String): String = htmlFormatting.replace(input) {
+        when {
+            it.value.startsWith("`") -> it.value
+            it.value.startsWith("&") -> " "
+            else -> ""
+        }
     }
 
     private fun escapeXml(input: String): String {
-        return input.replace("&", "&amp;")
+        return illegalXml.replace(input, "\uFFFD").replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
