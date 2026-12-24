@@ -15,11 +15,17 @@ package com.veilframe.app.media.whatsapp
  */
 object WhatsappStatusRateControl {
 
-    /** Hard ceiling for WhatsApp Status file size in bytes (16 MiB) */
+    /** Hard ceiling for WhatsApp Status file size in bytes (16 MiB, Classic mode) */
     const val WHATSAPP_STATUS_SIZE_CEILING_BYTES = 16L * 1024L * 1024L
+
+    /** Decimal ceiling below WhatsApp 2.26.49.97 X.Mpp limit (16,000,000 B decimal) */
+    const val WHATSAPP_STATUS_PASSTHROUGH_CEILING_BYTES = 15_500_000L
 
     /** Safety target used for retry calculation (15.2 MiB leaves margin) */
     private const val WHATSAPP_STATUS_SAFE_TARGET_BYTES = 15.2 * 1024.0 * 1024.0
+
+    /** Safety target used for Pass-Through retry calculation (14.8 MB decimal) */
+    private const val WHATSAPP_STATUS_PASSTHROUGH_SAFE_TARGET_BYTES = 14_800_000.0
 
     /** Container overhead reservation in bits */
     private const val CONTAINER_RESERVE_BITS = 256L * 1024L * 8L
@@ -27,23 +33,40 @@ object WhatsappStatusRateControl {
     /** Maximum retry attempts for size-constrained encoding */
     const val MAX_SIZE_RETRIES = 2
 
-    /**
-     * Returns the verified base maxrate in kbps for the given Status resolution.
-     */
-    fun baseMaxRate(resolution: WhatsappStatusResolution): Int {
-        return resolution.baseMaxRateKbps
+    fun sizeCeilingBytes(strictPassthrough: Boolean = false): Long {
+        return if (strictPassthrough) WHATSAPP_STATUS_PASSTHROUGH_CEILING_BYTES else WHATSAPP_STATUS_SIZE_CEILING_BYTES
     }
 
     /**
-     * Calculates the maximum video bitrate (kbps) that would keep the file under 16 MiB,
+     * Returns the base maxrate in kbps for the given Status resolution.
+     * Pass-Through mode caps lower (1650k HD / 2800k FHD) for headroom under WhatsApp's
+     * dynamic bitrate gate (`X.Mpm`).
+     */
+    fun baseMaxRate(
+        resolution: WhatsappStatusResolution,
+        strictPassthrough: Boolean = false
+    ): Int {
+        if (!strictPassthrough) return resolution.baseMaxRateKbps
+        return when (resolution) {
+            WhatsappStatusResolution.HD_720P -> WhatsappStatusConstants.PASSTHROUGH_HD_MAXRATE_KBPS
+            WhatsappStatusResolution.FHD_1080P -> WhatsappStatusConstants.PASSTHROUGH_FHD_MAXRATE_KBPS
+        }
+    }
+
+    /**
+     * Calculates the maximum video bitrate (kbps) that would keep the file under [ceilingBytes],
      * given the expected duration and audio bitrate.
      *
      * Formula:
-     * sizeCeilingKbps = ((16 MiB * 8) - (audioKbps * 1000 * durationSec) - containerReserveBits) / (durationSec * 1000)
+     * sizeCeilingKbps = ((ceilingBytes * 8) - (audioKbps * 1000 * durationSec) - containerReserveBits) / (durationSec * 1000)
      */
-    fun sizeCeilingKbps(durationSec: Double, audioKbps: Int = WhatsappStatusConstants.AUDIO_BITRATE_KBPS): Int {
+    fun sizeCeilingKbps(
+        durationSec: Double,
+        audioKbps: Int = WhatsappStatusConstants.AUDIO_BITRATE_KBPS,
+        ceilingBytes: Long = WHATSAPP_STATUS_SIZE_CEILING_BYTES
+    ): Int {
         val safeDur = if (durationSec.isNaN() || durationSec <= 0.1) 10.0 else durationSec
-        val totalBudgetBits = WHATSAPP_STATUS_SIZE_CEILING_BYTES * 8L
+        val totalBudgetBits = ceilingBytes * 8L
         val audioBits = (audioKbps.toDouble() * 1000.0 * safeDur).toLong()
         val availableVideoBits = totalBudgetBits - audioBits - CONTAINER_RESERVE_BITS
         return if (availableVideoBits > 0) {
@@ -55,15 +78,16 @@ object WhatsappStatusRateControl {
 
     /**
      * Returns the effective max rate, clamped to both the resolution base rate
-     * and the 16 MiB size ceiling.
+     * and the applicable size ceiling (16 MiB Classic / 15.5 MB decimal Pass-Through).
      */
     fun effectiveMaxRate(
         resolution: WhatsappStatusResolution,
         durationSec: Double,
-        audioKbps: Int = WhatsappStatusConstants.AUDIO_BITRATE_KBPS
+        audioKbps: Int = WhatsappStatusConstants.AUDIO_BITRATE_KBPS,
+        strictPassthrough: Boolean = false
     ): Int {
-        val baseRate = baseMaxRate(resolution)
-        val ceiling = sizeCeilingKbps(durationSec, audioKbps)
+        val baseRate = baseMaxRate(resolution, strictPassthrough)
+        val ceiling = sizeCeilingKbps(durationSec, audioKbps, sizeCeilingBytes(strictPassthrough))
         return minOf(baseRate, ceiling)
     }
 
@@ -71,37 +95,47 @@ object WhatsappStatusRateControl {
      * Calculates a retry bitrate after an oversized output.
      * newRate = currentRate * (safeTarget / actualSize) * safetyFactor
      */
-    fun retryRate(currentRateKbps: Int, actualSizeBytes: Long, safetyFactor: Double = 0.92): Int {
+    fun retryRate(
+        currentRateKbps: Int,
+        actualSizeBytes: Long,
+        safetyFactor: Double = 0.92,
+        strictPassthrough: Boolean = false
+    ): Int {
         if (actualSizeBytes <= 0) return currentRateKbps
-        val ratio = WHATSAPP_STATUS_SAFE_TARGET_BYTES / actualSizeBytes.toDouble()
+        val safeTarget = if (strictPassthrough) {
+            WHATSAPP_STATUS_PASSTHROUGH_SAFE_TARGET_BYTES
+        } else {
+            WHATSAPP_STATUS_SAFE_TARGET_BYTES
+        }
+        val ratio = safeTarget / actualSizeBytes.toDouble()
         return (currentRateKbps * ratio * safetyFactor).toInt().coerceAtLeast(100)
     }
 
     /**
-     * Checks whether the given file size exceeds the 16 MiB ceiling.
+     * Checks whether the given file size exceeds the applicable ceiling.
      */
-    fun exceedsSizeCeiling(sizeBytes: Long): Boolean {
-        return sizeBytes > WHATSAPP_STATUS_SIZE_CEILING_BYTES
+    fun exceedsSizeCeiling(sizeBytes: Long, strictPassthrough: Boolean = false): Boolean {
+        return sizeBytes > sizeCeilingBytes(strictPassthrough)
     }
 
     /**
      * Calculates the duration-dependent buffer size in kbps.
      *
-     * Exact duration bucket comparisons:
-     * duration < 6.0s        -> base / 2
+     * Classic mode duration buckets:
+     * duration < 6.0s          -> base / 2
      * 6.0s <= duration < 11.0s -> floor(base / 1.5)
      * 11.0s <= duration < 16.0s -> base
-     * duration >= 16.0s       -> floor(base * 1.5)
+     * duration >= 16.0s        -> floor(base * 1.5)
      *
-     * Boundary guarantees:
-     * 5.999s -> bucket 1 (<6s)
-     * 6.000s -> bucket 2 (6-<11s)
-     * 10.999s -> bucket 2 (6-<11s)
-     * 11.000s -> bucket 3 (11-<16s)
-     * 15.999s -> bucket 3 (11-<16s)
-     * 16.000s -> bucket 4 (>=16s)
+     * Pass-Through mode locks `bufsize = maxrate` (`1.0x`) to eliminate `1.5x` VBV overshoot spikes
+     * that can push `METADATA_KEY_BITRATE` / `fmt_kbps` over WhatsApp's `X.Mpm` gate.
      */
-    fun calculateBufSize(baseKbps: Int, durationSec: Double): Int {
+    fun calculateBufSize(
+        baseKbps: Int,
+        durationSec: Double,
+        strictPassthrough: Boolean = false
+    ): Int {
+        if (strictPassthrough) return baseKbps
         val safeDur = if (durationSec.isNaN() || durationSec <= 0.0) 0.0 else durationSec
         return when {
             safeDur < 6.0 -> baseKbps / 2

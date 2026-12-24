@@ -491,6 +491,7 @@ class VideoStudioController(
             targetPreset = outputConfig.targetPreset,
             customTargetMbText = customTargetMbText,
             whatsappResolution = outputConfig.whatsappStatusResolution,
+            whatsappStrictPassthrough = outputConfig.whatsappStrictPassthrough,
             isWhatsappLocked = isWhatsapp,
             codec = outputConfig.codec,
             crf = outputConfig.crf,

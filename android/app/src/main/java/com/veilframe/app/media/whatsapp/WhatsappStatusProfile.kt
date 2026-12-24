@@ -111,12 +111,27 @@ enum class WhatsappStatusResolution(
 
 /**
  * Common WhatsApp Status encoder specification constants.
- * Strictly adheres to reverse-engineered PureStatus findings.
+ *
+ * Classic mode follows PureStatus 2026.25 REA findings
+ * (`docs/reports/PURESTATUS_2026_25_REA_COMPARISON.md`).
+ * Pass-Through mode additionally satisfies all local raw-upload gates observed in
+ * WhatsApp 2.26.49.97 (`docs/reports/WHATSAPP_2_26_49_97_TRANSCODE_REA.md`):
+ * zero edit-list (`-bf 0 -use_editlist 0`), explicit H.264 VUI BT.709,
+ * tight VBV (`bufsize = maxrate`), and decimal 15.5 MB ceiling (`< 16,000,000 B`).
  */
 object WhatsappStatusConstants {
     const val CRF = 23
     const val PRESET = "veryfast"
     const val X264_PARAMS = "no-mbtree=1"
+    const val PASSTHROUGH_CRF = 23
+    const val PASSTHROUGH_PRESET = "medium"
+    const val PASSTHROUGH_X264_PARAMS =
+        "no-mbtree=1:colorprim=bt709:transfer=bt709:colormatrix=bt709:aq-mode=2"
+    const val PASSTHROUGH_HD_MAXRATE_KBPS = 1650
+    const val PASSTHROUGH_FHD_MAXRATE_KBPS = 2800
+    const val PASSTHROUGH_PHOTO_MAXRATE_KBPS = 1500
+    const val PASSTHROUGH_PHOTO_BUFSIZE_KBPS = 1500
+    const val DECIMAL_MB_16_LIMIT_BYTES = 16_000_000L
     const val FPS = 29.97
     const val AUDIO_SAMPLE_RATE = 44100
     const val AUDIO_BITRATE_KBPS = 128

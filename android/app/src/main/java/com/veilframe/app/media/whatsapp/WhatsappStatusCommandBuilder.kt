@@ -73,14 +73,31 @@ object WhatsappStatusCommandBuilder {
         filterGraph: String,
         baseMaxRateKbps: Int,
         bufSizeKbps: Int,
-        crf: Int = WhatsappStatusConstants.CRF,
-        preset: String = WhatsappStatusConstants.PRESET,
-        x264Params: String = WhatsappStatusConstants.X264_PARAMS,
+        crf: Int? = null,
+        preset: String? = null,
+        x264Params: String? = null,
         isMuted: Boolean = false,
         trimStartSec: Double = 0.0,
         trimDurationSec: Double = 0.0,
-        threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+        strictPassthrough: Boolean = false
     ): Array<String> {
+        val resolvedCrf = crf ?: if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_CRF
+        } else {
+            WhatsappStatusConstants.CRF
+        }
+        val resolvedPreset = preset ?: if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_PRESET
+        } else {
+            WhatsappStatusConstants.PRESET
+        }
+        val resolvedX264Params = x264Params ?: if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS
+        } else {
+            WhatsappStatusConstants.X264_PARAMS
+        }
+
         val args = mutableListOf<String>()
         args.add("-y")
 
@@ -119,13 +136,19 @@ object WhatsappStatusCommandBuilder {
         args.add(WhatsappStatusConstants.CODEC)
 
         args.add("-preset")
-        args.add(preset)
+        args.add(resolvedPreset)
 
         args.add("-crf")
-        args.add(crf.toString())
+        args.add(resolvedCrf.toString())
+
+        if (strictPassthrough) {
+            // Eliminate B-frames (`ctts`) so MP4 stays free of video edit-list offsets (`X.Mpt`).
+            args.add("-bf")
+            args.add("0")
+        }
 
         args.add("-x264-params")
-        args.add(x264Params)
+        args.add(resolvedX264Params)
 
         args.add("-maxrate")
         args.add("${baseMaxRateKbps}k")
@@ -152,6 +175,12 @@ object WhatsappStatusCommandBuilder {
         args.add("-map_chapters")
         args.add("-1")
 
+        if (strictPassthrough) {
+            // Omit `edts`/`elst` edit lists so WhatsApp `Mp4Ops.mp4DescribeEditList` passes cleanly.
+            args.add("-use_editlist")
+            args.add("0")
+        }
+
         args.add("-movflags")
         args.add("+faststart")
 
@@ -169,8 +198,35 @@ object WhatsappStatusCommandBuilder {
         inputImageFile: File,
         outFile: File,
         filterGraph: String,
-        threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+        threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+        strictPassthrough: Boolean = false
     ): Array<String> {
+        val resolvedPreset = if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_PRESET
+        } else {
+            WhatsappStatusConstants.PRESET
+        }
+        val resolvedCrf = if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_CRF
+        } else {
+            WhatsappStatusConstants.CRF
+        }
+        val resolvedX264Params = if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_X264_PARAMS
+        } else {
+            WhatsappStatusConstants.X264_PARAMS
+        }
+        val resolvedMaxRate = if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_PHOTO_MAXRATE_KBPS
+        } else {
+            WhatsappStatusConstants.PHOTO_STATUS_MAXRATE_KBPS
+        }
+        val resolvedBufSize = if (strictPassthrough) {
+            WhatsappStatusConstants.PASSTHROUGH_PHOTO_BUFSIZE_KBPS
+        } else {
+            WhatsappStatusConstants.PHOTO_STATUS_BUFSIZE_KBPS
+        }
+
         val args = mutableListOf<String>()
         args.add("-y")
 
@@ -190,19 +246,24 @@ object WhatsappStatusCommandBuilder {
         args.add(WhatsappStatusConstants.CODEC)
 
         args.add("-preset")
-        args.add(WhatsappStatusConstants.PRESET)
+        args.add(resolvedPreset)
 
         args.add("-crf")
-        args.add(WhatsappStatusConstants.CRF.toString())
+        args.add(resolvedCrf.toString())
+
+        if (strictPassthrough) {
+            args.add("-bf")
+            args.add("0")
+        }
 
         args.add("-x264-params")
-        args.add(WhatsappStatusConstants.X264_PARAMS)
+        args.add(resolvedX264Params)
 
         args.add("-maxrate")
-        args.add("${WhatsappStatusConstants.PHOTO_STATUS_MAXRATE_KBPS}k")
+        args.add("${resolvedMaxRate}k")
 
         args.add("-bufsize")
-        args.add("${WhatsappStatusConstants.PHOTO_STATUS_BUFSIZE_KBPS}k")
+        args.add("${resolvedBufSize}k")
 
         args.add("-r")
         args.add(String.format(Locale.US, "%.2f", WhatsappStatusConstants.FPS))
@@ -215,8 +276,18 @@ object WhatsappStatusCommandBuilder {
         args.add("-colorspace")
         args.add("bt709")
 
+        if (strictPassthrough) {
+            args.add("-pix_fmt")
+            args.add(WhatsappStatusConstants.PIXEL_FORMAT)
+        }
+
         args.add("-map_metadata")
         args.add("-1")
+
+        if (strictPassthrough) {
+            args.add("-use_editlist")
+            args.add("0")
+        }
 
         args.add("-movflags")
         args.add("+faststart")

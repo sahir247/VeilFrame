@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -791,6 +792,31 @@ private fun VideoStudioOutputSection(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text("Status 1080p") }
             }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                ToggleButton(
+                    checked = state.whatsappStrictPassthrough,
+                    onCheckedChange = { callbacks.onSelectWhatsappStrictPassthrough(true) },
+                    enabled = !state.isProcessing,
+                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                    colors = ToggleButtonDefaults.colors(),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vf_wa_mode_passthrough), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ToggleButton(
+                    checked = !state.whatsappStrictPassthrough,
+                    onCheckedChange = { callbacks.onSelectWhatsappStrictPassthrough(false) },
+                    enabled = !state.isProcessing,
+                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                    colors = ToggleButtonDefaults.colors(),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                ) { Text(stringResource(R.string.vf_wa_mode_classic), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+            Text(
+                text = stringResource(
+                    if (state.whatsappStrictPassthrough) R.string.vf_wa_passthrough_note else R.string.vf_wa_classic_note,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
         }
 
         if (state.targetPreset == "Custom") {

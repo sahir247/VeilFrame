@@ -410,5 +410,6 @@ data class VideoOutputConfig(
     var outputMode: VideoOutputMode = VideoOutputMode.VIDEO,
     var outputFileName: String = "",
     var whatsappStatusResolution: com.veilframe.app.media.whatsapp.WhatsappStatusResolution = com.veilframe.app.media.whatsapp.WhatsappStatusResolution.HD_720P,
+    var whatsappStrictPassthrough: Boolean = true,
     var pixelFormat: String = "yuv420p"
 )

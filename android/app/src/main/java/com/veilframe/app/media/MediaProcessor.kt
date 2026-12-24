@@ -151,6 +151,7 @@ object VideoProcessor {
                 (outputConfig.targetPreset.contains("Status", ignoreCase = true) && !outputConfig.targetPreset.contains("16", ignoreCase = true))
         if (isStatusPreset) {
             val statusResolution = outputConfig.whatsappStatusResolution
+            val strictPassthrough = outputConfig.whatsappStrictPassthrough
             val cropSpec = if (editState.customCropPercent > 0) {
                 CropSpec.fromCustomCropPercent(editState.customCropPercent)
             } else null
@@ -174,6 +175,7 @@ object VideoProcessor {
                     speed = editState.speed,
                     colorProfile = editState.colorProfile,
                     isMuted = isMuted,
+                    strictPassthrough = strictPassthrough,
                     onStatistics = onStatistics,
                     onSessionId = onSessionId
                 )
@@ -236,6 +238,7 @@ object VideoProcessor {
                         speed = editState.speed,
                         colorProfile = editState.colorProfile,
                         isMuted = isMuted,
+                        strictPassthrough = strictPassthrough,
                         onStatistics = onStatistics,
                         onSessionId = onSessionId
                     )
