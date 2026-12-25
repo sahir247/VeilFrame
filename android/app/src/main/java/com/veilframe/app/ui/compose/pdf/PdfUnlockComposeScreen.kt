@@ -3,9 +3,11 @@
 package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,8 +40,10 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 
@@ -66,39 +70,49 @@ fun PdfUnlockComposeScreen(
     onPrint: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Unlock PDF",
-        subtitle = "Remove password & permission locks offline",
+        title = stringResource(R.string.vf_pdf_ul_title),
+        subtitle = stringResource(R.string.vf_pdf_ul_sub),
         onBack = onBack,
         showReset = !state.isLoading && state.hasDocument,
         onReset = onReset,
         actions = {
             if (onOpenHub != null) {
                 IconButton(onClick = onOpenHub) {
-                    Icon(painterResource(R.drawable.ic_pdf_file), contentDescription = "Open PDF Studio Hub")
+                    Icon(painterResource(R.drawable.ic_pdf_file), contentDescription = stringResource(R.string.vf_pdf_sig_hub_cd))
                 }
             }
         },
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_ul_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_lock_open,
-                title = "Unlock Protected PDF",
-                body = "Choose a password-protected PDF to remove encryption and restrictions locally on your device.",
-                primaryLabel = "Choose PDF",
+                title = stringResource(R.string.vf_pdf_ul_empty_title),
+                body = stringResource(R.string.vf_pdf_ul_empty_body),
+                primaryLabel = stringResource(R.string.vf_pdf_choose_pdf),
                 onPickPrimary = onPickPdf,
             )
         } else {
             val unlockScale by animateFloatAsState(
                 targetValue = if (state.isUnlocked) 1f else 0.5f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                animationSpec = motion.defaultSpatialSpec(),
                 label = "unlockScale",
             )
             val unlockAlpha by animateFloatAsState(
                 targetValue = if (state.isUnlocked) 1f else 0f,
+                animationSpec = motion.defaultEffectsSpec(),
                 label = "unlockAlpha",
             )
             val unlockRot by animateFloatAsState(
                 targetValue = if (state.isUnlocked) 0f else -24f,
+                animationSpec = motion.defaultSpatialSpec(),
                 label = "unlockRotation",
             )
 
@@ -107,7 +121,7 @@ fun PdfUnlockComposeScreen(
                     bitmap = state.previewBitmap,
                     isLoading = state.isLoading,
                     caption = state.pageCountLabel.ifBlank { null },
-                    contentDescription = "Unlocked PDF preview",
+                    contentDescription = stringResource(R.string.vf_pdf_ul_preview_cd),
                     modifier = mod,
                 )
             }
@@ -115,11 +129,11 @@ fun PdfUnlockComposeScreen(
                 Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PdfDocumentSummaryRow(
                         fileName = state.fileName,
-                        meta = state.pageCountLabel.ifBlank { if (state.isLoading) "Decrypting…" else "Ready" },
+                        meta = state.pageCountLabel.ifBlank { stringResource(if (state.isLoading) R.string.vf_pdf_ul_decrypting else R.string.vf_pdf_sig_ready) },
                         onChange = onPickPdf,
                         enabled = !state.isLoading,
                     )
-                    if (state.isUnlocked) {
+                    VfExpressiveReveal(visible = state.isUnlocked) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = MaterialTheme.shapes.large,
@@ -144,7 +158,7 @@ fun PdfUnlockComposeScreen(
                                             .rotate(unlockRot),
                                     )
                                     VfStatusBadge(
-                                        label = "Protection removed",
+                                        label = stringResource(R.string.vf_pdf_ul_removed),
                                         tone = VfStatusTone.SUCCESS,
                                         iconRes = R.drawable.ic_check_circle,
                                         announceChanges = true,
@@ -176,7 +190,7 @@ fun PdfUnlockComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save Unlocked PDF")
+                        Text(stringResource(R.string.vf_pdf_ul_save))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -191,7 +205,7 @@ fun PdfUnlockComposeScreen(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Share")
+                            Text(stringResource(R.string.vf_common_share))
                         }
                         OutlinedButton(
                             onClick = onPrint,
@@ -202,7 +216,7 @@ fun PdfUnlockComposeScreen(
                         ) {
                             Icon(painterResource(R.drawable.ic_print), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Print")
+                            Text(stringResource(R.string.vf_pdf_sig_print))
                         }
                     }
                 }
@@ -232,6 +246,7 @@ fun PdfUnlockComposeScreen(
                     controlsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
         }
     }
 }

@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -112,20 +113,20 @@ internal fun ImageUpscalerComposeScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Navigate back",
+                            contentDescription = stringResource(R.string.vf_up_back_cd),
                         )
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = "Image Upscaler",
+                            text = stringResource(R.string.vf_up_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "AI super-resolution & tiled inference",
+                            text = stringResource(R.string.vf_up_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -140,7 +141,7 @@ internal fun ImageUpscalerComposeScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_system_update),
-                            contentDescription = "Model manager",
+                            contentDescription = stringResource(R.string.vf_up_mgr_cd),
                         )
                     }
                 },
@@ -249,14 +250,14 @@ private fun UpscalerEmptyState(
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Upscale an image",
+            text = stringResource(R.string.vf_up_empty_title),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Tiled on-device super-resolution for JPEG, PNG, WebP, BMP, and TIFF.",
+            text = stringResource(R.string.vf_up_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -279,7 +280,7 @@ private fun UpscalerEmptyState(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Text("Choose image")
+            Text(stringResource(R.string.vf_up_choose_image))
         }
     }
 }
@@ -319,7 +320,7 @@ private fun UpscalerPreviewPane(
                     if (safeImageBitmap != null) {
                         Image(
                             bitmap = safeImageBitmap,
-                            contentDescription = "Upscaler live preview",
+                            contentDescription = stringResource(R.string.vf_up_preview_cd),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -355,7 +356,7 @@ private fun UpscalerPreviewPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = state.sourceInfo.ifBlank { "Loading metadata…" },
+                    text = state.sourceInfo.ifBlank { stringResource(R.string.vf_up_loading_meta) },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                     maxLines = 2,
@@ -367,7 +368,7 @@ private fun UpscalerPreviewPane(
                     enabled = !state.isProcessing && !state.isCancelling,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Change")
+                    Text(stringResource(R.string.vf_common_change))
                 }
             }
         }
@@ -390,7 +391,7 @@ private fun UpscalerControlsBody(
     // Scale Factor Section
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = "Scale factor",
+            text = stringResource(R.string.vf_up_scale_factor),
             style = MaterialTheme.typography.titleSmallEmphasized,
             color = colors.onSurface,
         )
@@ -445,7 +446,7 @@ private fun UpscalerControlsBody(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = state.progressStatus.ifBlank { "Preparing pipeline…" },
+                    text = state.progressStatus.ifBlank { stringResource(R.string.vf_up_preparing) },
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onSurface,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -551,7 +552,7 @@ private fun UpscalerControlsBody(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Save", maxLines = 1)
+                        Text(stringResource(R.string.vf_common_save), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = callbacks.onShare,
@@ -563,7 +564,7 @@ private fun UpscalerControlsBody(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (state.isSharing) "Preparing…" else "Share", maxLines = 1)
+                        Text(stringResource(if (state.isSharing) R.string.vf_up_preparing_share else R.string.vf_common_share), maxLines = 1)
                     }
                 }
             }
@@ -574,14 +575,14 @@ private fun UpscalerControlsBody(
 
     // Advanced Settings & Model Disclosure
     VfCollapsibleSection(
-        title = "Advanced settings & model",
-        summary = "Presets, explicit AI model, and diagnostics",
+        title = stringResource(R.string.vf_up_adv_title),
+        summary = stringResource(R.string.vf_up_adv_sum),
         expanded = advancedExpanded,
         onToggle = onToggleAdvanced,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Preset",
+                text = stringResource(R.string.vf_up_preset),
                 style = MaterialTheme.typography.labelLarge,
                 color = colors.onSurfaceVariant,
             )
@@ -615,7 +616,7 @@ private fun UpscalerControlsBody(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "AI model",
+                        text = stringResource(R.string.vf_up_ai_model),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant,
                     )
@@ -632,7 +633,7 @@ private fun UpscalerControlsBody(
                     enabled = !state.isProcessing && !state.isCancelling,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Change model")
+                    Text(stringResource(R.string.vf_up_change_model))
                 }
             }
             VfStatusBadge(
@@ -641,7 +642,7 @@ private fun UpscalerControlsBody(
             )
 
             VfCollapsibleSection(
-                title = "Performance diagnostics",
+                title = stringResource(R.string.vf_up_diag_title),
                 summary = null,
                 expanded = diagExpanded,
                 onToggle = onToggleDiag,
@@ -674,7 +675,7 @@ private fun UpscalerControlsBody(
                         shapes = ButtonDefaults.shapes(),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text(if (state.isBenchmarking) "Checking…" else "Run calibration check")
+                        Text(stringResource(if (state.isBenchmarking) R.string.vf_up_checking else R.string.vf_up_run_calib))
                     }
                 }
             }

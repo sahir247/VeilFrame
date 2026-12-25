@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageBlurType
@@ -112,18 +113,20 @@ internal fun ImageColorFilterDialogContent(
         },
         onApply = { onApply(filter, bgType) },
     ) {
-        if (previewBitmap != null && !previewBitmap.isRecycled) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 220.dp),
-            ) {
-                Image(
-                    bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.vf_is_color_preview_cd),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        VfExpressiveReveal(visible = previewBitmap != null && !previewBitmap.isRecycled) {
+            if (previewBitmap != null && !previewBitmap.isRecycled) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 220.dp),
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.vf_is_color_preview_cd),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         Text(stringResource(R.string.vf_is_filter_profile), style = MaterialTheme.typography.labelLarge)
@@ -374,18 +377,20 @@ internal fun ImageBlurDialogContent(
         onReset = onReset,
         onApply = { onApply(selectedScope, selectedType, selectedRadius) },
     ) {
-        if (previewBitmap != null && !previewBitmap.isRecycled) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 220.dp),
-            ) {
-                Image(
-                    bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.vf_is_blur_preview_cd),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        VfExpressiveReveal(visible = previewBitmap != null && !previewBitmap.isRecycled) {
+            if (previewBitmap != null && !previewBitmap.isRecycled) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 220.dp),
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.vf_is_blur_preview_cd),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         val showBrushOption = hasBrushMask || selectedScope == ImageBlurScope.BRUSH

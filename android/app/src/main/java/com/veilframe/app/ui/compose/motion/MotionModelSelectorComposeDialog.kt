@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -92,7 +93,7 @@ internal fun MotionModelSelectorSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "RIFE AI models",
+                        text = stringResource(R.string.vf_ml_rife_models),
                         style = MaterialTheme.typography.titleLargeEmphasized,
                     )
                     Text(
@@ -102,7 +103,7 @@ internal fun MotionModelSelectorSheet(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_common_close))
                 }
             }
 
@@ -149,11 +150,13 @@ internal fun MotionModelSelectorSheet(
             ) {
                 itemsIndexed(rows, key = { _, r -> r.spec.id }) { _, row ->
                     val isActiveInstalled = row.isSelected && row.isDownloaded
-                    val statusLabel = when {
-                        isActiveInstalled -> "Active"
-                        row.isDownloaded -> "Downloaded"
-                        else -> "Available"
-                    }
+                    val statusLabel = stringResource(
+                        when {
+                            isActiveInstalled -> R.string.vf_bg_active
+                            row.isDownloaded -> R.string.vf_ml_downloaded
+                            else -> R.string.vf_ml_available
+                        },
+                    )
                     val statusTone = when {
                         isActiveInstalled -> VfStatusTone.INFO
                         row.isDownloaded -> VfStatusTone.SUCCESS
@@ -243,7 +246,7 @@ internal fun MotionModelSelectorSheet(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (row.isSelected) "Active model" else "Use model", maxLines = 1)
+                                        Text(stringResource(if (row.isSelected) R.string.vf_ml_active_model else R.string.vf_ml_use_model), maxLines = 1)
                                     }
                                     TextButton(
                                         onClick = { onDelete(row.spec) },
@@ -255,7 +258,7 @@ internal fun MotionModelSelectorSheet(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Delete", maxLines = 1)
+                                        Text(stringResource(R.string.vf_bg_delete), maxLines = 1)
                                     }
                                 } else {
                                     Button(
@@ -268,7 +271,7 @@ internal fun MotionModelSelectorSheet(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_file_download), null, Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Download (${row.spec.sizeFormatted})", maxLines = 1)
+                                        Text(stringResource(R.string.vf_up_download_paren, row.spec.sizeFormatted), maxLines = 1)
                                     }
                                 }
                             }
@@ -298,7 +301,7 @@ internal fun MotionLongVideoWarningContent(
             modifier = Modifier.padding(24.dp),
         ) {
             Text(
-                text = "Long video notice",
+                text = stringResource(R.string.vf_ml_long_title),
                 style = MaterialTheme.typography.headlineSmallEmphasized,
             )
             Text(
@@ -312,7 +315,7 @@ internal fun MotionLongVideoWarningContent(
             ) {
                 Checkbox(checked = skip, onCheckedChange = { skip = it })
                 Text(
-                    text = "Do not show again",
+                    text = stringResource(R.string.vf_ml_skip_again),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -325,7 +328,7 @@ internal fun MotionLongVideoWarningContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("OK")
+                    Text(stringResource(R.string.vf_ml_ok))
                 }
             }
         }

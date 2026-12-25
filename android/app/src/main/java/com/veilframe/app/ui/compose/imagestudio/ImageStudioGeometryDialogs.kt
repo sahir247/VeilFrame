@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.media.CropOverlayView
 import kotlin.math.abs
@@ -268,18 +269,20 @@ internal fun ImageResizeDialogContent(
             onApply(scale, w, h, keepAspect)
         },
     ) {
-        if (previewBitmap != null && !previewBitmap.isRecycled) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 200.dp),
-            ) {
-                Image(
-                    bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.vf_is_resize_preview_cd),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        VfExpressiveReveal(visible = previewBitmap != null && !previewBitmap.isRecycled) {
+            if (previewBitmap != null && !previewBitmap.isRecycled) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 200.dp),
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.vf_is_resize_preview_cd),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         Text(
@@ -381,18 +384,20 @@ internal fun ImageRotateDialogContent(
         },
         onApply = { onApply(angle, flipH, flipV) },
     ) {
-        if (previewBitmap != null && !previewBitmap.isRecycled) {
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 230.dp),
-            ) {
-                Image(
-                    bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = stringResource(R.string.vf_is_rotate_preview_cd),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+        VfExpressiveReveal(visible = previewBitmap != null && !previewBitmap.isRecycled) {
+            if (previewBitmap != null && !previewBitmap.isRecycled) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 230.dp),
+                ) {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = stringResource(R.string.vf_is_rotate_preview_cd),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

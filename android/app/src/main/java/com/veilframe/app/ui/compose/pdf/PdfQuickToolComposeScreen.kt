@@ -2,6 +2,10 @@
 
 package com.veilframe.app.ui.compose.pdf
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +45,7 @@ import com.veilframe.app.R
 import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
 import com.veilframe.app.pdf.operations.RotationAngle
 import com.veilframe.app.pdf.ui.PdfThumbnailLoader
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 
 /**
  * Pure M3 Expressive (`1.5.0-beta02`) PDF Quick Tool workspace covering all 14 modes.
@@ -97,7 +102,15 @@ fun PdfQuickToolComposeScreen(
                 }
             },
         ) { _ ->
-            if (needsPicker) {
+            val motion = MaterialTheme.motionScheme
+            AnimatedContent(
+                targetState = needsPicker,
+                transitionSpec = {
+                    fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                },
+                label = "pdf_quick_mode",
+            ) { showPicker ->
+            if (showPicker) {
                 val (prompt, body, icon) = when (state.mode) {
                     QuickMode.MERGE -> Triple(stringResource(R.string.vf_pdf_pick_merge_title), stringResource(R.string.vf_pdf_pick_merge_body), R.drawable.ic_tab_bundle)
                     QuickMode.IMAGE_TO_PDF -> Triple(stringResource(R.string.vf_pdf_pick_images_title), stringResource(R.string.vf_pdf_pick_images_body), R.drawable.ic_tab_image)
@@ -124,7 +137,7 @@ fun PdfQuickToolComposeScreen(
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    if (state.restoreReviewWarning) {
+                    VfExpressiveReveal(visible = state.restoreReviewWarning) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
                             shape = MaterialTheme.shapes.medium,
@@ -177,6 +190,7 @@ fun PdfQuickToolComposeScreen(
                         QuickMode.PDF_TO_IMAGE -> PdfToImagePanel(state, cb)
                     }
                 }
+            }
             }
         }
 

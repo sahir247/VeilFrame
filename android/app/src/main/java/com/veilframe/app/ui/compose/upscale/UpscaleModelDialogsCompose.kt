@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,7 @@ internal fun UpscaleModelManagerContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "AI model manager",
+                    text = stringResource(R.string.vf_bg_model_mgr_cd),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -81,7 +82,7 @@ internal fun UpscaleModelManagerContent(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Close model manager",
+                        contentDescription = stringResource(R.string.vf_bg_close_mgr_cd),
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -123,13 +124,13 @@ internal fun UpscaleModelManagerContent(
                         ) {
                             Icon(painterResource(R.drawable.ic_file_pick), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Import custom NCNN model (.zip)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.vf_up_import_custom), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
 
                 Text(
-                    text = "Downloadable NCNN models",
+                    text = stringResource(R.string.vf_up_downloadable),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
@@ -171,11 +172,13 @@ internal fun UpscaleModelManagerContent(
                                     )
                                 }
                                 VfStatusBadge(
-                                    label = when {
-                                        row.isInstalled -> "Installed"
-                                        row.isDownloading -> "Downloading"
-                                        else -> "Not installed"
-                                    },
+                                    label = stringResource(
+                                        when {
+                                            row.isInstalled -> R.string.vf_bg_installed
+                                            row.isDownloading -> R.string.vf_up_downloading
+                                            else -> R.string.vf_bg_not_installed
+                                        },
+                                    ),
                                     tone = when {
                                         row.isInstalled -> VfStatusTone.SUCCESS
                                         row.isDownloading -> VfStatusTone.INFO
@@ -199,7 +202,7 @@ internal fun UpscaleModelManagerContent(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp), tint = colors.error)
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Delete", color = colors.error)
+                                        Text(stringResource(R.string.vf_bg_delete), color = colors.error)
                                     }
                                 } else {
                                     FilledTonalButton(
@@ -210,7 +213,7 @@ internal fun UpscaleModelManagerContent(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_file_download), null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Download (${row.sizeFormatted})")
+                                        Text(stringResource(R.string.vf_up_download_paren, row.sizeFormatted))
                                     }
                                 }
                             }
@@ -219,7 +222,7 @@ internal fun UpscaleModelManagerContent(
                 }
 
                 Text(
-                    text = "Built-in mathematical models",
+                    text = stringResource(R.string.vf_up_builtin_header),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 6.dp),
@@ -234,12 +237,12 @@ internal fun UpscaleModelManagerContent(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = "Lanczos 3-lobe, Bicubic, Nearest Neighbor",
+                            text = stringResource(R.string.vf_up_builtin_names),
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             color = colors.onSurface,
                         )
                         Text(
-                            text = "Built-in · 0 MB download · fast algorithmic resampling",
+                            text = stringResource(R.string.vf_up_builtin_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -275,7 +278,7 @@ internal fun UpscaleModelSelectorContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Choose upscale model",
+                    text = stringResource(R.string.vf_up_selector_title),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -286,7 +289,7 @@ internal fun UpscaleModelSelectorContent(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Close",
+                        contentDescription = stringResource(R.string.vf_common_close),
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -300,8 +303,8 @@ internal fun UpscaleModelSelectorContent(
                     .padding(horizontal = 12.dp),
             ) {
                 SelectorRadioRow(
-                    title = "Auto (preset recommended)",
-                    subtitle = "Selects the optimal model for your chosen preset",
+                    title = stringResource(R.string.vf_up_auto_title),
+                    subtitle = stringResource(R.string.vf_up_auto_sub),
                     selected = selectedModelId == null,
                     onClick = { onSelectOption(null) },
                 )
@@ -343,7 +346,7 @@ internal fun UpscaleModelSelectorContent(
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .heightIn(min = 50.dp),
             ) {
-                Text("Select model")
+                Text(stringResource(R.string.vf_up_select_model))
             }
         }
     }

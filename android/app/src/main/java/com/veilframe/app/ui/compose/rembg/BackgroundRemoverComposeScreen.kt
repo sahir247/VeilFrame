@@ -37,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -101,8 +102,8 @@ internal fun BackgroundRemoverComposeScreen(
 ) {
     val motion = MaterialTheme.motionScheme
     val colors = MaterialTheme.colorScheme
-    val title = if (state.isRefineMode) "Refine cutout" else "BG Remover"
-    val subtitle = if (state.isRefineMode) "Erase residue or restore edges" else "On-device neural matting"
+    val title = stringResource(if (state.isRefineMode) R.string.vf_bg_title_refine else R.string.vf_bg_title)
+    val subtitle = stringResource(if (state.isRefineMode) R.string.vf_bg_sub_refine else R.string.vf_bg_sub)
 
     Scaffold(
         containerColor = colors.background,
@@ -123,7 +124,7 @@ internal fun BackgroundRemoverComposeScreen(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.vf_common_back),
                         )
                     }
                 },
@@ -152,7 +153,7 @@ internal fun BackgroundRemoverComposeScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_system_update),
-                                contentDescription = "AI model manager",
+                                contentDescription = stringResource(R.string.vf_bg_model_mgr_cd),
                             )
                         }
                     }
@@ -291,14 +292,14 @@ private fun EmptyBgRemoverPane(
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Remove backgrounds",
+            text = stringResource(R.string.vf_bg_empty_title),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Private on-device subject matting with edge refinement and transparent PNG export.",
+            text = stringResource(R.string.vf_bg_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -321,7 +322,7 @@ private fun EmptyBgRemoverPane(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
-            Text("Choose photo")
+            Text(stringResource(R.string.vf_bg_choose_photo))
         }
     }
 }
@@ -468,7 +469,7 @@ private fun BgRemoverCanvasColumn(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_reset),
-                        contentDescription = "Reset preview zoom",
+                        contentDescription = stringResource(R.string.vf_bg_reset_zoom_cd),
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -489,7 +490,7 @@ private fun BgRemoverControlsPanel(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "Matting engine",
+            text = stringResource(R.string.vf_bg_engine),
             style = MaterialTheme.typography.titleSmallEmphasized,
             color = colors.onSurface,
             modifier = Modifier.weight(1f),
@@ -500,7 +501,7 @@ private fun BgRemoverControlsPanel(
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_info),
-                contentDescription = "Matting engine information",
+                contentDescription = stringResource(R.string.vf_bg_engine_info_cd),
                 tint = colors.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
@@ -576,10 +577,10 @@ private fun BgRemoverControlsPanel(
             )
         },
         supportingContent = {
-            Text("Crop empty margins around subject")
+            Text(stringResource(R.string.vf_bg_trim_desc))
         },
     ) {
-        Text("Trim transparent borders")
+        Text(stringResource(R.string.vf_bg_trim_title))
     }
 
     FlowRow(
@@ -664,7 +665,7 @@ private fun BgRemoverActionToolbar(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tab_image),
-                    contentDescription = "Change photo",
+                    contentDescription = stringResource(R.string.vf_bg_change_photo_cd),
                     tint = colors.onSurfaceVariant,
                 )
             }
@@ -687,7 +688,7 @@ private fun BgRemoverActionToolbar(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Remove background", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.vf_bg_execute), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 FilledTonalButton(
@@ -705,7 +706,7 @@ private fun BgRemoverActionToolbar(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("Refine", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.vf_bg_refine), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 val isSaving = state.saveState == BackgroundRemoverController.SaveCutoutState.SAVING
@@ -723,10 +724,9 @@ private fun BgRemoverActionToolbar(
                         .vfPressScale(saveInteraction),
                 ) {
                     if (isSaving) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
+                        LoadingIndicator(
                             color = colors.onPrimary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                     } else {
                         Icon(
@@ -737,11 +737,13 @@ private fun BgRemoverActionToolbar(
                     }
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        text = when (state.saveState) {
-                            BackgroundRemoverController.SaveCutoutState.SAVING -> "Saving…"
-                            BackgroundRemoverController.SaveCutoutState.SAVED -> "Saved"
-                            else -> "Save"
-                        },
+                        text = stringResource(
+                            when (state.saveState) {
+                                BackgroundRemoverController.SaveCutoutState.SAVING -> R.string.vf_bg_saving
+                                BackgroundRemoverController.SaveCutoutState.SAVED -> R.string.vf_bg_saved
+                                else -> R.string.vf_common_save
+                            },
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -754,7 +756,7 @@ private fun BgRemoverActionToolbar(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_more_vert),
-                            contentDescription = "More cutout options",
+                            contentDescription = stringResource(R.string.vf_bg_more_cd),
                             tint = colors.onSurfaceVariant,
                         )
                     }
@@ -763,7 +765,7 @@ private fun BgRemoverActionToolbar(
                         onDismissRequest = { menuExpanded = false },
                     ) {
                         DropdownMenuItem(
-                            text = { Text("Save as sticker") },
+                            text = { Text(stringResource(R.string.vf_bg_save_sticker)) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_sticker), null) },
                             onClick = {
                                 menuExpanded = false
@@ -771,7 +773,7 @@ private fun BgRemoverActionToolbar(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Copy image") },
+                            text = { Text(stringResource(R.string.vf_bg_copy_image)) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_action_copy), null) },
                             onClick = {
                                 menuExpanded = false
@@ -779,7 +781,7 @@ private fun BgRemoverActionToolbar(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Share") },
+                            text = { Text(stringResource(R.string.vf_common_share)) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_action_share), null) },
                             onClick = {
                                 menuExpanded = false
@@ -787,7 +789,7 @@ private fun BgRemoverActionToolbar(
                             },
                         )
                         DropdownMenuItem(
-                            text = { Text("Re-process") },
+                            text = { Text(stringResource(R.string.vf_bg_reprocess)) },
                             leadingIcon = { Icon(painterResource(R.drawable.ic_reset), null) },
                             onClick = {
                                 menuExpanded = false
@@ -801,7 +803,7 @@ private fun BgRemoverActionToolbar(
                                     val dims = if (state.originalWidth > 0 && state.originalHeight > 0) {
                                         " (${state.originalWidth}×${state.originalHeight})"
                                     } else ""
-                                    Text("Export original resolution$dims")
+                                    Text(stringResource(R.string.vf_bg_export_orig, dims))
                                 },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_action_save), null) },
                                 enabled = state.canExportOriginalRes,
@@ -865,7 +867,7 @@ private fun BgRemoverRefineToolbar(
                 ) {
                     Icon(painterResource(R.drawable.ic_eraser), null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Erase", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(stringResource(R.string.vf_bg_erase), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
                 ToggleButton(
                     checked = state.brushMode == RefineBrushCanvasView.BrushMode.RESTORE,
@@ -877,7 +879,7 @@ private fun BgRemoverRefineToolbar(
                 ) {
                     Icon(painterResource(R.drawable.ic_brush), null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Restore", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    Text(stringResource(R.string.vf_bg_restore), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
                 Spacer(Modifier.weight(1f))
                 FilledTonalIconButton(
@@ -885,20 +887,20 @@ private fun BgRemoverRefineToolbar(
                     enabled = state.canUndo,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo stroke", modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.vf_bg_undo_cd), modifier = Modifier.size(18.dp))
                 }
                 FilledTonalIconButton(
                     onClick = callbacks.onRefineRedo,
                     enabled = state.canRedo,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_redo), contentDescription = "Redo stroke", modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.vf_bg_redo_cd), modifier = Modifier.size(18.dp))
                 }
                 IconButton(
                     onClick = callbacks.onRefineResetZoom,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_reset), contentDescription = "Reset brush zoom", modifier = Modifier.size(18.dp))
+                    Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_bg_reset_brush_zoom_cd), modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -914,6 +916,7 @@ private fun BgRemoverRefineToolbar(
                     modifier = Modifier.size(18.dp),
                 )
                 val haptics = rememberVfSliderHaptics()
+                val brushCd = stringResource(R.string.vf_bg_brush_cd)
                 Slider(
                     state = sliderState,
                     onValueChange = { next ->
@@ -927,7 +930,7 @@ private fun BgRemoverRefineToolbar(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .semantics { contentDescription = "Brush size in pixels" },
+                        .semantics { contentDescription = brushCd },
                 )
                 Text(
                     text = "${sliderState.value.toInt()} px",
@@ -949,7 +952,7 @@ private fun BgRemoverRefineToolbar(
                 ) {
                     Icon(painterResource(R.drawable.ic_close), null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Cancel")
+                    Text(stringResource(R.string.vf_common_cancel))
                 }
                 val applyInteraction = remember { MutableInteractionSource() }
                 Button(
@@ -963,7 +966,7 @@ private fun BgRemoverRefineToolbar(
                 ) {
                     Icon(painterResource(R.drawable.ic_done), null, Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Apply")
+                    Text(stringResource(R.string.vf_common_apply))
                 }
             }
         }

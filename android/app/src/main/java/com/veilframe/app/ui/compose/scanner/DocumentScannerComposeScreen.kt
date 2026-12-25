@@ -86,6 +86,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -165,16 +167,16 @@ private fun DocumentScannerEditorScaffold(
                     title = {
                         Column {
                             Text(
-                                text = "Document Scanner",
+                                text = stringResource(R.string.vf_ds_title),
                                 style = MaterialTheme.typography.titleLargeEmphasized,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = if (hasPages) {
-                                    "${state.pageCount} page${if (state.pageCount == 1) "" else "s"} ready"
+                                    pluralStringResource(R.plurals.vf_ds_pages_ready, state.pageCount, state.pageCount)
                                 } else {
-                                    "Multi-page capture & PDF export"
+                                    stringResource(R.string.vf_ds_sub_empty)
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -184,7 +186,7 @@ private fun DocumentScannerEditorScaffold(
                     },
                     navigationIcon = {
                         IconButton(onClick = cb.onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                         }
                     },
                     actions = {
@@ -194,7 +196,7 @@ private fun DocumentScannerEditorScaffold(
                             exit = fadeOut(motion.fastEffectsSpec()) + scaleOut(animationSpec = motion.fastSpatialSpec()),
                         ) {
                             IconButton(onClick = cb.onExport) {
-                                Icon(painterResource(R.drawable.ic_action_save), contentDescription = "Export document")
+                                Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export_cd))
                             }
                         }
                     },
@@ -244,19 +246,19 @@ private fun DocumentScannerEditorScaffold(
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_camera),
-                            contentDescription = "Scan another page",
+                            contentDescription = stringResource(R.string.vf_ds_scan_another_cd),
                         )
                     }
                 },
             ) {
                 IconButton(onClick = cb.onImportPhotos) {
-                    Icon(painterResource(R.drawable.ic_tab_image), contentDescription = "Import photos")
+                    Icon(painterResource(R.drawable.ic_tab_image), contentDescription = stringResource(R.string.vf_ds_import_cd))
                 }
                 IconButton(onClick = cb.onAutoCrop) {
-                    Icon(painterResource(R.drawable.ic_crop), contentDescription = "Auto crop")
+                    Icon(painterResource(R.drawable.ic_crop), contentDescription = stringResource(R.string.vf_ds_auto_crop_cd))
                 }
                 IconButton(onClick = cb.onExport) {
-                    Icon(painterResource(R.drawable.ic_action_save), contentDescription = "Export")
+                    Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_ds_export))
                 }
             }
         }
@@ -289,13 +291,13 @@ private fun ScannerEmptyState(
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Scan your first page",
+            text = stringResource(R.string.vf_ds_empty_title),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Capture with live edge detection or import existing photos.",
+            text = stringResource(R.string.vf_ds_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -309,7 +311,7 @@ private fun ScannerEmptyState(
             ) {
                 Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Camera", maxLines = 1)
+                Text(stringResource(R.string.vf_ds_camera), maxLines = 1)
             }
             FilledTonalButton(
                 onClick = onImportPhotos,
@@ -318,7 +320,7 @@ private fun ScannerEmptyState(
             ) {
                 Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Import", maxLines = 1)
+                Text(stringResource(R.string.vf_ds_import), maxLines = 1)
             }
         }
     }
@@ -373,22 +375,22 @@ private fun ScannerPageManager(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item {
-                        ScannerOpButton(R.drawable.ic_arrow_back, "Move left", state.canMoveLeft, cb.onMoveLeft)
+                        ScannerOpButton(R.drawable.ic_arrow_back, stringResource(R.string.vf_ds_move_left_cd), state.canMoveLeft, cb.onMoveLeft)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_arrow_forward, "Move right", state.canMoveRight, cb.onMoveRight)
+                        ScannerOpButton(R.drawable.ic_arrow_forward, stringResource(R.string.vf_ds_move_right_cd), state.canMoveRight, cb.onMoveRight)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_rotate, "Rotate 90 degrees", true, cb.onRotate)
+                        ScannerOpButton(R.drawable.ic_rotate, stringResource(R.string.vf_ds_rotate_cd), true, cb.onRotate)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_crop, "Adjust crop corners", true, cb.onOpenCropEditor)
+                        ScannerOpButton(R.drawable.ic_crop, stringResource(R.string.vf_ds_crop_corners_cd), true, cb.onOpenCropEditor)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_reset, "Reset crop", true, cb.onResetCrop)
+                        ScannerOpButton(R.drawable.ic_reset, stringResource(R.string.vf_ds_reset_crop_cd), true, cb.onResetCrop)
                     }
                     item {
-                        ScannerOpButton(R.drawable.ic_action_copy, "Duplicate page", true, cb.onDuplicatePage)
+                        ScannerOpButton(R.drawable.ic_action_copy, stringResource(R.string.vf_ds_dup_cd), true, cb.onDuplicatePage)
                     }
                     item {
                         IconButton(
@@ -397,7 +399,7 @@ private fun ScannerPageManager(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_action_clear),
-                                contentDescription = "Delete page",
+                                contentDescription = stringResource(R.string.vf_ds_delete_cd),
                                 tint = MaterialTheme.colorScheme.error,
                             )
                         }
@@ -406,7 +408,7 @@ private fun ScannerPageManager(
 
                 // Filter Palette
                 Text(
-                    text = "Filter palette",
+                    text = stringResource(R.string.vf_ds_filter_palette),
                     style = MaterialTheme.typography.labelLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -428,8 +430,8 @@ private fun ScannerPageManager(
                 // Collapsible Fine Tuning (6 M3 Expressive Slider(state) controls)
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     VfCollapsibleSection(
-                        title = "Fine tuning",
-                        summary = "Exposure, contrast, saturation, warmth, sharpen, denoise",
+                        title = stringResource(R.string.vf_ds_fine_tuning),
+                        summary = stringResource(R.string.vf_ds_fine_tuning_sum),
                         expanded = fineTuningExpanded,
                         onToggle = { fineTuningExpanded = !fineTuningExpanded },
                     ) {
@@ -440,8 +442,8 @@ private fun ScannerPageManager(
                 // Collapsible Watermark & Stamp
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     VfCollapsibleSection(
-                        title = "Watermark & stamp",
-                        summary = state.watermarkText.ifBlank { "Optional overlay text" },
+                        title = stringResource(R.string.vf_ds_watermark),
+                        summary = state.watermarkText.ifBlank { stringResource(R.string.vf_ds_watermark_sum) },
                         expanded = watermarkExpanded,
                         onToggle = { watermarkExpanded = !watermarkExpanded },
                     ) {
@@ -457,7 +459,7 @@ private fun ScannerPageManager(
                     ) {
                         Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Reset adjustments")
+                        Text(stringResource(R.string.vf_ds_reset_adj))
                     }
                 }
             }
@@ -533,11 +535,12 @@ private fun ScannerPreviewCard(
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
+        val previewCd = stringResource(R.string.vf_ds_preview_cd)
         AndroidView(
             factory = { ctx ->
                 ImageView(ctx).apply {
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    contentDescription = "Scanned page preview. Hold to view original."
+                    contentDescription = previewCd
                     isClickable = true
                     isFocusable = true
                     setOnTouchListener { v, event ->
@@ -577,7 +580,7 @@ private fun ScannerPreviewCard(
                 shape = CircleShape,
             ) {
                 Text(
-                    text = "Before",
+                    text = stringResource(R.string.vf_ds_before),
                     style = MaterialTheme.typography.labelMediumEmphasized,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -638,6 +641,10 @@ private fun ScannerThumbnailTile(
     }
 
     val shape = RoundedCornerShape(corner)
+    val pageCd = stringResource(
+        if (item.selected) R.string.vf_ds_page_selected_cd else R.string.vf_ds_page_cd,
+        item.index + 1,
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
@@ -660,7 +667,7 @@ private fun ScannerThumbnailTile(
             )
             .semantics {
                 role = Role.Button
-                contentDescription = "Page ${item.index + 1}${if (item.selected) ", selected" else ""}"
+                contentDescription = pageCd
             },
     ) {
         Box(
@@ -699,6 +706,7 @@ private fun ScannerThumbnailTile(
 @Composable
 private fun ScannerAddPageTile(onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
+    val scanAnotherCd = stringResource(R.string.vf_ds_scan_another_cd)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -714,7 +722,7 @@ private fun ScannerAddPageTile(onClick: () -> Unit) {
             )
             .semantics {
                 role = Role.Button
-                contentDescription = "Scan another page"
+                contentDescription = scanAnotherCd
             },
     ) {
         Box(
@@ -732,7 +740,7 @@ private fun ScannerAddPageTile(onClick: () -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "Add",
+            text = stringResource(R.string.vf_ds_add),
             style = MaterialTheme.typography.labelSmallEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -778,12 +786,12 @@ private fun FineTuningSliders(
 
     fun commit() = cb.onCommitAdjustments(exp.value, con.value, sat.value, wrm.value, shp.value, den.value)
 
-    LabeledExpressiveSlider("Exposure", "%.1f EV".format(exp.value), exp, onFinished = ::commit)
-    LabeledExpressiveSlider("Contrast", "%.2f×".format(con.value), con, onFinished = ::commit)
-    LabeledExpressiveSlider("Saturation", "%.2f×".format(sat.value), sat, onFinished = ::commit)
-    LabeledExpressiveSlider("Warmth", "%.1f".format(wrm.value), wrm, onFinished = ::commit)
-    LabeledExpressiveSlider("Text sharpness", "%.1f".format(shp.value), shp, onFinished = ::commit)
-    LabeledExpressiveSlider("Denoise", "%.0f".format(den.value), den, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_exposure), "%.1f EV".format(exp.value), exp, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_contrast), "%.2f×".format(con.value), con, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_saturation), "%.2f×".format(sat.value), sat, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_warmth), "%.1f".format(wrm.value), wrm, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_sharpness), "%.1f".format(shp.value), shp, onFinished = ::commit)
+    LabeledExpressiveSlider(stringResource(R.string.vf_ds_denoise), "%.0f".format(den.value), den, onFinished = ::commit)
 }
 
 @Composable
@@ -805,7 +813,7 @@ private fun WatermarkControls(
     OutlinedTextField(
         value = state.watermarkText,
         onValueChange = cb.onWatermarkTextChange,
-        label = { Text("Watermark text") },
+        label = { Text(stringResource(R.string.vf_is_watermark_text)) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
@@ -844,8 +852,8 @@ private fun WatermarkControls(
         }
     }
 
-    LabeledExpressiveSlider("Size", "${sizeSlider.value.toInt()} pt", sizeSlider, onFinished = { commit() })
-    LabeledExpressiveSlider("Opacity", "${opacitySlider.value.toInt()}%", opacitySlider, onFinished = { commit() })
+    LabeledExpressiveSlider(stringResource(R.string.vf_is_size), "${sizeSlider.value.toInt()} pt", sizeSlider, onFinished = { commit() })
+    LabeledExpressiveSlider(stringResource(R.string.vf_is_opacity), "${opacitySlider.value.toInt()}%", opacitySlider, onFinished = { commit() })
 }
 
 @Composable

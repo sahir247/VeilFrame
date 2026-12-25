@@ -3,6 +3,10 @@
 package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +33,7 @@ import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -57,27 +62,31 @@ fun PdfFlattenComposeScreen(
     onExecuteFlatten: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Flatten PDF",
-        subtitle = "Bake forms and annotations permanently",
+        title = stringResource(R.string.vf_pdf_fl_title),
+        subtitle = stringResource(R.string.vf_pdf_fl_sub),
         onBack = onBack,
         showReset = !state.isFlattening && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_fl_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_aspect_ratio,
-                title = "Flatten PDF",
-                body = "Preview before and after flattening interactive AcroForm fields, markups, and annotations into static page content.",
-                primaryLabel = "Choose PDF",
+                title = stringResource(R.string.vf_pdf_fl_title),
+                body = stringResource(R.string.vf_pdf_fl_empty_body),
+                primaryLabel = stringResource(R.string.vf_pdf_choose_pdf),
                 onPickPrimary = onPickPdf,
             )
         } else {
             val previewBitmap = if (state.showAfter) state.afterBitmap else state.beforeBitmap
-            val caption = if (state.showAfter) {
-                "AFTER · Permanently burned & flattened"
-            } else {
-                "BEFORE · Interactive & editable"
-            }
+            val caption = stringResource(if (state.showAfter) R.string.vf_pdf_fl_after else R.string.vf_pdf_fl_before)
 
             val previewBlock: @Composable (Modifier) -> Unit = { mod ->
                 Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -85,7 +94,7 @@ fun PdfFlattenComposeScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                     ) {
-                        listOf(false to "Before", true to "After").forEachIndexed { idx, (isAfter, label) ->
+                        listOf(false to stringResource(R.string.vf_ds_before), true to stringResource(R.string.vf_common_after)).forEachIndexed { idx, (isAfter, label) ->
                             ToggleButton(
                                 checked = state.showAfter == isAfter,
                                 onCheckedChange = { if (it) onToggleShowAfter(isAfter) },
@@ -148,7 +157,7 @@ fun PdfFlattenComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.isFlattening) "Flattening Document…" else "Flatten & Save PDF")
+                        Text(stringResource(if (state.isFlattening) R.string.vf_pdf_fl_flattening else R.string.vf_pdf_fl_cta))
                     }
                 }
             }
@@ -177,6 +186,7 @@ fun PdfFlattenComposeScreen(
                     controlsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
         }
     }
 }

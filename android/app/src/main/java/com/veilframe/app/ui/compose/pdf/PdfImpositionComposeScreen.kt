@@ -3,6 +3,10 @@
 package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -32,9 +36,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.pdf.imposition.PaperPreset
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 
 enum class ImpositionSchemeOption(val label: String) {
     BOOKLET("Booklet"),
@@ -75,18 +81,26 @@ fun PdfImpositionComposeScreen(
     onGenerate: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Print Studio",
-        subtitle = "Booklets, N-Up grids & mini-zines",
+        title = stringResource(R.string.vf_pdf_imp_title),
+        subtitle = stringResource(R.string.vf_pdf_imp_sub),
         onBack = onBack,
         showReset = !state.isGenerating && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_imp_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_print,
-                title = "Print Imposition Studio",
-                body = "Arrange PDFs into saddle-stitch booklets, 2-Up / 4-Up grids, cut-and-stack layouts, or 8-page mini-zines offline.",
-                primaryLabel = "Choose PDF",
+                title = stringResource(R.string.vf_pdf_imp_empty_title),
+                body = stringResource(R.string.vf_pdf_imp_empty_body),
+                primaryLabel = stringResource(R.string.vf_pdf_choose_pdf),
                 onPickPrimary = onPickPdf,
             )
         } else {
@@ -96,7 +110,7 @@ fun PdfImpositionComposeScreen(
                         bitmap = state.previewBitmap,
                         isLoading = state.isLoadingPreview,
                         caption = state.sheetIndicator.ifBlank { null },
-                        contentDescription = state.sheetIndicator.ifBlank { "Imposed sheet preview" },
+                        contentDescription = state.sheetIndicator.ifBlank { stringResource(R.string.vf_pdf_imp_preview_cd) },
                     )
                     if (state.sheetCount > 0) {
                         Row(
@@ -108,10 +122,10 @@ fun PdfImpositionComposeScreen(
                                 onClick = onPrevSheet,
                                 enabled = state.sheetIndex > 0,
                             ) {
-                                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Previous sheet")
+                                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_pdf_imp_prev_cd))
                             }
                             Text(
-                                text = "Sheet ${state.sheetIndex + 1} / ${state.sheetCount}",
+                                text = stringResource(R.string.vf_pdf_imp_sheet_of, state.sheetIndex + 1, state.sheetCount),
                                 style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp),
@@ -120,7 +134,7 @@ fun PdfImpositionComposeScreen(
                                 onClick = onNextSheet,
                                 enabled = state.sheetIndex < state.sheetCount - 1,
                             ) {
-                                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Next sheet")
+                                Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = stringResource(R.string.vf_pdf_imp_next_cd))
                             }
                         }
                     }
@@ -137,7 +151,7 @@ fun PdfImpositionComposeScreen(
                     )
 
                     Text(
-                        text = "Imposition scheme",
+                        text = stringResource(R.string.vf_pdf_imp_scheme),
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -157,7 +171,7 @@ fun PdfImpositionComposeScreen(
                     }
 
                     Text(
-                        text = "Target paper size",
+                        text = stringResource(R.string.vf_pdf_imp_paper),
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -190,9 +204,9 @@ fun PdfImpositionComposeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Crop & fold guides", style = MaterialTheme.typography.bodyMediumEmphasized)
+                                Text(stringResource(R.string.vf_pdf_imp_guides_title), style = MaterialTheme.typography.bodyMediumEmphasized)
                                 Text(
-                                    "Draw thin cut and center fold lines",
+                                    stringResource(R.string.vf_pdf_imp_guides_sub),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -205,7 +219,7 @@ fun PdfImpositionComposeScreen(
                         }
                     }
 
-                    if (state.planTitle.isNotBlank()) {
+                    VfExpressiveReveal(visible = state.planTitle.isNotBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = MaterialTheme.shapes.large,
@@ -233,7 +247,7 @@ fun PdfImpositionComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.isGenerating) "Calculating & Imposing…" else "Generate Imposed Print PDF")
+                        Text(stringResource(if (state.isGenerating) R.string.vf_pdf_imp_generating else R.string.vf_pdf_imp_cta))
                     }
                 }
             }
@@ -262,6 +276,7 @@ fun PdfImpositionComposeScreen(
                     controlsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
         }
     }
 }

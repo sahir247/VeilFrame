@@ -3,6 +3,10 @@
 package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
@@ -70,18 +75,26 @@ fun PdfWatermarkComposeScreen(
     onApplyAndExport: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Watermark Studio",
-        subtitle = "Live preview & multi-angle security mesh",
+        title = stringResource(R.string.vf_pdf_wm_title),
+        subtitle = stringResource(R.string.vf_pdf_wm_sub),
         onBack = onBack,
         showReset = !state.isApplying && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_wm_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_color_filter,
-                title = "Watermark PDF",
-                body = "Overlay custom text, diagonal stamps, or cross-hatch security meshes across every page offline.",
-                primaryLabel = "Choose PDF",
+                title = stringResource(R.string.vf_pdf_wm_empty_title),
+                body = stringResource(R.string.vf_pdf_wm_empty_body),
+                primaryLabel = stringResource(R.string.vf_pdf_choose_pdf),
                 onPickPrimary = onPickPdf,
             )
         } else {
@@ -90,7 +103,7 @@ fun PdfWatermarkComposeScreen(
                     bitmap = state.previewBitmap,
                     isLoading = state.isLoadingPreview,
                     caption = state.pageIndicator.ifBlank { null },
-                    contentDescription = "Watermarked PDF page preview",
+                    contentDescription = stringResource(R.string.vf_pdf_wm_preview_cd),
                     modifier = mod,
                 )
             }
@@ -107,7 +120,7 @@ fun PdfWatermarkComposeScreen(
                     OutlinedTextField(
                         value = state.text,
                         onValueChange = onTextChange,
-                        label = { Text("Watermark text") },
+                        label = { Text(stringResource(R.string.vf_pdf_wm_title)) },
                         placeholder = { Text("CONFIDENTIAL") },
                         singleLine = true,
                         enabled = !state.isApplying,
@@ -115,7 +128,7 @@ fun PdfWatermarkComposeScreen(
                     )
 
                     Text(
-                        text = "Layout pattern",
+                        text = stringResource(R.string.vf_pdf_wm_pattern),
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -142,7 +155,7 @@ fun PdfWatermarkComposeScreen(
                     }
 
                     PdfLabeledSlider(
-                        label = "Opacity",
+                        label = stringResource(R.string.vf_is_opacity),
                         valueText = "${state.opacityPercent.roundToInt()}%",
                         value = state.opacityPercent,
                         range = 5f..100f,
@@ -150,7 +163,7 @@ fun PdfWatermarkComposeScreen(
                         onValueChange = onOpacityChange,
                     )
                     PdfLabeledSlider(
-                        label = "Angle",
+                        label = stringResource(R.string.vf_pdf_wm_angle),
                         valueText = "${state.angleDegrees.roundToInt()}°",
                         value = state.angleDegrees,
                         range = -90f..90f,
@@ -158,7 +171,7 @@ fun PdfWatermarkComposeScreen(
                         onValueChange = onAngleChange,
                     )
                     PdfLabeledSlider(
-                        label = "Font size",
+                        label = stringResource(R.string.vf_pdf_wm_font_size),
                         valueText = "${state.fontSizePt.roundToInt()} pt",
                         value = state.fontSizePt,
                         range = 12f..96f,
@@ -174,7 +187,7 @@ fun PdfWatermarkComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.isApplying) "Applying Watermark…" else "Apply Watermark & Export")
+                        Text(stringResource(if (state.isApplying) R.string.vf_pdf_wm_applying else R.string.vf_pdf_wm_cta))
                     }
                 }
             }
@@ -203,6 +216,7 @@ fun PdfWatermarkComposeScreen(
                     controlsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
         }
     }
 }

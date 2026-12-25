@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
@@ -68,7 +69,7 @@ internal fun RembgModelManagerContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "AI model manager",
+                    text = stringResource(R.string.vf_bg_model_mgr_cd),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
@@ -79,7 +80,7 @@ internal fun RembgModelManagerContent(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Close model manager",
+                        contentDescription = stringResource(R.string.vf_bg_close_mgr_cd),
                         tint = colors.onSurfaceVariant,
                     )
                 }
@@ -116,7 +117,7 @@ internal fun RembgModelManagerContent(
                 }
 
                 Text(
-                    text = "Matting models",
+                    text = stringResource(R.string.vf_bg_mgr_models),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.primary,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
@@ -161,11 +162,11 @@ internal fun RembgModelManagerContent(
                                 }
                                 VfStatusBadge(
                                     label = when {
-                                        row.isDownloading -> if (row.isVerifying) "Verifying" else "${row.progressPercent}%"
-                                        row.isActive && row.isReady -> "Active"
-                                        row.isBundled -> "Bundled"
-                                        row.isReady -> "Installed"
-                                        else -> "Not installed"
+                                        row.isDownloading -> if (row.isVerifying) stringResource(R.string.vf_bg_verifying) else "${row.progressPercent}%"
+                                        row.isActive && row.isReady -> stringResource(R.string.vf_bg_active)
+                                        row.isBundled -> stringResource(R.string.vf_bg_bundled)
+                                        row.isReady -> stringResource(R.string.vf_bg_installed)
+                                        else -> stringResource(R.string.vf_bg_not_installed)
                                     },
                                     tone = when {
                                         row.isDownloading -> VfStatusTone.INFO
@@ -196,7 +197,7 @@ internal fun RembgModelManagerContent(
                                         onClick = { onCancelDownload(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Cancel", color = colors.error)
+                                        Text(stringResource(R.string.vf_common_cancel), color = colors.error)
                                     }
                                 } else if (row.isBundled) {
                                     if (!row.isActive) {
@@ -205,7 +206,7 @@ internal fun RembgModelManagerContent(
                                             shapes = ButtonDefaults.shapes(),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         ) {
-                                            Text("Select")
+                                            Text(stringResource(R.string.vf_bg_select))
                                         }
                                     }
                                 } else if (row.isReady) {
@@ -213,13 +214,13 @@ internal fun RembgModelManagerContent(
                                         onClick = { onDelete(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Delete", color = colors.error)
+                                        Text(stringResource(R.string.vf_bg_delete), color = colors.error)
                                     }
                                     TextButton(
                                         onClick = { onRedownload(row.modelId) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Text("Redownload")
+                                        Text(stringResource(R.string.vf_bg_redownload))
                                     }
                                     if (!row.isActive) {
                                         FilledTonalButton(
@@ -227,7 +228,7 @@ internal fun RembgModelManagerContent(
                                             shapes = ButtonDefaults.shapes(),
                                             modifier = Modifier.heightIn(min = 48.dp),
                                         ) {
-                                            Text("Select")
+                                            Text(stringResource(R.string.vf_bg_select))
                                         }
                                     }
                                 } else {
@@ -242,7 +243,7 @@ internal fun RembgModelManagerContent(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Download ${row.sizeMbFormatted}")
+                                        Text(stringResource(R.string.vf_bg_download_size, row.sizeMbFormatted))
                                     }
                                 }
                             }

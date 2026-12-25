@@ -137,12 +137,12 @@ internal val FINDER_STYLES = listOf(
 )
 
 private val PRESET_ITEMS = listOf(
-    R.id.chip_preset_text to "Text / URL",
-    R.id.chip_preset_wifi to "Wi-Fi",
-    R.id.chip_preset_vcard to "Contact",
-    R.id.chip_preset_email to "Email",
-    R.id.chip_preset_sms to "SMS",
-    R.id.chip_preset_upi to "UPI",
+    R.id.chip_preset_text to R.string.vf_qr_preset_text,
+    R.id.chip_preset_wifi to R.string.vf_qr_preset_wifi,
+    R.id.chip_preset_vcard to R.string.vf_qr_preset_contact,
+    R.id.chip_preset_email to R.string.vf_qr_preset_email,
+    R.id.chip_preset_sms to R.string.vf_qr_preset_sms,
+    R.id.chip_preset_upi to R.string.vf_qr_preset_upi,
 )
 
 internal val STYLE_ITEMS = listOf(
@@ -199,11 +199,13 @@ internal fun QrContentTab(
         vm.updateContent(payload)
     }
 
+    val presetLabels = PRESET_ITEMS.associate { (id, resId) -> id to stringResource(resId) }
+    val defaultPresetLabel = stringResource(R.string.vf_qr_preset_text)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         QrChipStrip(
             options = PRESET_ITEMS.map { it.first },
             selected = activePreset,
-            labelOf = { id -> PRESET_ITEMS.firstOrNull { it.first == id }?.second ?: "Text" },
+            labelOf = { id -> presetLabels[id] ?: defaultPresetLabel },
             onSelect = { id ->
                 vm.updateActivePreset(id)
                 compilePreset(id)

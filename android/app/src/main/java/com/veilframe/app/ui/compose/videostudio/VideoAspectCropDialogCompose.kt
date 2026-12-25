@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.media.CropSpec
 import kotlin.math.abs
 import kotlin.math.max
@@ -164,7 +165,7 @@ internal fun applyNormalizedCropDrag(
             CropDragHandle.BOTTOM -> b = (b + dny).coerceIn(t + minFrac, 1f)
             CropDragHandle.LEFT -> l = (l + dnx).coerceIn(0f, r - minFrac)
             CropDragHandle.RIGHT -> r = (r + dnx).coerceIn(l + minFrac, 1f)
-            else -> Unit
+            CropDragHandle.NONE, CropDragHandle.MOVE -> Unit
         }
         return CropSpec(l, t, r, b)
     }
@@ -327,7 +328,7 @@ internal fun VideoAspectDialogContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
-            if (!cropSpec.isIdentity()) {
+            VfExpressiveReveal(visible = !cropSpec.isIdentity()) {
                 TextButton(
                     onClick = {
                         cropSpec = centeredCropSpecForAspect(effW, effH, targetRatioForChoice(aspect))

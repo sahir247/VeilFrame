@@ -133,7 +133,7 @@ internal fun QrStyleTab(
                         QrStyle.IMAGE -> {
                             // First-class Image Mask UX: all signature mask controls promoted right to the top!
                             QrMediaTile(
-                                label = "Source image",
+                                label = stringResource(R.string.vf_qr_lbl_source_image),
                                 bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
                                 isAnimated = state.animatedFrames.size > 1,
                                 onPick = actions.onPickSource,
@@ -196,7 +196,7 @@ internal fun QrStyleTab(
                             }
 
                             QrLabeledSlider(
-                                label = "Data Module Scale",
+                                label = stringResource(R.string.vf_qr_lbl_data_mod_scale),
                                 valueText = "${(state.imageDataScale * 100).toInt()}%",
                                 value = state.imageDataScale * 100f,
                                 valueRange = 5f..100f,
@@ -230,19 +230,19 @@ internal fun QrStyleTab(
                             VfExpressiveReveal(visible = imageFineZonesExpanded) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        QrColorSwatchTile("Data dark", state.imageDataDarkColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_data_dark), state.imageDataDarkColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageDataDarkColor, state.imageDataLightColor, true) {
                                                 vm.updateImageDataColors(it, state.imageDataLightColor)
                                             }
                                         })
-                                        QrColorSwatchTile("Data light", state.imageDataLightColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_data_light), state.imageDataLightColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageDataLightColor, state.imageDataDarkColor, false) {
                                                 vm.updateImageDataColors(state.imageDataDarkColor, it)
                                             }
                                         })
                                     }
                                     QrLabeledSlider(
-                                        label = "Finder size",
+                                        label = stringResource(R.string.vf_qr_lbl_finder_size),
                                         valueText = String.format(Locale.US, "%.2fx", state.positionSize),
                                         value = state.positionSize.coerceIn(0.5f, 2.0f),
                                         valueRange = 0.5f..2.0f,
@@ -250,19 +250,19 @@ internal fun QrStyleTab(
                                         onValueChange = { vm.updateImagePositionParams(state.imagePositionDarkColor, state.imagePositionLightColor, it) },
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        QrColorSwatchTile("Finder dark", state.imagePositionDarkColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_finder_dark), state.imagePositionDarkColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imagePositionDarkColor, state.imagePositionLightColor, true) {
                                                 vm.updateImagePositionParams(it, state.imagePositionLightColor, state.positionSize)
                                             }
                                         })
-                                        QrColorSwatchTile("Finder light", state.imagePositionLightColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_finder_light), state.imagePositionLightColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imagePositionLightColor, state.imagePositionDarkColor, false) {
                                                 vm.updateImagePositionParams(state.imagePositionDarkColor, it, state.positionSize)
                                             }
                                         })
                                     }
                                     QrLabeledSlider(
-                                        label = "Timing size",
+                                        label = stringResource(R.string.vf_qr_lbl_timing_size),
                                         valueText = String.format(Locale.US, "%.2fx", state.timingSize),
                                         value = state.timingSize.coerceIn(0.5f, 2.0f),
                                         valueRange = 0.5f..2.0f,
@@ -270,19 +270,19 @@ internal fun QrStyleTab(
                                         onValueChange = { vm.updateImageTimingParams(state.imageTimingDarkColor, state.imageTimingLightColor, it) },
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        QrColorSwatchTile("Timing dark", state.imageTimingDarkColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_timing_dark), state.imageTimingDarkColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageTimingDarkColor, state.imageTimingLightColor, true) {
                                                 vm.updateImageTimingParams(it, state.imageTimingLightColor, state.timingSize)
                                             }
                                         })
-                                        QrColorSwatchTile("Timing light", state.imageTimingLightColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_timing_light), state.imageTimingLightColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageTimingLightColor, state.imageTimingDarkColor, false) {
                                                 vm.updateImageTimingParams(state.imageTimingDarkColor, it, state.timingSize)
                                             }
                                         })
                                     }
                                     QrLabeledSlider(
-                                        label = "Alignment size",
+                                        label = stringResource(R.string.vf_qr_lbl_align_size),
                                         valueText = String.format(Locale.US, "%.2fx", state.alignSize),
                                         value = state.alignSize.coerceIn(0.5f, 2.0f),
                                         valueRange = 0.5f..2.0f,
@@ -290,12 +290,12 @@ internal fun QrStyleTab(
                                         onValueChange = { vm.updateImageAlignParams(state.imageAlignDarkColor, state.imageAlignLightColor, it) },
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        QrColorSwatchTile("Align dark", state.imageAlignDarkColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_align_dark), state.imageAlignDarkColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageAlignDarkColor, state.imageAlignLightColor, true) {
                                                 vm.updateImageAlignParams(it, state.imageAlignLightColor, state.alignSize)
                                             }
                                         })
-                                        QrColorSwatchTile("Align light", state.imageAlignLightColor, Modifier.weight(1f), onClick = {
+                                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_align_light), state.imageAlignLightColor, Modifier.weight(1f), onClick = {
                                             actions.onPickColor(state.imageAlignLightColor, state.imageAlignDarkColor, false) {
                                                 vm.updateImageAlignParams(state.imageAlignDarkColor, it, state.alignSize)
                                             }
@@ -307,19 +307,19 @@ internal fun QrStyleTab(
 
                         QrStyle.IMAGE_FILL -> {
                             QrMediaTile(
-                                label = "Source image",
+                                label = stringResource(R.string.vf_qr_lbl_source_image),
                                 bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
                                 isAnimated = state.animatedFrames.size > 1,
                                 onPick = actions.onPickSource,
                                 onRemove = actions.onRemoveSource,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Fill BG", state.imageFillBackgroundColor, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_fill_bg), state.imageFillBackgroundColor, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.imageFillBackgroundColor, state.imageFillMaskColor, false) {
                                         vm.updateImageFillParams(it, state.imageFillMaskColor)
                                     }
                                 })
-                                QrColorSwatchTile("Mask tint", state.imageFillMaskColor, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_mask_tint), state.imageFillMaskColor, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.imageFillMaskColor, state.imageFillBackgroundColor, true) {
                                         vm.updateImageFillParams(state.imageFillBackgroundColor, it)
                                     }
@@ -334,7 +334,7 @@ internal fun QrStyleTab(
 
                         QrStyle.IMAGE_RESAMPLE -> {
                             QrMediaTile(
-                                label = "Source image",
+                                label = stringResource(R.string.vf_qr_lbl_source_image),
                                 bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
                                 isAnimated = state.animatedFrames.size > 1,
                                 onPick = actions.onPickSource,
@@ -351,7 +351,7 @@ internal fun QrStyleTab(
                                 onCheckedChange = { vm.updateResampleUseSourceAsBackdrop(it) },
                             )
                             QrMediaTile(
-                                label = "Custom backdrop",
+                                label = stringResource(R.string.vf_qr_lbl_custom_backdrop),
                                 bitmap = state.resampleBackdropImage,
                                 onPick = actions.onPickResampleBackdrop,
                                 onRemove = actions.onRemoveResampleBackdrop,
@@ -365,7 +365,7 @@ internal fun QrStyleTab(
                                         onSelect = { vm.updateResampleBackdropScaleMode(it) },
                                     )
                                     QrLabeledSlider(
-                                        label = "Backdrop opacity",
+                                        label = stringResource(R.string.vf_qr_lbl_backdrop_opacity),
                                         valueText = "${(state.resampleBackdropOpacity * 100).toInt()}%",
                                         value = state.resampleBackdropOpacity * 100f,
                                         valueRange = 0f..100f,
@@ -373,7 +373,7 @@ internal fun QrStyleTab(
                                         onValueChange = { vm.updateResampleBackdropOpacity(it / 100f) },
                                     )
                                     QrLabeledSlider(
-                                        label = "Backdrop corner radius",
+                                        label = stringResource(R.string.vf_qr_lbl_backdrop_radius),
                                         valueText = "${state.resampleBackdropCornerRadius.toInt()}dp",
                                         value = state.resampleBackdropCornerRadius.coerceIn(0f, 64f),
                                         valueRange = 0f..64f,
@@ -385,7 +385,7 @@ internal fun QrStyleTab(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (!(state.resampleColoredDither && hasSourceMedia)) {
                                     QrColorSwatchTile(
-                                        label = "Data color",
+                                        label = stringResource(R.string.vf_qr_lbl_data_color),
                                         colorInt = state.resampleDataColor ?: state.foreground,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
@@ -398,7 +398,7 @@ internal fun QrStyleTab(
                                 }
                                 if (hasResampleBackdrop) {
                                     QrColorSwatchTile(
-                                        label = "Backdrop tint",
+                                        label = stringResource(R.string.vf_qr_lbl_backdrop_tint),
                                         colorInt = state.resampleBackdropTint ?: AndroidColor.WHITE,
                                         modifier = Modifier.weight(1f),
                                         onClick = {
@@ -441,7 +441,7 @@ internal fun QrStyleTab(
                             }
                             val mods = state.resampleMinVersion * 4 + 17
                             QrLabeledSlider(
-                                label = "Minimum QR version",
+                                label = stringResource(R.string.vf_qr_lbl_min_version),
                                 valueText = "V${state.resampleMinVersion} (${mods}×$mods)",
                                 value = state.resampleMinVersion.coerceIn(1, 10).toFloat(),
                                 valueRange = 1f..10f,
@@ -459,18 +459,18 @@ internal fun QrStyleTab(
                         }
 
                         QrStyle.D25 -> {
-                            QrLabeledSlider("Body 3D depth", String.format(Locale.US, "%.2fx", state.d25Depth), state.d25Depth.coerceIn(0.2f, 2f), 0.2f..2f, sliderKey = "d25_d", onValueChange = { vm.updateD25Depth(it) })
-                            QrLabeledSlider("Finder 3D depth", String.format(Locale.US, "%.2fx", state.d25PositionDepth), state.d25PositionDepth.coerceIn(0.2f, 2f), 0.2f..2f, sliderKey = "d25_pd", onValueChange = { vm.updateD25PositionDepth(it) })
-                            QrLabeledSlider("Projection angle", "${state.d25Angle.toInt()}°", state.d25Angle.coerceIn(0f, 90f), 0f..90f, sliderKey = "d25_a", onValueChange = { vm.updateD25Angle(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_body_depth), String.format(Locale.US, "%.2fx", state.d25Depth), state.d25Depth.coerceIn(0.2f, 2f), 0.2f..2f, sliderKey = "d25_d", onValueChange = { vm.updateD25Depth(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_finder_depth), String.format(Locale.US, "%.2fx", state.d25PositionDepth), state.d25PositionDepth.coerceIn(0.2f, 2f), 0.2f..2f, sliderKey = "d25_pd", onValueChange = { vm.updateD25PositionDepth(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_proj_angle), "${state.d25Angle.toInt()}°", state.d25Angle.coerceIn(0f, 90f), 0f..90f, sliderKey = "d25_a", onValueChange = { vm.updateD25Angle(it) })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Top face", state.d25TopColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_top_face), state.d25TopColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.d25TopColor ?: state.foreground, state.background, true) { vm.updateD25TopColor(it) }
                                 })
-                                QrColorSwatchTile("Left shade", state.d25LeftColor, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_left_shade), state.d25LeftColor, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.d25LeftColor, state.background, true) { vm.updateD25Colors(it, state.d25RightColor) }
                                 })
                             }
-                            QrColorSwatchTile("Right shade", state.d25RightColor, Modifier.fillMaxWidth(), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_right_shade), state.d25RightColor, Modifier.fillMaxWidth(), onClick = {
                                 actions.onPickColor(state.d25RightColor, state.background, true) { vm.updateD25Colors(state.d25LeftColor, it) }
                             })
                         }
@@ -498,7 +498,7 @@ internal fun QrStyleTab(
                                 labelOf = { if (it == LineVariant.CIRCUIT) "Circuit" else "Standard EF" },
                                 onSelect = { vm.updateLineVariant(it) },
                             )
-                            QrLabeledSlider("Thickness", String.format(Locale.US, "%.2f", state.lineThickness), state.lineThickness.coerceIn(0.1f, 1f), 0.1f..1f, sliderKey = "line_t", onValueChange = { vm.updateLineThickness(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_thickness), String.format(Locale.US, "%.2f", state.lineThickness), state.lineThickness.coerceIn(0.1f, 1f), 0.1f..1f, sliderKey = "line_t", onValueChange = { vm.updateLineThickness(it) })
                             if (state.lineVariant == LineVariant.EF) {
                                 QrOptionToggleRow(stringResource(R.string.vf_qr_accent_rings), checked = state.lineAccentRings, index = 0, count = 2, onCheckedChange = { vm.updateLineAccentRings(it) })
                                 QrOptionToggleRow(stringResource(R.string.vf_qr_circuit_bridges), checked = state.lineCircuitBridges, index = 1, count = 2, onCheckedChange = { vm.updateLineCircuitBridges(it) })
@@ -509,32 +509,32 @@ internal fun QrStyleTab(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            QrColorSwatchTile("Line color", state.lineColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_line_color), state.lineColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                                 actions.onPickColor(state.lineColor ?: state.foreground, state.background, true) { vm.updateLineColors(it, state.lineHorizontalColor, state.lineVerticalColor) }
                             })
                         }
 
                         QrStyle.DSJ -> {
-                            QrLabeledSlider("Cross arm size", String.format(Locale.US, "%.2f", state.dsjLineSize), state.dsjLineSize.coerceIn(0.3f, 1f), 0.3f..1f, sliderKey = "dsj_l", onValueChange = { vm.updateDsjLineSize(it) })
-                            QrLabeledSlider("Center X size", String.format(Locale.US, "%.2f", state.dsjXSize), state.dsjXSize.coerceIn(0.3f, 1f), 0.3f..1f, sliderKey = "dsj_x", onValueChange = { vm.updateDsjXSize(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_cross_arm), String.format(Locale.US, "%.2f", state.dsjLineSize), state.dsjLineSize.coerceIn(0.3f, 1f), 0.3f..1f, sliderKey = "dsj_l", onValueChange = { vm.updateDsjLineSize(it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_center_x_size), String.format(Locale.US, "%.2f", state.dsjXSize), state.dsjXSize.coerceIn(0.3f, 1f), 0.3f..1f, sliderKey = "dsj_x", onValueChange = { vm.updateDsjXSize(it) })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Horizontal", state.dsjHorizontalColor, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_horizontal), state.dsjHorizontalColor, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.dsjHorizontalColor, state.background, true) { vm.updateDsjColors(it, state.dsjVerticalColor, state.dsjXColor) }
                                 })
-                                QrColorSwatchTile("Vertical", state.dsjVerticalColor, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_vertical), state.dsjVerticalColor, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.dsjVerticalColor, state.background, true) { vm.updateDsjColors(state.dsjHorizontalColor, it, state.dsjXColor) }
                                 })
                             }
-                            QrColorSwatchTile("Center X", state.dsjXColor, Modifier.fillMaxWidth(), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_center_x), state.dsjXColor, Modifier.fillMaxWidth(), onClick = {
                                 actions.onPickColor(state.dsjXColor, state.background, true) { vm.updateDsjColors(state.dsjHorizontalColor, state.dsjVerticalColor, it) }
                             })
                         }
 
                         QrStyle.RANDOM_RECTANGLE -> {
-                            QrLabeledSlider("Scale jitter", String.format(Locale.US, "%.2f", state.randomJitterScale), state.randomJitterScale.coerceIn(0f, 0.5f), 0f..0.5f, sliderKey = "rr_s", onValueChange = { vm.updateRandomJitter(it, state.randomJitterOffset, state.randomJitterColor) })
-                            QrLabeledSlider("Offset jitter", String.format(Locale.US, "%.2f", state.randomJitterOffset), state.randomJitterOffset.coerceIn(0f, 0.3f), 0f..0.3f, sliderKey = "rr_o", onValueChange = { vm.updateRandomJitter(state.randomJitterScale, it, state.randomJitterColor) })
-                            QrLabeledSlider("Color jitter", "${(state.randomJitterColor * 100).toInt()}%", state.randomJitterColor.coerceIn(0f, 1f), 0f..1f, sliderKey = "rr_c", onValueChange = { vm.updateRandomJitterColor(it) })
-                            QrColorSwatchTile("Rect color", state.randomRectColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_scale_jitter), String.format(Locale.US, "%.2f", state.randomJitterScale), state.randomJitterScale.coerceIn(0f, 0.5f), 0f..0.5f, sliderKey = "rr_s", onValueChange = { vm.updateRandomJitter(it, state.randomJitterOffset, state.randomJitterColor) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_offset_jitter), String.format(Locale.US, "%.2f", state.randomJitterOffset), state.randomJitterOffset.coerceIn(0f, 0.3f), 0f..0.3f, sliderKey = "rr_o", onValueChange = { vm.updateRandomJitter(state.randomJitterScale, it, state.randomJitterColor) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_color_jitter), "${(state.randomJitterColor * 100).toInt()}%", state.randomJitterColor.coerceIn(0f, 1f), 0f..1f, sliderKey = "rr_c", onValueChange = { vm.updateRandomJitterColor(it) })
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_rect_color), state.randomRectColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                                 actions.onPickColor(state.randomRectColor ?: state.foreground, state.background, true) { vm.updateRandomRectColor(it) }
                             })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -554,16 +554,16 @@ internal fun QrStyleTab(
 
                         QrStyle.BUBBLE -> {
                             QrOptionToggleRow(stringResource(R.string.vf_qr_ambient_bubbles), checked = state.bubbleAmbient, onCheckedChange = { vm.updateBubbleCluster(it, state.bubbleDensity) })
-                            QrLabeledSlider("Density", "${(state.bubbleDensity * 100).toInt()}%", state.bubbleDensity.coerceIn(0.05f, 0.40f), 0.05f..0.40f, sliderKey = "bub_d", onValueChange = { vm.updateBubbleCluster(state.bubbleAmbient, it) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_density), "${(state.bubbleDensity * 100).toInt()}%", state.bubbleDensity.coerceIn(0.05f, 0.40f), 0.05f..0.40f, sliderKey = "bub_d", onValueChange = { vm.updateBubbleCluster(state.bubbleAmbient, it) })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Outline", state.bubbleOutlineColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_outline), state.bubbleOutlineColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.bubbleOutlineColor ?: state.foreground, state.background, true) { vm.updateBubbleColors(it, state.bubbleCenterColor, state.bubblePositionColor) }
                                 })
-                                QrColorSwatchTile("Center", state.bubbleCenterColor ?: state.background, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_center), state.bubbleCenterColor ?: state.background, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.bubbleCenterColor ?: state.background, state.foreground, false) { vm.updateBubbleColors(state.bubbleOutlineColor, it, state.bubblePositionColor) }
                                 })
                             }
-                            QrColorSwatchTile("Finder", state.bubblePositionColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_finder), state.bubblePositionColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                                 actions.onPickColor(state.bubblePositionColor ?: state.foreground, state.background, true) { vm.updateBubbleColors(state.bubbleOutlineColor, state.bubbleCenterColor, it) }
                             })
                         }
@@ -582,10 +582,10 @@ internal fun QrStyleTab(
                                 onSelect = { vm.updateVeilFunctionDataStyle(it) },
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Data", state.functionDataColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_data), state.functionDataColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.functionDataColor ?: state.foreground, state.background, true) { vm.updateFunctionColors(it, state.functionCircleColor) }
                                 })
-                                QrColorSwatchTile("Circle", state.functionCircleColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_circle), state.functionCircleColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.functionCircleColor ?: state.foreground, state.background, true) { vm.updateFunctionColors(state.functionDataColor, it) }
                                 })
                             }
@@ -598,16 +598,16 @@ internal fun QrStyleTab(
                                 labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
                                 onSelect = { vm.updateStyleFunctionParams(it, state.styleFunctionFrequency, state.styleFunctionAmplitude) },
                             )
-                            QrLabeledSlider("Frequency", String.format(Locale.US, "%.2f", state.styleFunctionFrequency), state.styleFunctionFrequency.coerceIn(0.1f, 2f), 0.1f..2f, sliderKey = "sf_f", onValueChange = {
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_frequency), String.format(Locale.US, "%.2f", state.styleFunctionFrequency), state.styleFunctionFrequency.coerceIn(0.1f, 2f), 0.1f..2f, sliderKey = "sf_f", onValueChange = {
                                 vm.updateStyleFunctionParams(state.paramFunctionType, it, state.styleFunctionAmplitude)
                             })
-                            QrLabeledSlider("Amplitude", String.format(Locale.US, "%.2f", state.styleFunctionAmplitude), state.styleFunctionAmplitude.coerceIn(0.05f, 1f), 0.05f..1f, sliderKey = "sf_a", onValueChange = {
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_amplitude), String.format(Locale.US, "%.2f", state.styleFunctionAmplitude), state.styleFunctionAmplitude.coerceIn(0.05f, 1f), 0.05f..1f, sliderKey = "sf_a", onValueChange = {
                                 vm.updateStyleFunctionParams(state.paramFunctionType, state.styleFunctionFrequency, it)
                             })
                         }
 
                         QrStyle.CONNECTED_ORGANIC -> {
-                            QrLabeledSlider("Line thickness", String.format(Locale.US, "%.2f", state.connectedLineThickness), state.connectedLineThickness.coerceIn(0.05f, 1f), 0.05f..1f, sliderKey = "co_t", onValueChange = {
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_line_thickness), String.format(Locale.US, "%.2f", state.connectedLineThickness), state.connectedLineThickness.coerceIn(0.05f, 1f), 0.05f..1f, sliderKey = "co_t", onValueChange = {
                                 vm.updateConnectedLineThickness(it)
                             })
                         }
@@ -644,8 +644,8 @@ private fun QrSourceImageAdjustments(
         labelOf = { m -> SCALE_MODES.first { it.first == m }.second },
         onSelect = { vm.updateSourceImageScaleMode(it) },
     )
-    QrLabeledSlider("Opacity", "${(state.sourceImageOpacity * 100).toInt()}%", state.sourceImageOpacity * 100f, 5f..100f, sliderKey = "src_op", onValueChange = { vm.updateSourceImageOpacity(it / 100f) })
-    QrLabeledSlider("Contrast", "${(state.sourceImageContrast * 100).toInt()}%", (state.sourceImageContrast * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_co", onValueChange = { vm.updateSourceImageContrast(it / 100f) })
-    QrLabeledSlider("Exposure", "${(state.sourceImageExposure * 100).toInt()}%", (state.sourceImageExposure * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_ex", onValueChange = { vm.updateSourceImageExposure(it / 100f) })
+    QrLabeledSlider(stringResource(R.string.vf_qr_opacity), "${(state.sourceImageOpacity * 100).toInt()}%", state.sourceImageOpacity * 100f, 5f..100f, sliderKey = "src_op", onValueChange = { vm.updateSourceImageOpacity(it / 100f) })
+    QrLabeledSlider(stringResource(R.string.vf_ds_contrast), "${(state.sourceImageContrast * 100).toInt()}%", (state.sourceImageContrast * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_co", onValueChange = { vm.updateSourceImageContrast(it / 100f) })
+    QrLabeledSlider(stringResource(R.string.vf_ds_exposure), "${(state.sourceImageExposure * 100).toInt()}%", (state.sourceImageExposure * 100f).coerceIn(-100f, 100f), -100f..100f, sliderKey = "src_ex", onValueChange = { vm.updateSourceImageExposure(it / 100f) })
 }
 

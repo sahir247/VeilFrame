@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -211,7 +212,7 @@ fun MediaCleanerScreen(
                     IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                         Icon(
                             painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "Back",
+                            contentDescription = stringResource(R.string.vf_common_back),
                         )
                     }
                 },
@@ -232,7 +233,7 @@ fun MediaCleanerScreen(
                     IconButton(onClick = onOpenSettings, shapes = IconButtonDefaults.shapes()) {
                         Icon(
                             painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = "Settings",
+                            contentDescription = stringResource(R.string.vf_cl_settings_cd),
                         )
                     }
                 },
@@ -266,7 +267,7 @@ fun MediaCleanerScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Save", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            Text(stringResource(R.string.vf_common_save), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                         FilledTonalButton(
                             onClick = onShareResult,
@@ -280,7 +281,7 @@ fun MediaCleanerScreen(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                            Text(stringResource(R.string.vf_common_share), style = MaterialTheme.typography.labelLarge, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = onExecute,
@@ -288,7 +289,7 @@ fun MediaCleanerScreen(
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text("Adjust", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(stringResource(R.string.vf_cl_adjust), style = MaterialTheme.typography.labelMedium, maxLines = 1)
                         }
                     } else {
                         Button(
@@ -424,7 +425,7 @@ fun MediaCleanerScreen(
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Text(
-                                    text = if (state.targetIsFolder) "Change folder" else "Change",
+                                    text = stringResource(if (state.targetIsFolder) R.string.vf_cl_change_folder else R.string.vf_common_change),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }
@@ -437,7 +438,7 @@ fun MediaCleanerScreen(
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {
-                                Text("Clear", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.vf_common_clear), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -568,12 +569,12 @@ fun MediaCleanerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Directory depth",
+                                text = stringResource(R.string.vf_cl_dir_depth),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = if (state.bundleFullDepth) "Full" else "Max ${state.bundleCustomDepth}",
+                                text = if (state.bundleFullDepth) stringResource(R.string.vf_cl_full) else stringResource(R.string.vf_cl_max_depth, state.bundleCustomDepth),
                                 style = MaterialTheme.typography.labelMediumEmphasized.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(end = 8.dp),
@@ -706,7 +707,7 @@ fun MediaCleanerScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (hasFreshResult) "Applied summary" else "Planned changes",
+                            text = stringResource(if (hasFreshResult) R.string.vf_cl_applied_summary else R.string.vf_cl_planned_changes),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
@@ -798,12 +799,12 @@ fun MediaCleanerScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "Settings changed. Apply them before sharing.",
+                            text = stringResource(R.string.vf_cl_stale_title),
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                         Text(
-                            text = "Previous output (${state.resultName.orEmpty()}) does not match your current options. Save and Share are paused until you re-run.",
+                            text = stringResource(R.string.vf_cl_stale_body, state.resultName.orEmpty()),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -842,7 +843,7 @@ fun MediaCleanerScreen(
                                         .weight(1f)
                                         .heightIn(min = 38.dp),
                                 ) {
-                                    Text("Preview", style = MaterialTheme.typography.labelMedium)
+                                    Text(stringResource(R.string.vf_cl_preview), style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             Button(
@@ -853,7 +854,7 @@ fun MediaCleanerScreen(
                                     .weight(1f)
                                     .heightIn(min = 38.dp),
                             ) {
-                                Text("Save", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.vf_common_save), style = MaterialTheme.typography.labelMedium)
                             }
                             FilledTonalButton(
                                 onClick = onShareResult,
@@ -863,7 +864,7 @@ fun MediaCleanerScreen(
                                     .weight(1f)
                                     .heightIn(min = 38.dp),
                             ) {
-                                Text("Share", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.vf_common_share), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -883,7 +884,7 @@ fun MediaCleanerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Log",
+                                text = stringResource(R.string.vf_cl_log),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f),
@@ -893,7 +894,7 @@ fun MediaCleanerScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = if (consoleExpanded) "Hide" else "Show",
+                                    text = stringResource(if (consoleExpanded) R.string.vf_qr_hide else R.string.vf_qr_show),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             }

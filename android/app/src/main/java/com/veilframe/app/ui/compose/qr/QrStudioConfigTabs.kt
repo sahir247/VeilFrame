@@ -142,12 +142,12 @@ internal fun QrColorsMediaTab(
                     )
                     VfExpressiveReveal(visible = state.gradientType != GradientType.NONE) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            QrColorSwatchTile("Start", state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_start), state.gradientStart ?: state.foreground, Modifier.weight(1f), onClick = {
                                 actions.onPickColor(state.gradientStart ?: state.foreground, state.background, true) {
                                     vm.updateGradient(it, state.gradientEnd ?: state.foreground, state.gradientType)
                                 }
                             })
-                            QrColorSwatchTile("End", state.gradientEnd ?: state.foreground, Modifier.weight(1f), onClick = {
+                            QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_end), state.gradientEnd ?: state.foreground, Modifier.weight(1f), onClick = {
                                 actions.onPickColor(state.gradientEnd ?: state.foreground, state.background, true) {
                                     vm.updateGradient(state.gradientStart ?: state.foreground, it, state.gradientType)
                                 }
@@ -161,7 +161,7 @@ internal fun QrColorsMediaTab(
         QrSectionHeader(stringResource(R.string.vf_qr_media_assets))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QrMediaTile(
-                label = "Logo",
+                label = stringResource(R.string.vf_qr_lbl_logo),
                 bitmap = state.logo ?: state.logoAnimatedFrames.firstOrNull(),
                 modifier = Modifier.weight(1f),
                 isAnimated = state.logoAnimatedFrames.size > 1,
@@ -170,7 +170,7 @@ internal fun QrColorsMediaTab(
             )
             if (styleDef.supportsSourceImage) {
                 QrMediaTile(
-                    label = "Source",
+                    label = stringResource(R.string.vf_qr_lbl_source),
                     bitmap = state.sourceImage ?: state.animatedFrames.firstOrNull()?.bitmap,
                     modifier = Modifier.weight(1f),
                     isAnimated = state.animatedFrames.size > 1,
@@ -183,7 +183,7 @@ internal fun QrColorsMediaTab(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (styleDef.supportsBackgroundImage) {
                     QrMediaTile(
-                        label = "BG Photo",
+                        label = stringResource(R.string.vf_qr_lbl_bg_photo),
                         bitmap = state.backgroundImage,
                         modifier = Modifier.weight(1f),
                         isAnimated = false,
@@ -193,7 +193,7 @@ internal fun QrColorsMediaTab(
                 }
                 if (styleDef.supportsBackdropCard) {
                     QrMediaTile(
-                        label = "Backdrop",
+                        label = stringResource(R.string.vf_qr_lbl_backdrop),
                         bitmap = state.backdropImage,
                         modifier = Modifier.weight(1f),
                         isAnimated = false,
@@ -218,10 +218,10 @@ internal fun QrColorsMediaTab(
                         labelOf = { it.name.lowercase(Locale.US).replaceFirstChar { c -> c.uppercase() } },
                         onSelect = { vm.updateLogoShape(it) },
                     )
-                    QrLabeledSlider("Size", "${(state.logoFraction * 100).toInt()}%", state.logoFraction * 100f, 8f..35f, sliderKey = "logo_sz", onValueChange = { vm.updateLogoFraction(it / 100f) })
-                    QrLabeledSlider("Opacity", "${(state.logoAlpha * 100).toInt()}%", state.logoAlpha * 100f, 10f..100f, sliderKey = "logo_op", onValueChange = { vm.updateLogoAlpha(it / 100f) })
-                    QrLabeledSlider("Border width", "${state.logoBorderWidth.toInt()}dp", state.logoBorderWidth.coerceIn(0f, 32f), 0f..32f, sliderKey = "logo_bw", onValueChange = { vm.updateLogoBorderWidth(it) })
-                    QrColorSwatchTile("Border color", state.logoBorderColor ?: state.background, Modifier.fillMaxWidth(), onClick = {
+                    QrLabeledSlider(stringResource(R.string.vf_is_size), "${(state.logoFraction * 100).toInt()}%", state.logoFraction * 100f, 8f..35f, sliderKey = "logo_sz", onValueChange = { vm.updateLogoFraction(it / 100f) })
+                    QrLabeledSlider(stringResource(R.string.vf_qr_opacity), "${(state.logoAlpha * 100).toInt()}%", state.logoAlpha * 100f, 10f..100f, sliderKey = "logo_op", onValueChange = { vm.updateLogoAlpha(it / 100f) })
+                    QrLabeledSlider(stringResource(R.string.vf_qr_lbl_border_width), "${state.logoBorderWidth.toInt()}dp", state.logoBorderWidth.coerceIn(0f, 32f), 0f..32f, sliderKey = "logo_bw", onValueChange = { vm.updateLogoBorderWidth(it) })
+                    QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_border_color), state.logoBorderColor ?: state.background, Modifier.fillMaxWidth(), onClick = {
                         actions.onPickColor(state.logoBorderColor ?: state.background, state.foreground, false) { vm.updateLogoBorderColor(it) }
                     })
                     QrConnectedToggleRow(
@@ -241,7 +241,7 @@ internal fun QrColorsMediaTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    QrLabeledSlider("BG photo opacity", "${(state.backgroundImageAlpha * 100).toInt()}%", state.backgroundImageAlpha * 100f, 5f..100f, sliderKey = "bg_op", onValueChange = { vm.updateBackgroundImageAlpha(it / 100f) })
+                    QrLabeledSlider(stringResource(R.string.vf_qr_lbl_bg_photo_opacity), "${(state.backgroundImageAlpha * 100).toInt()}%", state.backgroundImageAlpha * 100f, 5f..100f, sliderKey = "bg_op", onValueChange = { vm.updateBackgroundImageAlpha(it / 100f) })
                 }
             }
         }
@@ -255,7 +255,7 @@ internal fun QrColorsMediaTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     QrSectionHeader(stringResource(R.string.vf_qr_backdrop_frame))
                     QrColorSwatchTile(
-                        label = "Frame color",
+                        label = stringResource(R.string.vf_qr_lbl_frame_color),
                         colorInt = state.backdropColor ?: state.background,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
@@ -263,9 +263,9 @@ internal fun QrColorsMediaTab(
                         },
                         onClear = if (state.backdropColor != null) { { vm.updateBackdropColor(null) } } else null,
                     )
-                    QrLabeledSlider("Corner radius", "${state.backdropCornerRadius.toInt()}dp", state.backdropCornerRadius.coerceIn(0f, 64f), 0f..64f, sliderKey = "bd_rad", onValueChange = { vm.updateBackdropRadius(it) })
+                    QrLabeledSlider(stringResource(R.string.vf_qr_lbl_corner_radius), "${state.backdropCornerRadius.toInt()}dp", state.backdropCornerRadius.coerceIn(0f, 64f), 0f..64f, sliderKey = "bd_rad", onValueChange = { vm.updateBackdropRadius(it) })
                     if (state.backdropImage != null) {
-                        QrLabeledSlider("Image opacity", "${(state.backdropImageAlpha * 100).toInt()}%", state.backdropImageAlpha * 100f, 0f..100f, sliderKey = "bd_op", onValueChange = { vm.updateBackdropImageAlpha(it / 100f) })
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_image_opacity), "${(state.backdropImageAlpha * 100).toInt()}%", state.backdropImageAlpha * 100f, 0f..100f, sliderKey = "bd_op", onValueChange = { vm.updateBackdropImageAlpha(it / 100f) })
                         QrConnectedToggleRow(
                             options = SCALE_MODES.map { it.first },
                             selected = state.backdropImageScaleMode,
@@ -301,7 +301,7 @@ internal fun QrColorsMediaTab(
                     ) { Text(stringResource(R.string.vf_qr_clear_anim)) }
                 }
                 QrLabeledSlider(
-                    label = "Max frames",
+                    label = stringResource(R.string.vf_qr_lbl_max_frames),
                     valueText = "${state.maxAnimationFrames}f",
                     value = state.maxAnimationFrames.toFloat().coerceIn(12f, 360f),
                     valueRange = 12f..360f,
@@ -394,7 +394,7 @@ internal fun QrGeometryTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val effQz = vm.resolveEffectiveQuietZone()
                 QrLabeledSlider(
-                    label = "Quiet zone",
+                    label = stringResource(R.string.vf_qr_lbl_quiet_zone),
                     valueText = if (state.quietZoneChoice != null) "${state.quietZoneChoice} mod" else "$effQz mod (auto)",
                     value = effQz.toFloat().coerceIn(0f, 10f),
                     valueRange = 0f..10f,
@@ -410,10 +410,10 @@ internal fun QrGeometryTab(
                 )
                 VfExpressiveReveal(visible = state.useAsymmetricQuietZone) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        QrLabeledSlider("Left", String.format(Locale.US, "%.1f", state.quietZoneLeft), state.quietZoneLeft, 0f..10f, sliderKey = "qz_l", onValueChange = { vm.updateAsymmetricQuietZone(true, it, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) })
-                        QrLabeledSlider("Top", String.format(Locale.US, "%.1f", state.quietZoneTop), state.quietZoneTop, 0f..10f, sliderKey = "qz_t", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, it, state.quietZoneRight, state.quietZoneBottom) })
-                        QrLabeledSlider("Right", String.format(Locale.US, "%.1f", state.quietZoneRight), state.quietZoneRight, 0f..10f, sliderKey = "qz_r", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, it, state.quietZoneBottom) })
-                        QrLabeledSlider("Bottom", String.format(Locale.US, "%.1f", state.quietZoneBottom), state.quietZoneBottom, 0f..10f, sliderKey = "qz_b", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, it) })
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_left), String.format(Locale.US, "%.1f", state.quietZoneLeft), state.quietZoneLeft, 0f..10f, sliderKey = "qz_l", onValueChange = { vm.updateAsymmetricQuietZone(true, it, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) })
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_top), String.format(Locale.US, "%.1f", state.quietZoneTop), state.quietZoneTop, 0f..10f, sliderKey = "qz_t", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, it, state.quietZoneRight, state.quietZoneBottom) })
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_right), String.format(Locale.US, "%.1f", state.quietZoneRight), state.quietZoneRight, 0f..10f, sliderKey = "qz_r", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, it, state.quietZoneBottom) })
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_bottom), String.format(Locale.US, "%.1f", state.quietZoneBottom), state.quietZoneBottom, 0f..10f, sliderKey = "qz_b", onValueChange = { vm.updateAsymmetricQuietZone(true, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, it) })
                     }
                 }
             }
@@ -432,7 +432,7 @@ internal fun QrGeometryTab(
                             QrChipStrip(MODULE_SHAPES.map { it.first }, state.dataShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateDataShape(it) })
                         }
                         if (styleDef.supportsDataScale) {
-                            QrLabeledSlider("Data scale", "${(state.dataScale * 100).toInt()}%", state.dataScale.coerceIn(0.1f, 1f) * 100f, 10f..100f, sliderKey = "data_sc", onValueChange = { vm.updateDataScale(it / 100f) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_data_scale), "${(state.dataScale * 100).toInt()}%", state.dataScale.coerceIn(0.1f, 1f) * 100f, 10f..100f, sliderKey = "data_sc", onValueChange = { vm.updateDataScale(it / 100f) })
                         }
                     }
 
@@ -442,14 +442,14 @@ internal fun QrGeometryTab(
                             QrChipStrip(FINDER_STYLES.map { it.first }, state.finderStyle, { s -> FINDER_STYLES.first { it.first == s }.second }, { vm.updateFinderStyle(it) })
                         }
                         if (supportsPositionSize) {
-                            QrLabeledSlider("Finder size", "${(state.positionSize * 100).toInt()}%", state.positionSize.coerceIn(0.5f, 1.5f) * 100f, 50f..150f, sliderKey = "pos_sc", onValueChange = { vm.updatePositionSize(it / 100f) })
+                            QrLabeledSlider(stringResource(R.string.vf_qr_lbl_finder_size), "${(state.positionSize * 100).toInt()}%", state.positionSize.coerceIn(0.5f, 1.5f) * 100f, 50f..150f, sliderKey = "pos_sc", onValueChange = { vm.updatePositionSize(it / 100f) })
                         }
                         if (styleDef.supportsFinderColors) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                QrColorSwatchTile("Outer", state.finderOuterColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_outer), state.finderOuterColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.finderOuterColor ?: state.foreground, state.background, true) { vm.updateFinderColors(it, state.finderInnerColor) }
                                 }, onClear = if (state.finderOuterColor != null) { { vm.updateFinderColors(null, state.finderInnerColor) } } else null)
-                                QrColorSwatchTile("Inner", state.finderInnerColor ?: state.foreground, Modifier.weight(1f), onClick = {
+                                QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_inner), state.finderInnerColor ?: state.foreground, Modifier.weight(1f), onClick = {
                                     actions.onPickColor(state.finderInnerColor ?: state.foreground, state.background, true) { vm.updateFinderColors(state.finderOuterColor, it) }
                                 }, onClear = if (state.finderInnerColor != null) { { vm.updateFinderColors(state.finderOuterColor, null) } } else null)
                             }
@@ -459,16 +459,16 @@ internal fun QrGeometryTab(
                     if (styleDef.supportsTimingAndAlignment) {
                         QrSectionHeader(stringResource(R.string.vf_qr_timing_pattern))
                         QrChipStrip(MODULE_SHAPES.map { it.first }, state.timingShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateTimingShape(it) })
-                        QrLabeledSlider("Timing size", "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
-                        QrColorSwatchTile("Timing color", state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_timing_size), "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
+                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_timing_color), state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                             actions.onPickColor(state.timingColor ?: state.foreground, state.background, true) { vm.updateTimingColor(it) }
                         }, onClear = if (state.timingColor != null) { { vm.updateTimingColor(null) } } else null)
                         QrOptionToggleRow(stringResource(R.string.vf_qr_timing_white_only), checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
 
                         QrSectionHeader(stringResource(R.string.vf_qr_align_pattern))
                         QrChipStrip(MODULE_SHAPES.map { it.first }, state.alignShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateAlignShape(it) })
-                        QrLabeledSlider("Alignment size", "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
-                        QrColorSwatchTile("Alignment color", state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
+                        QrLabeledSlider(stringResource(R.string.vf_qr_lbl_align_size), "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
+                        QrColorSwatchTile(stringResource(R.string.vf_qr_lbl_align_color), state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                             actions.onPickColor(state.alignmentColor ?: state.foreground, state.background, true) { vm.updateAlignmentColor(it) }
                         }, onClear = if (state.alignmentColor != null) { { vm.updateAlignmentColor(null) } } else null)
                         QrOptionToggleRow(stringResource(R.string.vf_qr_align_white_only), checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
@@ -567,7 +567,7 @@ internal fun QrExportTab(
                             Text("GIF", maxLines = 1)
                         }
                         FilledTonalButton(onClick = actions.onSaveVideo, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                            Text("Video", maxLines = 1)
+                            Text(stringResource(R.string.vf_qr_video), maxLines = 1)
                         }
                         FilledTonalButton(onClick = actions.onSaveAnimatedSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.vf_qr_anim_svg), maxLines = 1)

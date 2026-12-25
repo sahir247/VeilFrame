@@ -54,7 +54,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -129,13 +131,13 @@ fun MotionLabComposeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Motion Lab",
+                            text = stringResource(R.string.vf_ml_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Frame interpolation",
+                            text = stringResource(R.string.vf_ml_sub),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -144,7 +146,7 @@ fun MotionLabComposeScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = cb.onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -247,7 +249,7 @@ fun MotionLabComposeScreen(
                                         modifier = Modifier.size(20.dp),
                                     )
                                     Text(
-                                        text = if (busy) "Cancel" else "Interpolate",
+                                        text = stringResource(if (busy) R.string.vf_common_cancel else R.string.vf_ml_interpolate),
                                         style = ButtonDefaults.textStyleFor(ctaHeight),
                                     )
                                 }
@@ -285,7 +287,7 @@ fun MotionLabComposeScreen(
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Result ready",
+                                            text = stringResource(R.string.vf_ml_result_ready),
                                             style = MaterialTheme.typography.titleMediumEmphasized,
                                         )
                                         Text(
@@ -309,7 +311,7 @@ fun MotionLabComposeScreen(
                                             .weight(0.8f)
                                             .heightIn(min = 48.dp),
                                     ) {
-                                        Text("Discard", maxLines = 1)
+                                        Text(stringResource(R.string.vf_ml_discard), maxLines = 1)
                                     }
                                     Button(
                                         onClick = cb.onSaveResult,
@@ -320,7 +322,7 @@ fun MotionLabComposeScreen(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Save video", maxLines = 1)
+                                        Text(stringResource(R.string.vf_common_save_video), maxLines = 1)
                                     }
                                 }
                             }
@@ -392,7 +394,7 @@ private fun SourceVideoSection(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Source video",
+                        text = stringResource(R.string.vf_ml_source_video),
                         style = MaterialTheme.typography.titleSmallEmphasized,
                     )
                     Text(
@@ -415,7 +417,7 @@ private fun SourceVideoSection(
                 ) {
                     Icon(painterResource(R.drawable.ic_tab_video), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (state.hasSource) "Change video" else "Select video", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(if (state.hasSource) R.string.vf_ml_change_video else R.string.vf_ml_select_video), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 VfExpressiveReveal(visible = state.hasSource) {
                     OutlinedButton(
@@ -426,7 +428,7 @@ private fun SourceVideoSection(
                     ) {
                         Icon(painterResource(R.drawable.ic_trim), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Trim", maxLines = 1)
+                        Text(stringResource(R.string.vf_ml_trim), maxLines = 1)
                     }
                 }
             }
@@ -440,45 +442,79 @@ private fun MethodSection(
     cb: MotionLabCallbacks,
 ) {
     val motion = MaterialTheme.motionScheme
+    val fontScale = LocalDensity.current.fontScale
+    val stackLargeType = fontScale >= 1.4f
     val methods = listOf(
-        MotionMethod.RIFE to "RIFE AI",
-        MotionMethod.DIS to "Fast (DIS)",
-        MotionMethod.FARNEBACK to "Quality",
+        MotionMethod.RIFE to stringResource(R.string.vf_ml_method_rife),
+        MotionMethod.DIS to stringResource(R.string.vf_ml_method_dis),
+        MotionMethod.FARNEBACK to stringResource(R.string.vf_ml_method_quality),
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Interpolation method",
+            text = stringResource(R.string.vf_ml_method),
             style = MaterialTheme.typography.labelLargeEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            methods.forEachIndexed { idx, (method, label) ->
-                val shape = when (idx) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    methods.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+        if (stackLargeType) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                methods.forEachIndexed { idx, (method, label) ->
+                    val shape = when (idx) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        methods.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = state.method == method,
+                        enabled = !state.isBusy,
+                        onCheckedChange = { checked -> if (checked) cb.onSelectMethod(method) },
+                        shapes = shape,
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                ToggleButton(
-                    checked = state.method == method,
-                    enabled = !state.isBusy,
-                    onCheckedChange = { checked -> if (checked) cb.onSelectMethod(method) },
-                    shapes = shape,
-                    colors = ToggleButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                ) {
-                    Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        } else {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                methods.forEachIndexed { idx, (method, label) ->
+                    val shape = when (idx) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        methods.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    ToggleButton(
+                        checked = state.method == method,
+                        enabled = !state.isBusy,
+                        onCheckedChange = { checked -> if (checked) cb.onSelectMethod(method) },
+                        shapes = shape,
+                        colors = ToggleButtonDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            checkedContainerColor = MaterialTheme.colorScheme.primary,
+                            checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp),
+                    ) {
+                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -495,45 +531,94 @@ private fun MethodSection(
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_speed),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = state.activeModelName,
-                            style = MaterialTheme.typography.titleSmallEmphasized,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        VfStatusBadge(
-                            label = if (state.activeModelReady) "Ready" else "Download needed",
-                            tone = if (state.activeModelReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
-                        )
-                        if (state.activeModelDetails.isNotBlank()) {
-                            Text(
-                                text = state.activeModelDetails,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
+                if (stackLargeType) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_speed),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp),
                             )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = state.activeModelName,
+                                    style = MaterialTheme.typography.titleSmallEmphasized,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                VfStatusBadge(
+                                    label = stringResource(if (state.activeModelReady) R.string.vf_ml_ready else R.string.vf_ml_download_needed),
+                                    tone = if (state.activeModelReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
+                                )
+                                if (state.activeModelDetails.isNotBlank()) {
+                                    Text(
+                                        text = state.activeModelDetails,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
+                                    )
+                                }
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = cb.onOpenModels,
+                            enabled = !state.isBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.vf_ml_models), maxLines = 1)
                         }
                     }
-                    FilledTonalButton(
-                        onClick = cb.onOpenModels,
-                        enabled = !state.isBusy,
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        modifier = Modifier.heightIn(min = 48.dp),
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     ) {
-                        Text("Models", maxLines = 1)
+                        Icon(
+                            painter = painterResource(R.drawable.ic_speed),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = state.activeModelName,
+                                style = MaterialTheme.typography.titleSmallEmphasized,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            VfStatusBadge(
+                                label = stringResource(if (state.activeModelReady) R.string.vf_ml_ready else R.string.vf_ml_download_needed),
+                                tone = if (state.activeModelReady) VfStatusTone.SUCCESS else VfStatusTone.WARNING,
+                            )
+                            if (state.activeModelDetails.isNotBlank()) {
+                                Text(
+                                    text = state.activeModelDetails,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = cb.onOpenModels,
+                            enabled = !state.isBusy,
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.vf_ml_models), maxLines = 1)
+                        }
                     }
                 }
             }
@@ -558,7 +643,7 @@ private fun TargetRateSection(
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = "Target frame rate",
+            text = stringResource(R.string.vf_ml_target_fps),
             style = MaterialTheme.typography.labelLargeEmphasized,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 4.dp),

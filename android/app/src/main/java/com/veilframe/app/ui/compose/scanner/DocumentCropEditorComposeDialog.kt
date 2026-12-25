@@ -12,6 +12,10 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
 import androidx.core.graphics.drawable.toDrawable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -184,7 +189,7 @@ private fun DocumentCropEditorScreen(
                     .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
             ) {
                 Text(
-                    text = "Adjust crop",
+                    text = stringResource(R.string.vf_ds_crop_title),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -195,14 +200,14 @@ private fun DocumentCropEditorScreen(
                     enabled = !isDetecting,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(if (isDetecting) "Detecting…" else "Auto bounds", maxLines = 1)
+                    Text(stringResource(if (isDetecting) R.string.vf_ds_detecting else R.string.vf_ds_auto_bounds), maxLines = 1)
                 }
                 TextButton(
                     onClick = onRevert,
                     enabled = !isDetecting,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Revert", maxLines = 1)
+                    Text(stringResource(R.string.vf_ds_revert), maxLines = 1)
                 }
             }
 
@@ -213,22 +218,32 @@ private fun DocumentCropEditorScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 2.dp),
             ) {
-                Text(
-                    text = lastAnnouncement.ifBlank { "Drag corners or use the corner nudge controls below." },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                val motion = MaterialTheme.motionScheme
+                val hintText = lastAnnouncement.ifBlank { stringResource(R.string.vf_ds_crop_hint) }
+                AnimatedContent(
+                    targetState = hintText,
+                    transitionSpec = {
+                        fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                    },
+                    label = "crop_hint",
                     modifier = Modifier
                         .weight(1f)
                         .semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                ) { displayed ->
+                    Text(
+                        text = displayed,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
                 TextButton(
                     onClick = onFullImage,
                     enabled = !isDetecting,
                     contentPadding = PaddingValues(horizontal = 10.dp),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Full image", maxLines = 1)
+                    Text(stringResource(R.string.vf_ds_full_image), maxLines = 1)
                 }
             }
 
@@ -304,25 +319,25 @@ private fun DocumentCropEditorScreen(
                         onClick = { nudge(-NUDGE_STEP, 0f, "left") },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Nudge corner left")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_ds_nudge_left_cd))
                     }
                     FilledTonalIconButton(
                         onClick = { nudge(0f, -NUDGE_STEP, "up") },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_expand_less), contentDescription = "Nudge corner up")
+                        Icon(painterResource(R.drawable.ic_expand_less), contentDescription = stringResource(R.string.vf_ds_nudge_up_cd))
                     }
                     FilledTonalIconButton(
                         onClick = { nudge(0f, NUDGE_STEP, "down") },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Nudge corner down")
+                        Icon(painterResource(R.drawable.ic_expand_more), contentDescription = stringResource(R.string.vf_ds_nudge_down_cd))
                     }
                     FilledTonalIconButton(
                         onClick = { nudge(NUDGE_STEP, 0f, "right") },
                         modifier = Modifier.size(48.dp),
                     ) {
-                        Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Nudge corner right")
+                        Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = stringResource(R.string.vf_ds_nudge_right_cd))
                     }
                 }
             }
@@ -343,7 +358,7 @@ private fun DocumentCropEditorScreen(
                         .weight(1f)
                         .heightIn(min = 48.dp),
                 ) {
-                    Text("Cancel", maxLines = 1)
+                    Text(stringResource(R.string.vf_common_cancel), maxLines = 1)
                 }
                 Button(
                     onClick = onApply,
@@ -354,7 +369,7 @@ private fun DocumentCropEditorScreen(
                 ) {
                     Icon(painterResource(R.drawable.ic_done), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Apply crop", maxLines = 1)
+                    Text(stringResource(R.string.vf_ds_apply_crop), maxLines = 1)
                 }
             }
         }

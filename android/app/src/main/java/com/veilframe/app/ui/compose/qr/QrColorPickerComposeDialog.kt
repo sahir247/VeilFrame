@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -142,16 +143,12 @@ fun QrColorPickerContent(
             ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = titleOverride ?: if (isForeground) "Foreground Color" else "Background Color",
+                    text = titleOverride ?: stringResource(if (isForeground) R.string.vf_qr_picker_fg_title else R.string.vf_qr_picker_bg_title),
                     style = MaterialTheme.typography.titleLargeEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = subtitleOverride ?: if (isForeground) {
-                        "Dark or high-contrast colors scan best"
-                    } else {
-                        "Light, solid, or transparent backdrop"
-                    },
+                    text = subtitleOverride ?: stringResource(if (isForeground) R.string.vf_qr_picker_fg_sub else R.string.vf_qr_picker_bg_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -163,8 +160,8 @@ fun QrColorPickerContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SwatchTile("Current", initialColor, Modifier.weight(1f))
-                SwatchTile("New", selectedColorInt, Modifier.weight(1f))
+                SwatchTile(stringResource(R.string.vf_qr_picker_current), initialColor, Modifier.weight(1f))
+                SwatchTile(stringResource(R.string.vf_qr_picker_new), selectedColorInt, Modifier.weight(1f))
             }
 
             val contrastTone = when {
@@ -203,7 +200,7 @@ fun QrColorPickerContent(
                         }
                     }
                 },
-                label = { Text("Hex (#RRGGBB or #AARRGGBB)") },
+                label = { Text(stringResource(R.string.vf_qr_picker_hex)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                 modifier = Modifier.fillMaxWidth(),
@@ -211,7 +208,7 @@ fun QrColorPickerContent(
 
             // Spectrum sliders (state-based M3 1.5.0-beta02)
             ColorGradientSliderRow(
-                label = "Hue",
+                label = stringResource(R.string.vf_qr_picker_hue),
                 valueText = "${hue.roundToInt()}°",
                 value = hue,
                 valueRange = 0f..359f,
@@ -221,7 +218,7 @@ fun QrColorPickerContent(
                 onValueChange = { isEditingHex = false; hue = it },
             )
             ColorGradientSliderRow(
-                label = "Saturation",
+                label = stringResource(R.string.vf_qr_picker_sat),
                 valueText = "${(sat * 100f).roundToInt()}%",
                 value = sat,
                 valueRange = 0f..1f,
@@ -234,7 +231,7 @@ fun QrColorPickerContent(
                 onValueChange = { isEditingHex = false; sat = it },
             )
             ColorGradientSliderRow(
-                label = "Brightness",
+                label = stringResource(R.string.vf_qr_picker_bright),
                 valueText = "${(value * 100f).roundToInt()}%",
                 value = value,
                 valueRange = 0f..1f,
@@ -245,7 +242,7 @@ fun QrColorPickerContent(
             )
             val baseRgb = AndroidColor.HSVToColor(floatArrayOf(hue, sat, value)) and 0x00FFFFFF
             ColorGradientSliderRow(
-                label = "Opacity",
+                label = stringResource(R.string.vf_qr_opacity),
                 valueText = if (alpha == 0) "0% (Transparent)" else "${(alpha * 100f / 255f).roundToInt()}%",
                 value = alpha.toFloat(),
                 valueRange = 0f..255f,
@@ -258,7 +255,7 @@ fun QrColorPickerContent(
 
             // Quick swatches (48dp touch targets)
             Text(
-                text = "Presets",
+                text = stringResource(R.string.vf_qr_picker_presets),
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -319,7 +316,7 @@ fun QrColorPickerContent(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.vf_common_cancel))
                 }
                 Spacer(Modifier.width(8.dp))
                 Button(
@@ -327,7 +324,7 @@ fun QrColorPickerContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Apply")
+                    Text(stringResource(R.string.vf_common_apply))
                 }
             }
         }

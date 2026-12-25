@@ -4,6 +4,11 @@ package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -54,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.pdf.operations.ImageFormat
@@ -91,18 +98,26 @@ fun PdfExtractPagesComposeScreen(
     onExecute: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Extract Pages",
-        subtitle = "Save selected sheets as PDF or images",
+        title = stringResource(R.string.vf_pdf_ep_title),
+        subtitle = stringResource(R.string.vf_pdf_ep_sub),
         onBack = onBack,
         showReset = !state.isExtracting && state.hasDocument,
         onReset = onReset,
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_ep_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_file_download,
-                title = "Extract Pages",
-                body = "Pick a PDF to visually select pages or enter ranges, then export them as a new PDF or WebP/PNG/JPEG gallery.",
-                primaryLabel = "Choose PDF",
+                title = stringResource(R.string.vf_pdf_ep_title),
+                body = stringResource(R.string.vf_pdf_ep_body),
+                primaryLabel = stringResource(R.string.vf_pdf_choose_pdf),
                 onPickPrimary = onPickPdf,
             )
         } else {
@@ -120,16 +135,16 @@ fun PdfExtractPagesComposeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "${state.selectedPages.size} of ${state.totalPages} selected",
+                            text = stringResource(R.string.vf_pdf_selected_of_total, state.selectedPages.size, state.totalPages),
                             style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = onSelectAll, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("All")
+                            Text(stringResource(R.string.vf_pdf_all))
                         }
                         TextButton(onClick = onDeselectAll, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("None")
+                            Text(stringResource(R.string.vf_pdf_ep_none))
                         }
                     }
 
@@ -140,25 +155,25 @@ fun PdfExtractPagesComposeScreen(
                         FilterChip(
                             selected = state.selectedPages.size == state.totalPages && state.totalPages > 0,
                             onClick = onSelectAll,
-                            label = { Text("All") },
+                            label = { Text(stringResource(R.string.vf_pdf_all)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = state.selectedPages == setOf(1),
                             onClick = { if (state.totalPages >= 1) onSelectPreset(setOf(1)) },
-                            label = { Text("First") },
+                            label = { Text(stringResource(R.string.vf_pdf_first)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = false,
                             onClick = { onSelectPreset((1..state.totalPages step 2).toSet()) },
-                            label = { Text("Odd") },
+                            label = { Text(stringResource(R.string.vf_pdf_odd)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = false,
                             onClick = { onSelectPreset((2..state.totalPages step 2).toSet()) },
-                            label = { Text("Even") },
+                            label = { Text(stringResource(R.string.vf_pdf_even)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
@@ -166,14 +181,14 @@ fun PdfExtractPagesComposeScreen(
                     OutlinedTextField(
                         value = state.rangeText,
                         onValueChange = onRangeTextChange,
-                        label = { Text("Page range (e.g. 1-3, 5)") },
+                        label = { Text(stringResource(R.string.vf_pdf_ep_range_label)) },
                         singleLine = true,
                         enabled = !state.isExtracting,
                         modifier = Modifier.fillMaxWidth(),
                     )
 
                     Text(
-                        text = "Output format",
+                        text = stringResource(R.string.vf_pdf_ep_output_fmt),
                         style = MaterialTheme.typography.labelLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -184,13 +199,13 @@ fun PdfExtractPagesComposeScreen(
                         FilterChip(
                             selected = !state.isImageMode,
                             onClick = { onImageModeChange(false) },
-                            label = { Text("PDF document") },
+                            label = { Text(stringResource(R.string.vf_pdf_document_label)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                         FilterChip(
                             selected = state.isImageMode,
                             onClick = { onImageModeChange(true) },
-                            label = { Text("Images") },
+                            label = { Text(stringResource(R.string.vf_pdf_images_label)) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
                     }
@@ -222,7 +237,7 @@ fun PdfExtractPagesComposeScreen(
                                     FilterChip(
                                         selected = state.dpi == dpi,
                                         onClick = { onDpiChange(dpi) },
-                                        label = { Text("$dpi DPI") },
+                                        label = { Text(stringResource(R.string.vf_pdf_ep_dpi, dpi)) },
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     )
                                 }
@@ -239,11 +254,13 @@ fun PdfExtractPagesComposeScreen(
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            when {
-                                state.isExtracting -> "Extracting…"
-                                state.isImageMode -> "Extract as Images & Export"
-                                else -> "Extract as PDF & Export"
-                            },
+                            stringResource(
+                                when {
+                                    state.isExtracting -> R.string.vf_pdf_ep_extracting
+                                    state.isImageMode -> R.string.vf_pdf_ep_cta_images
+                                    else -> R.string.vf_pdf_ep_cta_pdf
+                                },
+                            ),
                         )
                     }
                 }
@@ -267,13 +284,22 @@ fun PdfExtractPagesComposeScreen(
                                 thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 240, useCache = true)
                             } else null
                         }
+                        val selectedBorder by animateDpAsState(
+                            targetValue = if (selected) 2.5.dp else 1.dp,
+                            animationSpec = motion.fastSpatialSpec(),
+                            label = "ep_border",
+                        )
+                        val pageCd = stringResource(
+                            if (selected) R.string.vf_ds_page_selected_cd else R.string.vf_ds_page_cd,
+                            pageNumber,
+                        )
                         Box(
                             modifier = Modifier
                                 .aspectRatio(0.76f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                                 .border(
-                                    width = if (selected) 2.5.dp else 1.dp,
+                                    width = selectedBorder,
                                     color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                                     shape = RoundedCornerShape(14.dp),
                                 )
@@ -282,14 +308,14 @@ fun PdfExtractPagesComposeScreen(
                             if (thumb != null && !thumb!!.isRecycled) {
                                 Image(
                                     bitmap = thumb!!.asImageBitmap(),
-                                    contentDescription = "Page $pageNumber${if (selected) ", selected" else ""}",
+                                    contentDescription = pageCd,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_pdf_file),
-                                    contentDescription = "Page $pageNumber",
+                                    contentDescription = pageCd,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(28.dp).align(Alignment.Center),
                                 )
@@ -352,6 +378,7 @@ fun PdfExtractPagesComposeScreen(
                     gridBlock(Modifier.fillMaxWidth().weight(1f))
                 }
             }
+        }
         }
     }
 }

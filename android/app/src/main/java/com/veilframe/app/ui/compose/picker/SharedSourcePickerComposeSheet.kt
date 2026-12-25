@@ -1,6 +1,7 @@
 package com.veilframe.app.ui.compose.picker
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -34,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.vfPressScale
 import com.veilframe.app.ui.picker.SharedSourcePickerSheet.SourceType
 
 /**
@@ -163,7 +167,7 @@ internal fun SharedSourcePickerContent(
                     .fillMaxWidth()
                     .heightIn(min = 48.dp),
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.vf_common_cancel))
             }
         }
     }
@@ -178,21 +182,27 @@ private fun SourceOptionTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val unavailableCd = if (!enabled && !disabledReason.isNullOrBlank()) {
+        stringResource(R.string.vf_picker_unavailable_cd, label, disabledReason)
+    } else null
     Surface(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(18.dp),
         modifier = modifier
             .heightIn(min = 96.dp)
             .alpha(if (enabled) 1f else 0.42f)
+            .vfPressScale(interactionSource, pressedScale = 0.96f)
             .semantics {
                 role = Role.Button
                 if (!enabled) {
                     disabled()
-                    if (!disabledReason.isNullOrBlank()) {
-                        contentDescription = "$label, unavailable. $disabledReason"
+                    if (unavailableCd != null) {
+                        contentDescription = unavailableCd
                     }
                 }
             },
@@ -227,9 +237,14 @@ private fun SourceOptionRow(
     disabledReason: String?,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val unavailableCd = if (!enabled && !disabledReason.isNullOrBlank()) {
+        stringResource(R.string.vf_picker_unavailable_cd, label, disabledReason)
+    } else null
     Surface(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = RoundedCornerShape(16.dp),
@@ -237,12 +252,13 @@ private fun SourceOptionRow(
             .fillMaxWidth()
             .heightIn(min = 56.dp)
             .alpha(if (enabled) 1f else 0.42f)
+            .vfPressScale(interactionSource, pressedScale = 0.98f)
             .semantics {
                 role = Role.Button
                 if (!enabled) {
                     disabled()
-                    if (!disabledReason.isNullOrBlank()) {
-                        contentDescription = "$label, unavailable. $disabledReason"
+                    if (unavailableCd != null) {
+                        contentDescription = unavailableCd
                     }
                 }
             },

@@ -3,6 +3,10 @@
 package com.veilframe.app.ui.compose.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +39,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 
@@ -81,30 +87,38 @@ fun PdfSignatureComposeScreen(
     onPrintValidated: () -> Unit,
 ) {
     PdfWorkspaceScaffold(
-        title = "Verify PDF",
-        subtitle = "Cryptographic signatures & certificate chain",
+        title = stringResource(R.string.vf_pdf_sig_title),
+        subtitle = stringResource(R.string.vf_pdf_sig_sub),
         onBack = onBack,
         showReset = !state.isLoading && state.hasDocument,
         onReset = onReset,
         actions = {
             IconButton(onClick = onOpenTrustStore) {
-                Icon(painterResource(R.drawable.ic_certificate), contentDescription = "Trusted certificate store")
+                Icon(painterResource(R.drawable.ic_certificate), contentDescription = stringResource(R.string.vf_pdf_sig_trust_cd))
             }
             if (onOpenHub != null) {
                 IconButton(onClick = onOpenHub) {
-                    Icon(painterResource(R.drawable.ic_pdf_file), contentDescription = "Open PDF Studio Hub")
+                    Icon(painterResource(R.drawable.ic_pdf_file), contentDescription = stringResource(R.string.vf_pdf_sig_hub_cd))
                 }
             }
         },
     ) { isWide ->
-        if (!state.hasDocument) {
+        val motion = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = state.hasDocument,
+            transitionSpec = {
+                fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+            },
+            label = "pdf_sig_mode",
+        ) { hasDoc ->
+        if (!hasDoc) {
             PdfEmptyPickerState(
                 iconRes = R.drawable.ic_signature_valid,
-                title = "Verify Digital Signatures",
-                body = "Inspect PKCS#7 / CMS signatures, byte ranges, and X.509 certificate chains against bundled roots and user pins offline.",
-                primaryLabel = "Choose Signed PDF",
+                title = stringResource(R.string.vf_pdf_sig_empty_title),
+                body = stringResource(R.string.vf_pdf_sig_empty_body),
+                primaryLabel = stringResource(R.string.vf_pdf_sig_choose),
                 onPickPrimary = onPickPdf,
-                secondaryLabel = "Manage trusted certificates",
+                secondaryLabel = stringResource(R.string.vf_pdf_sig_manage_trust),
                 onPickSecondary = onOpenTrustStore,
             )
         } else {
@@ -113,7 +127,7 @@ fun PdfSignatureComposeScreen(
                     bitmap = state.previewBitmap,
                     isLoading = state.isLoading,
                     caption = state.pageCountLabel.ifBlank { null },
-                    contentDescription = "Signed PDF preview",
+                    contentDescription = stringResource(R.string.vf_pdf_sig_preview_cd),
                     modifier = mod,
                     overlay = if (!state.verifiedBadgeText.isNullOrBlank()) {
                         {
@@ -139,12 +153,12 @@ fun PdfSignatureComposeScreen(
                 Column(modifier = mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PdfDocumentSummaryRow(
                         fileName = state.fileName,
-                        meta = state.pageCountLabel.ifBlank { if (state.isLoading) "Verifying…" else "Ready" },
+                        meta = state.pageCountLabel.ifBlank { stringResource(if (state.isLoading) R.string.vf_pdf_sig_verifying else R.string.vf_pdf_sig_ready) },
                         onChange = onPickPdf,
                         enabled = !state.isLoading,
                     )
 
-                    if (state.statusTitle.isNotBlank()) {
+                    VfExpressiveReveal(visible = state.statusTitle.isNotBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             shape = MaterialTheme.shapes.large,
@@ -176,7 +190,7 @@ fun PdfSignatureComposeScreen(
                                     ) {
                                         Icon(painterResource(R.drawable.ic_certificate), null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Trust signer certificate")
+                                        Text(stringResource(R.string.vf_pdf_sig_trust_signer))
                                     }
                                 }
                             }
@@ -185,7 +199,7 @@ fun PdfSignatureComposeScreen(
 
                     if (state.signatures.isNotEmpty()) {
                         Text(
-                            text = "Signatures (${state.signatures.size})",
+                            text = stringResource(R.string.vf_pdf_sig_count, state.signatures.size),
                             style = MaterialTheme.typography.titleSmallEmphasized,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -214,7 +228,7 @@ fun PdfSignatureComposeScreen(
                                                     contentPadding = PaddingValues(horizontal = 8.dp),
                                                     modifier = Modifier.heightIn(min = 48.dp),
                                                 ) {
-                                                    Text("Certificate")
+                                                    Text(stringResource(R.string.vf_pdf_sig_cert))
                                                 }
                                                 if (sig.canTrust) {
                                                     TextButton(
@@ -222,7 +236,7 @@ fun PdfSignatureComposeScreen(
                                                         contentPadding = PaddingValues(horizontal = 8.dp),
                                                         modifier = Modifier.heightIn(min = 48.dp),
                                                     ) {
-                                                        Text("Trust signer")
+                                                        Text(stringResource(R.string.vf_pdf_sig_trust_signer))
                                                     }
                                                 }
                                             }
@@ -247,7 +261,7 @@ fun PdfSignatureComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save Validated Copy")
+                        Text(stringResource(R.string.vf_pdf_sig_save))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -261,7 +275,7 @@ fun PdfSignatureComposeScreen(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Share")
+                            Text(stringResource(R.string.vf_common_share))
                         }
                         OutlinedButton(
                             onClick = onPrintValidated,
@@ -271,7 +285,7 @@ fun PdfSignatureComposeScreen(
                         ) {
                             Icon(painterResource(R.drawable.ic_print), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Print")
+                            Text(stringResource(R.string.vf_pdf_sig_print))
                         }
                     }
                 }
@@ -301,6 +315,7 @@ fun PdfSignatureComposeScreen(
                     detailsBlock(Modifier.fillMaxWidth())
                 }
             }
+        }
         }
     }
 }

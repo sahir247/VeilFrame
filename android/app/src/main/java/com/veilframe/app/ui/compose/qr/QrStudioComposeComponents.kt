@@ -4,12 +4,14 @@ package com.veilframe.app.ui.compose.qr
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +45,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -62,6 +66,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
+import com.veilframe.app.ui.compose.components.vfPressScale
 import java.util.Locale
 import kotlin.math.abs
 
@@ -128,11 +133,20 @@ internal fun QrColorSwatchTile(
         AndroidColor.alpha(colorInt) < 255 -> String.format(Locale.US, "#%08X", colorInt)
         else -> String.format(Locale.US, "#%06X", 0xFFFFFF and colorInt)
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (onClear != null) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.outlineVariant,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "qr_swatch_border",
+    )
     Surface(
         onClick = onClick,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp),
-        modifier = modifier.heightIn(min = 56.dp),
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .vfPressScale(interactionSource, pressedScale = 0.97f),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -143,7 +157,7 @@ internal fun QrColorSwatchTile(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    .border(1.dp, borderColor, CircleShape),
             ) {
                 if (AndroidColor.alpha(colorInt) < 255) {
                     QrCheckerboard(modifier = Modifier.fillMaxSize(), cellSize = 5.dp)
@@ -181,7 +195,7 @@ internal fun QrColorSwatchTile(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Reset $label",
+                        contentDescription = stringResource(R.string.vf_qr_reset_named_cd, label),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
@@ -400,11 +414,20 @@ internal fun QrMediaTile(
     val imageBitmap = remember(bitmap) {
         if (hasMedia) runCatching { bitmap.asImageBitmap() }.getOrNull() else null
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val thumbBg by animateColorAsState(
+        targetValue = if (hasMedia) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        label = "qr_media_thumb_bg",
+    )
     Surface(
         onClick = onPick,
+        interactionSource = interactionSource,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp),
-        modifier = modifier.heightIn(min = 66.dp),
+        modifier = modifier
+            .heightIn(min = 66.dp)
+            .vfPressScale(interactionSource, pressedScale = 0.97f),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -416,7 +439,7 @@ internal fun QrMediaTile(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    .background(thumbBg),
             ) {
                 if (imageBitmap != null) {
                     Image(
@@ -462,7 +485,7 @@ internal fun QrMediaTile(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
-                        contentDescription = "Remove $label",
+                        contentDescription = stringResource(R.string.vf_qr_remove_named_cd, label),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )

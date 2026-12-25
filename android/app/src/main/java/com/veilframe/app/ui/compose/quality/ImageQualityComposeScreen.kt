@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
@@ -115,13 +116,13 @@ fun ImageQualityComposeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "Image Quality",
+                            text = stringResource(R.string.vf_iq_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Sharpness, noise & exposure",
+                            text = stringResource(R.string.vf_iq_sub),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -131,7 +132,7 @@ fun ImageQualityComposeScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -152,7 +153,7 @@ fun ImageQualityComposeScreen(
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_action_share),
-                        contentDescription = "Share quality report",
+                        contentDescription = stringResource(R.string.vf_iq_share_cd),
                     )
                 }
             }
@@ -180,7 +181,7 @@ fun ImageQualityComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.vf_iq_source), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Button(
                         onClick = onAnalyze,
@@ -192,7 +193,7 @@ fun ImageQualityComposeScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_visibility), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Evaluate", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.vf_iq_evaluate), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -281,7 +282,7 @@ private fun QualityPreviewPane(
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "Inspected image preview",
+                contentDescription = stringResource(R.string.vf_iq_preview_cd),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -301,12 +302,12 @@ private fun QualityPreviewPane(
                     modifier = Modifier.size(44.dp),
                 )
                 Text(
-                    text = "Select an image to inspect",
+                    text = stringResource(R.string.vf_iq_empty_title),
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    text = "Choose from Photos or pick an original file without gallery re-encoding.",
+                    text = stringResource(R.string.vf_iq_empty_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -320,7 +321,7 @@ private fun QualityPreviewPane(
                     ) {
                         Icon(painterResource(R.drawable.ic_tab_image), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Photos", maxLines = 1)
+                        Text(stringResource(R.string.vf_iq_photos), maxLines = 1)
                     }
                     FilledTonalButton(
                         onClick = onPickFiles,
@@ -329,7 +330,7 @@ private fun QualityPreviewPane(
                     ) {
                         Icon(painterResource(R.drawable.ic_file_pick), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Files", maxLines = 1)
+                        Text(stringResource(R.string.vf_iq_files), maxLines = 1)
                     }
                 }
             }
@@ -346,7 +347,7 @@ private fun QualityPreviewPane(
                 ) {
                     LoadingIndicator(modifier = Modifier.size(28.dp))
                     Text(
-                        text = if (state.isLoading) "Opening image…" else "Analyzing forensics…",
+                        text = stringResource(if (state.isLoading) R.string.vf_iq_opening else R.string.vf_iq_analyzing),
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -415,7 +416,7 @@ private fun QualityMetricsSection(state: ImageQualityUiState) {
     if (state.metrics.isNotEmpty()) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = "Diagnostic metrics",
+                text = stringResource(R.string.vf_iq_metrics),
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -424,8 +425,16 @@ private fun QualityMetricsSection(state: ImageQualityUiState) {
                 state.metrics.forEachIndexed { idx, metric ->
                     SegmentedListItem(
                         onClick = {},
+                        enabled = false,
                         shapes = ListItemDefaults.segmentedShapes(index = idx, count = state.metrics.size),
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                        colors = ListItemDefaults.colors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurface,
+                            disabledLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            disabledTrailingContentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         trailingContent = {
                             Text(
                                 text = metric.scoreText,

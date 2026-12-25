@@ -79,7 +79,14 @@ class MotionLabAndBackgroundNavigationTest {
         assertTrue("Progress section must exist", progressIdx > 0)
         assertTrue("Dual Interpolate/Cancel action must exist", ctaIdx > 0)
         assertTrue("Progress section must sit strictly above primary action", progressIdx < ctaIdx)
-        assertTrue("Save video label must be present", src.contains("\"Save video\""))
+        val stringsXml = File("src/main/res/values/strings.xml").let {
+            if (it.exists()) it else File("android/app/src/main/res/values/strings.xml")
+        }.readText()
+        assertTrue(
+            "Save video string resource must be wired",
+            src.contains("R.string.vf_common_save_video") &&
+                stringsXml.contains("<string name=\"vf_common_save_video\">Save video</string>"),
+        )
     }
 
     @Test

@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -121,7 +123,7 @@ internal fun DocumentScannerCameraScreen(
             IconButton(onClick = cb.onCloseCamera, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_close),
-                    contentDescription = "Close camera",
+                    contentDescription = stringResource(R.string.vf_ds_cam_close_cd),
                     tint = Color.White,
                 )
             }
@@ -164,14 +166,14 @@ internal fun DocumentScannerCameraScreen(
             IconButton(onClick = cb.onFlipCamera, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_rotate),
-                    contentDescription = "Flip camera",
+                    contentDescription = stringResource(R.string.vf_ds_cam_flip_cd),
                     tint = Color.White,
                 )
             }
             IconButton(onClick = cb.onToggleFlash, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(if (state.isFlashOn) R.drawable.ic_flash_on else R.drawable.ic_flash_off),
-                    contentDescription = if (state.isFlashOn) "Turn flash off" else "Turn flash on",
+                    contentDescription = stringResource(if (state.isFlashOn) R.string.vf_ds_cam_flash_off_cd else R.string.vf_ds_cam_flash_on_cd),
                     tint = if (state.isFlashOn) Color(0xFFFDE047) else Color.White,
                 )
             }
@@ -233,7 +235,7 @@ internal fun DocumentScannerCameraScreen(
             IconButton(onClick = cb.onImportPhotos, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painter = painterResource(R.drawable.ic_tab_image),
-                    contentDescription = "Import photos",
+                    contentDescription = stringResource(R.string.vf_ds_import_cd),
                     tint = Color.White,
                 )
             }
@@ -244,6 +246,7 @@ internal fun DocumentScannerCameraScreen(
                 onClick = cb.onShutter,
             )
 
+            val doneCd = pluralStringResource(R.plurals.vf_ds_cam_done_cd, state.pageCount, state.pageCount)
             Surface(
                 onClick = cb.onCloseCamera,
                 color = if (state.pageCount > 0) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.16f),
@@ -252,7 +255,7 @@ internal fun DocumentScannerCameraScreen(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .semantics {
-                        contentDescription = "Done (${state.pageCount} pages)"
+                        contentDescription = doneCd
                     },
             ) {
                 Row(
@@ -274,7 +277,7 @@ internal fun DocumentScannerCameraScreen(
                         label = "cam_done_count",
                     ) { count ->
                         Text(
-                            text = if (count > 0) "$count" else "Done",
+                            text = if (count > 0) "$count" else stringResource(R.string.vf_ds_cam_done),
                             style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
                         )
                     }
@@ -293,6 +296,7 @@ private fun MorphingShutterButton(
     val motion = MaterialTheme.motionScheme
     val interactionSource = remember { MutableInteractionSource() }
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
+    val captureCd = stringResource(R.string.vf_ds_cam_capture_cd)
     val shapeProgress by animateFloatAsState(
         targetValue = if (isStable) 1f else 0f,
         animationSpec = motion.defaultSpatialSpec(),
@@ -313,7 +317,7 @@ private fun MorphingShutterButton(
             )
             .semantics {
                 role = Role.Button
-                contentDescription = "Capture scan"
+                contentDescription = captureCd
             },
     ) {
         Icon(

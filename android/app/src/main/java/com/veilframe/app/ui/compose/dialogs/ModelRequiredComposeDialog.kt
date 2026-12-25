@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -148,7 +149,7 @@ object ModelRequiredComposeDialog {
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
-                            contentDescription = "Close",
+                            contentDescription = stringResource(R.string.vf_common_close),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -179,7 +180,7 @@ object ModelRequiredComposeDialog {
                             ) {
                                 LoadingIndicator(modifier = Modifier.size(28.dp))
                                 Text(
-                                    text = state.statusText ?: "Verifying…",
+                                    text = state.statusText ?: stringResource(R.string.vf_dlg_verifying),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -249,14 +250,14 @@ object ModelRequiredComposeDialog {
                         .fillMaxWidth()
                         .heightIn(min = 48.dp),
                 ) {
-                    Text(if (state.busy) "Cancel download" else "Cancel")
+                    Text(stringResource(if (state.busy) R.string.vf_dlg_cancel_download else R.string.vf_common_cancel))
                 }
                 if (state.busy) {
                     TextButton(
                         onClick = { dlg.dismiss() },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     ) {
-                        Text("Run in background")
+                        Text(stringResource(R.string.vf_dlg_run_bg))
                     }
                 }
             }
