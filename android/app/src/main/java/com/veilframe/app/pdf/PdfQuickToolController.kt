@@ -16,6 +16,7 @@ import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
 import com.veilframe.app.R
 import com.veilframe.app.navigation.ToolWorkStateContract
+import com.veilframe.app.pdf.operations.EditableMetadata
 import com.veilframe.app.pdf.operations.MergeItem
 import com.veilframe.app.pdf.operations.MergePageItem
 import com.veilframe.app.pdf.operations.OfficeSourceFormat
@@ -72,7 +73,7 @@ class PdfQuickToolController(
         SIGN("Add Visual Signature", "Drawn signature overlay; not cryptographically signed", "Stamp Signature & Export"),
         FILL_FORMS("Fill Forms", "Interactive AcroForm values editing", "Apply Form Values & Export"),
         HTML_TO_PDF("HTML to PDF", "Convert HTML code to PDF document", "Convert HTML to PDF"),
-        DOC_TO_PDF("DOC to PDF", "Offline DOCX & XLSX conversion", "Convert Office to PDF"),
+        DOC_TO_PDF("Office to PDF", "Offline DOCX, XLSX, PPTX & TXT conversion", "Convert Office to PDF"),
         PDF_TO_IMAGE("PDF to Image", "Batch export pages to WebP/PNG/JPG", "Export Page Images"),
         IMAGE_TO_PDF("Image to PDF", "Compile gallery photos into PDF", "Compile PDF"),
         METADATA("PDF Metadata", "Inspect, edit, or strip PDF metadata tags", "Save PDF Metadata"),
@@ -276,6 +277,9 @@ class PdfQuickToolController(
             },
             onCompressImageOnlyChange = { uiState = uiState.copy(compressImageOnly = it) },
             onCompressQualityChange = { uiState = uiState.copy(compressQuality = it) },
+            onCompressTargetMbChange = { uiState = uiState.copy(compressTargetMbText = it) },
+            onPdfToImageFormatChange = { uiState = uiState.copy(pdfToImageFormat = it) },
+            onPdfToImageDpiChange = { uiState = uiState.copy(pdfToImageDpi = it) },
             onRotateAngleChange = { uiState = uiState.copy(rotateAngle = it) },
             onRotateTogglePage = { p -> toggleInSet(uiState.rotateSelectedPages, p) { uiState = uiState.copy(rotateSelectedPages = it) } },
             onRotateSelectPreset = { uiState = uiState.copy(rotateSelectedPages = it) },
@@ -316,7 +320,10 @@ class PdfQuickToolController(
             onLockAllowAnnotateChange = { uiState = uiState.copy(lockAllowAnnotate = it) },
             onMetaTitleChange = { uiState = uiState.copy(metaTitle = it) },
             onMetaAuthorChange = { uiState = uiState.copy(metaAuthor = it) },
+            onMetaSubjectChange = { uiState = uiState.copy(metaSubject = it) },
             onMetaKeywordsChange = { uiState = uiState.copy(metaKeywords = it) },
+            onMetaCreatorChange = { uiState = uiState.copy(metaCreator = it) },
+            onMetaProducerChange = { uiState = uiState.copy(metaProducer = it) },
             onStripAllMetadata = ::stripAllMetadata,
             onHtmlInputChange = { uiState = uiState.copy(htmlInput = it) },
             onSignColorPreset = ::applySignColor,
@@ -608,7 +615,20 @@ class PdfQuickToolController(
                                 manualOrderText = defaultOrder.joinToString(" > "),
                                 metaTitle = metadata?.title.orEmpty(),
                                 metaAuthor = metadata?.author.orEmpty(),
+                                metaSubject = metadata?.subject.orEmpty(),
                                 metaKeywords = metadata?.keywords.orEmpty(),
+                                metaCreator = metadata?.creator.orEmpty(),
+                                metaProducer = metadata?.producer.orEmpty(),
+                                metaDocInfoSummary = metadata?.let { m ->
+                                    buildList {
+                                        add("${m.pageCount} page${if (m.pageCount == 1) "" else "s"}")
+                                        if (m.fileSize >= 0L) add(String.format(java.util.Locale.US, "%.2f MB", m.fileSize / (1024.0 * 1024.0)))
+                                        m.pdfVersion?.takeIf { it.isNotBlank() }?.let { add("PDF $it") }
+                                        if (m.isEncrypted) add("Encrypted")
+                                        m.creationDate?.let { add("Created: $it") }
+                                        m.modificationDate?.let { add("Modified: $it") }
+                                    }.joinToString(" • ")
+                                }.orEmpty(),
                             )
                             if (draft != null) {
                                 if (!draft.matches(pageCount, activeMode == QuickMode.REORDER) ||
@@ -1138,7 +1158,20 @@ class PdfQuickToolController(
                     QuickPdfRequest.Reorder(selectedUris.first(), order)
                 }
                 QuickMode.IMAGE_TO_PDF -> QuickPdfRequest.Images(selectedUris.toList())
-                QuickMode.COMPRESS -> QuickPdfRequest.Compress(selectedUris.first(), uiState.compressQuality.toInt(), uiState.compressImageOnly && rasterConfirmed)
+                QuickMode.COMPRESS -> {
+                    val rawTarget = uiState.compressTargetMbText.trim()
+                    val targetBytes = if (!uiState.compressImageOnly && rawTarget.isNotEmpty()) {
+                        val mb = rawTarget.toDoubleOrNull()
+                        require(mb != null && mb.isFinite() && mb > 0.0) { "Enter a valid positive target size in MB" }
+                        (mb * 1024.0 * 1024.0).toLong().coerceAtLeast(1024L)
+                    } else null
+                    QuickPdfRequest.Compress(
+                        uri = selectedUris.first(),
+                        quality = uiState.compressQuality.toInt(),
+                        raster = uiState.compressImageOnly && rasterConfirmed,
+                        targetSizeBytes = targetBytes,
+                    )
+                }
                 QuickMode.LOCK -> {
                     require(uiState.lockPassword.isNotEmpty()) { "Enter an encryption password" }
                     QuickPdfRequest.Lock(
@@ -1152,6 +1185,17 @@ class PdfQuickToolController(
                         ),
                     )
                 }
+                QuickMode.METADATA -> QuickPdfRequest.Metadata(
+                    uri = selectedUris.first(),
+                    metadata = EditableMetadata(
+                        title = uiState.metaTitle,
+                        author = uiState.metaAuthor,
+                        subject = uiState.metaSubject,
+                        keywords = uiState.metaKeywords,
+                        creator = uiState.metaCreator,
+                        producer = uiState.metaProducer,
+                    ),
+                )
                 QuickMode.SIGN -> {
                     val items = attachedSignCanvas?.getAllPlacements().orEmpty()
                     if (items.isNotEmpty()) QuickPdfRequest.SignCanvas(selectedUris.first(), items)
@@ -1188,7 +1232,12 @@ class PdfQuickToolController(
                     requireNotNull(officePreviewIdentity) { "Inspect the Office document again before converting" },
                     xlsxPrintLayout == true,
                 )
-                QuickMode.PDF_TO_IMAGE -> QuickPdfRequest.PdfImages(selectedUris.first(), primaryDocPages)
+                QuickMode.PDF_TO_IMAGE -> QuickPdfRequest.PdfImages(
+                    uri = selectedUris.first(),
+                    expectedPages = primaryDocPages,
+                    format = uiState.pdfToImageFormat,
+                    dpi = uiState.pdfToImageDpi,
+                )
                 else -> error("Unsupported quick export mode")
             }
         } catch (e: Exception) {

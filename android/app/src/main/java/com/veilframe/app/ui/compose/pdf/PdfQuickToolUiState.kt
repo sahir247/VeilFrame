@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
+import com.veilframe.app.pdf.operations.ImageFormat
 import com.veilframe.app.pdf.operations.MergePageItem
 import com.veilframe.app.pdf.operations.RotationAngle
 
@@ -44,9 +45,14 @@ data class PdfQuickToolUiState(
     val splitRangesText: String = "",
     val splitSelectedPages: Set<Int> = emptySet(),
 
-    // Compress
-    val compressImageOnly: Boolean = true,
+    // Compress (default to structure-preserving per PdfCompressor & Acrobat Mobile.optimize)
+    val compressImageOnly: Boolean = false,
     val compressQuality: Float = 65f,
+    val compressTargetMbText: String = "",
+
+    // PDF to Image
+    val pdfToImageFormat: ImageFormat = ImageFormat.WEBP,
+    val pdfToImageDpi: Int = 150,
 
     // Rotate / Reorder / Delete
     val rotateAngle: RotationAngle = RotationAngle.ROTATE_90,
@@ -66,7 +72,11 @@ data class PdfQuickToolUiState(
     // Metadata
     val metaTitle: String = "",
     val metaAuthor: String = "",
+    val metaSubject: String = "",
     val metaKeywords: String = "",
+    val metaCreator: String = "",
+    val metaProducer: String = "",
+    val metaDocInfoSummary: String = "",
 
     // HTML / Office
     val htmlInput: String = "",
@@ -134,6 +144,11 @@ class PdfQuickToolCallbacks(
     // Compress
     val onCompressImageOnlyChange: (Boolean) -> Unit,
     val onCompressQualityChange: (Float) -> Unit,
+    val onCompressTargetMbChange: (String) -> Unit,
+
+    // PDF to Image
+    val onPdfToImageFormatChange: (ImageFormat) -> Unit,
+    val onPdfToImageDpiChange: (Int) -> Unit,
 
     // Rotate / Delete / Reorder
     val onRotateAngleChange: (RotationAngle) -> Unit,
@@ -160,7 +175,10 @@ class PdfQuickToolCallbacks(
     // Metadata
     val onMetaTitleChange: (String) -> Unit,
     val onMetaAuthorChange: (String) -> Unit,
+    val onMetaSubjectChange: (String) -> Unit,
     val onMetaKeywordsChange: (String) -> Unit,
+    val onMetaCreatorChange: (String) -> Unit,
+    val onMetaProducerChange: (String) -> Unit,
     val onStripAllMetadata: () -> Unit,
 
     // HTML

@@ -167,14 +167,7 @@ fun PdfQuickToolComposeScreen(
                                 modifier = Modifier.padding(14.dp),
                             )
                         }
-                        QuickMode.PDF_TO_IMAGE -> Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = "Exports every page of this PDF as images packed into a ZIP archive.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(14.dp),
-                            )
-                        }
+                        QuickMode.PDF_TO_IMAGE -> PdfToImagePanel(state, cb)
                     }
                 }
             }

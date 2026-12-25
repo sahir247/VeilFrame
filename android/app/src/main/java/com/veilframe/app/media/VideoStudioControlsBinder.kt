@@ -128,10 +128,6 @@ internal fun VideoStudioController.bindWorkspaceControls() {
             outputConfig.whatsappStatusResolution = res
             refreshStats()
         },
-        onSelectWhatsappStrictPassthrough = { enabled ->
-            outputConfig.whatsappStrictPassthrough = enabled
-            refreshStats()
-        },
         onCustomTargetMbChange = { raw ->
             customTargetMbText = raw
             outputConfig.targetMb = raw.toFloatOrNull()

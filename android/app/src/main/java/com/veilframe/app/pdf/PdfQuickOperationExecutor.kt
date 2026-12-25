@@ -22,15 +22,26 @@ internal sealed interface QuickPdfRequest {
     data class Rotate(val uri: Uri, val pages: Set<Int>, val angle: RotationAngle) : QuickPdfRequest
     data class Reorder(val uri: Uri, val pages: List<Int>) : QuickPdfRequest
     data class Images(val uris: List<Uri>) : QuickPdfRequest
-    data class Compress(val uri: Uri, val quality: Int, val raster: Boolean) : QuickPdfRequest
+    data class Compress(
+        val uri: Uri,
+        val quality: Int,
+        val raster: Boolean,
+        val targetSizeBytes: Long? = null,
+    ) : QuickPdfRequest
     data class Lock(val uri: Uri, val options: PdfSecurityOptions) : QuickPdfRequest
+    data class Metadata(val uri: Uri, val metadata: EditableMetadata) : QuickPdfRequest
     data class SignCanvas(val uri: Uri, val items: List<SignatureItemPlacement>) : QuickPdfRequest
     data class SignRelative(val uri: Uri, val bitmap: Bitmap, val pages: List<Int>,
         val x: Float, val y: Float, val scale: Float) : QuickPdfRequest
     data class Html(val input: String) : QuickPdfRequest
     data class Office(val uri: Uri, val name: String, val identity: OfficeSourceSnapshot.Identity,
         val savedPrint: Boolean) : QuickPdfRequest
-    data class PdfImages(val uri: Uri, val expectedPages: Int) : QuickPdfRequest
+    data class PdfImages(
+        val uri: Uri,
+        val expectedPages: Int,
+        val format: ImageFormat = ImageFormat.WEBP,
+        val dpi: Int = 150,
+    ) : QuickPdfRequest
 }
 
 internal class PdfQuickOperationExecutor(private val context: Context, private val signer: PdfSigner) {
@@ -40,6 +51,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
     private val rotator by lazy { PdfRotator() }
     private val compressor by lazy { PdfCompressor() }
     private val security by lazy { PdfSecurityManager() }
+    private val metadataManager by lazy { PdfMetadataManager() }
     private val images by lazy { ImageConverter() }
     private val html by lazy { HtmlToPdfConverter() }
     private val office by lazy { OfficeConverter() }
@@ -56,6 +68,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             is QuickPdfRequest.Reorder -> request.uri
             is QuickPdfRequest.Compress -> request.uri
             is QuickPdfRequest.Lock -> request.uri
+            is QuickPdfRequest.Metadata -> request.uri
             is QuickPdfRequest.SignCanvas -> request.uri
             is QuickPdfRequest.SignRelative -> request.uri
             is QuickPdfRequest.PdfImages -> request.uri
@@ -77,6 +90,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 is QuickPdfRequest.Reorder -> request.copy(uri = uri)
                 is QuickPdfRequest.Compress -> request.copy(uri = uri)
                 is QuickPdfRequest.Lock -> request.copy(uri = uri)
+                is QuickPdfRequest.Metadata -> request.copy(uri = uri)
                 is QuickPdfRequest.SignCanvas -> request.copy(uri = uri)
                 is QuickPdfRequest.SignRelative -> request.copy(uri = uri)
                 is QuickPdfRequest.PdfImages -> request.copy(uri = uri)
@@ -174,15 +188,39 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 images.imagesToPdf(context, request.uris, it).getOrThrow()
             }
             is QuickPdfRequest.Compress -> {
-                val suffix = if (request.raster) "image_only" else "compressed"
+                val suffix = when {
+                    request.raster -> "image_only"
+                    request.targetSizeBytes != null -> "target_compressed"
+                    else -> "compressed"
+                }
                 pdf("${base}_$suffix.pdf") {
-                    if (request.raster) compressor.compressPdfRasterized(context, request.uri, it, request.quality).getOrThrow()
-                    else compressor.compressPdf(context, request.uri, it,
-                        qualityPercent = qualitySliderToCompressionPercent(request.quality)).getOrThrow()
+                    when {
+                        request.raster -> compressor.compressPdfRasterized(context, request.uri, it, request.quality).getOrThrow()
+                        request.targetSizeBytes != null -> {
+                            val res = compressor.compressPdfToTargetSizeStrict(
+                                context, request.uri, it, request.targetSizeBytes
+                            )
+                            val err = res.exceptionOrNull()
+                            if (err is TargetSizeNotReachedException) {
+                                err.fallbackFile.delete()
+                                val reqMb = String.format(java.util.Locale.US, "%.2f", request.targetSizeBytes / (1024.0 * 1024.0))
+                                val bestMb = String.format(java.util.Locale.US, "%.2f", err.smallestAchievableSize / (1024.0 * 1024.0))
+                                throw IllegalStateException(
+                                    "Could not reach $reqMb MB. Smallest structure-preserving size is $bestMb MB."
+                                )
+                            }
+                            res.getOrThrow()
+                        }
+                        else -> compressor.compressPdf(context, request.uri, it,
+                            qualityPercent = qualitySliderToCompressionPercent(request.quality)).getOrThrow()
+                    }
                 }
             }
             is QuickPdfRequest.Lock -> pdf("${base}_locked.pdf") {
                 security.encryptPdf(context, request.uri, it, request.options).getOrThrow()
+            }
+            is QuickPdfRequest.Metadata -> pdf("${base}_metadata.pdf") {
+                metadataManager.updateMetadata(context, request.uri, it, request.metadata).getOrThrow()
             }
             is QuickPdfRequest.SignCanvas -> pdf("${base}_signed.pdf") {
                 val result = signer.signPdfWithItems(request.uri, it, request.items)
@@ -202,13 +240,23 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             }
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
                 request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }
-            is QuickPdfRequest.PdfImages -> archive("${base}_images.zip", request.expectedPages) { zip, sequence ->
-                images.pdfToImages(context, request.uri, format = ImageFormat.WEBP, dpi = 150,
+            is QuickPdfRequest.PdfImages -> archive("${base}_images_${request.format.extension}_${request.dpi}dpi.zip", request.expectedPages) { zip, sequence ->
+                val compressFmt = when (request.format) {
+                    ImageFormat.PNG -> Bitmap.CompressFormat.PNG
+                    ImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
+                    ImageFormat.WEBP -> Bitmap.CompressFormat.WEBP_LOSSY
+                }
+                val quality = when (request.format) {
+                    ImageFormat.PNG -> 100
+                    ImageFormat.JPEG -> 92
+                    ImageFormat.WEBP -> 90
+                }
+                images.pdfToImages(context, request.uri, format = request.format, dpi = request.dpi,
                     outputCallback = { page, bitmap ->
                         sequence.accept(page)
                         currentCoroutineContext().ensureActive()
-                        zip.putNextEntry(ZipEntry("${base}_page_$page.webp"))
-                        check(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 90, zip)) { "Could not encode page $page" }
+                        zip.putNextEntry(ZipEntry("${base}_page_$page.${request.format.extension}"))
+                        check(bitmap.compress(compressFmt, quality, zip)) { "Could not encode page $page" }
                         zip.closeEntry()
                     }).getOrThrow()
             }

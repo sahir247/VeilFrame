@@ -28,7 +28,11 @@ class DocToPdfScopeAndPreviewTest {
     @Test
     fun quickMode_docToPdf_hasCorrectTitleAndButtonText() {
         val mode = PdfQuickToolController.QuickMode.DOC_TO_PDF
-        assertTrue(mode.title.contains("DOC to PDF", ignoreCase = true))
+        assertTrue(mode.title.contains("Office to PDF", ignoreCase = true))
+        assertTrue(mode.subtitle.contains("DOCX", ignoreCase = true))
+        assertTrue(mode.subtitle.contains("XLSX", ignoreCase = true))
+        assertTrue(mode.subtitle.contains("PPTX", ignoreCase = true))
+        assertTrue(mode.subtitle.contains("TXT", ignoreCase = true))
         assertTrue(mode.buttonText.contains("Convert", ignoreCase = true))
     }
 

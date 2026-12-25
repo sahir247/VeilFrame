@@ -1,16 +1,23 @@
 package com.veilframe.app.media
 
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentDialog
-import androidx.core.graphics.drawable.toDrawable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.graphics.drawable.toDrawable
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
@@ -21,6 +28,8 @@ import com.veilframe.app.ui.compose.videostudio.VideoColorDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoScaleDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoSpeedDialogContent
 import com.veilframe.app.ui.compose.videostudio.VideoTrimDialogContent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private fun VideoStudioController.createVideoDialog(
     content: @Composable (ComponentDialog) -> Unit,
@@ -151,16 +160,45 @@ internal fun VideoStudioController.showSpeedDialog(@Suppress("UNUSED_PARAMETER")
 }
 
 internal fun VideoStudioController.showAspectDialog(originView: View? = null) {
-    createVideoDialog { d ->
+    val srcFile = originalFile
+    val fallbackThumb = currentItem?.thumbnailBitmap
+    val playheadMs = uiState.positionMs.coerceAtLeast(0L)
+    val srcW = editState.originalWidth.takeIf { it > 0 } ?: currentItem?.width ?: 1920
+    val srcH = editState.originalHeight.takeIf { it > 0 } ?: currentItem?.height ?: 1080
+    var ownedFrame: Bitmap? = null
+
+    val dlg = createVideoDialog { d ->
+        var previewBmp by remember { mutableStateOf<Bitmap?>(fallbackThumb) }
+        LaunchedEffect(srcFile, playheadMs) {
+            if (srcFile != null && srcFile.exists()) {
+                val extracted = withContext(Dispatchers.IO) {
+                    runCatching {
+                        MediaMetadataRetriever().use { retriever ->
+                            retriever.setDataSource(srcFile.absolutePath)
+                            retriever.getFrameAtTime(playheadMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        }
+                    }.getOrNull()
+                }
+                if (extracted != null) {
+                    ownedFrame = extracted
+                    previewBmp = extracted
+                }
+            }
+        }
         VideoAspectDialogContent(
+            previewBitmap = previewBmp,
+            srcWidth = srcW,
+            srcHeight = srcH,
             initialAspect = editState.aspect,
-            initialCustomCrop = editState.customCropPercent,
+            initialCropSpec = editState.customCropSpec,
+            initialCustomCropPercent = editState.customCropPercent,
             initialRotation = editState.rotationAngle,
             initialFlipH = editState.flipH,
             initialFlipV = editState.flipV,
-            onApply = { aspect, customCrop, rotation, flipH, flipV ->
+            onApply = { aspect, cropSpec, rotation, flipH, flipV ->
                 if (aspect.startsWith("Smart Auto-Reframe")) {
                     editState.customCropPercent = 0
+                    editState.customCropSpec = null
                     editState.rotationAngle = rotation
                     editState.flipH = flipH
                     editState.flipV = flipV
@@ -168,7 +206,8 @@ internal fun VideoStudioController.showAspectDialog(originView: View? = null) {
                     applySmartAutoReframe(originView)
                 } else {
                     editState.aspect = aspect
-                    editState.customCropPercent = if (aspect == "Custom Crop") customCrop else 0
+                    editState.customCropPercent = 0
+                    editState.customCropSpec = cropSpec?.takeUnless { it.isIdentity() }
                     editState.rotationAngle = rotation
                     editState.flipH = flipH
                     editState.flipV = flipV
@@ -180,7 +219,15 @@ internal fun VideoStudioController.showAspectDialog(originView: View? = null) {
             },
             onClose = { d.dismiss() },
         )
-    }.show()
+    }
+    dlg.setOnDismissListener {
+        val frame = ownedFrame
+        ownedFrame = null
+        if (frame != null && frame !== fallbackThumb && !frame.isRecycled) {
+            frame.recycle()
+        }
+    }
+    dlg.show()
 }
 
 internal fun VideoStudioController.showAudioDialog(@Suppress("UNUSED_PARAMETER") originView: View? = null) {

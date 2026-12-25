@@ -371,15 +371,23 @@ class VideoStudioController(
     }
 
     internal fun computePreviewAspectRatio(): Float {
+        val rawW = (editState.originalWidth.takeIf { it > 0 } ?: currentItem?.width ?: 16).toFloat()
+        val rawH = (editState.originalHeight.takeIf { it > 0 } ?: currentItem?.height ?: 9).toFloat()
+        val isQuarterTurn = editState.rotationAngle == 90 || editState.rotationAngle == 270
+        val effW = if (isQuarterTurn) rawH else rawW
+        val effH = if (isQuarterTurn) rawW else rawH
+        val crop = editState.customCropSpec?.takeUnless { it.isIdentity() }
+        if (crop != null) {
+            return ((effW * crop.widthFraction) / (effH * crop.heightFraction).coerceAtLeast(1f)).coerceIn(0.35f, 3.0f)
+        }
         val ratioSpec = AspectSpec.fromString(editState.aspect)
         if (ratioSpec is AspectSpec.Ratio) return ratioSpec.aspect.coerceIn(0.35f, 3.0f)
-        val vidW = editState.originalWidth.takeIf { it > 0 } ?: currentItem?.width ?: 16
-        val vidH = editState.originalHeight.takeIf { it > 0 } ?: currentItem?.height ?: 9
-        return (vidW.toFloat() / vidH.coerceAtLeast(1).toFloat()).coerceIn(0.35f, 3.0f)
+        return (effW / effH.coerceAtLeast(1f)).coerceIn(0.35f, 3.0f)
     }
 
     internal fun applyAspectRatioPreview() {
-        val cropFactor = if (editState.aspect == "Custom Crop") {
+        val activeCrop = editState.customCropSpec?.takeUnless { it.isIdentity() }
+        val cropFactor = if (activeCrop == null && editState.aspect == "Custom Crop") {
             (1.0f - (editState.customCropPercent / 100f).coerceIn(0f, 0.75f)).coerceIn(0.25f, 1.0f)
         } else 1.0f
         uiState = uiState.copy(
@@ -388,6 +396,7 @@ class VideoStudioController(
             previewFlipH = editState.flipH,
             previewFlipV = editState.flipV,
             previewCropFactor = cropFactor,
+            previewCropSpec = activeCrop,
         )
     }
 
@@ -482,16 +491,16 @@ class VideoStudioController(
             previewRotationDeg = editState.rotationAngle.toFloat(),
             previewFlipH = editState.flipH,
             previewFlipV = editState.flipV,
-            previewCropFactor = if (editState.aspect == "Custom Crop") {
+            previewCropFactor = if (editState.customCropSpec == null && editState.aspect == "Custom Crop") {
                 (1.0f - (editState.customCropPercent / 100f).coerceIn(0f, 0.75f)).coerceIn(0.25f, 1.0f)
             } else 1.0f,
+            previewCropSpec = editState.customCropSpec?.takeUnless { it.isIdentity() },
             colorProfile = activeColorPreviewOverride ?: editState.colorProfile,
             format = outputConfig.format,
             isGifMode = isGif,
             targetPreset = outputConfig.targetPreset,
             customTargetMbText = customTargetMbText,
             whatsappResolution = outputConfig.whatsappStatusResolution,
-            whatsappStrictPassthrough = outputConfig.whatsappStrictPassthrough,
             isWhatsappLocked = isWhatsapp,
             codec = outputConfig.codec,
             crf = outputConfig.crf,

@@ -132,8 +132,8 @@
     <string name="vf_op_image_searchable_pdf_desc">Embed OCR text layer in PDF</string>
     <string name="vf_op_html_to_pdf_title">HTML to PDF</string>
     <string name="vf_op_html_to_pdf_desc">Render HTML markup to PDF</string>
-    <string name="vf_op_doc_to_pdf_title">Word / Excel to PDF</string>
-    <string name="vf_op_doc_to_pdf_desc">Convert DOCX and XLSX to PDF</string>
+    <string name="vf_op_doc_to_pdf_title">Office to PDF</string>
+    <string name="vf_op_doc_to_pdf_desc">Convert DOCX, XLSX, PPTX &amp; TXT to PDF</string>
     <string name="vf_op_lock_title">Lock PDF</string>
     <string name="vf_op_lock_desc">Encrypt PDF with password</string>
     <string name="vf_op_unlock_title">Unlock PDF</string>
@@ -312,9 +312,7 @@
     <string name="vf_route_pdf_unlock_title">Unlock PDF</string>
     <string name="vf_route_pdf_unlock_desc">Remove password protection from encrypted PDFs, decrypt offline, and export unlocked documents</string>
 
-    <!-- WhatsApp Status encoding modes -->
-    <string name="vf_wa_mode_passthrough">1080p HD Bypass</string>
-    <string name="vf_wa_mode_classic">Classic</string>
+    <!-- WhatsApp Status 1080p HD Bypass guide -->
     <string name="vf_wa_guide_title">How to keep full 1080p in Status</string>
     <string name="vf_wa_guide_step1_title">Export from VeilFrame</string>
     <string name="vf_wa_guide_step1_body">Encodes clean BT.709 H.264 with B-frames under WhatsApp\'s ~2.9 Mbps HD passthrough limit (no watermark, offline).</string>
@@ -323,5 +321,4 @@
     <string name="vf_wa_guide_step3_title">Forward that HD message to Status</string>
     <string name="vf_wa_guide_step3_body">Tap Forward → My status. Uploading directly to Status always downscales to 720p.</string>
     <string name="vf_wa_guide_footnote">Avoid trimming, cropping, or adding music inside WhatsApp. Meta server flags can still re-encode Status on playback.</string>
-    <string name="vf_wa_classic_note">Legacy PureStatus profile (veryfast, 3.8 Mbps cap, 16 MiB limit). Direct Status uploads downscale to 720p.</string>
 </resources>

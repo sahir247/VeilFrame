@@ -17,17 +17,15 @@ internal fun VideoStudioController.refreshStatsInternal() {
     val estBytes = when (outputConfig.targetPreset) {
         "WhatsApp Status", "WhatsApp (16 MB)" -> {
             val audioKbps = if (editState.audioMode == AudioMode.MUTE) 0 else 128
-            val strict = outputConfig.targetPreset.equals("WhatsApp Status", ignoreCase = true) &&
-                outputConfig.whatsappStrictPassthrough
             val effKbps = WhatsappStatusRateControl.effectiveMaxRate(
                 resolution = outputConfig.whatsappStatusResolution,
                 durationSec = durationSec,
                 audioKbps = audioKbps,
-                strictPassthrough = strict,
+                strictPassthrough = true,
             )
             val totalKbps = (effKbps * 0.85).toInt() + audioKbps
             val rawEst = ((totalKbps * 1000L / 8L) * durationSec).toLong()
-            minOf(rawEst, WhatsappStatusRateControl.sizeCeilingBytes(strict))
+            minOf(rawEst, WhatsappStatusRateControl.sizeCeilingBytes(true))
         }
         "Instagram Story" -> minOf(calculateEstimatedBytes(durationSec), (49.0 * 1024 * 1024).toLong())
         "TikTok (72 MB)" -> minOf(calculateEstimatedBytes(durationSec), (70.5 * 1024 * 1024).toLong())

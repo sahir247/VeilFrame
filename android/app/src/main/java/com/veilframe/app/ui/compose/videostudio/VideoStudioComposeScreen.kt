@@ -373,49 +373,69 @@ private fun VideoStudioPlayerSection(
                 contentAlignment = Alignment.Center,
             ) {
                 val aspect = state.previewAspectRatio.coerceIn(0.35f, 3.0f)
-                val cropFactor = state.previewCropFactor.coerceIn(0.25f, 1.0f)
+                val activeCrop = state.previewCropSpec?.takeUnless { it.isIdentity() }
+                val cropFactor = if (activeCrop == null) state.previewCropFactor.coerceIn(0.25f, 1.0f) else 1f
                 Box(
                     modifier = Modifier
                         .fillMaxHeight(cropFactor)
-                        .aspectRatio(aspect, matchHeightConstraintsFirst = true),
+                        .aspectRatio(aspect, matchHeightConstraintsFirst = true)
+                        .clip(RoundedCornerShape(8.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            TextureView(ctx).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                )
-                                visibility = View.VISIBLE
-                                onAttachTextureView(this)
-                            }
-                        },
-                        update = { tv ->
-                            tv.rotation = state.previewRotationDeg
-                            tv.scaleX = if (state.previewFlipH) -1f else 1f
-                            tv.scaleY = if (state.previewFlipV) -1f else 1f
-                            VideoColorFilterHelper.applyColorProfileToView(tv, state.colorProfile)
-                        },
-                        onRelease = { tv ->
-                            onAttachTextureView(null)
-                            tv.surfaceTextureListener = null
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    if (state.showThumbnailOverlay && safeThumb != null) {
-                        Image(
-                            bitmap = safeThumb,
-                            contentDescription = "Video frame preview",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    rotationZ = state.previewRotationDeg
-                                    scaleX = if (state.previewFlipH) -1f else 1f
-                                    scaleY = if (state.previewFlipV) -1f else 1f
-                                },
+                    val cropScaleX = activeCrop?.let { (1f / it.widthFraction).coerceIn(1f, 12f) } ?: 1f
+                    val cropScaleY = activeCrop?.let { (1f / it.heightFraction).coerceIn(1f, 12f) } ?: 1f
+                    val shiftNormX = activeCrop?.let { 0.5f - (it.left + it.right) / 2f } ?: 0f
+                    val shiftNormY = activeCrop?.let { 0.5f - (it.top + it.bottom) / 2f } ?: 0f
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (activeCrop != null) {
+                                    scaleX = cropScaleX
+                                    scaleY = cropScaleY
+                                    translationX = shiftNormX * size.width * cropScaleX
+                                    translationY = shiftNormY * size.height * cropScaleY
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                TextureView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                    )
+                                    visibility = View.VISIBLE
+                                    onAttachTextureView(this)
+                                }
+                            },
+                            update = { tv ->
+                                tv.rotation = state.previewRotationDeg
+                                tv.scaleX = if (state.previewFlipH) -1f else 1f
+                                tv.scaleY = if (state.previewFlipV) -1f else 1f
+                                VideoColorFilterHelper.applyColorProfileToView(tv, state.colorProfile)
+                            },
+                            onRelease = { tv ->
+                                onAttachTextureView(null)
+                                tv.surfaceTextureListener = null
+                            },
+                            modifier = Modifier.fillMaxSize(),
                         )
+                        if (state.showThumbnailOverlay && safeThumb != null) {
+                            Image(
+                                bitmap = safeThumb,
+                                contentDescription = "Video frame preview",
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        rotationZ = state.previewRotationDeg
+                                        scaleX = if (state.previewFlipH) -1f else 1f
+                                        scaleY = if (state.previewFlipV) -1f else 1f
+                                    },
+                            )
+                        }
                     }
                 }
                 if (state.isBuffering) {
@@ -793,33 +813,7 @@ private fun VideoStudioOutputSection(
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                 ) { Text("Status 1080p") }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                ToggleButton(
-                    checked = state.whatsappStrictPassthrough,
-                    onCheckedChange = { callbacks.onSelectWhatsappStrictPassthrough(true) },
-                    enabled = !state.isProcessing,
-                    shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                    colors = ToggleButtonDefaults.colors(),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_wa_mode_passthrough), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                ToggleButton(
-                    checked = !state.whatsappStrictPassthrough,
-                    onCheckedChange = { callbacks.onSelectWhatsappStrictPassthrough(false) },
-                    enabled = !state.isProcessing,
-                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                    colors = ToggleButtonDefaults.colors(),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_wa_mode_classic), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            if (state.whatsappStrictPassthrough) {
-                WhatsappPassthroughGuideCard()
-            } else {
-                Text(
-                    text = stringResource(R.string.vf_wa_classic_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
+            WhatsappPassthroughGuideCard()
         }
 
         if (state.targetPreset == "Custom") {

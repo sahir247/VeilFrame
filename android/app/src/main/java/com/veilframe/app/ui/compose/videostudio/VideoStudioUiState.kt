@@ -54,13 +54,13 @@ data class VideoStudioUiState(
     val previewFlipH: Boolean = false,
     val previewFlipV: Boolean = false,
     val previewCropFactor: Float = 1f,
+    val previewCropSpec: com.veilframe.app.media.CropSpec? = null,
     val colorProfile: String = "Original",
     val format: String = "MP4",
     val isGifMode: Boolean = false,
     val targetPreset: String = "Auto (Balanced CRF 28)",
     val customTargetMbText: String = "",
     val whatsappResolution: WhatsappStatusResolution = WhatsappStatusResolution.HD_720P,
-    val whatsappStrictPassthrough: Boolean = true,
     val isWhatsappLocked: Boolean = false,
     val codec: String = "H.264",
     val crf: Int = 28,
@@ -102,7 +102,6 @@ data class VideoStudioCallbacks(
     val onSelectFormat: (String) -> Unit,
     val onSelectTargetPreset: (String) -> Unit,
     val onSelectWhatsappResolution: (WhatsappStatusResolution) -> Unit,
-    val onSelectWhatsappStrictPassthrough: (Boolean) -> Unit,
     val onCustomTargetMbChange: (String) -> Unit,
     val onSelectCodec: (String) -> Unit,
     val onCrfChange: (Int) -> Unit,
@@ -180,7 +179,9 @@ internal fun buildVideoEditSummaryItems(
         add("Resolution: ${editState.scalePreset}")
     }
     if (editState.aspect != "Original") {
+        val cropSpec = editState.customCropSpec?.takeUnless { it.isIdentity() }
         val extra = when {
+            cropSpec != null -> " (${(cropSpec.widthFraction * 100f).toInt()}%×${(cropSpec.heightFraction * 100f).toInt()}%)"
             editState.aspect == "Custom Crop" -> " (${editState.customCropPercent}%)"
             editState.aspect.startsWith("Smart Auto-Reframe") ->
                 if (editState.dynamicCropFilter != null) " (AI trajectory)" else " (AI tracking)"

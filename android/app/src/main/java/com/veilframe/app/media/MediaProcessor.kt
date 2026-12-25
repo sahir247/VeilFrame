@@ -35,6 +35,22 @@ object MediaProcessor {
  * released until the completion callback actually fires. Preserve interrupts
  * but do not let repeated interrupts release ownership prematurely.
  */
+internal fun buildCustomCropFilter(cropSpec: CropSpec?): String? {
+    if (cropSpec == null || cropSpec.isIdentity()) return null
+    val w = cropSpec.widthFraction.coerceIn(0.02f, 1f)
+    val h = cropSpec.heightFraction.coerceIn(0.02f, 1f)
+    val x = cropSpec.left.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+    val y = cropSpec.top.coerceIn(0f, (1f - h).coerceAtLeast(0f))
+    return String.format(
+        Locale.US,
+        "crop=max(2\\,trunc(iw*%.4f/2)*2):max(2\\,trunc(ih*%.4f/2)*2):trunc(iw*%.4f/2)*2:trunc(ih*%.4f/2)*2",
+        w,
+        h,
+        x,
+        y,
+    )
+}
+
 internal fun awaitFfmpegTermination(latch: java.util.concurrent.CountDownLatch) {
     var interrupted = Thread.interrupted()
     try {
@@ -151,10 +167,8 @@ object VideoProcessor {
                 (outputConfig.targetPreset.contains("Status", ignoreCase = true) && !outputConfig.targetPreset.contains("16", ignoreCase = true))
         if (isStatusPreset) {
             val statusResolution = outputConfig.whatsappStatusResolution
-            val strictPassthrough = outputConfig.whatsappStrictPassthrough
-            val cropSpec = if (editState.customCropPercent > 0) {
-                CropSpec.fromCustomCropPercent(editState.customCropPercent)
-            } else null
+            val cropSpec = editState.customCropSpec?.takeUnless { it.isIdentity() }
+                ?: if (editState.customCropPercent > 0) CropSpec.fromCustomCropPercent(editState.customCropPercent) else null
 
             val needsPreFilterPass = shouldStabilizeInPass ||
                 !editState.dynamicCropFilter.isNullOrBlank() ||
@@ -165,7 +179,7 @@ object VideoProcessor {
                     srcFile = srcFile,
                     outFile = outFile,
                     resolution = statusResolution,
-                    aspect = editState.aspect,
+                    aspect = if (cropSpec != null) "Original" else editState.aspect,
                     cropSpec = cropSpec,
                     trimStartSec = trimStartSec,
                     trimDurationSec = trimDurationSec,
@@ -175,7 +189,7 @@ object VideoProcessor {
                     speed = editState.speed,
                     colorProfile = editState.colorProfile,
                     isMuted = isMuted,
-                    strictPassthrough = strictPassthrough,
+                    strictPassthrough = true,
                     onStatistics = onStatistics,
                     onSessionId = onSessionId
                 )
@@ -228,7 +242,7 @@ object VideoProcessor {
                         srcFile = prePassFile,
                         outFile = outFile,
                         resolution = statusResolution,
-                        aspect = editState.aspect,
+                        aspect = if (cropSpec != null) "Original" else editState.aspect,
                         cropSpec = cropSpec,
                         trimStartSec = 0.0,
                         trimDurationSec = 0.0,
@@ -238,7 +252,7 @@ object VideoProcessor {
                         speed = editState.speed,
                         colorProfile = editState.colorProfile,
                         isMuted = isMuted,
-                        strictPassthrough = strictPassthrough,
+                        strictPassthrough = true,
                         onStatistics = onStatistics,
                         onSessionId = onSessionId
                     )
@@ -303,6 +317,7 @@ object VideoProcessor {
                         flipV = editState.flipV,
                         rotate = editState.rotationAngle,
                         customCropPercent = editState.customCropPercent,
+                        customCropSpec = editState.customCropSpec,
                         fps = editState.fps,
                         targetSizeMb = targetSizeMb,
                         pixelFormat = outputConfig.pixelFormat,
@@ -370,6 +385,7 @@ object VideoProcessor {
             flipV = editState.flipV,
             rotate = editState.rotationAngle,
             customCropPercent = editState.customCropPercent,
+            customCropSpec = editState.customCropSpec,
             fps = editState.fps,
             targetSizeMb = targetSizeMb,
             pixelFormat = outputConfig.pixelFormat,
@@ -817,6 +833,7 @@ object VideoProcessor {
         flipV: Boolean,
         rotate: Int,
         customCropPercent: Int = 0,
+        customCropSpec: CropSpec? = null,
         fps: Int?,
         targetSizeMb: Double?,
         pixelFormat: String = "yuv420p",
@@ -903,9 +920,10 @@ object VideoProcessor {
                 vfFilters.add(VideoStabilizerEngine.buildVidstabTransformFilter(trfFile.absolutePath, resolvedEisConfig))
             }
 
+            val activeCropSpec = customCropSpec?.takeUnless { it.isIdentity() }
             if (!dynamicCropFilter.isNullOrBlank()) {
                 vfFilters.add(dynamicCropFilter)
-            } else if (aspectStr != null) {
+            } else if (activeCropSpec == null && aspectStr != null) {
                 when (aspectStr) {
                     "9:16" -> vfFilters.add("crop=trunc(min(iw\\,ih*9/16)/2)*2:trunc(min(ih\\,iw*16/9)/2)*2")
                     "4:5" -> vfFilters.add("crop=trunc(min(iw\\,ih*4/5)/2)*2:trunc(min(ih\\,iw*5/4)/2)*2")
@@ -916,11 +934,6 @@ object VideoProcessor {
                 }
             }
 
-            if (customCropPercent > 0) {
-                val factor = (1.0 - (customCropPercent / 100.0).coerceIn(0.0, 0.8))
-                vfFilters.add(String.format(Locale.US, "crop=trunc(iw*%.3f/2)*2:trunc(ih*%.3f/2)*2", factor, factor))
-            }
-
             if (flipH) vfFilters.add("hflip")
             if (flipV) vfFilters.add("vflip")
 
@@ -928,6 +941,15 @@ object VideoProcessor {
                 90 -> vfFilters.add("transpose=1")
                 180 -> vfFilters.add("hflip,vflip")
                 270 -> vfFilters.add("transpose=2")
+            }
+
+            // Apply interactive normalized crop AFTER orientation transforms so it matches
+            // the WYSIWYG drag cropper and WhatsappStatusFilterGraphBuilder identically.
+            if (activeCropSpec != null) {
+                buildCustomCropFilter(activeCropSpec)?.let(vfFilters::add)
+            } else if (customCropPercent > 0) {
+                val factor = (1.0 - (customCropPercent / 100.0).coerceIn(0.0, 0.8))
+                vfFilters.add(String.format(Locale.US, "crop=trunc(iw*%.3f/2)*2:trunc(ih*%.3f/2)*2", factor, factor))
             }
 
             val skipUpscaleOver540p = shouldSkipResolutionAfter540pEis(

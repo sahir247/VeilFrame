@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.pdf.operations.ImageFormat
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.pdf.ui.PdfSignCanvasView
 import com.veilframe.app.pdf.ui.SignaturePadView
@@ -105,6 +106,20 @@ internal fun PdfCompressPanel(
                 modifier = Modifier.padding(14.dp),
             )
         }
+        Text("Presets", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf("Small" to 35f, "Balanced" to 65f, "High quality" to 85f).forEach { (label, presetQ) ->
+                FilterChip(
+                    selected = state.compressTargetMbText.isBlank() && abs(state.compressQuality - presetQ) < 1f,
+                    onClick = {
+                        cb.onCompressTargetMbChange("")
+                        cb.onCompressQualityChange(presetQ)
+                    },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
         val q = state.compressQuality.roundToInt()
         val qualityLabel = when {
             q <= 35 -> "Maximum compression ($q%)"
@@ -112,6 +127,60 @@ internal fun PdfCompressPanel(
             else -> "High quality ($q%)"
         }
         QuickSlider("Image quality", qualityLabel, state.compressQuality, 10f..95f, cb.onCompressQualityChange)
+        if (!state.compressImageOnly) {
+            OutlinedTextField(
+                value = state.compressTargetMbText,
+                onValueChange = cb.onCompressTargetMbChange,
+                label = { Text("Optional target size (MB)") },
+                placeholder = { Text("e.g. 2.0 (leave blank to use quality)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PdfToImagePanel(
+    state: PdfQuickToolUiState,
+    cb: PdfQuickToolCallbacks,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Image format", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                ImageFormat.WEBP to "WebP",
+                ImageFormat.PNG to "PNG (Lossless)",
+                ImageFormat.JPEG to "JPEG",
+            ).forEach { (fmt, label) ->
+                FilterChip(
+                    selected = state.pdfToImageFormat == fmt,
+                    onClick = { cb.onPdfToImageFormatChange(fmt) },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+        Text("Resolution", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(72 to "72 dpi (Screen)", 150 to "150 dpi (Balanced)", 300 to "300 dpi (Print)").forEach { (dpi, label) ->
+                FilterChip(
+                    selected = state.pdfToImageDpi == dpi,
+                    onClick = { cb.onPdfToImageDpiChange(dpi) },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "Exports all ${state.totalPages} page(s) as .${state.pdfToImageFormat.extension} at ${state.pdfToImageDpi} dpi inside a ZIP archive.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(14.dp),
+            )
+        }
     }
 }
 
@@ -166,9 +235,22 @@ internal fun PdfMetadataPanel(
     cb: PdfQuickToolCallbacks,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (state.metaDocInfoSummary.isNotBlank()) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = state.metaDocInfoSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
         OutlinedTextField(value = state.metaTitle, onValueChange = cb.onMetaTitleChange, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = state.metaAuthor, onValueChange = cb.onMetaAuthorChange, label = { Text("Author") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaSubject, onValueChange = cb.onMetaSubjectChange, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = state.metaKeywords, onValueChange = cb.onMetaKeywordsChange, label = { Text("Keywords") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaCreator, onValueChange = cb.onMetaCreatorChange, label = { Text("Creator application") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaProducer, onValueChange = cb.onMetaProducerChange, label = { Text("PDF producer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedButton(
             onClick = cb.onStripAllMetadata,
             enabled = state.isSourceReady && !state.isExecuting,

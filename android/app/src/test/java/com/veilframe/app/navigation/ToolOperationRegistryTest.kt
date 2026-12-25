@@ -74,4 +74,13 @@ class ToolOperationRegistryTest {
         val motionLab = ToolOperationRegistry.topLevelOperations.first { it.id == WorkspaceRoute.MOTION_LAB.id }
         assertEquals(WorkspaceCategory.CREATE_EDIT, motionLab.category)
     }
+
+    @Test
+    fun `office and metadata queries match capabilities discovered in acrobat rea audit`() {
+        assertTrue("PowerPoint must surface doc_to_pdf", ToolOperationRegistry.search("PowerPoint").any { it.pdfOperationId == "doc_to_pdf" })
+        assertTrue("pptx must surface doc_to_pdf", ToolOperationRegistry.search("pptx").any { it.pdfOperationId == "doc_to_pdf" })
+        assertTrue("presentation must surface doc_to_pdf", ToolOperationRegistry.search("presentation").any { it.pdfOperationId == "doc_to_pdf" })
+        assertTrue("sanitize must surface metadata", ToolOperationRegistry.search("sanitize").any { it.pdfOperationId == "metadata" })
+        assertTrue("target size must surface compress", ToolOperationRegistry.search("target size").any { it.pdfOperationId == "compress" })
+    }
 }
