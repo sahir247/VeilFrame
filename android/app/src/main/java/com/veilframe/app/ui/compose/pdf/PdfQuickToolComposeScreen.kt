@@ -55,9 +55,14 @@ fun PdfQuickToolComposeScreen(
     val needsPicker = state.mode != QuickMode.HTML_TO_PDF && !state.hasSources
 
     Box(modifier = Modifier.fillMaxSize()) {
+        val resolvedExecuteLabel = if (state.executeLabel == state.mode.buttonText) {
+            stringResource(state.mode.buttonTextRes)
+        } else {
+            state.executeLabel
+        }
         PdfWorkspaceScaffold(
-            title = state.mode.title,
-            subtitle = state.mode.subtitle,
+            title = stringResource(state.mode.titleRes),
+            subtitle = stringResource(state.mode.subtitleRes),
             onBack = cb.onBack,
             showReset = !state.isExecuting && (state.hasSources ||
                 (state.mode == QuickMode.HTML_TO_PDF && state.htmlInput.isNotBlank())),
@@ -85,7 +90,7 @@ fun PdfQuickToolComposeScreen(
                             ) {
                                 Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (state.isExecuting) stringResource(R.string.vf_pdf_processing) else state.executeLabel)
+                                Text(if (state.isExecuting) stringResource(R.string.vf_pdf_processing) else resolvedExecuteLabel)
                             }
                         }
                     }
@@ -98,7 +103,7 @@ fun PdfQuickToolComposeScreen(
                     QuickMode.IMAGE_TO_PDF -> Triple(stringResource(R.string.vf_pdf_pick_images_title), stringResource(R.string.vf_pdf_pick_images_body), R.drawable.ic_tab_image)
                     QuickMode.DOC_TO_PDF -> Triple(stringResource(R.string.vf_pdf_pick_office_title), stringResource(R.string.vf_pdf_pick_office_body), R.drawable.ic_pdf_file)
                     QuickMode.SIGN -> Triple(stringResource(R.string.vf_pdf_pick_sign_title), stringResource(R.string.vf_pdf_pick_sign_body), R.drawable.ic_sign_pdf)
-                    else -> Triple(stringResource(R.string.vf_pdf_pick_default_title), state.mode.subtitle, R.drawable.ic_pdf_file)
+                    else -> Triple(stringResource(R.string.vf_pdf_pick_default_title), stringResource(state.mode.subtitleRes), R.drawable.ic_pdf_file)
                 }
                 PdfEmptyPickerState(
                     iconRes = icon,
@@ -163,7 +168,7 @@ fun PdfQuickToolComposeScreen(
                         QuickMode.SIGN -> PdfQuickSignPanel(state, cb)
                         QuickMode.FILL_FORMS -> Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = stringResource(R.string.vf_pdf_fill_forms_hint, state.executeLabel),
+                                text = stringResource(R.string.vf_pdf_fill_forms_hint, resolvedExecuteLabel),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp),

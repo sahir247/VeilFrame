@@ -6,15 +6,16 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
+import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.VfDialogOption
 import com.veilframe.app.ui.compose.components.showVfChoiceDialog
 import com.veilframe.app.ui.compose.components.showVfConfirmDialog
-import com.veilframe.app.R
 import com.veilframe.app.navigation.ToolWorkStateContract
 import com.veilframe.app.pdf.operations.EditableMetadata
 import com.veilframe.app.pdf.operations.MergeItem
@@ -62,21 +63,28 @@ class PdfQuickToolController(
     private val onSaveFileFromDiskRequest: ((File, String) -> Unit)? = null,
 ) : ToolWorkStateContract {
 
-    enum class QuickMode(val title: String, val subtitle: String, val buttonText: String) {
-        MERGE("Merge PDF", "Combine multiple documents into one", "Merge & Export PDF"),
-        SPLIT("Split PDF", "Extract pages into separate documents", "Split & Export"),
-        COMPRESS("Compress PDF", "Preserve document structure, or choose image-only output", "Compress & Export PDF"),
-        ROTATE("Rotate Pages", "Modulo 90°, 180°, 270° orientation fix", "Rotate & Export PDF"),
-        REORDER("Reorder Pages", "Rearrange page sequence order", "Reorder & Export PDF"),
-        DELETE("Delete Pages", "Purge unwanted sheets from document", "Delete Pages & Export"),
-        LOCK("Lock PDF", "256-bit AES encryption & permissions", "Encrypt & Save PDF"),
-        SIGN("Add Visual Signature", "Drawn signature overlay; not cryptographically signed", "Stamp Signature & Export"),
-        FILL_FORMS("Fill Forms", "Interactive AcroForm values editing", "Apply Form Values & Export"),
-        HTML_TO_PDF("HTML to PDF", "Convert HTML code to PDF document", "Convert HTML to PDF"),
-        DOC_TO_PDF("Office to PDF", "Offline DOCX, XLSX, PPTX & TXT conversion", "Convert Office to PDF"),
-        PDF_TO_IMAGE("PDF to Image", "Batch export pages to WebP/PNG/JPG", "Export Page Images"),
-        IMAGE_TO_PDF("Image to PDF", "Compile gallery photos into PDF", "Compile PDF"),
-        METADATA("PDF Metadata", "Inspect, edit, or strip PDF metadata tags", "Save PDF Metadata"),
+    enum class QuickMode(
+        val title: String,
+        val subtitle: String,
+        val buttonText: String,
+        @param:StringRes val titleRes: Int,
+        @param:StringRes val subtitleRes: Int,
+        @param:StringRes val buttonTextRes: Int,
+    ) {
+        MERGE("Merge PDF", "Combine multiple documents into one", "Merge & Export PDF", R.string.vf_pdf_mode_merge_title, R.string.vf_pdf_mode_merge_sub, R.string.vf_pdf_mode_merge_btn),
+        SPLIT("Split PDF", "Extract pages into separate documents", "Split & Export", R.string.vf_pdf_mode_split_title, R.string.vf_pdf_mode_split_sub, R.string.vf_pdf_mode_split_btn),
+        COMPRESS("Compress PDF", "Preserve document structure, or choose image-only output", "Compress & Export PDF", R.string.vf_pdf_mode_compress_title, R.string.vf_pdf_mode_compress_sub, R.string.vf_pdf_mode_compress_btn),
+        ROTATE("Rotate Pages", "Modulo 90°, 180°, 270° orientation fix", "Rotate & Export PDF", R.string.vf_pdf_mode_rotate_title, R.string.vf_pdf_mode_rotate_sub, R.string.vf_pdf_mode_rotate_btn),
+        REORDER("Reorder Pages", "Rearrange page sequence order", "Reorder & Export PDF", R.string.vf_pdf_mode_reorder_title, R.string.vf_pdf_mode_reorder_sub, R.string.vf_pdf_mode_reorder_btn),
+        DELETE("Delete Pages", "Purge unwanted sheets from document", "Delete Pages & Export", R.string.vf_pdf_mode_delete_title, R.string.vf_pdf_mode_delete_sub, R.string.vf_pdf_mode_delete_btn),
+        LOCK("Lock PDF", "256-bit AES encryption & permissions", "Encrypt & Save PDF", R.string.vf_pdf_mode_lock_title, R.string.vf_pdf_mode_lock_sub, R.string.vf_pdf_mode_lock_btn),
+        SIGN("Add Visual Signature", "Drawn signature overlay; not cryptographically signed", "Stamp Signature & Export", R.string.vf_pdf_mode_sign_title, R.string.vf_pdf_mode_sign_sub, R.string.vf_pdf_mode_sign_btn),
+        FILL_FORMS("Fill Forms", "Interactive AcroForm values editing", "Apply Form Values & Export", R.string.vf_pdf_mode_fill_forms_title, R.string.vf_pdf_mode_fill_forms_sub, R.string.vf_pdf_mode_fill_forms_btn),
+        HTML_TO_PDF("HTML to PDF", "Convert HTML code to PDF document", "Convert HTML to PDF", R.string.vf_pdf_mode_html_title, R.string.vf_pdf_mode_html_sub, R.string.vf_pdf_mode_html_btn),
+        DOC_TO_PDF("Office to PDF", "Offline DOCX, XLSX, PPTX & TXT conversion", "Convert Office to PDF", R.string.vf_pdf_mode_office_title, R.string.vf_pdf_mode_office_sub, R.string.vf_pdf_mode_office_btn),
+        PDF_TO_IMAGE("PDF to Image", "Batch export pages to WebP/PNG/JPG", "Export Page Images", R.string.vf_pdf_mode_pdf_to_img_title, R.string.vf_pdf_mode_pdf_to_img_sub, R.string.vf_pdf_mode_pdf_to_img_btn),
+        IMAGE_TO_PDF("Image to PDF", "Compile gallery photos into PDF", "Compile PDF", R.string.vf_pdf_mode_img_to_pdf_title, R.string.vf_pdf_mode_img_to_pdf_sub, R.string.vf_pdf_mode_img_to_pdf_btn),
+        METADATA("PDF Metadata", "Inspect, edit, or strip PDF metadata tags", "Save PDF Metadata", R.string.vf_pdf_mode_metadata_title, R.string.vf_pdf_mode_metadata_sub, R.string.vf_pdf_mode_metadata_btn),
     }
 
     private var uiState by mutableStateOf(PdfQuickToolUiState())

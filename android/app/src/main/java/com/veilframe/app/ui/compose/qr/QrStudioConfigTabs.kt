@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -87,11 +88,11 @@ internal fun QrColorsMediaTab(
     val showMediaRow = styleDef.supportsSourceImage || styleDef.supportsBackgroundImage || styleDef.supportsBackdropCard
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        QrSectionHeader("Palette")
+        QrSectionHeader(stringResource(R.string.vf_qr_palette))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (showForegroundSwatch) {
                 QrColorSwatchTile(
-                    label = "Foreground",
+                    label = stringResource(R.string.vf_qr_foreground),
                     colorInt = state.foreground,
                     modifier = Modifier.weight(1f),
                     onClick = {
@@ -100,7 +101,7 @@ internal fun QrColorsMediaTab(
                 )
             }
             QrColorSwatchTile(
-                label = "Background",
+                label = stringResource(R.string.vf_qr_background),
                 colorInt = state.background,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -110,11 +111,9 @@ internal fun QrColorsMediaTab(
         }
         if (state.style == QrStyle.IMAGE || state.style == QrStyle.IMAGE_FILL) {
             Text(
-                text = if (state.style == QrStyle.IMAGE) {
-                    "Data and finder colors for Image Mask are in Style → Fine Zone Colors & Sizes."
-                } else {
-                    "Image Fill renders module tone from your source image and mask tint."
-                },
+                text = stringResource(
+                    if (state.style == QrStyle.IMAGE) R.string.vf_qr_image_mask_color_hint else R.string.vf_qr_image_fill_color_hint,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -122,10 +121,10 @@ internal fun QrColorsMediaTab(
 
         if (styleDef.supportsGradients) {
             QrSectionHeader(
-                title = "Gradient",
+                title = stringResource(R.string.vf_qr_gradient),
                 trailing = if (state.gradientType != GradientType.NONE) {
                     {
-                        TextButton(onClick = { vm.updateGradient(null, null, GradientType.NONE) }) { Text("Clear") }
+                        TextButton(onClick = { vm.updateGradient(null, null, GradientType.NONE) }) { Text(stringResource(R.string.vf_common_clear)) }
                     }
                 } else null,
             )
@@ -159,7 +158,7 @@ internal fun QrColorsMediaTab(
             }
         }
 
-        QrSectionHeader("Media Assets")
+        QrSectionHeader(stringResource(R.string.vf_qr_media_assets))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             QrMediaTile(
                 label = "Logo",
@@ -212,7 +211,7 @@ internal fun QrColorsMediaTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QrSectionHeader("Logo Settings")
+                    QrSectionHeader(stringResource(R.string.vf_qr_logo_settings))
                     QrConnectedToggleRow(
                         options = listOf(LogoShape.SQUIRCLE, LogoShape.CIRCLE, LogoShape.SQUARE),
                         selected = state.logoShape,
@@ -254,7 +253,7 @@ internal fun QrColorsMediaTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QrSectionHeader("Backdrop Frame")
+                    QrSectionHeader(stringResource(R.string.vf_qr_backdrop_frame))
                     QrColorSwatchTile(
                         label = "Frame color",
                         colorInt = state.backdropColor ?: state.background,
@@ -278,7 +277,7 @@ internal fun QrColorsMediaTab(
             }
         }
 
-        QrSectionHeader("Motion (GIF / WebP / Video)")
+        QrSectionHeader(stringResource(R.string.vf_qr_motion_section))
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = RoundedCornerShape(20.dp),
@@ -288,18 +287,18 @@ internal fun QrColorsMediaTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (styleDef.supportsAnimatedSource) {
                         FilledTonalButton(onClick = actions.onPickSource, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                            Text("Animated Source", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(stringResource(R.string.vf_qr_anim_source), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     FilledTonalButton(onClick = actions.onPickLogo, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                        Text("Animated Logo", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.vf_qr_anim_logo), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (hasAnyAnim) {
                     TextButton(
                         onClick = actions.onClearAnimation,
                         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    ) { Text("Clear animation") }
+                    ) { Text(stringResource(R.string.vf_qr_clear_anim)) }
                 }
                 QrLabeledSlider(
                     label = "Max frames",
@@ -346,14 +345,14 @@ internal fun QrGeometryTab(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QrSectionHeader("Output Resolution")
+                QrSectionHeader(stringResource(R.string.vf_qr_output_res))
                 QrConnectedToggleRow(
                     options = listOf(256, 512, 1024, 2048, 4096),
                     selected = state.outputSize,
                     labelOf = { "${it}" },
                     onSelect = { vm.updateOutputSize(it) },
                 )
-                QrSectionHeader("Error Correction")
+                QrSectionHeader(stringResource(R.string.vf_qr_ec))
                 QrConnectedToggleRow(
                     options = listOf(
                         ErrorCorrectionChoice.AUTO,
@@ -366,7 +365,7 @@ internal fun QrGeometryTab(
                     labelOf = { if (it == ErrorCorrectionChoice.AUTO) "Auto" else it.name },
                     onSelect = { vm.updateErrorCorrection(it) },
                 )
-                QrSectionHeader("Engine Profile")
+                QrSectionHeader(stringResource(R.string.vf_qr_engine_profile))
                 QrConnectedToggleRow(
                     options = listOf(GenerationMode.PARITY_EF, GenerationMode.SAFE, GenerationMode.ARTISTIC_ENGINE),
                     selected = state.generationMode,
@@ -380,7 +379,7 @@ internal fun QrGeometryTab(
                     onSelect = { vm.updateGenerationMode(it) },
                 )
                 Text(
-                    text = "Default applies standard Basic geometry and 1-module quiet zone.",
+                    text = stringResource(R.string.vf_qr_default_profile_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -405,7 +404,7 @@ internal fun QrGeometryTab(
                     onValueChange = { vm.updateQuietZone(it.toInt()) },
                 )
                 QrOptionToggleRow(
-                    title = "Asymmetric margins",
+                    title = stringResource(R.string.vf_qr_asym_margins),
                     checked = state.useAsymmetricQuietZone,
                     onCheckedChange = { vm.updateAsymmetricQuietZone(it, state.quietZoneLeft, state.quietZoneTop, state.quietZoneRight, state.quietZoneBottom) },
                 )
@@ -428,7 +427,7 @@ internal fun QrGeometryTab(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (showDataSection) {
-                        QrSectionHeader("Data Modules")
+                        QrSectionHeader(stringResource(R.string.vf_qr_data_modules))
                         if (styleDef.supportsDataShape) {
                             QrChipStrip(MODULE_SHAPES.map { it.first }, state.dataShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateDataShape(it) })
                         }
@@ -438,7 +437,7 @@ internal fun QrGeometryTab(
                     }
 
                     if (showFinderSection) {
-                        QrSectionHeader("Finder Patterns")
+                        QrSectionHeader(stringResource(R.string.vf_qr_finder_patterns))
                         if (styleDef.supportsFinderStyle) {
                             QrChipStrip(FINDER_STYLES.map { it.first }, state.finderStyle, { s -> FINDER_STYLES.first { it.first == s }.second }, { vm.updateFinderStyle(it) })
                         }
@@ -458,27 +457,27 @@ internal fun QrGeometryTab(
                     }
 
                     if (styleDef.supportsTimingAndAlignment) {
-                        QrSectionHeader("Timing Pattern")
+                        QrSectionHeader(stringResource(R.string.vf_qr_timing_pattern))
                         QrChipStrip(MODULE_SHAPES.map { it.first }, state.timingShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateTimingShape(it) })
                         QrLabeledSlider("Timing size", "${(state.timingSize * 100).toInt()}%", state.timingSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "tim_sc", onValueChange = { vm.updateTimingSize(it / 100f) })
                         QrColorSwatchTile("Timing color", state.timingColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                             actions.onPickColor(state.timingColor ?: state.foreground, state.background, true) { vm.updateTimingColor(it) }
                         }, onClear = if (state.timingColor != null) { { vm.updateTimingColor(null) } } else null)
-                        QrOptionToggleRow("Timing white modules only", checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
+                        QrOptionToggleRow(stringResource(R.string.vf_qr_timing_white_only), checked = state.timingOnlyWhite, onCheckedChange = { vm.updateTimingOnlyWhite(it) })
 
-                        QrSectionHeader("Alignment Pattern")
+                        QrSectionHeader(stringResource(R.string.vf_qr_align_pattern))
                         QrChipStrip(MODULE_SHAPES.map { it.first }, state.alignShape, { s -> MODULE_SHAPES.first { it.first == s }.second }, { vm.updateAlignShape(it) })
                         QrLabeledSlider("Alignment size", "${(state.alignSize * 100).toInt()}%", state.alignSize.coerceIn(0.2f, 1.5f) * 100f, 20f..150f, sliderKey = "aln_sc", onValueChange = { vm.updateAlignSize(it / 100f) })
                         QrColorSwatchTile("Alignment color", state.alignmentColor ?: state.foreground, Modifier.fillMaxWidth(), onClick = {
                             actions.onPickColor(state.alignmentColor ?: state.foreground, state.background, true) { vm.updateAlignmentColor(it) }
                         }, onClear = if (state.alignmentColor != null) { { vm.updateAlignmentColor(null) } } else null)
-                        QrOptionToggleRow("Alignment white modules only", checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
+                        QrOptionToggleRow(stringResource(R.string.vf_qr_align_white_only), checked = state.alignOnlyWhite, onCheckedChange = { vm.updateAlignOnlyWhite(it) })
                     }
                 }
             }
         } else {
             Text(
-                text = "${styleDef.displayName} controls its module and finder geometry in the Style tab.",
+                text = stringResource(R.string.vf_qr_style_in_tab_hint, styleDef.displayName),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -506,7 +505,7 @@ internal fun QrExportTab(
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Preview ≤512px · Export verifies at ${state.outputSize}px",
+                    text = stringResource(R.string.vf_qr_preview_export_hint, state.outputSize),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -514,7 +513,7 @@ internal fun QrExportTab(
                     state.content.startsWith("otpauth://")
                 if (containsCredentials) {
                     com.veilframe.app.ui.compose.components.VfStatusBadge(
-                        label = "Credentials encoded — readable by any scanner",
+                        label = stringResource(R.string.vf_qr_credentials_warning),
                         tone = com.veilframe.app.ui.compose.components.VfStatusTone.WARNING,
                         iconRes = R.drawable.ic_info_outline,
                     )
@@ -528,7 +527,7 @@ internal fun QrExportTab(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Save PNG", maxLines = 1)
+                        Text(stringResource(R.string.vf_qr_save_png), maxLines = 1)
                     }
                     FilledTonalButton(
                         onClick = actions.onShare,
@@ -538,7 +537,7 @@ internal fun QrExportTab(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Share", maxLines = 1)
+                        Text(stringResource(R.string.vf_common_share), maxLines = 1)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -562,7 +561,7 @@ internal fun QrExportTab(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QrSectionHeader("Animated Export")
+                    QrSectionHeader(stringResource(R.string.vf_qr_anim_export))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = actions.onSaveGif, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
                             Text("GIF", maxLines = 1)
@@ -571,7 +570,7 @@ internal fun QrExportTab(
                             Text("Video", maxLines = 1)
                         }
                         FilledTonalButton(onClick = actions.onSaveAnimatedSvg, enabled = canExport, shapes = ButtonDefaults.shapes(), modifier = Modifier.weight(1f)) {
-                            Text("Anim SVG", maxLines = 1)
+                            Text(stringResource(R.string.vf_qr_anim_svg), maxLines = 1)
                         }
                     }
                 }

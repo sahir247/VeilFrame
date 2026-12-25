@@ -77,6 +77,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -117,19 +118,23 @@ internal fun ImageStudioComposeScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = "Image Studio",
+                            text = stringResource(R.string.vf_is_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (state.totalCount > 1) "${state.currentIndex + 1} / ${state.totalCount} selected" else "Edit, redact & compress",
+                            text = if (state.totalCount > 1) {
+                                stringResource(R.string.vf_common_n_of_m_selected, state.currentIndex + 1, state.totalCount)
+                            } else {
+                                stringResource(R.string.vf_is_subtitle)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -144,14 +149,14 @@ internal fun ImageStudioComposeScreen(
                             enabled = !state.isProcessing,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_add), contentDescription = "Add more images")
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.vf_is_add_more_cd))
                         }
                         TextButton(
                             onClick = callbacks.onClearAll,
                             enabled = !state.isProcessing,
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text("Clear")
+                            Text(stringResource(R.string.vf_common_clear))
                         }
                     }
                 },
@@ -259,14 +264,14 @@ private fun ImageStudioEmptyPane(
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Open photos in Image Studio",
+            text = stringResource(R.string.vf_is_empty_title),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Crop, resize, filter, blur, watermark, scrub EXIF, redact PII, and compress offline.",
+            text = stringResource(R.string.vf_is_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -280,7 +285,7 @@ private fun ImageStudioEmptyPane(
                 modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 16.dp),
             ) {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(loadingStatus.ifBlank { "Loading…" }, style = MaterialTheme.typography.bodySmall)
+                Text(loadingStatus.ifBlank { stringResource(R.string.vf_common_loading) }, style = MaterialTheme.typography.bodySmall)
             }
         }
         val pickInteraction = remember { MutableInteractionSource() }
@@ -294,7 +299,7 @@ private fun ImageStudioEmptyPane(
         ) {
             Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Choose images")
+            Text(stringResource(R.string.vf_is_choose_images))
         }
     }
 }
@@ -333,7 +338,7 @@ private fun ImageStudioPreviewSection(
                         val visualScale = if (showBefore) 1f else state.previewScale.coerceIn(0.2f, 2.5f)
                         Image(
                             bitmap = safeBmp,
-                            contentDescription = if (showBefore) "Original image preview" else "Edited image preview",
+                            contentDescription = stringResource(if (showBefore) R.string.vf_is_original_preview_cd else R.string.vf_is_edited_preview_cd),
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -346,7 +351,11 @@ private fun ImageStudioPreviewSection(
                 }
                 Box(modifier = Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     VfStatusBadge(
-                        label = if (showBefore) "Original" else if (state.hasResult) "Result" else "Preview",
+                        label = stringResource(
+                            if (showBefore) R.string.vf_is_original
+                            else if (state.hasResult) R.string.vf_is_result
+                            else R.string.vf_is_preview,
+                        ),
                         tone = if (state.hasResult && !showBefore) VfStatusTone.SUCCESS else VfStatusTone.INFO,
                     )
                 }
@@ -363,19 +372,19 @@ private fun ImageStudioPreviewSection(
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Original", maxLines = 1) }
+                ) { Text(stringResource(R.string.vf_is_original), maxLines = 1) }
                 ToggleButton(
                     checked = !showBefore,
                     onCheckedChange = { showBefore = false },
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Edited", maxLines = 1) }
+                ) { Text(stringResource(R.string.vf_is_edited), maxLines = 1) }
                 IconButton(
                     onClick = callbacks.onResetView,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_reset), contentDescription = "Reset preview zoom")
+                    Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_is_reset_zoom_cd))
                 }
             }
 
@@ -404,7 +413,7 @@ private fun ImageStudioPreviewSection(
                     enabled = !state.isProcessing,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove current image")
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.vf_is_remove_current_cd))
                 }
             }
             if (state.comparisonRatioText.isNotBlank()) {
@@ -436,7 +445,7 @@ private fun ImageStudioBatchStrip(
             enabled = state.currentIndex > 0 && !state.isProcessing,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Previous image")
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_is_prev_cd))
         }
         LazyRow(
             modifier = Modifier.weight(1f),
@@ -471,7 +480,7 @@ private fun ImageStudioBatchStrip(
             enabled = state.currentIndex < state.totalCount - 1 && !state.isProcessing,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Next image")
+            Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = stringResource(R.string.vf_is_next_cd))
         }
     }
 }
@@ -484,16 +493,16 @@ private fun ImageStudioToolsSection(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Tools", style = MaterialTheme.typography.titleSmallEmphasized, color = colors.onSurface)
+        Text(stringResource(R.string.vf_is_tools), style = MaterialTheme.typography.titleSmallEmphasized, color = colors.onSurface)
         val tools = listOf(
-            Triple(ImageStudioTool.CROP, "Crop", R.drawable.ic_crop),
-            Triple(ImageStudioTool.RESIZE, "Resize", R.drawable.ic_resize),
-            Triple(ImageStudioTool.ROTATE, "Rotate", R.drawable.ic_rotate),
-            Triple(ImageStudioTool.FILTER, "Filter", R.drawable.ic_color_filter),
-            Triple(ImageStudioTool.BLUR, "Blur", R.drawable.ic_blur),
-            Triple(ImageStudioTool.WATERMARK, "Text", R.drawable.ic_text),
-            Triple(ImageStudioTool.EXIF, "EXIF", R.drawable.ic_exif),
-            Triple(ImageStudioTool.PII_REDACT, "Redact PII", R.drawable.ic_shield_image),
+            Triple(ImageStudioTool.CROP, stringResource(R.string.vf_is_tool_crop), R.drawable.ic_crop),
+            Triple(ImageStudioTool.RESIZE, stringResource(R.string.vf_is_tool_resize), R.drawable.ic_resize),
+            Triple(ImageStudioTool.ROTATE, stringResource(R.string.vf_is_tool_rotate), R.drawable.ic_rotate),
+            Triple(ImageStudioTool.FILTER, stringResource(R.string.vf_is_tool_filter), R.drawable.ic_color_filter),
+            Triple(ImageStudioTool.BLUR, stringResource(R.string.vf_is_tool_blur), R.drawable.ic_blur),
+            Triple(ImageStudioTool.WATERMARK, stringResource(R.string.vf_is_tool_text), R.drawable.ic_text),
+            Triple(ImageStudioTool.EXIF, stringResource(R.string.vf_is_tool_exif), R.drawable.ic_exif),
+            Triple(ImageStudioTool.PII_REDACT, stringResource(R.string.vf_is_tool_redact), R.drawable.ic_shield_image),
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -529,7 +538,7 @@ private fun ImageStudioSummarySection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Active edits",
+                text = stringResource(R.string.vf_common_active_edits),
                 style = MaterialTheme.typography.titleSmallEmphasized,
                 color = colors.onSurface,
                 modifier = Modifier.weight(1f),
@@ -539,14 +548,14 @@ private fun ImageStudioSummarySection(
                 enabled = state.canUndo && !state.isProcessing,
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo last edit")
+                Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.vf_is_undo_cd))
             }
             IconButton(
                 onClick = callbacks.onRedo,
                 enabled = state.canRedo && !state.isProcessing,
                 modifier = Modifier.size(48.dp),
             ) {
-                Icon(painterResource(R.drawable.ic_redo), contentDescription = "Redo edit")
+                Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.vf_is_redo_cd))
             }
             if (state.hasEdits) {
                 TextButton(
@@ -554,7 +563,7 @@ private fun ImageStudioSummarySection(
                     enabled = !state.isProcessing,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Reset edits", color = colors.error)
+                    Text(stringResource(R.string.vf_common_reset_edits), color = colors.error)
                 }
             }
         }
@@ -570,7 +579,7 @@ private fun ImageStudioSummarySection(
         ) { items ->
             if (items.isEmpty()) {
                 Text(
-                    text = "No image edits applied.",
+                    text = stringResource(R.string.vf_is_no_edits),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -621,7 +630,7 @@ private fun ImageStudioOutputSection(
 
     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Output & compression", style = MaterialTheme.typography.titleSmallEmphasized)
+        Text(stringResource(R.string.vf_is_output_section), style = MaterialTheme.typography.titleSmallEmphasized)
 
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -657,7 +666,7 @@ private fun ImageStudioOutputSection(
                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Quality %", maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_quality_pct), maxLines = 1) }
             ToggleButton(
                 checked = state.isTargetSizeMode,
                 onCheckedChange = { callbacks.onSelectCompressionMode(true) },
@@ -665,7 +674,7 @@ private fun ImageStudioOutputSection(
                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Target size", maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_target_size), maxLines = 1) }
         }
 
         val qualityHaptics = rememberVfSliderHaptics()
@@ -703,8 +712,8 @@ private fun ImageStudioOutputSection(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(modifier = Modifier.fillMaxWidth()) {
-                        Text("Target ceiling", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        Text("${state.targetSizeKb} KB", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+                        Text(stringResource(R.string.vf_is_target_ceiling), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        Text(stringResource(R.string.vf_is_kb_value, state.targetSizeKb), style = MaterialTheme.typography.labelLarge, color = colors.primary)
                     }
                     Slider(
                         state = targetState,
@@ -723,7 +732,12 @@ private fun ImageStudioOutputSection(
                                 selected = state.targetSizeKb == kb,
                                 onClick = { callbacks.onTargetSizeKbChange(kb) },
                                 enabled = !state.isProcessing,
-                                label = { Text(if (kb >= 1000) "1 MB" else "$kb KB") },
+                                label = {
+                                    Text(
+                                        if (kb >= 1000) stringResource(R.string.vf_is_1mb)
+                                        else stringResource(R.string.vf_is_kb_value, kb),
+                                    )
+                                },
                             )
                         }
                     }
@@ -734,7 +748,7 @@ private fun ImageStudioOutputSection(
         OutlinedTextField(
             value = state.outputFilename,
             onValueChange = callbacks.onOutputFilenameChange,
-            label = { Text("Output file name") },
+            label = { Text(stringResource(R.string.vf_common_output_filename)) },
             singleLine = true,
             enabled = !state.isProcessing,
             modifier = Modifier.fillMaxWidth(),
@@ -746,7 +760,7 @@ private fun ImageStudioOutputSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Save folder", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(stringResource(R.string.vf_common_save_folder), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 Text(state.destinationName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             TextButton(
@@ -754,7 +768,7 @@ private fun ImageStudioOutputSection(
                 enabled = !state.isProcessing,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Change")
+                Text(stringResource(R.string.vf_common_change))
             }
         }
     }
@@ -780,7 +794,7 @@ private fun ImageStudioBottomDock(
             VfExpressiveReveal(visible = state.isProcessing || state.isLoading) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { "Processing…" },
+                        text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { stringResource(R.string.vf_common_processing) },
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurface,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -822,7 +836,7 @@ private fun ImageStudioBottomDock(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (state.totalCount > 1) "Save…" else "Save", maxLines = 1)
+                            Text(stringResource(if (state.totalCount > 1) R.string.vf_common_save_ellipsis else R.string.vf_common_save), maxLines = 1)
                         }
                         val shareInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
@@ -833,13 +847,13 @@ private fun ImageStudioBottomDock(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (state.totalCount > 1) "Share…" else "Share", maxLines = 1)
+                            Text(stringResource(if (state.totalCount > 1) R.string.vf_common_share_ellipsis else R.string.vf_common_share), maxLines = 1)
                         }
                         IconButton(
                             onClick = callbacks.onExecuteOrCancel,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_reset), contentDescription = "Compress again")
+                            Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_common_compress_again))
                         }
                     } else {
                         val ctaInteraction = remember { MutableInteractionSource() }

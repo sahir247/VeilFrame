@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -234,7 +235,7 @@ internal fun QrContentTab(
                                     vm.updateWifiForm(it, state.wifiPassword, state.wifiSecurityPos, state.wifiHidden)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Network name (SSID)") },
+                                label = { Text(stringResource(R.string.vf_qr_wifi_ssid)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -247,9 +248,9 @@ internal fun QrContentTab(
                                     }
                                 },
                                 enabled = !isOpenNetwork,
-                                label = { Text("Password") },
+                                label = { Text(stringResource(R.string.vf_qr_password)) },
                                 supportingText = if (isOpenNetwork) {
-                                    { Text("Open networks do not include a password") }
+                                    { Text(stringResource(R.string.vf_qr_wifi_open_hint)) }
                                 } else null,
                                 visualTransformation = if (passwordVisible || isOpenNetwork) {
                                     VisualTransformation.None
@@ -271,7 +272,7 @@ internal fun QrContentTab(
                                                 },
                                         ) {
                                             Text(
-                                                text = if (passwordVisible) "Hide" else "Show",
+                                                text = stringResource(if (passwordVisible) R.string.vf_qr_hide else R.string.vf_qr_show),
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
                                         }
@@ -280,7 +281,7 @@ internal fun QrContentTab(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
-                            QrSectionHeader("Security")
+                            QrSectionHeader(stringResource(R.string.vf_qr_security))
                             QrConnectedToggleRow(
                                 options = listOf(0, 1, 2),
                                 selected = state.wifiSecurityPos.coerceIn(0, 2),
@@ -295,7 +296,7 @@ internal fun QrContentTab(
                                 },
                             )
                             QrOptionToggleRow(
-                                title = "Hidden network",
+                                title = stringResource(R.string.vf_qr_hidden_network),
                                 checked = state.wifiHidden,
                                 onCheckedChange = {
                                     vm.updateWifiForm(state.wifiSsid, state.wifiPassword, state.wifiSecurityPos, it)
@@ -312,7 +313,7 @@ internal fun QrContentTab(
                                         vm.updateVcardForm(it, state.vcardLast, state.vcardPhone, state.vcardEmail, state.vcardOrg, state.vcardUrl)
                                         compilePreset(preset)
                                     },
-                                    label = { Text("First") },
+                                    label = { Text(stringResource(R.string.vf_qr_first)) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -322,7 +323,7 @@ internal fun QrContentTab(
                                         vm.updateVcardForm(state.vcardFirst, it, state.vcardPhone, state.vcardEmail, state.vcardOrg, state.vcardUrl)
                                         compilePreset(preset)
                                     },
-                                    label = { Text("Last") },
+                                    label = { Text(stringResource(R.string.vf_qr_last)) },
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -333,7 +334,7 @@ internal fun QrContentTab(
                                     vm.updateVcardForm(state.vcardFirst, state.vcardLast, it, state.vcardEmail, state.vcardOrg, state.vcardUrl)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Phone") },
+                                label = { Text(stringResource(R.string.vf_qr_phone)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -344,7 +345,7 @@ internal fun QrContentTab(
                                     vm.updateVcardForm(state.vcardFirst, state.vcardLast, state.vcardPhone, it, state.vcardOrg, state.vcardUrl)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Email") },
+                                label = { Text(stringResource(R.string.vf_qr_email)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -355,7 +356,7 @@ internal fun QrContentTab(
                                     vm.updateVcardForm(state.vcardFirst, state.vcardLast, state.vcardPhone, state.vcardEmail, it, state.vcardUrl)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Organization") },
+                                label = { Text(stringResource(R.string.vf_qr_org)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -365,7 +366,7 @@ internal fun QrContentTab(
                                     vm.updateVcardForm(state.vcardFirst, state.vcardLast, state.vcardPhone, state.vcardEmail, state.vcardOrg, it)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Website") },
+                                label = { Text(stringResource(R.string.vf_qr_website)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -379,7 +380,7 @@ internal fun QrContentTab(
                                     vm.updateEmailForm(it, state.emailSubject, state.emailBody)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Recipient") },
+                                label = { Text(stringResource(R.string.vf_qr_recipient)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -390,7 +391,7 @@ internal fun QrContentTab(
                                     vm.updateEmailForm(state.emailRecipient, it, state.emailBody)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Subject") },
+                                label = { Text(stringResource(R.string.vf_qr_subject)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -400,7 +401,7 @@ internal fun QrContentTab(
                                     vm.updateEmailForm(state.emailRecipient, state.emailSubject, it)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Message") },
+                                label = { Text(stringResource(R.string.vf_qr_message)) },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
@@ -414,7 +415,7 @@ internal fun QrContentTab(
                                     vm.updateSmsForm(it, state.smsBody)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Phone number") },
+                                label = { Text(stringResource(R.string.vf_qr_phone_number)) },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -425,7 +426,7 @@ internal fun QrContentTab(
                                     vm.updateSmsForm(state.smsPhone, it)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Message") },
+                                label = { Text(stringResource(R.string.vf_qr_message)) },
                                 minLines = 2,
                                 maxLines = 4,
                                 modifier = Modifier.fillMaxWidth(),
@@ -451,7 +452,7 @@ internal fun QrContentTab(
                                     }
                                     compilePreset(preset)
                                 },
-                                label = { Text("UPI ID or paste upi://pay link") },
+                                label = { Text(stringResource(R.string.vf_qr_upi_id)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -461,9 +462,9 @@ internal fun QrContentTab(
                                     vm.updateUpiForm(state.upiVpa, it, state.upiPayeeName, state.upiNote)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Amount (₹)") },
+                                label = { Text(stringResource(R.string.vf_qr_upi_amount)) },
                                 isError = isOverMax,
-                                supportingText = if (isOverMax) { { Text("Maximum ₹1,00,000") } } else null,
+                                supportingText = if (isOverMax) { { Text(stringResource(R.string.vf_qr_upi_max)) } } else null,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 trailingIcon = if (state.upiAmount.isNotBlank()) {
@@ -471,7 +472,7 @@ internal fun QrContentTab(
                                         TextButton(onClick = {
                                             vm.updateUpiForm(state.upiVpa, "", state.upiPayeeName, state.upiNote)
                                             compilePreset(preset)
-                                        }) { Text("Clear") }
+                                        }) { Text(stringResource(R.string.vf_common_clear)) }
                                     }
                                 } else null,
                                 modifier = Modifier.fillMaxWidth(),
@@ -487,7 +488,7 @@ internal fun QrContentTab(
                                 },
                             )
                             QrLabeledSlider(
-                                label = "Quick Amount",
+                                label = stringResource(R.string.vf_qr_quick_amount),
                                 valueText = if (amountNum <= 0f) "Unspecified" else "₹${String.format(Locale.US, "%.0f", amountNum.coerceAtMost(MAX_UPI_AMOUNT))}",
                                 value = amountNum.coerceIn(0f, 10000f),
                                 valueRange = 0f..10000f,
@@ -504,7 +505,7 @@ internal fun QrContentTab(
                                     vm.updateUpiForm(state.upiVpa, state.upiAmount, it, state.upiNote)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Payee name") },
+                                label = { Text(stringResource(R.string.vf_qr_payee_name)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -514,7 +515,7 @@ internal fun QrContentTab(
                                     vm.updateUpiForm(state.upiVpa, state.upiAmount, state.upiPayeeName, it)
                                     compilePreset(preset)
                                 },
-                                label = { Text("Note") },
+                                label = { Text(stringResource(R.string.vf_qr_note)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -526,8 +527,8 @@ internal fun QrContentTab(
                                 onValueChange = {
                                     vm.updateContent(it)
                                 },
-                                label = { Text("URL or text") },
-                                placeholder = { Text("https://example.com or any text") },
+                                label = { Text(stringResource(R.string.vf_qr_url_or_text)) },
+                                placeholder = { Text(stringResource(R.string.vf_qr_url_placeholder)) },
                                 minLines = 3,
                                 maxLines = 6,
                                 modifier = Modifier.fillMaxWidth(),

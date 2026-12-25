@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
@@ -103,7 +104,7 @@ internal fun ImageColorFilterDialogContent(
     LaunchedEffect(filter, bgType) { onDraftChanged(filter, bgType) }
 
     ImageDialogShell(
-        title = "Color & backdrop",
+        title = stringResource(R.string.vf_is_color_title),
         onClose = onClose,
         onReset = {
             filter = "Default"
@@ -119,13 +120,13 @@ internal fun ImageColorFilterDialogContent(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "Color filter preview",
+                    contentDescription = stringResource(R.string.vf_is_color_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
         }
-        Text("Filter profile", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_is_filter_profile), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             VideoColorFilterHelper.PROFILES.forEach { profile ->
                 val selected = filter.equals(profile.id, ignoreCase = true) ||
@@ -138,7 +139,7 @@ internal fun ImageColorFilterDialogContent(
                 )
             }
         }
-        Text("Backdrop fill", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_is_backdrop_fill), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             BG_MODES.forEach { mode ->
                 FilterChip(selected = bgType == mode, onClick = { bgType = mode }, label = { Text(mode, maxLines = 1) })
@@ -176,7 +177,7 @@ internal fun ImageWatermarkDialogContent(
     }
 
     ImageDialogShell(
-        title = "Text watermark",
+        title = stringResource(R.string.vf_is_watermark_title),
         onClose = onClose,
         onReset = { text = "" },
         onApply = { onApply(text, size, position, colorHex, opacity, font) },
@@ -189,7 +190,7 @@ internal fun ImageWatermarkDialogContent(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "Watermark preview",
+                    contentDescription = stringResource(R.string.vf_is_watermark_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -198,7 +199,7 @@ internal fun ImageWatermarkDialogContent(
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },
-            label = { Text("Watermark text") },
+            label = { Text(stringResource(R.string.vf_is_watermark_text)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -208,8 +209,8 @@ internal fun ImageWatermarkDialogContent(
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Size", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("$size pt", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.vf_is_size), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_is_pt_value, size), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         val sizeHaptics = rememberVfSliderHaptics()
         Slider(
@@ -223,7 +224,7 @@ internal fun ImageWatermarkDialogContent(
             modifier = Modifier.fillMaxWidth(),
         )
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Opacity", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_is_opacity), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("${(opacity * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         val opacityHaptics = rememberVfSliderHaptics()
@@ -237,7 +238,7 @@ internal fun ImageWatermarkDialogContent(
             onValueChangeFinished = { opacityHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Color", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_is_color), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             WM_COLORS.forEach { hex ->
                 val parsed = remember(hex) { Color(hex.toColorInt()) }
@@ -268,11 +269,11 @@ internal fun ImageWatermarkDialogContent(
             onValueChange = { raw ->
                 colorHex = raw.trim()
             },
-            label = { Text("Hex color") },
+            label = { Text(stringResource(R.string.vf_is_hex_color)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Position", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_is_position), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             WM_POSITIONS.forEach { pos ->
                 FilterChip(
@@ -282,7 +283,7 @@ internal fun ImageWatermarkDialogContent(
                 )
             }
         }
-        Text("Font style", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_is_font_style), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             WM_FONTS.forEach { f ->
                 FilterChip(selected = font.equals(f, ignoreCase = true), onClick = { font = f }, label = { Text(f, maxLines = 1) })
@@ -310,9 +311,9 @@ internal fun ImageExifDialogContent(
     var gps by remember { mutableStateOf(initialGps) }
 
     ImageDialogShell(
-        title = "EXIF metadata",
+        title = stringResource(R.string.vf_is_exif_title),
         onClose = onClose,
-        applyLabel = "Done",
+        applyLabel = stringResource(R.string.vf_common_done),
         onApply = { onApply(stripExif, make.trim(), model.trim(), software.trim(), dateTime.trim(), gps.trim()) },
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -323,23 +324,23 @@ internal fun ImageExifDialogContent(
                 },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Strip all") }
+            ) { Text(stringResource(R.string.vf_is_strip_all)) }
             OutlinedButton(
                 onClick = { stripExif = false },
                 shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Preserve") }
+            ) { Text(stringResource(R.string.vf_is_preserve)) }
         }
         Text(
-            text = if (stripExif) "EXIF metadata will be stripped on export." else "Original metadata preserved unless overridden below.",
+            text = stringResource(if (stripExif) R.string.vf_is_exif_strip_hint else R.string.vf_is_exif_preserve_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        OutlinedTextField(value = make, onValueChange = { make = it }, label = { Text("Camera make") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Camera model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = software, onValueChange = { software = it }, label = { Text("Software") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = dateTime, onValueChange = { dateTime = it }, label = { Text("Date / time") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = gps, onValueChange = { gps = it }, label = { Text("GPS coordinates") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = make, onValueChange = { make = it }, label = { Text(stringResource(R.string.vf_is_camera_make)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text(stringResource(R.string.vf_is_camera_model)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = software, onValueChange = { software = it }, label = { Text(stringResource(R.string.vf_is_software)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = dateTime, onValueChange = { dateTime = it }, label = { Text(stringResource(R.string.vf_is_date_time)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = gps, onValueChange = { gps = it }, label = { Text(stringResource(R.string.vf_is_gps)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -368,7 +369,7 @@ internal fun ImageBlurDialogContent(
     }
 
     ImageDialogShell(
-        title = "Blur & privacy mask",
+        title = stringResource(R.string.vf_is_blur_title),
         onClose = onClose,
         onReset = onReset,
         onApply = { onApply(selectedScope, selectedType, selectedRadius) },
@@ -381,7 +382,7 @@ internal fun ImageBlurDialogContent(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "Blur preview",
+                    contentDescription = stringResource(R.string.vf_is_blur_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -395,7 +396,7 @@ internal fun ImageBlurDialogContent(
                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Background", maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_blur_bg), maxLines = 1) }
             ToggleButton(
                 checked = selectedScope == ImageBlurScope.FULL,
                 onCheckedChange = { onScopeChange(ImageBlurScope.FULL) },
@@ -406,7 +407,7 @@ internal fun ImageBlurDialogContent(
                 },
                 colors = ToggleButtonDefaults.colors(),
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text("Full photo", maxLines = 1) }
+            ) { Text(stringResource(R.string.vf_is_blur_full), maxLines = 1) }
             if (showBrushOption) {
                 ToggleButton(
                     checked = selectedScope == ImageBlurScope.BRUSH,
@@ -414,7 +415,7 @@ internal fun ImageBlurDialogContent(
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Mask", maxLines = 1) }
+                ) { Text(stringResource(R.string.vf_is_blur_mask), maxLines = 1) }
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -423,8 +424,8 @@ internal fun ImageBlurDialogContent(
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Radius", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("$selectedRadius px", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.vf_is_radius), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_is_px_value, selectedRadius), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         val radiusHaptics = rememberVfSliderHaptics()
         Slider(
@@ -444,7 +445,7 @@ internal fun ImageBlurDialogContent(
         ) {
             Icon(painterResource(R.drawable.ic_brush), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (hasBrushMask) "Edit painted mask" else "Paint / erase blur mask")
+            Text(stringResource(if (hasBrushMask) R.string.vf_is_edit_mask else R.string.vf_is_paint_mask))
         }
     }
 }
@@ -475,10 +476,10 @@ internal fun BlurBrushCanvasDialogContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close brush editor")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_is_close_brush_cd))
                 }
                 Text(
-                    text = "Paint blur mask",
+                    text = stringResource(R.string.vf_is_paint_blur_title),
                     style = MaterialTheme.typography.titleMediumEmphasized,
                     modifier = Modifier.weight(1f),
                 )
@@ -487,7 +488,7 @@ internal fun BlurBrushCanvasDialogContent(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Apply")
+                    Text(stringResource(R.string.vf_common_apply))
                 }
             }
             AndroidView(
@@ -522,30 +523,30 @@ internal fun BlurBrushCanvasDialogContent(
                             shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                             colors = ToggleButtonDefaults.colors(),
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Blur") }
+                        ) { Text(stringResource(R.string.vf_is_tool_blur)) }
                         ToggleButton(
                             checked = mode == BlurBrushCanvasView.Mode.ERASE,
                             onCheckedChange = { mode = BlurBrushCanvasView.Mode.ERASE },
                             shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                             colors = ToggleButtonDefaults.colors(),
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("Erase") }
+                        ) { Text(stringResource(R.string.vf_is_erase)) }
                         Spacer(Modifier.weight(1f))
                         FilledTonalIconButton(onClick = { canvasRef?.undo() }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_undo), contentDescription = "Undo")
+                            Icon(painterResource(R.drawable.ic_undo), contentDescription = stringResource(R.string.vf_common_undo))
                         }
                         FilledTonalIconButton(onClick = { canvasRef?.redo() }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_redo), contentDescription = "Redo")
+                            Icon(painterResource(R.drawable.ic_redo), contentDescription = stringResource(R.string.vf_common_redo))
                         }
                         IconButton(onClick = { canvasRef?.clearMask() }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_delete), contentDescription = "Clear mask")
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.vf_is_clear_mask_cd))
                         }
                         IconButton(onClick = { canvasRef?.resetZoom() }, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_reset), contentDescription = "Reset zoom")
+                            Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_is_reset_zoom_brush_cd))
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Brush", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.vf_is_brush), style = MaterialTheme.typography.labelLarge)
                         val brushHaptics = rememberVfSliderHaptics()
                         Slider(
                             state = sliderState,
@@ -557,7 +558,7 @@ internal fun BlurBrushCanvasDialogContent(
                             onValueChangeFinished = { brushHaptics.reset() },
                             modifier = Modifier.weight(1f),
                         )
-                        Text("${radius.toInt()} px", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.vf_is_px_value, radius.toInt()), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

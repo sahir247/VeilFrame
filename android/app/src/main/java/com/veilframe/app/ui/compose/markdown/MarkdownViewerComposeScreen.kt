@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -157,72 +158,72 @@ fun MarkdownViewerComposeScreen(
                     },
                     navigationIcon = {
                         IconButton(onClick = cb.onBack) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                         }
                     },
                     actions = {
                         IconButton(onClick = cb.onOpenToc) {
-                            Icon(painterResource(R.drawable.ic_toc), contentDescription = "Table of contents")
+                            Icon(painterResource(R.drawable.ic_toc), contentDescription = stringResource(R.string.vf_md_toc_cd))
                         }
                         IconButton(onClick = cb.onOpenSearch) {
-                            Icon(painterResource(R.drawable.ic_search), contentDescription = "Find in document")
+                            Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.vf_md_search_cd))
                         }
                         Box {
                             IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = "More options")
+                                Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.vf_md_more_cd))
                             }
                             DropdownMenu(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false },
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("New document") },
+                                    text = { Text(stringResource(R.string.vf_md_new_doc)) },
                                     onClick = { menuExpanded = false; cb.onNewDocument() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Open file…") },
+                                    text = { Text(stringResource(R.string.vf_md_open_file)) },
                                     onClick = { menuExpanded = false; cb.onOpenFile() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Save") },
+                                    text = { Text(stringResource(R.string.vf_common_save)) },
                                     onClick = { menuExpanded = false; cb.onSaveDocument() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Save as…") },
+                                    text = { Text(stringResource(R.string.vf_md_save_as)) },
                                     onClick = { menuExpanded = false; cb.onSaveAs() },
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text(if (state.readingWidthIsFull) "Width: Comfortable" else "Width: Full") },
+                                    text = { Text(stringResource(if (state.readingWidthIsFull) R.string.vf_md_width_comfortable else R.string.vf_md_width_full)) },
                                     onClick = { menuExpanded = false; cb.onToggleWidth() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Text size…") },
+                                    text = { Text(stringResource(R.string.vf_md_text_size)) },
                                     onClick = { menuExpanded = false; cb.onFontSize() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (state.themeIsDark) "Theme: Light" else "Theme: Dark") },
+                                    text = { Text(stringResource(if (state.themeIsDark) R.string.vf_md_theme_light else R.string.vf_md_theme_dark)) },
                                     onClick = { menuExpanded = false; cb.onToggleTheme() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text(if (state.internetEnabled) "Remote images: On" else "Remote images: Offline") },
+                                    text = { Text(stringResource(if (state.internetEnabled) R.string.vf_md_remote_on else R.string.vf_md_remote_off)) },
                                     onClick = { menuExpanded = false; cb.onToggleInternet() },
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text("Copy raw Markdown") },
+                                    text = { Text(stringResource(R.string.vf_md_copy_raw)) },
                                     onClick = { menuExpanded = false; cb.onCopyRaw() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Share…") },
+                                    text = { Text(stringResource(R.string.vf_common_share_ellipsis)) },
                                     onClick = { menuExpanded = false; cb.onShare() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Open with…") },
+                                    text = { Text(stringResource(R.string.vf_md_open_with)) },
                                     onClick = { menuExpanded = false; cb.onOpenWith() },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Reload") },
+                                    text = { Text(stringResource(R.string.vf_md_reload)) },
                                     onClick = { menuExpanded = false; cb.onReload() },
                                 )
                             }
@@ -254,7 +255,7 @@ fun MarkdownViewerComposeScreen(
                             ) {
                                 Icon(painterResource(R.drawable.ic_visibility), null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Preview", maxLines = 1)
+                                Text(stringResource(R.string.vf_md_preview), maxLines = 1)
                             }
                             ToggleButton(
                                 checked = state.isEditMode,
@@ -265,7 +266,7 @@ fun MarkdownViewerComposeScreen(
                             ) {
                                 Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Write", maxLines = 1)
+                                Text(stringResource(R.string.vf_md_write), maxLines = 1)
                             }
                         }
                         Spacer(Modifier.weight(1f))
@@ -277,11 +278,9 @@ fun MarkdownViewerComposeScreen(
                                 painter = painterResource(
                                     if (state.readingWidthIsFull) R.drawable.ic_width_narrow else R.drawable.ic_width_wide,
                                 ),
-                                contentDescription = if (state.readingWidthIsFull) {
-                                    "Switch to comfortable reading width"
-                                } else {
-                                    "Switch to full reading width"
-                                },
+                                contentDescription = stringResource(
+                                    if (state.readingWidthIsFull) R.string.vf_md_cd_width_comfortable else R.string.vf_md_cd_width_full,
+                                ),
                                 tint = if (state.readingWidthIsFull) {
                                     MaterialTheme.colorScheme.primary
                                 } else {
@@ -304,7 +303,7 @@ fun MarkdownViewerComposeScreen(
                             ) { isDark ->
                                 Icon(
                                     painter = painterResource(if (isDark) R.drawable.ic_light_mode else R.drawable.ic_dark_mode),
-                                    contentDescription = if (isDark) "Switch to light document theme" else "Switch to dark document theme",
+                                    contentDescription = stringResource(if (isDark) R.string.vf_md_cd_theme_light else R.string.vf_md_cd_theme_dark),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -313,7 +312,7 @@ fun MarkdownViewerComposeScreen(
                             onClick = cb.onSaveAs,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_action_save), contentDescription = "Save document as")
+                            Icon(painterResource(R.drawable.ic_action_save), contentDescription = stringResource(R.string.vf_md_cd_save_as))
                         }
                     }
                 }
@@ -336,7 +335,7 @@ fun MarkdownViewerComposeScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (state.searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Find in page",
+                                        text = stringResource(R.string.vf_md_find_hint),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -371,13 +370,13 @@ fun MarkdownViewerComposeScreen(
                                 )
                             }
                             IconButton(onClick = cb.onSearchPrev) {
-                                Icon(painterResource(R.drawable.ic_expand_less), contentDescription = "Previous match")
+                                Icon(painterResource(R.drawable.ic_expand_less), contentDescription = stringResource(R.string.vf_md_prev_match_cd))
                             }
                             IconButton(onClick = cb.onSearchNext) {
-                                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = "Next match")
+                                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = stringResource(R.string.vf_md_next_match_cd))
                             }
                             IconButton(onClick = cb.onCloseSearch) {
-                                Icon(painterResource(R.drawable.ic_close), contentDescription = "Close search")
+                                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_md_close_search_cd))
                             }
                         }
                     }
@@ -456,7 +455,7 @@ fun MarkdownViewerComposeScreen(
                                 ) {
                                     if (state.editorValue.text.isEmpty()) {
                                         Text(
-                                            text = "Type or paste Markdown here…",
+                                            text = stringResource(R.string.vf_md_editor_hint),
                                             style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -485,13 +484,13 @@ fun MarkdownViewerComposeScreen(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 ) {
                                     Text(
-                                        text = "$wordCount words · $charCount chars",
+                                        text = stringResource(R.string.vf_md_stats, wordCount, charCount),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "Markdown",
+                                        text = stringResource(R.string.vf_md_format_label),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -515,7 +514,7 @@ fun MarkdownViewerComposeScreen(
                             )
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "Unable to render Markdown",
+                                text = stringResource(R.string.vf_md_error_title),
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 textAlign = TextAlign.Center,
                             )
@@ -535,7 +534,7 @@ fun MarkdownViewerComposeScreen(
                                 ) {
                                     Icon(painterResource(R.drawable.ic_reset), null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Retry")
+                                    Text(stringResource(R.string.vf_md_retry))
                                 }
                                 FilledTonalButton(
                                     onClick = cb.onSwitchToWrite,
@@ -544,7 +543,7 @@ fun MarkdownViewerComposeScreen(
                                 ) {
                                     Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Open in editor")
+                                    Text(stringResource(R.string.vf_md_open_editor))
                                 }
                             }
                         }
@@ -575,12 +574,12 @@ fun MarkdownViewerComposeScreen(
                         .padding(start = 20.dp, end = 8.dp),
                 ) {
                     Text(
-                        text = "Table of contents",
+                        text = stringResource(R.string.vf_md_toc_title),
                         style = MaterialTheme.typography.titleMediumEmphasized,
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = cb.onDismissToc) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_common_close))
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

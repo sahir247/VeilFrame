@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -138,25 +139,25 @@ internal fun QrStyleTab(
                                 onPick = actions.onPickSource,
                                 onRemove = actions.onRemoveSource,
                             )
-                            QrSectionHeader("Quick Presets")
+                            QrSectionHeader(stringResource(R.string.vf_qr_quick_presets))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilledTonalButton(
                                     onClick = { vm.applyImageReferencePreset() },
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                                 ) {
-                                    Text("Sample Tone", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.vf_qr_sample_tone), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 OutlinedButton(
                                     onClick = { vm.applyImageStandardEfDefaults() },
                                     shapes = ButtonDefaults.shapes(),
                                     modifier = Modifier.weight(1f).heightIn(min = 40.dp),
                                 ) {
-                                    Text("Default", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.vf_qr_default), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
 
-                            QrSectionHeader("Adaptive Color Strategy")
+                            QrSectionHeader(stringResource(R.string.vf_qr_adaptive_color))
                             QrConnectedToggleRow(
                                 options = listOf(
                                     ImageColorStrategy.FIXED,
@@ -177,16 +178,16 @@ internal fun QrStyleTab(
                             val lightIsTransparent = AndroidColor.alpha(state.imageDataLightColor) == 0
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 QrOptionToggleRow(
-                                    title = "Set light pixels transparent",
-                                    subtitle = "Lets photo shine through light modules",
+                                    title = stringResource(R.string.vf_qr_light_transparent_title),
+                                    subtitle = stringResource(R.string.vf_qr_light_transparent_sub),
                                     checked = lightIsTransparent,
                                     index = 0,
                                     count = 2,
                                     onCheckedChange = { vm.updateImageDataLightTransparent(it) },
                                 )
                                 QrOptionToggleRow(
-                                    title = "Allow alpha transparency",
-                                    subtitle = "Preserve translucent mask tones",
+                                    title = stringResource(R.string.vf_qr_allow_alpha_title),
+                                    subtitle = stringResource(R.string.vf_qr_allow_alpha_sub),
                                     checked = state.imageAllowTransparent,
                                     index = 1,
                                     count = 2,
@@ -217,7 +218,7 @@ internal fun QrStyleTab(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "Fine Zone Colors & Sizes",
+                                    text = stringResource(R.string.vf_qr_fine_zones),
                                     style = MaterialTheme.typography.titleSmallEmphasized,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -345,7 +346,7 @@ internal fun QrStyleTab(
                                 }
                             }
                             QrOptionToggleRow(
-                                title = "Use source as backdrop",
+                                title = stringResource(R.string.vf_qr_use_source_backdrop),
                                 checked = state.resampleUseSourceAsBackdrop,
                                 onCheckedChange = { vm.updateResampleUseSourceAsBackdrop(it) },
                             )
@@ -411,16 +412,16 @@ internal fun QrStyleTab(
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 QrOptionToggleRow(
-                                    title = "Coloured dither",
-                                    subtitle = "Keeps photo hues inside scannable luminance bounds",
+                                    title = stringResource(R.string.vf_qr_colored_dither_title),
+                                    subtitle = stringResource(R.string.vf_qr_colored_dither_sub),
                                     checked = state.resampleColoredDither,
                                     index = 0,
                                     count = 3,
                                     onCheckedChange = { vm.updateResampleColoredDither(it) },
                                 )
                                 QrOptionToggleRow(
-                                    title = "Floyd-Steinberg dithering",
-                                    subtitle = "Off uses stochastic EF pattern",
+                                    title = stringResource(R.string.vf_qr_floyd_title),
+                                    subtitle = stringResource(R.string.vf_qr_floyd_sub),
                                     checked = state.resampleDitherMode == ResampleDitherMode.FLOYD_STEINBERG,
                                     index = 1,
                                     count = 3,
@@ -429,7 +430,7 @@ internal fun QrStyleTab(
                                     },
                                 )
                                 QrOptionToggleRow(
-                                    title = "Deterministic RNG",
+                                    title = stringResource(R.string.vf_qr_deterministic_rng),
                                     checked = state.resampleRngMode == RngMode.DETERMINISTIC,
                                     index = 2,
                                     count = 3,
@@ -453,7 +454,7 @@ internal fun QrStyleTab(
                                 shapes = ButtonDefaults.shapes(),
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
                             ) {
-                                Text("Randomize pattern seed")
+                                Text(stringResource(R.string.vf_qr_randomize_seed))
                             }
                         }
 
@@ -475,7 +476,7 @@ internal fun QrStyleTab(
                         }
 
                         QrStyle.LINE -> {
-                            QrSectionHeader("Direction")
+                            QrSectionHeader(stringResource(R.string.vf_qr_direction))
                             val dirs = listOf(
                                 LineDirection.HORIZONTAL to "Horizontal",
                                 LineDirection.VERTICAL to "Vertical",
@@ -499,11 +500,11 @@ internal fun QrStyleTab(
                             )
                             QrLabeledSlider("Thickness", String.format(Locale.US, "%.2f", state.lineThickness), state.lineThickness.coerceIn(0.1f, 1f), 0.1f..1f, sliderKey = "line_t", onValueChange = { vm.updateLineThickness(it) })
                             if (state.lineVariant == LineVariant.EF) {
-                                QrOptionToggleRow("Accent rings", checked = state.lineAccentRings, index = 0, count = 2, onCheckedChange = { vm.updateLineAccentRings(it) })
-                                QrOptionToggleRow("Circuit bridges", checked = state.lineCircuitBridges, index = 1, count = 2, onCheckedChange = { vm.updateLineCircuitBridges(it) })
+                                QrOptionToggleRow(stringResource(R.string.vf_qr_accent_rings), checked = state.lineAccentRings, index = 0, count = 2, onCheckedChange = { vm.updateLineAccentRings(it) })
+                                QrOptionToggleRow(stringResource(R.string.vf_qr_circuit_bridges), checked = state.lineCircuitBridges, index = 1, count = 2, onCheckedChange = { vm.updateLineCircuitBridges(it) })
                             } else {
                                 Text(
-                                    text = "Circuit variant enables accent rings and bridges automatically.",
+                                    text = stringResource(R.string.vf_qr_circuit_auto_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -540,19 +541,19 @@ internal fun QrStyleTab(
                                 OutlinedTextField(
                                     value = state.randomRectSeed.toString(),
                                     onValueChange = { it.trim().toLongOrNull()?.let(vm::updateRandomRectSeed) },
-                                    label = { Text("Seed") },
+                                    label = { Text(stringResource(R.string.vf_qr_seed)) },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f),
                                 )
                                 FilledTonalButton(onClick = { vm.randomizeRandomRectSeed() }, shapes = ButtonDefaults.shapes()) {
-                                    Text("Shuffle")
+                                    Text(stringResource(R.string.vf_qr_shuffle))
                                 }
                             }
                         }
 
                         QrStyle.BUBBLE -> {
-                            QrOptionToggleRow("Ambient bubbles", checked = state.bubbleAmbient, onCheckedChange = { vm.updateBubbleCluster(it, state.bubbleDensity) })
+                            QrOptionToggleRow(stringResource(R.string.vf_qr_ambient_bubbles), checked = state.bubbleAmbient, onCheckedChange = { vm.updateBubbleCluster(it, state.bubbleDensity) })
                             QrLabeledSlider("Density", "${(state.bubbleDensity * 100).toInt()}%", state.bubbleDensity.coerceIn(0.05f, 0.40f), 0.05f..0.40f, sliderKey = "bub_d", onValueChange = { vm.updateBubbleCluster(state.bubbleAmbient, it) })
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 QrColorSwatchTile("Outline", state.bubbleOutlineColor ?: state.foreground, Modifier.weight(1f), onClick = {
@@ -614,13 +615,13 @@ internal fun QrStyleTab(
                         QrStyle.BASIC -> {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
-                                    text = "${styleDef.displayName} · Vector-crisp geometry",
+                                    text = stringResource(R.string.vf_qr_basic_vector_hint, styleDef.displayName),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
                                 )
                                 FilledTonalButton(onClick = onJumpToGeometry, shapes = ButtonDefaults.shapes()) {
-                                    Text("Shapes")
+                                    Text(stringResource(R.string.vf_qr_shapes))
                                 }
                             }
                         }
@@ -636,7 +637,7 @@ private fun QrSourceImageAdjustments(
     state: QrStudioViewModel.UiState,
     vm: QrStudioViewModel,
 ) {
-    QrSectionHeader("Scale Mode")
+    QrSectionHeader(stringResource(R.string.vf_qr_scale_mode))
     QrConnectedToggleRow(
         options = SCALE_MODES.map { it.first },
         selected = state.sourceImageScaleMode,

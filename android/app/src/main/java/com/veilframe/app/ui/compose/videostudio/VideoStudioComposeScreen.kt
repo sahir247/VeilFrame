@@ -132,19 +132,23 @@ internal fun VideoStudioComposeScreen(
                 ),
                 navigationIcon = {
                     IconButton(onClick = callbacks.onBack, modifier = Modifier.size(48.dp)) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Back")
+                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_common_back))
                     }
                 },
                 title = {
                     Column {
                         Text(
-                            text = "Video Studio",
+                            text = stringResource(R.string.vf_vs_title),
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = if (state.totalCount > 1) "${state.currentIndex + 1} / ${state.totalCount} selected" else "Trim, stabilize, redact & compress",
+                            text = if (state.totalCount > 1) {
+                                stringResource(R.string.vf_common_n_of_m_selected, state.currentIndex + 1, state.totalCount)
+                            } else {
+                                stringResource(R.string.vf_vs_subtitle)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
@@ -159,14 +163,14 @@ internal fun VideoStudioComposeScreen(
                             enabled = !state.isProcessing,
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(painterResource(R.drawable.ic_add), contentDescription = "Add more videos")
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.vf_vs_add_more_cd))
                         }
                         TextButton(
                             onClick = callbacks.onClearAll,
                             enabled = !state.isProcessing,
                             modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Text("Clear")
+                            Text(stringResource(R.string.vf_common_clear))
                         }
                     }
                 },
@@ -288,14 +292,14 @@ private fun VideoStudioEmptyPane(
         )
         Spacer(Modifier.height(20.dp))
         Text(
-            text = "Open videos in Video Studio",
+            text = stringResource(R.string.vf_vs_empty_title),
             style = MaterialTheme.typography.headlineSmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Trim, reframe, stabilize, redact PII, grade color, and compress offline.",
+            text = stringResource(R.string.vf_vs_empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -309,7 +313,7 @@ private fun VideoStudioEmptyPane(
                 modifier = Modifier.widthIn(max = 260.dp).padding(bottom = 16.dp),
             ) {
                 LinearWavyProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text(loadingStatus.ifBlank { "Loading…" }, style = MaterialTheme.typography.bodySmall)
+                Text(loadingStatus.ifBlank { stringResource(R.string.vf_common_loading) }, style = MaterialTheme.typography.bodySmall)
             }
         }
         val pickInteraction = remember { MutableInteractionSource() }
@@ -323,7 +327,7 @@ private fun VideoStudioEmptyPane(
         ) {
             Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Choose videos")
+            Text(stringResource(R.string.vf_vs_choose_videos))
         }
     }
 }
@@ -425,7 +429,7 @@ private fun VideoStudioPlayerSection(
                         if (state.showThumbnailOverlay && safeThumb != null) {
                             Image(
                                 bitmap = safeThumb,
-                                contentDescription = "Video frame preview",
+                                contentDescription = stringResource(R.string.vf_vs_frame_preview_cd),
                                 contentScale = ContentScale.FillBounds,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -454,16 +458,16 @@ private fun VideoStudioPlayerSection(
                 FilledTonalIconButton(onClick = callbacks.onTogglePlayPause, modifier = Modifier.size(48.dp)) {
                     Icon(
                         painterResource(if (state.isPlaying) R.drawable.ic_action_pause else R.drawable.ic_action_play),
-                        contentDescription = if (state.isPlaying) "Pause video" else "Play video",
+                        contentDescription = stringResource(if (state.isPlaying) R.string.vf_vs_pause_cd else R.string.vf_vs_play_cd),
                     )
                 }
                 IconButton(onClick = callbacks.onReplay, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_reset), contentDescription = "Replay from trim start")
+                    Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_vs_replay_cd))
                 }
                 IconButton(onClick = callbacks.onToggleMute, modifier = Modifier.size(48.dp)) {
                     Icon(
                         painterResource(if (state.isMuted) R.drawable.ic_audio_volume_off else R.drawable.ic_audio_volume),
-                        contentDescription = if (state.isMuted) "Unmute audio" else "Mute audio",
+                        contentDescription = stringResource(if (state.isMuted) R.string.vf_vs_unmute_cd else R.string.vf_vs_mute_cd),
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -477,7 +481,7 @@ private fun VideoStudioPlayerSection(
                     onClick = callbacks.onResetPreviewToStart,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Start")
+                    Text(stringResource(R.string.vf_vs_start))
                 }
             }
 
@@ -549,7 +553,7 @@ private fun VideoStudioPlayerSection(
                     enabled = !state.isProcessing,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(painterResource(R.drawable.ic_delete), contentDescription = "Remove current video")
+                    Icon(painterResource(R.drawable.ic_delete), contentDescription = stringResource(R.string.vf_vs_remove_current_cd))
                 }
             }
         }
@@ -573,7 +577,7 @@ private fun VideoStudioBatchStrip(
             enabled = state.currentIndex > 0 && !state.isProcessing,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = "Previous video")
+            Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_vs_prev_cd))
         }
         LazyRow(
             modifier = Modifier.weight(1f),
@@ -608,7 +612,7 @@ private fun VideoStudioBatchStrip(
             enabled = state.currentIndex < state.totalCount - 1 && !state.isProcessing,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = "Next video")
+            Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = stringResource(R.string.vf_vs_next_cd))
         }
     }
 }
@@ -620,14 +624,14 @@ private fun VideoStudioToolsSection(
     callbacks: VideoStudioCallbacks,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Edit tools", style = MaterialTheme.typography.titleSmallEmphasized)
+        Text(stringResource(R.string.vf_vs_edit_tools), style = MaterialTheme.typography.titleSmallEmphasized)
         val tools = listOf(
-            Triple(VideoStudioTool.TRIM, "Trim", R.drawable.ic_trim),
-            Triple(VideoStudioTool.SCALE, "Scale", R.drawable.ic_resize),
-            Triple(VideoStudioTool.COLOR, "Color", R.drawable.ic_color_filter),
-            Triple(VideoStudioTool.SPEED, "Speed", R.drawable.ic_speed),
-            Triple(VideoStudioTool.ASPECT, "Aspect", R.drawable.ic_aspect_ratio),
-            Triple(VideoStudioTool.AUDIO, "Audio", R.drawable.ic_audio_volume),
+            Triple(VideoStudioTool.TRIM, stringResource(R.string.vf_vs_tool_trim), R.drawable.ic_trim),
+            Triple(VideoStudioTool.SCALE, stringResource(R.string.vf_vs_tool_scale), R.drawable.ic_resize),
+            Triple(VideoStudioTool.COLOR, stringResource(R.string.vf_vs_tool_color), R.drawable.ic_color_filter),
+            Triple(VideoStudioTool.SPEED, stringResource(R.string.vf_vs_tool_speed), R.drawable.ic_speed),
+            Triple(VideoStudioTool.ASPECT, stringResource(R.string.vf_vs_tool_aspect), R.drawable.ic_aspect_ratio),
+            Triple(VideoStudioTool.AUDIO, stringResource(R.string.vf_vs_tool_audio), R.drawable.ic_audio_volume),
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -661,7 +665,7 @@ private fun VideoStudioAiSection(
     callbacks: VideoStudioCallbacks,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("AI & stabilization", style = MaterialTheme.typography.titleSmallEmphasized)
+        Text(stringResource(R.string.vf_vs_ai_section), style = MaterialTheme.typography.titleSmallEmphasized)
         OutlinedButton(
             onClick = callbacks.onAutoReframe,
             enabled = !state.isProcessing,
@@ -716,14 +720,14 @@ private fun VideoStudioSummarySection(
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Active edits", style = MaterialTheme.typography.titleSmallEmphasized, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_common_active_edits), style = MaterialTheme.typography.titleSmallEmphasized, modifier = Modifier.weight(1f))
             if (state.hasEdits) {
                 TextButton(
                     onClick = callbacks.onResetEditsRequested,
                     enabled = !state.isProcessing,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Reset edits", color = colors.error)
+                    Text(stringResource(R.string.vf_common_reset_edits), color = colors.error)
                 }
             }
         }
@@ -738,7 +742,7 @@ private fun VideoStudioSummarySection(
             modifier = Modifier.animateContentSize(summaryMotion.defaultSpatialSpec()),
         ) { items ->
             if (items.isEmpty()) {
-                Text("No video edits applied.", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(stringResource(R.string.vf_vs_no_edits), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items.forEach { item ->
@@ -768,9 +772,9 @@ private fun VideoStudioOutputSection(
 
     HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Output & encoding", style = MaterialTheme.typography.titleSmallEmphasized)
+        Text(stringResource(R.string.vf_vs_output_section), style = MaterialTheme.typography.titleSmallEmphasized)
 
-        Text("Format", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_common_format), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VIDEO_FORMATS.forEach { fmt ->
                 FilterChip(
@@ -782,7 +786,7 @@ private fun VideoStudioOutputSection(
             }
         }
 
-        Text("Target preset", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_target_preset), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             VIDEO_TARGET_PRESETS.forEach { preset ->
                 FilterChip(
@@ -803,7 +807,7 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Status 720p") }
+                ) { Text(stringResource(R.string.vf_vs_wa_720p)) }
                 ToggleButton(
                     checked = state.whatsappResolution == WhatsappStatusResolution.FHD_1080P,
                     onCheckedChange = { callbacks.onSelectWhatsappResolution(WhatsappStatusResolution.FHD_1080P) },
@@ -811,7 +815,7 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Status 1080p") }
+                ) { Text(stringResource(R.string.vf_vs_wa_1080p)) }
             }
             WhatsappPassthroughGuideCard()
         }
@@ -820,7 +824,7 @@ private fun VideoStudioOutputSection(
             OutlinedTextField(
                 value = state.customTargetMbText,
                 onValueChange = callbacks.onCustomTargetMbChange,
-                label = { Text("Target size (MB)") },
+                label = { Text(stringResource(R.string.vf_vs_target_mb)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 enabled = !state.isProcessing,
@@ -829,7 +833,7 @@ private fun VideoStudioOutputSection(
         }
 
         if (!state.isGifMode) {
-            Text("Codec", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.vf_vs_codec), style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VIDEO_CODECS.forEach { codec ->
                     FilterChip(
@@ -843,8 +847,8 @@ private fun VideoStudioOutputSection(
         }
 
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Quality (CRF)", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            Text("CRF ${state.crf}", style = MaterialTheme.typography.labelLarge, color = colors.primary)
+            Text(stringResource(R.string.vf_vs_quality_crf), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_vs_crf_value, state.crf), style = MaterialTheme.typography.labelLarge, color = colors.primary)
         }
         val crfHaptics = rememberVfSliderHaptics()
         Slider(
@@ -859,7 +863,7 @@ private fun VideoStudioOutputSection(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Text("Encoder speed", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_encoder_speed), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VIDEO_SPEED_PRESETS.forEach { (id, label) ->
                 FilterChip(
@@ -871,7 +875,7 @@ private fun VideoStudioOutputSection(
             }
         }
 
-        Text("Pixel format", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_pixel_format), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VIDEO_PIXEL_FORMATS.forEach { (id, label) ->
                 FilterChip(
@@ -883,7 +887,7 @@ private fun VideoStudioOutputSection(
             }
         }
 
-        Text("Output resolution", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_output_res), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VIDEO_SCALE_PRESETS.forEach { preset ->
                 FilterChip(
@@ -896,7 +900,7 @@ private fun VideoStudioOutputSection(
         }
 
         if (!state.isGifMode) {
-            Text("Audio", style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.vf_vs_tool_audio), style = MaterialTheme.typography.labelLarge)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 ToggleButton(
                     checked = state.audioMode != AudioMode.MUTE,
@@ -905,7 +909,7 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Keep audio") }
+                ) { Text(stringResource(R.string.vf_vs_keep_audio)) }
                 ToggleButton(
                     checked = state.audioMode == AudioMode.MUTE,
                     onCheckedChange = { callbacks.onSelectAudioQuick(true) },
@@ -913,14 +917,14 @@ private fun VideoStudioOutputSection(
                     shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text("Remove audio") }
+                ) { Text(stringResource(R.string.vf_vs_remove_audio)) }
             }
         }
 
         OutlinedTextField(
             value = state.outputFilename,
             onValueChange = callbacks.onOutputFilenameChange,
-            label = { Text("Output file name") },
+            label = { Text(stringResource(R.string.vf_common_output_filename)) },
             singleLine = true,
             enabled = !state.isProcessing,
             modifier = Modifier.fillMaxWidth(),
@@ -932,7 +936,7 @@ private fun VideoStudioOutputSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Save folder", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(stringResource(R.string.vf_common_save_folder), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
                 Text(state.destinationName, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             TextButton(
@@ -940,7 +944,7 @@ private fun VideoStudioOutputSection(
                 enabled = !state.isProcessing,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Change")
+                Text(stringResource(R.string.vf_common_change))
             }
         }
     }
@@ -1044,7 +1048,7 @@ private fun VideoStudioBottomDock(
             VfExpressiveReveal(visible = state.isProcessing || state.isLoading) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { "Processing…" },
+                        text = (if (state.isProcessing) state.processingStatus else state.loadingStatus).ifBlank { stringResource(R.string.vf_common_processing) },
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
@@ -1085,7 +1089,7 @@ private fun VideoStudioBottomDock(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (state.totalCount > 1) "Save…" else "Save video", maxLines = 1)
+                            Text(stringResource(if (state.totalCount > 1) R.string.vf_common_save_ellipsis else R.string.vf_vs_save_video), maxLines = 1)
                         }
                         val shareInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
@@ -1096,10 +1100,10 @@ private fun VideoStudioBottomDock(
                         ) {
                             Icon(painterResource(R.drawable.ic_action_share), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (state.totalCount > 1) "Share…" else "Share", maxLines = 1)
+                            Text(stringResource(if (state.totalCount > 1) R.string.vf_common_share_ellipsis else R.string.vf_common_share), maxLines = 1)
                         }
                         IconButton(onClick = callbacks.onExecuteOrCancel, modifier = Modifier.size(48.dp)) {
-                            Icon(painterResource(R.drawable.ic_reset), contentDescription = "Compress again")
+                            Icon(painterResource(R.drawable.ic_reset), contentDescription = stringResource(R.string.vf_common_compress_again))
                         }
                     } else {
                         val ctaInteraction = remember { MutableInteractionSource() }

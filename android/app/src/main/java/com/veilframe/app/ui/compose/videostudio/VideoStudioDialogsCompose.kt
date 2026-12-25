@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -68,8 +69,8 @@ internal fun VideoDialogShell(
     title: String,
     onClose: () -> Unit,
     onReset: (() -> Unit)? = null,
-    resetLabel: String = "Reset",
-    applyLabel: String = "Apply",
+    resetLabel: String = stringResource(R.string.vf_common_reset),
+    applyLabel: String = stringResource(R.string.vf_common_apply),
     onApply: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -95,7 +96,7 @@ internal fun VideoDialogShell(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close $title")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_common_close_named, title))
                 }
             }
             Column(
@@ -125,7 +126,7 @@ internal fun VideoDialogShell(
                     onClick = onClose,
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Cancel") }
+                ) { Text(stringResource(R.string.vf_common_cancel)) }
                 Button(
                     onClick = onApply,
                     shapes = ButtonDefaults.shapes(),
@@ -210,7 +211,7 @@ fun VideoTrimDialogContent(
     }
 
     VideoDialogShell(
-        title = "Trim video",
+        title = stringResource(R.string.vf_vs_trim_title),
         onClose = onClose,
         onReset = {
             applyPreset(0f, durSec)
@@ -263,7 +264,7 @@ fun VideoTrimDialogContent(
             ) {
                 Icon(
                     painterResource(if (isPlaying) R.drawable.ic_action_pause else R.drawable.ic_action_play),
-                    contentDescription = if (isPlaying) "Pause trim preview" else "Play trim preview",
+                    contentDescription = stringResource(if (isPlaying) R.string.vf_vs_pause_trim_cd else R.string.vf_vs_play_trim_cd),
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -272,7 +273,11 @@ fun VideoTrimDialogContent(
                     style = MaterialTheme.typography.titleSmallEmphasized,
                 )
                 Text(
-                    text = "Length ${formatDuration(((endSec - startSec) * 1000f).toLong().coerceAtLeast(0L))} · Playhead ${formatDuration(playheadMs)}",
+                    text = stringResource(
+                        R.string.vf_vs_trim_meta,
+                        formatDuration(((endSec - startSec) * 1000f).toLong().coerceAtLeast(0L)),
+                        formatDuration(playheadMs),
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -310,12 +315,12 @@ fun VideoTrimDialogContent(
             FilterChip(
                 selected = abs(startSec) < 0.05f && abs(endSec - 15f.coerceAtMost(durSec)) < 0.1f,
                 onClick = { applyPreset(0f, 15f.coerceAtMost(durSec)) },
-                label = { Text("15s Story") },
+                label = { Text(stringResource(R.string.vf_vs_preset_15s)) },
             )
             FilterChip(
                 selected = abs(startSec) < 0.05f && abs(endSec - 30f.coerceAtMost(durSec)) < 0.1f,
                 onClick = { applyPreset(0f, 30f.coerceAtMost(durSec)) },
-                label = { Text("30s Status") },
+                label = { Text(stringResource(R.string.vf_vs_preset_30s)) },
             )
             FilterChip(
                 selected = false,
@@ -328,12 +333,12 @@ fun VideoTrimDialogContent(
                         applyPreset(durSec * 0.25f, durSec * 0.75f)
                     }
                 },
-                label = { Text("Middle") },
+                label = { Text(stringResource(R.string.vf_vs_preset_middle)) },
             )
             FilterChip(
                 selected = abs(startSec) < 0.05f && abs(endSec - durSec) < 0.1f,
                 onClick = { applyPreset(0f, durSec) },
-                label = { Text("Full") },
+                label = { Text(stringResource(R.string.vf_vs_preset_full)) },
             )
         }
     }
@@ -348,7 +353,7 @@ internal fun VideoScaleDialogContent(
 ) {
     var scale by remember { mutableStateOf(initialScale) }
     VideoDialogShell(
-        title = "Output resolution",
+        title = stringResource(R.string.vf_vs_output_res),
         onClose = onClose,
         onReset = { scale = "Original (No scaling)" },
         onApply = { onApply(scale) },
@@ -382,7 +387,7 @@ internal fun VideoColorDialogContent(
     }
 
     VideoDialogShell(
-        title = "Color grade",
+        title = stringResource(R.string.vf_vs_color_title),
         onClose = onClose,
         onReset = { profileId = "Original" },
         onApply = { onApply(profileId) },
@@ -436,7 +441,7 @@ internal fun VideoSpeedDialogContent(
 ) {
     var speed by remember { mutableFloatStateOf(initialSpeed) }
     VideoDialogShell(
-        title = "Playback & export speed",
+        title = stringResource(R.string.vf_vs_speed_title),
         onClose = onClose,
         onReset = { speed = 1.0f },
         onApply = { onApply(speed) },
@@ -477,7 +482,7 @@ internal fun VideoAudioDialogContent(
     val volumeState = remember { SliderState(value = volumePct.toFloat(), trackRange = 0f..200f) }
 
     VideoDialogShell(
-        title = "Audio settings",
+        title = stringResource(R.string.vf_vs_audio_title),
         onClose = onClose,
         onReset = {
             mode = AudioMode.KEEP
@@ -487,20 +492,20 @@ internal fun VideoAudioDialogContent(
         },
         onApply = { onApply(mode, channels, volumePct / 100f) },
     ) {
-        Text("Mode", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_audio_mode), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AUDIO_MODE_CHOICES.forEach { (m, label) ->
                 FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(label) })
             }
         }
-        Text("Channels", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_audio_channels), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AUDIO_CHANNELS.forEach { (id, label) ->
                 FilterChip(selected = channels == id, onClick = { channels = id }, label = { Text(label) })
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Volume", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_vs_audio_volume), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("$volumePct%", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         val volumeHaptics = rememberVfSliderHaptics()

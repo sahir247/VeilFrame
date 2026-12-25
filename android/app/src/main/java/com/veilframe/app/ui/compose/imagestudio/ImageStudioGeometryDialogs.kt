@@ -53,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -68,8 +69,8 @@ internal fun ImageDialogShell(
     title: String,
     onClose: () -> Unit,
     onReset: (() -> Unit)? = null,
-    resetLabel: String = "Reset",
-    applyLabel: String = "Apply",
+    resetLabel: String = stringResource(R.string.vf_common_reset),
+    applyLabel: String = stringResource(R.string.vf_common_apply),
     onApply: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -95,7 +96,7 @@ internal fun ImageDialogShell(
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close $title")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_common_close_named, title))
                 }
             }
             Column(
@@ -126,7 +127,7 @@ internal fun ImageDialogShell(
                     shapes = ButtonDefaults.shapes(),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.vf_common_cancel))
                 }
                 Button(
                     onClick = onApply,
@@ -153,7 +154,7 @@ internal fun ImageCropDialogContent(
     var overlayRef by remember { mutableStateOf<CropOverlayView?>(null) }
 
     ImageDialogShell(
-        title = "Crop image",
+        title = stringResource(R.string.vf_is_crop_title),
         onClose = onClose,
         onReset = {
             aspect = "Free"
@@ -165,7 +166,7 @@ internal fun ImageCropDialogContent(
         },
     ) {
         Text(
-            text = "Drag handles or choose an aspect preset.",
+            text = stringResource(R.string.vf_is_crop_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -181,7 +182,7 @@ internal fun ImageCropDialogContent(
                 if (sourceBitmap != null && !sourceBitmap.isRecycled) {
                     Image(
                         bitmap = sourceBitmap.asImageBitmap(),
-                        contentDescription = "Crop preview",
+                        contentDescription = stringResource(R.string.vf_is_crop_preview_cd),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -252,7 +253,7 @@ internal fun ImageResizeDialogContent(
     }
 
     ImageDialogShell(
-        title = "Resize image",
+        title = stringResource(R.string.vf_is_resize_title),
         onClose = onClose,
         onReset = {
             scale = 100
@@ -275,7 +276,7 @@ internal fun ImageResizeDialogContent(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "Resize preview",
+                    contentDescription = stringResource(R.string.vf_is_resize_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -316,7 +317,7 @@ internal fun ImageResizeDialogContent(
                         scale = ((w.toDouble() / origW.coerceAtLeast(1)) * 100).toInt().coerceIn(10, 200)
                     }
                 },
-                label = { Text("Width (px)") },
+                label = { Text(stringResource(R.string.vf_is_width_px)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -332,7 +333,7 @@ internal fun ImageResizeDialogContent(
                         scale = ((h.toDouble() / origH.coerceAtLeast(1)) * 100).toInt().coerceIn(10, 200)
                     }
                 },
-                label = { Text("Height (px)") },
+                label = { Text(stringResource(R.string.vf_is_height_px)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f),
@@ -343,7 +344,7 @@ internal fun ImageResizeDialogContent(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Checkbox(checked = keepAspect, onCheckedChange = { keepAspect = it })
-            Text("Keep aspect ratio", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.vf_is_keep_aspect), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -371,7 +372,7 @@ internal fun ImageRotateDialogContent(
     }
 
     ImageDialogShell(
-        title = "Rotate & flip",
+        title = stringResource(R.string.vf_is_rotate_title),
         onClose = onClose,
         onReset = {
             angle = 0f
@@ -388,7 +389,7 @@ internal fun ImageRotateDialogContent(
             ) {
                 Image(
                     bitmap = previewBitmap.asImageBitmap(),
-                    contentDescription = "Rotate preview",
+                    contentDescription = stringResource(R.string.vf_is_rotate_preview_cd),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -415,7 +416,7 @@ internal fun ImageRotateDialogContent(
             ) { Text("+90°") }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Text("Angle", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.vf_is_angle), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
             Text("${angle.toInt()}°", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         val angleHaptics = rememberVfSliderHaptics()
@@ -433,13 +434,13 @@ internal fun ImageRotateDialogContent(
             FilterChip(
                 selected = flipH,
                 onClick = { flipH = !flipH },
-                label = { Text(if (flipH) "Flip H (on)" else "Flip horizontal") },
+                label = { Text(stringResource(if (flipH) R.string.vf_is_flip_h_on else R.string.vf_common_flip_h)) },
                 modifier = Modifier.weight(1f),
             )
             FilterChip(
                 selected = flipV,
                 onClick = { flipV = !flipV },
-                label = { Text(if (flipV) "Flip V (on)" else "Flip vertical") },
+                label = { Text(stringResource(if (flipV) R.string.vf_is_flip_v_on else R.string.vf_common_flip_v)) },
                 modifier = Modifier.weight(1f),
             )
         }

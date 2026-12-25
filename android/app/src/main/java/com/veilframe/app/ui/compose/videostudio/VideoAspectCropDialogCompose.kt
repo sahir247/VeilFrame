@@ -45,7 +45,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.veilframe.app.R
 import com.veilframe.app.media.CropSpec
 import kotlin.math.abs
 import kotlin.math.max
@@ -275,7 +277,7 @@ internal fun VideoAspectDialogContent(
     val hPct = (cropSpec.heightFraction * 100f).roundToInt()
 
     VideoDialogShell(
-        title = "Aspect, crop & orientation",
+        title = stringResource(R.string.vf_vs_aspect_title),
         onClose = onClose,
         onReset = {
             aspect = "Original"
@@ -317,7 +319,7 @@ internal fun VideoAspectDialogContent(
         ) {
             Text(
                 text = if (cropSpec.isIdentity()) {
-                    "Full frame · ${effW}×${effH} · Drag corners to crop"
+                    stringResource(R.string.vf_vs_full_frame_hint, effW, effH)
                 } else {
                     "${outW}×${outH} (${wPct}% × ${hPct}%)"
                 },
@@ -332,12 +334,12 @@ internal fun VideoAspectDialogContent(
                     },
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text("Reset crop")
+                    Text(stringResource(R.string.vf_vs_reset_crop))
                 }
             }
         }
 
-        Text("Aspect ratio", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_aspect_ratio), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             VIDEO_ASPECT_CHOICES.forEach { choice ->
                 FilterChip(
@@ -355,7 +357,7 @@ internal fun VideoAspectDialogContent(
             }
         }
 
-        Text("Rotation", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_rotation), style = MaterialTheme.typography.labelLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             VIDEO_ROTATIONS.forEach { deg ->
                 FilterChip(
@@ -376,10 +378,10 @@ internal fun VideoAspectDialogContent(
                 )
             }
         }
-        Text("Mirror", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.vf_vs_mirror), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = flipH, onClick = { flipH = !flipH }, label = { Text("Flip horizontal") })
-            FilterChip(selected = flipV, onClick = { flipV = !flipV }, label = { Text("Flip vertical") })
+            FilterChip(selected = flipH, onClick = { flipH = !flipH }, label = { Text(stringResource(R.string.vf_common_flip_h)) })
+            FilterChip(selected = flipV, onClick = { flipV = !flipV }, label = { Text(stringResource(R.string.vf_common_flip_v)) })
         }
     }
 }
@@ -435,7 +437,7 @@ private fun VideoInteractiveCropPreview(
         if (imageBitmap != null) {
             Image(
                 bitmap = imageBitmap,
-                contentDescription = "Video frame crop preview",
+                contentDescription = stringResource(R.string.vf_vs_crop_preview_cd),
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
                     .size(with(density) { rawW.toDp() }, with(density) { rawH.toDp() })
@@ -447,7 +449,7 @@ private fun VideoInteractiveCropPreview(
             )
         } else {
             Text(
-                text = "Preview unavailable",
+                text = stringResource(R.string.vf_common_preview_unavailable),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.7f),
             )
