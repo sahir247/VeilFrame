@@ -179,7 +179,7 @@ internal object XlsxSavedPrintLayout {
         }
         val portrait = if (customWidth != null && customHeight != null)
             customWidth to customHeight else when (settings.setup["paperSize"] ?: "1") {
-            "1" -> 612f to 792f
+            "0", "1" -> 612f to 792f
             "3" -> 792f to 1224f
             "5" -> 612f to 1008f
             "8" -> mm(297f) to mm(420f)

@@ -55,9 +55,16 @@ internal object XlsxToPdfRenderer {
 
         var pdf: PDDocument? = null
         var shapeOwner: OfficeShapedText? = null
+        var mediaZip: java.util.zip.ZipFile? = null
+        var imageCache: XlsxImageCache? = null
 
         try {
             pdf = PDDocument()
+            if (workbookData.sheets.any { it.images.isNotEmpty() }) {
+                val zip = java.util.zip.ZipFile(xlsxFile)
+                mediaZip = zip
+                imageCache = XlsxImageCache(zip, pdf)
+            }
 
             val fontNormal = PDType1Font.HELVETICA
             val fontBold = PDType1Font.HELVETICA_BOLD
@@ -109,8 +116,8 @@ internal object XlsxToPdfRenderer {
                     }
                 }
                 val maxCol = sheet.rows.maxOfOrNull { it.size } ?: 0
-                if (maxCol == 0 && sheet.mergedRegions.isEmpty() && sheet.charts.isEmpty() && sheet.unsupportedDrawings == 0 &&
-                    !(savedPrintLayout && sheet.printSettings.area != null)) continue // Empty sheet
+                if (maxCol == 0 && sheet.mergedRegions.isEmpty() && sheet.charts.isEmpty() && sheet.images.isEmpty() &&
+                    sheet.unsupportedDrawings == 0 && !(savedPrintLayout && sheet.printSettings.area != null)) continue // Empty sheet
 
                 val notes = buildList {
                     if (sheet.cachedFormulaCount > 0) add("cached formulas; not recalculated")
@@ -120,9 +127,9 @@ internal object XlsxToPdfRenderer {
                     if (sheet.unsupportedDrawings > 0) add("some drawing objects unsupported")
                 }
                 val displayedSheet = if (notes.isEmpty()) sheet else sheet.copy(name = sheet.name + " [" + notes.joinToString("; ") + "]")
-                if (savedPrintLayout && (maxCol > 0 || sheet.mergedRegions.isNotEmpty() || sheet.printSettings.area != null)) {
-                    renderSavedPrintSheet(pdf, sheet, sheetIdx, fontNormal, limits, checkpoint, fontSelector,shapedCells)
-                } else if (maxCol > 0 || sheet.mergedRegions.isNotEmpty()) {
+                if (savedPrintLayout && (maxCol > 0 || sheet.mergedRegions.isNotEmpty() || sheet.images.isNotEmpty() || sheet.printSettings.area != null)) {
+                    renderSavedPrintSheet(pdf, sheet, sheetIdx, fontNormal, limits, checkpoint, fontSelector, shapedCells, imageCache)
+                } else if (maxCol > 0 || sheet.mergedRegions.isNotEmpty() || sheet.images.isNotEmpty()) {
                 val plan = SpreadsheetLayoutEngine.createExportPlan(displayedSheet, sheetIdx, fontNormal, limits, fontSelector,shapedCells::measure,shapedCells::measureWidth)
                 require(pdf.numberOfPages.toLong() + maxOf(1, plan.tiles.size) <= SpreadsheetGeometry.MAX_PAGES) {
                     "Workbook exceeds PDF page budget"
@@ -137,7 +144,8 @@ internal object XlsxToPdfRenderer {
                             fontBold = fontBold,
                             limits = limits,
                             isExtended = false,
-                            checkpoint = checkpoint, shapedCells = shapedCells
+                            checkpoint = checkpoint, shapedCells = shapedCells,
+                            images = sheet.images, imageCache = imageCache,
                         )
                     }
                     ExportStrategy.EXTENDED_SIZE -> {
@@ -148,7 +156,8 @@ internal object XlsxToPdfRenderer {
                             fontBold = fontBold,
                             limits = limits,
                             isExtended = true,
-                            checkpoint = checkpoint, shapedCells = shapedCells
+                            checkpoint = checkpoint, shapedCells = shapedCells,
+                            images = sheet.images, imageCache = imageCache,
                         )
                     }
                     ExportStrategy.TILED -> {
@@ -158,7 +167,8 @@ internal object XlsxToPdfRenderer {
                             fontNormal = fontNormal,
                             fontBold = fontBold,
                             limits = limits,
-                            checkpoint = checkpoint, shapedCells = shapedCells
+                            checkpoint = checkpoint, shapedCells = shapedCells,
+                            images = sheet.images, imageCache = imageCache,
                         )
                     }
                 }
@@ -183,13 +193,18 @@ internal object XlsxToPdfRenderer {
             shaped.append(checkpoint)
             OfficePdfSharedHelpers.publishOfficePdf(pdf, pdfFile) { shaped.verify(it,checkpoint) }
         } finally {
-            try { shapeOwner?.close() } finally { pdf?.close() }
+            try { imageCache?.close() } finally {
+                try { mediaZip?.close() } finally {
+                    try { shapeOwner?.close() } finally { pdf?.close() }
+                }
+            }
         }
     }
 
     private fun renderSavedPrintSheet(pdf: PDDocument, sheet: OpenXmlDocumentParser.XlsxSheetData, index: Int,
         font: PDType1Font, limits: LayoutLimits, checkpoint: () -> Unit,
-        fontSelector: (PDFont,String) -> PDFont, shapedCells: SpreadsheetShapedCells) {
+        fontSelector: (PDFont,String) -> PDFont, shapedCells: SpreadsheetShapedCells,
+        imageCache: XlsxImageCache? = null) {
         val settings = sheet.printSettings
         val areas = XlsxSavedPrintLayout.areas(sheet.name, settings, sheet.rows, sheet.mergedRegions)
         val titles = XlsxSavedPrintLayout.titles(sheet.name, settings)
@@ -251,7 +266,8 @@ internal object XlsxToPdfRenderer {
                             drawCellChunk(stream, x(c), y(r), layout.colWidths[c], layout.rowHeights[r],
                                 layout.rowWrappedLines[r][c], font, limits.fontSizeCell, limits.lineHeight, layout.cellStyles.at(r,c),
                                 fontOverride = layout.fontAt(r,c,font),shapedCells = shapedCells,page = page,
-                                coordinateScale = plan.scale,offsetX = left,offsetY = top,savedPrint = true)
+                                coordinateScale = plan.scale,offsetX = left,offsetY = top,savedPrint = true,
+                                richRuns = layout.richRunsAt(r, c), wrapEnabled = layout.cellStyles.at(r, c).wrapText)
                         }
                     }
                     for (geom in layout.mergedGeometries) {
@@ -265,7 +281,23 @@ internal object XlsxToPdfRenderer {
                             geom.wrappedLines, font, limits.fontSizeCell, limits.lineHeight,
                             layout.cellStyles.at(geom.firstRow,geom.firstCol),
                             fontOverride = layout.fontAt(geom.firstRow,geom.firstCol,font),shapedCells = shapedCells,page = page,
-                            coordinateScale = plan.scale,offsetX = left,offsetY = top,savedPrint = true)
+                            coordinateScale = plan.scale,offsetX = left,offsetY = top,savedPrint = true,
+                            richRuns = layout.richRunsAt(geom.firstRow, geom.firstCol),
+                            wrapEnabled = layout.cellStyles.at(geom.firstRow, geom.firstCol).wrapText)
+                    }
+                    if (imageCache != null && sheet.images.isNotEmpty()) {
+                        XlsxImagePdfRenderer.drawImagesForRegion(
+                            stream = stream,
+                            cache = imageCache,
+                            images = sheet.images,
+                            layout = layout,
+                            visibleRows = rowRange,
+                            visibleCols = colRange,
+                            pdfOriginX = 0f,
+                            pdfOriginY = 0f,
+                            savedPrintOnly = true,
+                            checkpoint = checkpoint,
+                        )
                     }
                     renderSpreadsheetEdges(stream, layout, merges, rowRange, colRange, { y(it) },
                         { y(it) - layout.rowHeights[it] }, { x(it) }, true, true, checkpoint)
@@ -305,7 +337,8 @@ internal object XlsxToPdfRenderer {
                 } finally { stream.restoreGraphicsState() }
                 drawSavedPrintHeaderFooter(stream, settings, plan, sheet.name, sheetPageNumber, sheetPages,page,shapedCells)
                 if (plan.bottom >= 12f) {
-                    stream.beginText(); stream.setFont(font, 8f); stream.newLineAtOffset(plan.left, 5f)
+                    stream.setNonStrokingColor(130, 136, 144)
+                    stream.beginText(); stream.setFont(font, 7f); stream.newLineAtOffset(plan.left, 5f)
                     val note = if (settings.unsupportedFeatures || sheet.unsupportedConditionalRules > 0 ||
                         sheet.unsupportedDrawings > 0 || sheet.charts.isNotEmpty()) " - some features reconstructed or omitted" else ""
                     OfficePdfSharedHelpers.showSpreadsheetText(stream, "Approximate saved print layout" + note, font); stream.endText()
@@ -367,7 +400,9 @@ internal object XlsxToPdfRenderer {
         fontBold: PDType1Font,
         limits: LayoutLimits,
         isExtended: Boolean,
-        checkpoint: () -> Unit, shapedCells: SpreadsheetShapedCells
+        checkpoint: () -> Unit, shapedCells: SpreadsheetShapedCells,
+        images: List<XlsxEmbeddedImage> = emptyList(),
+        imageCache: XlsxImageCache? = null,
     ) {
         val layout = plan.sheetLayout
         val mergeIndex = SpreadsheetMergeIndex(layout.rowCount, layout.colCount,
@@ -399,7 +434,8 @@ internal object XlsxToPdfRenderer {
                     drawCellChunk(stream, layout.colX[c], top, layout.colWidths[c], height,
                         layout.rowWrappedLines[r][c], fontNormal, limits.fontSizeCell, limits.lineHeight,
                         layout.cellStyles.at(r, c), fontOverride = layout.fontAt(r,c,fontNormal),
-                        shapedCells = shapedCells,page = page,coordinateScale = 1f/plan.userUnit)
+                        shapedCells = shapedCells,page = page,coordinateScale = 1f/plan.userUnit,
+                        richRuns = layout.richRunsAt(r, c))
                 }
             }
             for (geom in layout.mergedGeometries) {
@@ -409,7 +445,22 @@ internal object XlsxToPdfRenderer {
                     fontNormal, limits.fontSizeCell, limits.lineHeight,
                     layout.cellStyles.at(geom.firstRow, geom.firstCol),
                     fontOverride = layout.fontAt(geom.firstRow,geom.firstCol,fontNormal),
-                    shapedCells = shapedCells,page = page,coordinateScale = 1f/plan.userUnit)
+                    shapedCells = shapedCells,page = page,coordinateScale = 1f/plan.userUnit,
+                    richRuns = layout.richRunsAt(geom.firstRow, geom.firstCol))
+            }
+            if (imageCache != null && images.isNotEmpty() && layout.colCount > 0 && layout.rowCount > 0) {
+                XlsxImagePdfRenderer.drawImagesForRegion(
+                    stream = stream,
+                    cache = imageCache,
+                    images = images,
+                    layout = layout,
+                    visibleRows = (0 until layout.rowCount).toList(),
+                    visibleCols = (0 until layout.colCount).toList(),
+                    pdfOriginX = layout.colX[0],
+                    pdfOriginY = tableTop,
+                    savedPrintOnly = false,
+                    checkpoint = checkpoint,
+                )
             }
             renderSpreadsheetEdges(stream, layout, mergeIndex, 0 until layout.rowCount,
                 (0 until layout.colCount).toList(), { rowTop(it) },
@@ -424,7 +475,9 @@ internal object XlsxToPdfRenderer {
         fontNormal: PDType1Font,
         fontBold: PDType1Font,
         limits: LayoutLimits,
-        checkpoint: () -> Unit, shapedCells: SpreadsheetShapedCells
+        checkpoint: () -> Unit, shapedCells: SpreadsheetShapedCells,
+        images: List<XlsxEmbeddedImage> = emptyList(),
+        imageCache: XlsxImageCache? = null,
     ) {
         val layout = plan.sheetLayout
         val mergeIndex = SpreadsheetMergeIndex(layout.rowCount, layout.colCount,
@@ -559,7 +612,8 @@ internal object XlsxToPdfRenderer {
                             lineHeight = limits.lineHeight,
                             style = layout.cellStyles.at(rIdx, colIndex),
                             completeCell = tile.rowGroup.linesInStartRow == -1,
-                            fontOverride = layout.fontAt(rIdx,colIndex,fontNormal),shapedCells = shapedCells,page = page
+                            fontOverride = layout.fontAt(rIdx,colIndex,fontNormal),shapedCells = shapedCells,page = page,
+                            richRuns = if (tile.rowGroup.linesInStartRow == -1) layout.richRunsAt(rIdx, colIndex) else null,
                         )
                     }
                 }
@@ -634,6 +688,21 @@ internal object XlsxToPdfRenderer {
                 val endsRow = tile.rowGroup.linesInStartRow == -1 ||
                     tile.rowGroup.startLineOfStartRow + tile.rowGroup.linesInStartRow >=
                     maxOf(1, layout.rowWrappedLines[tile.rowGroup.endRow].maxOfOrNull { it.size } ?: 1)
+                if (imageCache != null && images.isNotEmpty() && tile.colGroup.activeCols.isNotEmpty()) {
+                    val firstActive = tile.colGroup.activeCols.first()
+                    XlsxImagePdfRenderer.drawImagesForRegion(
+                        stream = contentStream,
+                        cache = imageCache,
+                        images = images,
+                        layout = layout,
+                        visibleRows = rowsOnTile,
+                        visibleCols = tile.colGroup.activeCols,
+                        pdfOriginX = tileColX[firstActive] ?: margin,
+                        pdfOriginY = rowTopMap[rowsOnTile.first()] ?: (pageH - margin - 22f),
+                        savedPrintOnly = false,
+                        checkpoint = checkpoint,
+                    )
+                }
                 renderSpreadsheetEdges(contentStream, layout, mergeIndex,
                     tile.rowGroup.startRow..tile.rowGroup.endRow, colsToDraw,
                     { rowTopMap.getValue(it) }, { rowBottomMap.getValue(it) },
@@ -656,7 +725,9 @@ internal object XlsxToPdfRenderer {
         style: XlsxCellStyle,
         completeCell: Boolean = true,
         fontOverride: PDFont? = null,shapedCells: SpreadsheetShapedCells? = null,page: PDPage? = null,
-        coordinateScale: Float = 1f,offsetX: Float = 0f,offsetY: Float = 0f,savedPrint: Boolean = false
+        coordinateScale: Float = 1f,offsetX: Float = 0f,offsetY: Float = 0f,savedPrint: Boolean = false,
+        richRuns: List<XlsxRichRun>? = null,
+        wrapEnabled: Boolean = true,
     ) {
         if (contentStream == null) return
         val font = fontOverride ?: style.font(fontNormal)
@@ -664,11 +735,16 @@ internal object XlsxToPdfRenderer {
         val cellLeading = lineHeight * cellSize / fontSizeCell
         fillSpreadsheetCell(contentStream, cellLeft, cellTop, cellW, cellH, style)
 
+        if (cellW < 2f || cellH < 2f) return
         if (style.dataBar?.showValue == false || style.icon?.showValue == false) return
         if (shapedCells != null && chunkLines.any(::needsOfficeShaping)) {
             require(completeCell) { "Complex-script fragmented spreadsheet cell is unsupported" }
             shapedCells.draw(requireNotNull(page),contentStream,chunkLines.joinToString("\n"),style,
                 cellSize,cellLeft,cellTop,cellW,cellH,coordinateScale,offsetX,offsetY,savedPrint)
+            return
+        }
+        if (richRuns != null && completeCell && style.textRotation == 0) {
+            XlsxRichTextLayout.drawRichCellText(contentStream, cellLeft, cellTop, cellW, cellH, richRuns, fontNormal, fontSizeCell, style, wrapEnabled)
             return
         }
         if (style.textRotation != 0 && chunkLines.isNotEmpty()) {

@@ -184,6 +184,104 @@ object OpenXmlDocumentParser {
         }
     }
 
+    private fun parseXlsxColorValue(
+        element: Element?,
+        theme: Map<String, Int>,
+        indexedPalette: List<Int>?,
+    ): Int? {
+        if (element == null) return null
+        val sources = listOf("rgb", "theme", "indexed").filter { element.hasAttribute(it) }
+        require(sources.size <= 1) { "Ambiguous cell color source" }
+        val tint = if (element.hasAttribute("tint")) {
+            val parsed = element.getAttribute("tint").toDoubleOrNull()
+            require(parsed != null && parsed.isFinite() && parsed in -1.0..1.0) { "Invalid cell tint" }
+            parsed
+        } else 0.0
+        val base = when (sources.singleOrNull()) {
+            "rgb" -> XlsxColors.parseArgb(element.getAttribute("rgb"))
+            "theme" -> {
+                val index = element.getAttribute("theme").toIntOrNull()
+                require(index != null && index in XlsxColors.themeSlots.indices) { "Invalid theme color index" }
+                theme[XlsxColors.themeSlots[index]]
+            }
+            "indexed" -> {
+                val index = element.getAttribute("indexed").toIntOrNull()
+                    ?: throw IOException("Invalid indexed color")
+                XlsxColors.indexed(index, indexedPalette)
+            }
+            else -> null
+        }
+        return base?.let { XlsxColors.tint(it, tint) }
+    }
+
+    private fun parseSpreadsheetRunFlag(element: Element?): Boolean? = when (element?.getAttribute("val")) {
+        null -> null
+        "0", "false" -> false
+        "", "1", "true" -> true
+        else -> null
+    }
+
+    /** Returns `(plainText, optionalRichRuns)` — `richRuns` is non-null only when inline `<rPr>` styling exists. */
+    private fun spreadsheetRichTextWithRuns(
+        element: Element,
+        theme: Map<String, Int>,
+        indexedPalette: List<Int>?,
+    ): Pair<String, List<XlsxRichRun>?> {
+        val sb = StringBuilder()
+        val runs = mutableListOf<XlsxRichRun>()
+        var hasStyledRun = false
+        var child = element.firstChild
+        while (child != null) {
+            if (child.nodeType == Node.ELEMENT_NODE) {
+                when (child.localName()) {
+                    "t" -> {
+                        val txt = child.textContent.orEmpty()
+                        sb.append(txt)
+                        if (txt.isNotEmpty()) runs.add(XlsxRichRun(txt))
+                    }
+                    "r" -> {
+                        val rPr = child.childElements("rPr").singleOrNull()
+                        val txt = buildString { child.childElements("t").forEach { append(it.textContent.orEmpty()) } }
+                        sb.append(txt)
+                        if (txt.isNotEmpty()) {
+                            if (rPr != null) {
+                                hasStyledRun = true
+                                val uVal = rPr.childElements("u").singleOrNull()?.let { u ->
+                                    val attr = u.getAttribute("val")
+                                    attr.isEmpty() || !attr.equals("none", ignoreCase = true)
+                                } ?: false
+                                val strikeVal = parseSpreadsheetRunFlag(rPr.childElements("strike").singleOrNull()) == true
+                                val sizePt = rPr.childElements("sz").singleOrNull()?.getAttribute("val")?.toFloatOrNull()
+                                    ?.takeIf { it.isFinite() && it in 1f..144f }
+                                val face = (rPr.childElements("rFont").singleOrNull() ?: rPr.childElements("name").singleOrNull())
+                                    ?.getAttribute("val")?.takeIf { it.isNotBlank() && it.length <= 128 }
+                                val color = runCatching {
+                                    parseXlsxColorValue(rPr.childElements("color").singleOrNull(), theme, indexedPalette)
+                                }.getOrNull()
+                                runs.add(
+                                    XlsxRichRun(
+                                        text = txt,
+                                        bold = parseSpreadsheetRunFlag(rPr.childElements("b").singleOrNull()),
+                                        italic = parseSpreadsheetRunFlag(rPr.childElements("i").singleOrNull()),
+                                        fontSizePt = sizePt,
+                                        textRgb = color,
+                                        fontFace = face,
+                                        underline = uVal,
+                                        strike = strikeVal,
+                                    ),
+                                )
+                            } else {
+                                runs.add(XlsxRichRun(txt))
+                            }
+                        }
+                    }
+                }
+            }
+            child = child.nextSibling
+        }
+        return sb.toString() to (if (hasStyledRun && runs.isNotEmpty()) runs else null)
+    }
+
     private data class DocxPageGeometry(
         val widthPt: Float? = null,
         val heightPt: Float? = null,
@@ -609,7 +707,9 @@ object OpenXmlDocumentParser {
         val charts: List<XlsxCachedChart> = emptyList(),
         val unsupportedDrawings: Int = 0,
         val printSettings: XlsxSavedPrintSettings = XlsxSavedPrintSettings(),
-        val visible: Boolean = true
+        val visible: Boolean = true,
+        val images: List<XlsxEmbeddedImage> = emptyList(),
+        val richCells: Map<Long, List<XlsxRichRun>> = emptyMap(),
     )
 
     const val MAX_SUPPORTED_ROW_GAP = 500
@@ -735,6 +835,7 @@ object OpenXmlDocumentParser {
                 XlsxValueFormatter(date1904, listOf(0), emptyMap()), listOf(XlsxCellStyle()), theme = theme)
                 else parseXlsxStyles(budget.read(zip, styleEntry), date1904, theme)
             val sharedStrings = mutableListOf<String>()
+            val sharedStringRuns = mutableListOf<List<XlsxRichRun>?>()
             val sharedParts = relationships?.values?.filter { it.type.endsWith("/sharedStrings") }.orEmpty()
             require(sharedParts.size <= 1) { "Ambiguous workbook shared strings relationship" }
             val sharedPart = sharedParts.singleOrNull()?.path
@@ -742,16 +843,19 @@ object OpenXmlDocumentParser {
                 ?: throw java.io.IOException("Missing shared strings part")
                 else zip.getEntry("xl/sharedStrings.xml")
             if (sstEntry != null) {
-                parseSharedStrings(budget.read(zip, sstEntry), sharedStrings)
+                parseSharedStrings(budget.read(zip, sstEntry), sharedStrings, sharedStringRuns, styleTable.theme, styleTable.indexed)
             }
             val definedNames = workbook.documentElement.childElements("definedNames").flatMap { it.childElements("definedName") }
+            var totalImages = 0
             for ((sheetIndex, part) in parts.withIndex()) {
                 val sheetRows = mutableListOf<List<String>>()
                 val sheetSparseRows = mutableListOf<XlsxRow>()
                 val sheetMergedRegions = mutableListOf<CellRangeAddress>()
+                val sheetRichCells = mutableMapOf<Long, List<XlsxRichRun>>()
                 val metadata = parseWorksheet(
                     budget.read(zip, requireNotNull(zip.getEntry(part.path))),
-                    sharedStrings, styleTable, sheetRows, sheetSparseRows, sheetMergedRegions
+                    sharedStrings, styleTable, sheetRows, sheetSparseRows, sheetMergedRegions,
+                    sharedStringRuns = sharedStringRuns, outRichCells = sheetRichCells,
                 )
                 val geometry = SpreadsheetGeometry.inspect(sheetRows, sheetMergedRegions)
                 totalGridCells += geometry.cells
@@ -760,8 +864,10 @@ object OpenXmlDocumentParser {
                     totalTextChars <= SpreadsheetGeometry.MAX_WORKBOOK_TEXT_CHARS) {
                     "Workbook exceeds aggregate worksheet layout budget"
                 }
-                val (charts, unsupportedDrawings) = readWorksheetCharts(zip, budget, part.path, metadata.drawingIds, theme)
-                require(sheets.sumOf { it.charts.size } + charts.size <= 64) { "Workbook chart count exceeds budget" }
+                val drawings = readWorksheetDrawings(zip, budget, part.path, metadata.drawingIds, theme)
+                require(sheets.sumOf { it.charts.size } + drawings.charts.size <= 64) { "Workbook chart count exceeds budget" }
+                totalImages += drawings.images.size
+                require(totalImages <= MAX_XLSX_IMAGE_PLACEMENTS_WORKBOOK) { "Workbook embedded image count exceeds budget" }
                 val localNames = definedNames.filter { it.getAttribute("localSheetId").toIntOrNull() == sheetIndex }
                 val printAreas = localNames.filter { it.getAttribute("name") == "_xlnm.Print_Area" }
                 val printTitles = localNames.filter { it.getAttribute("name") == "_xlnm.Print_Titles" }
@@ -773,10 +879,12 @@ object OpenXmlDocumentParser {
                     uncachedFormulaCount = metadata.uncachedFormulaCount,
                     dimensions = metadata.dimensions,
                     styles = metadata.styles, unsupportedConditionalRules = metadata.unsupportedConditionalRules,
-                    charts = charts, unsupportedDrawings = unsupportedDrawings,
+                    charts = drawings.charts, unsupportedDrawings = drawings.unsupported,
                     printSettings = metadata.printSettings.copy(area = printAreas.singleOrNull()?.textContent,
                         titles = printTitles.singleOrNull()?.textContent, ambiguousTitles = printTitles.size > 1,
-                        ambiguousArea = printAreas.size > 1)
+                        ambiguousArea = printAreas.size > 1),
+                    images = drawings.images,
+                    richCells = sheetRichCells,
                 ))
             }
         }
@@ -796,12 +904,24 @@ object OpenXmlDocumentParser {
         return (0 until nodes.length).mapNotNull { nodes.item(it) as? Element }.filter { it.localName() == name }
     }
 
-    private fun readWorksheetCharts(zip: ZipFile, budget: XmlReadBudget, sheet: String,
-        drawingIds: List<String>, theme: Map<String, Int>): Pair<List<XlsxCachedChart>, Int> {
-        if (drawingIds.isEmpty()) return emptyList<XlsxCachedChart>() to 0
+    private data class DrawingContents(
+        val charts: List<XlsxCachedChart>,
+        val images: List<XlsxEmbeddedImage>,
+        val unsupported: Int,
+    )
+
+    private fun readWorksheetDrawings(
+        zip: ZipFile,
+        budget: XmlReadBudget,
+        sheet: String,
+        drawingIds: List<String>,
+        theme: Map<String, Int>,
+    ): DrawingContents {
+        if (drawingIds.isEmpty()) return DrawingContents(emptyList(), emptyList(), 0)
         require(drawingIds.size <= 16 && drawingIds.distinct().size == drawingIds.size) { "Ambiguous worksheet drawings" }
         val sheetRels = partRelationships(zip, budget, sheet).orEmpty()
         val charts = mutableListOf<XlsxCachedChart>()
+        val images = mutableListOf<XlsxEmbeddedImage>()
         var unsupported = 0
         for (id in drawingIds) {
             val rel = sheetRels[id] ?: throw IOException("Missing worksheet drawing relationship")
@@ -811,8 +931,37 @@ object OpenXmlDocumentParser {
             require(drawing.localName() == "wsDr") { "Invalid spreadsheet drawing root" }
             val drawingRels = partRelationships(zip, budget, rel.path).orEmpty()
             val refs = descendants(drawing, "chart")
-            unsupported += descendants(drawing, "pic").size + descendants(drawing, "sp").size +
-                descendants(drawing, "graphicFrame").size.coerceAtLeast(refs.size) - refs.size
+            var handledPics = 0
+            var child = drawing.firstChild
+            while (child != null) {
+                if (child.nodeType == Node.ELEMENT_NODE) {
+                    val anchorEl = child as Element
+                    val kind = when (anchorEl.localName()) {
+                        "twoCellAnchor" -> XlsxImageAnchorKind.TWO_CELL
+                        "oneCellAnchor" -> XlsxImageAnchorKind.ONE_CELL
+                        "absoluteAnchor" -> XlsxImageAnchorKind.ABSOLUTE
+                        else -> null
+                    }
+                    if (kind != null) {
+                        val picEl = anchorEl.childElements("pic").singleOrNull()
+                        if (picEl != null) {
+                            val parsed = parseEmbeddedImage(anchorEl, picEl, kind, drawingRels, zip)
+                            if (parsed != null) {
+                                require(images.size < MAX_XLSX_IMAGES_PER_SHEET) { "Worksheet image count exceeds budget" }
+                                images.add(parsed)
+                                handledPics++
+                            }
+                        }
+                    }
+                }
+                child = child.nextSibling
+            }
+            val totalPics = descendants(drawing, "pic").size
+            unsupported += (totalPics - handledPics).coerceAtLeast(0) +
+                descendants(drawing, "sp").size +
+                descendants(drawing, "cxnSp").size +
+                descendants(drawing, "grpSp").size +
+                (descendants(drawing, "graphicFrame").size.coerceAtLeast(refs.size) - refs.size)
             require(refs.size + charts.size <= 32) { "Worksheet chart count exceeds budget" }
             for (ref in refs) {
                 val chartRel = drawingRels[relationshipId(ref)] ?: throw IOException("Missing drawing chart relationship")
@@ -828,7 +977,108 @@ object OpenXmlDocumentParser {
                 }
             }
         }
-        return charts to unsupported
+        return DrawingContents(charts, images, unsupported)
+    }
+
+    private fun parseEmbeddedImage(
+        anchorEl: Element,
+        picEl: Element,
+        kind: XlsxImageAnchorKind,
+        drawingRels: Map<String, WorkbookRelationship>,
+        zip: ZipFile,
+    ): XlsxEmbeddedImage? {
+        val blipFill = picEl.childElements("blipFill").singleOrNull() ?: return null
+        val blip = blipFill.childElements("blip").singleOrNull() ?: return null
+        val embedId = (0 until blip.attributes.length).map { blip.attributes.item(it) }
+            .firstOrNull { it.nodeName.substringAfterLast(':') == "embed" }?.nodeValue?.takeIf { it.isNotBlank() }
+            ?: return null
+        val rel = drawingRels[embedId] ?: return null
+        if (!rel.type.endsWith("/image")) return null
+        if (zip.getEntry(rel.path) == null) return null
+
+        val client = anchorEl.childElements("clientData").singleOrNull()
+        val printsWithSheet = when (client?.getAttribute("fPrintsWithSheet").orEmpty()) {
+            "", "1", "true" -> true
+            "0", "false" -> false
+            else -> true
+        }
+
+        fun marker(name: String): Triple<Int, Long, Pair<Int, Long>>? {
+            val el = anchorEl.childElements(name).singleOrNull() ?: return null
+            val col = el.childElements("col").singleOrNull()?.textContent?.trim()?.toIntOrNull() ?: return null
+            val row = el.childElements("row").singleOrNull()?.textContent?.trim()?.toIntOrNull() ?: return null
+            if (row !in 0 until MAX_XLSX_ROWS || col !in 0 until MAX_XLSX_COLUMNS) return null
+            val colOff = el.childElements("colOff").singleOrNull()?.textContent?.trim()?.toLongOrNull() ?: 0L
+            val rowOff = el.childElements("rowOff").singleOrNull()?.textContent?.trim()?.toLongOrNull() ?: 0L
+            if (colOff !in 0L..50_000_000L || rowOff !in 0L..50_000_000L) return null
+            return Triple(col, colOff, row to rowOff)
+        }
+
+        val anchor = when (kind) {
+            XlsxImageAnchorKind.TWO_CELL -> {
+                val from = marker("from") ?: return null
+                val to = marker("to") ?: return null
+                XlsxImageAnchor(
+                    kind = kind,
+                    fromCol = from.first,
+                    fromColOffEmu = from.second,
+                    fromRow = from.third.first,
+                    fromRowOffEmu = from.third.second,
+                    toCol = to.first,
+                    toColOffEmu = to.second,
+                    toRow = to.third.first,
+                    toRowOffEmu = to.third.second,
+                )
+            }
+            XlsxImageAnchorKind.ONE_CELL -> {
+                val from = marker("from") ?: return null
+                val ext = anchorEl.childElements("ext").singleOrNull() ?: return null
+                val cx = ext.getAttribute("cx").toLongOrNull()?.takeIf { it > 0L && it <= 100_000_000L } ?: return null
+                val cy = ext.getAttribute("cy").toLongOrNull()?.takeIf { it > 0L && it <= 100_000_000L } ?: return null
+                XlsxImageAnchor(
+                    kind = kind,
+                    fromCol = from.first,
+                    fromColOffEmu = from.second,
+                    fromRow = from.third.first,
+                    fromRowOffEmu = from.third.second,
+                    extCxEmu = cx,
+                    extCyEmu = cy,
+                )
+            }
+            XlsxImageAnchorKind.ABSOLUTE -> {
+                val pos = anchorEl.childElements("pos").singleOrNull() ?: return null
+                val ext = anchorEl.childElements("ext").singleOrNull() ?: return null
+                val px = pos.getAttribute("x").toLongOrNull()?.takeIf { it in 0L..100_000_000L } ?: return null
+                val py = pos.getAttribute("y").toLongOrNull()?.takeIf { it in 0L..100_000_000L } ?: return null
+                val cx = ext.getAttribute("cx").toLongOrNull()?.takeIf { it > 0L && it <= 100_000_000L } ?: return null
+                val cy = ext.getAttribute("cy").toLongOrNull()?.takeIf { it > 0L && it <= 100_000_000L } ?: return null
+                XlsxImageAnchor(kind = kind, posXEmu = px, posYEmu = py, extCxEmu = cx, extCyEmu = cy)
+            }
+        }
+
+        val srcRect = blipFill.childElements("srcRect").singleOrNull()
+        val crop = srcRect?.let {
+            fun frac(attr: String): Float =
+                ((it.getAttribute(attr).toLongOrNull() ?: 0L) / 100_000f).coerceIn(0f, 0.95f)
+            XlsxImageCrop(frac("l"), frac("t"), frac("r"), frac("b")).takeUnless { c -> c.isEmpty }
+        }
+        val xfrm = picEl.childElements("spPr").singleOrNull()?.childElements("xfrm")?.singleOrNull()
+        val rotDeg = xfrm?.getAttribute("rot")?.toLongOrNull()?.let { it / 60_000f } ?: 0f
+        val flipH = xfrm?.getAttribute("flipH") in setOf("1", "true")
+        val flipV = xfrm?.getAttribute("flipV") in setOf("1", "true")
+        val descr = picEl.childElements("nvPicPr").singleOrNull()?.childElements("cNvPr")?.singleOrNull()
+            ?.getAttribute("descr")?.takeIf { it.isNotBlank() }
+
+        return XlsxEmbeddedImage(
+            mediaPath = rel.path,
+            anchor = anchor,
+            printsWithSheet = printsWithSheet,
+            rotationDeg = rotDeg,
+            flipH = flipH,
+            flipV = flipV,
+            crop = crop,
+            description = descr,
+        )
     }
 
     private data class ChartAnchor(val description: String?, val printAreaTrusted: Boolean,
@@ -1663,11 +1913,23 @@ object OpenXmlDocumentParser {
         return ParsedXlsxStyles(XlsxValueFormatter(date1904, cells.map { it.number }, custom), visuals, differential,theme,indexed)
     }
 
-    private fun parseSharedStrings(xml: String, outStrings: MutableList<String>) {
+    private fun parseSharedStrings(
+        xml: String,
+        outStrings: MutableList<String>,
+        outRichRuns: MutableList<List<XlsxRichRun>?>? = null,
+        theme: Map<String, Int> = emptyMap(),
+        indexedPalette: List<Int>? = null,
+    ) {
         val doc = parseXml(xml)
         require(doc.documentElement.localName() == "sst") { "Unsupported shared strings XML root" }
         for (item in doc.documentElement.childElements("si")) {
-            outStrings.add(spreadsheetRichText(item))
+            if (outRichRuns != null) {
+                val (txt, runs) = spreadsheetRichTextWithRuns(item, theme, indexedPalette)
+                outStrings.add(txt)
+                outRichRuns.add(runs)
+            } else {
+                outStrings.add(spreadsheetRichText(item))
+            }
         }
     }
 
@@ -2153,7 +2415,9 @@ object OpenXmlDocumentParser {
         styleTable: ParsedXlsxStyles,
         outRows: MutableList<List<String>>,
         outSparseRows: MutableList<XlsxRow>? = null,
-        outMergedRegions: MutableList<CellRangeAddress>? = null
+        outMergedRegions: MutableList<CellRangeAddress>? = null,
+        sharedStringRuns: List<List<XlsxRichRun>?>? = null,
+        outRichCells: MutableMap<Long, List<XlsxRichRun>>? = null,
     ): WorksheetMetadata {
         val doc = parseXml(xml)
         require(doc.documentElement.localName() == "worksheet") { "Invalid worksheet XML root" }
@@ -2293,6 +2557,7 @@ object OpenXmlDocumentParser {
                     require(values.size <= 1 && inline.size <= 1 && (values.isEmpty() || inline.isEmpty())) {
                         "Ambiguous cell value at $cellRef"
                     }
+                    var inlineRichRuns: List<XlsxRichRun>? = null
                     if (values.isNotEmpty()) {
                         val stored = values.single().textContent.orEmpty()
                         cellVal = if (cellType == "str") stored else stored.trim()
@@ -2310,7 +2575,18 @@ object OpenXmlDocumentParser {
                             uncachedFormulaCount++
                             cellVal = ""
                         } else {
-                            cellVal = inline.singleOrNull()?.let { spreadsheetRichText(it) }.orEmpty()
+                            val inlineEl = inline.singleOrNull()
+                            if (inlineEl != null) {
+                                if (outRichCells != null) {
+                                    val (txt, runs) = spreadsheetRichTextWithRuns(inlineEl, styleTable.theme, styleTable.indexed)
+                                    cellVal = txt
+                                    inlineRichRuns = runs
+                                } else {
+                                    cellVal = spreadsheetRichText(inlineEl)
+                                }
+                            } else {
+                                cellVal = ""
+                            }
                         }
                     }
 
@@ -2319,6 +2595,7 @@ object OpenXmlDocumentParser {
                         if (idx == null || idx !in sharedStrings.indices)
                             throw java.io.IOException("Invalid shared string reference at $cellRef")
                         cellVal = sharedStrings[idx]
+                        inlineRichRuns = sharedStringRuns?.getOrNull(idx)
                     }
                     val rawNumeric = if (conditional.isNotEmpty() && (cellType.isEmpty() || cellType == "n"))
                         XlsxConditionalFormatting.number(cellVal) else null
@@ -2348,6 +2625,12 @@ object OpenXmlDocumentParser {
                     }
                     while (existingCells.size <= targetCol) existingCells.add("")
                     existingCells[targetCol] = cellVal
+                    if (outRichCells != null && inlineRichRuns != null &&
+                        cellType in setOf("inlineStr", "s") &&
+                        inlineRichRuns.sumOf { it.text.length } == cellVal.length
+                    ) {
+                        outRichCells[(targetRow - 1).toLong() shl 32 or (targetCol.toLong() and 0xffffffffL)] = inlineRichRuns
+                    }
                     var visualIndex = style
                     val r = targetRow - 1
                     if(referenceRules.isNotEmpty() && rawNumeric!=null) {

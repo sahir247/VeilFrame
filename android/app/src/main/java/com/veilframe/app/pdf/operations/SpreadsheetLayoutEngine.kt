@@ -88,10 +88,13 @@ data class SheetLayout(
     val mergedGeometries: List<MergedCellGeometry> = emptyList(),
     val frozenColumnsCount: Int = 0,
     val cellStyles: XlsxCellStyles = XlsxCellStyles(),
-    val fontOverrides: Map<Long,PDFont> = emptyMap()
+    val fontOverrides: Map<Long,PDFont> = emptyMap(),
+    val richCells: Map<Long, List<XlsxRichRun>> = emptyMap(),
 ) {
     fun fontAt(row: Int,column: Int,base: PDFont): PDFont =
         fontOverrides[cellFontKey(row,column)] ?: cellStyles.at(row,column).font(base)
+    fun richRunsAt(row: Int, column: Int): List<XlsxRichRun>? =
+        richCells[cellFontKey(row, column)]
 }
 
 private fun cellFontKey(row: Int,column: Int): Long = (row.toLong() shl 32) or (column.toLong() and 0xffffffffL)
@@ -256,7 +259,7 @@ object SpreadsheetLayoutEngine {
                 val explicitlySized = sheet.dimensions.columnWidths.containsKey(c) ||
                     sheet.dimensions.defaultColumnWidth != null
                 val saved = if (explicitlySized) declared else 45f
-                require(saved in 3f..maxAllowedColWidth) {
+                require(saved in 0f..maxAllowedColWidth) {
                     "Saved print column width is not renderable without a geometry fallback"
                 }
                 saved
@@ -301,7 +304,17 @@ object SpreadsheetLayoutEngine {
                     needsOfficeShaping(lines.joinToString("")) && style.dataBar?.showValue != false &&
                     style.icon?.showValue != false)
                     shapedHeight(lines.joinToString("\n"),style,colWidths[c]-8f-(if (style.icon != null) 13f else 0f)) else null
-                val height = shaped ?: if (style.textRotation == 0) lines.size * leading
+                val rich = sheet.richCells[cellFontKey(rIdx, c)]
+                val height = if (rich != null && !needsOfficeShaping(lines.joinToString(""))) {
+                    XlsxRichTextLayout.layoutLines(
+                        runs = rich,
+                        baseStyle = style,
+                        baseFont = fontAt(rIdx, c),
+                        defaultFontSizePt = limits.fontSizeCell,
+                        maxWidthPt = (colWidths[c] - 8f - (if (style.icon != null) 13f else 0f)).coerceAtLeast(1f),
+                        wrapEnabled = !respectSavedDimensions || style.wrapText,
+                    ).sumOf { it.lineHeightPt.toDouble() }.toFloat()
+                } else shaped ?: if (style.textRotation == 0) lines.size * leading
                 else XlsxRotatedText.measureLines(lines, style.textRotation, fontAt(rIdx,c),
                     size, leading).height
                 required = maxOf(required, height + limits.paddingVertical)
@@ -385,7 +398,8 @@ object SpreadsheetLayoutEngine {
             mergedGeometries = mergedGeometries,
             frozenColumnsCount = frozenCols,
             cellStyles = sheet.styles,
-            fontOverrides = fontOverrides
+            fontOverrides = fontOverrides,
+            richCells = sheet.richCells,
         )
     }
 

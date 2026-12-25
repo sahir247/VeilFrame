@@ -1070,11 +1070,11 @@ class PdfQuickToolController(
             showVfChoiceDialog(
                 activity = activity,
                 title = "Spreadsheet PDF layout",
-                message = "Full worksheet preserves wide columns and all stored cells. Saved print layout uses the workbook print area, paper, margins and scaling where supported; cells outside the saved print area are omitted.",
+                message = "Both modes preserve embedded images and logos. Full worksheet keeps wide columns and all stored cells. Saved print layout matches the workbook's paper size, margins, images and scaling where supported; cells outside the saved print area are omitted.",
                 options = listOf(
                     VfDialogOption(
                         title = "Full worksheet",
-                        subtitle = "Keep wide columns and every stored cell",
+                        subtitle = "Keep wide columns, images and every stored cell",
                         onClick = {
                             if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
                                 executeActiveOperation(xlsxPrintLayout = false)
@@ -1083,7 +1083,7 @@ class PdfQuickToolController(
                     ),
                     VfDialogOption(
                         title = "Saved print layout",
-                        subtitle = "Use workbook print area, paper, margins & scaling",
+                        subtitle = "Match workbook paper, margins, images & scaling",
                         onClick = {
                             if (generation == selectionGeneration && activeMode == QuickMode.DOC_TO_PDF && selectedUris.firstOrNull() == source) {
                                 executeActiveOperation(xlsxPrintLayout = true)
