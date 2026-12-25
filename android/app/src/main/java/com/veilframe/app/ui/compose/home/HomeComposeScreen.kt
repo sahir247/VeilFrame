@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -143,28 +144,52 @@ fun HomeComposeScreen(
                             style = MaterialTheme.typography.titleLargeEmphasized,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HomePickerTile(
-                                label = stringResource(R.string.vf_home_pick_photo),
-                                iconRes = R.drawable.ic_tab_image,
-                                modifier = Modifier.weight(1f),
-                                onClick = onPickPhoto,
-                            )
-                            HomePickerTile(
-                                label = stringResource(R.string.vf_home_pick_video),
-                                iconRes = R.drawable.ic_tab_video,
-                                modifier = Modifier.weight(1f),
-                                onClick = onPickVideo,
-                            )
-                            HomePickerTile(
-                                label = stringResource(R.string.vf_home_pick_document),
-                                iconRes = R.drawable.ic_pdf_file,
-                                modifier = Modifier.weight(1f),
-                                onClick = onPickDocument,
-                            )
+                        val useStackedPicker = LocalDensity.current.fontScale >= 1.5f
+                        if (useStackedPicker) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HomePickerRowButton(
+                                    label = stringResource(R.string.vf_home_pick_photo),
+                                    iconRes = R.drawable.ic_tab_image,
+                                    onClick = onPickPhoto,
+                                )
+                                HomePickerRowButton(
+                                    label = stringResource(R.string.vf_home_pick_video),
+                                    iconRes = R.drawable.ic_tab_video,
+                                    onClick = onPickVideo,
+                                )
+                                HomePickerRowButton(
+                                    label = stringResource(R.string.vf_home_pick_document),
+                                    iconRes = R.drawable.ic_pdf_file,
+                                    onClick = onPickDocument,
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HomePickerTile(
+                                    label = stringResource(R.string.vf_home_pick_photo),
+                                    iconRes = R.drawable.ic_tab_image,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onPickPhoto,
+                                )
+                                HomePickerTile(
+                                    label = stringResource(R.string.vf_home_pick_video),
+                                    iconRes = R.drawable.ic_tab_video,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onPickVideo,
+                                )
+                                HomePickerTile(
+                                    label = stringResource(R.string.vf_home_pick_document),
+                                    iconRes = R.drawable.ic_pdf_file,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = onPickDocument,
+                                )
+                            }
                         }
                         OutlinedButton(
                             onClick = onBrowseAny,
@@ -372,7 +397,7 @@ fun HomeComposeScreen(
                                 )
                             },
                             supportingContent = {
-                                Text(tool.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(tool.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             },
                             trailingContent = {
                                 Icon(
@@ -382,7 +407,7 @@ fun HomeComposeScreen(
                                 )
                             },
                         ) {
-                            Text(tool.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tool.title, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
@@ -429,5 +454,41 @@ private fun HomePickerTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+@Composable
+private fun HomePickerRowButton(
+    label: String,
+    @DrawableRes iconRes: Int,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    FilledTonalButton(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shapes = ButtonDefaults.shapes(
+            shape = MaterialTheme.shapes.large,
+            pressedShape = MaterialTheme.shapes.extraLarge,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .vfPressScale(interactionSource, pressedScale = 0.96f)
+            .heightIn(min = 52.dp),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }

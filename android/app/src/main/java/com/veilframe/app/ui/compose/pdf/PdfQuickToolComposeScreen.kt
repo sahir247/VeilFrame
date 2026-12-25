@@ -34,6 +34,8 @@ import com.veilframe.app.pdf.PdfPageSequenceParser
 import com.veilframe.app.pdf.PdfPagePreset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
@@ -83,7 +85,7 @@ fun PdfQuickToolComposeScreen(
                             ) {
                                 Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text(if (state.isExecuting) "Processing…" else state.executeLabel)
+                                Text(if (state.isExecuting) stringResource(R.string.vf_pdf_processing) else state.executeLabel)
                             }
                         }
                     }
@@ -92,20 +94,20 @@ fun PdfQuickToolComposeScreen(
         ) { _ ->
             if (needsPicker) {
                 val (prompt, body, icon) = when (state.mode) {
-                    QuickMode.MERGE -> Triple("Select PDFs to Merge", "Choose 2 or more PDFs to combine or interleave page by page.", R.drawable.ic_tab_bundle)
-                    QuickMode.IMAGE_TO_PDF -> Triple("Select Images", "Choose one or more photos to compile into a PDF document.", R.drawable.ic_tab_image)
-                    QuickMode.DOC_TO_PDF -> Triple("Select Office Document", "Pick a DOCX, XLSX, PPTX, or TXT file to convert offline.", R.drawable.ic_pdf_file)
-                    QuickMode.SIGN -> Triple("Select PDF to Sign", "Pick a PDF to place a drawn visual ink stamp.", R.drawable.ic_sign_pdf)
-                    else -> Triple("Select PDF Document", state.mode.subtitle, R.drawable.ic_pdf_file)
+                    QuickMode.MERGE -> Triple(stringResource(R.string.vf_pdf_pick_merge_title), stringResource(R.string.vf_pdf_pick_merge_body), R.drawable.ic_tab_bundle)
+                    QuickMode.IMAGE_TO_PDF -> Triple(stringResource(R.string.vf_pdf_pick_images_title), stringResource(R.string.vf_pdf_pick_images_body), R.drawable.ic_tab_image)
+                    QuickMode.DOC_TO_PDF -> Triple(stringResource(R.string.vf_pdf_pick_office_title), stringResource(R.string.vf_pdf_pick_office_body), R.drawable.ic_pdf_file)
+                    QuickMode.SIGN -> Triple(stringResource(R.string.vf_pdf_pick_sign_title), stringResource(R.string.vf_pdf_pick_sign_body), R.drawable.ic_sign_pdf)
+                    else -> Triple(stringResource(R.string.vf_pdf_pick_default_title), state.mode.subtitle, R.drawable.ic_pdf_file)
                 }
                 PdfEmptyPickerState(
                     iconRes = icon,
                     title = prompt,
                     body = body,
                     primaryLabel = when (state.mode) {
-                        QuickMode.IMAGE_TO_PDF -> "Choose Images"
-                        QuickMode.DOC_TO_PDF -> "Choose Document"
-                        else -> "Choose PDF"
+                        QuickMode.IMAGE_TO_PDF -> stringResource(R.string.vf_pdf_choose_images)
+                        QuickMode.DOC_TO_PDF -> stringResource(R.string.vf_pdf_choose_document)
+                        else -> stringResource(R.string.vf_pdf_choose_pdf)
                     },
                     onPickPrimary = cb.onPickSources,
                 )
@@ -124,7 +126,7 @@ fun PdfQuickToolComposeScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                text = "Restored draft no longer matches the selected source. Review and pick again.",
+                                text = stringResource(R.string.vf_pdf_restore_warning),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(12.dp),
@@ -161,7 +163,7 @@ fun PdfQuickToolComposeScreen(
                         QuickMode.SIGN -> PdfQuickSignPanel(state, cb)
                         QuickMode.FILL_FORMS -> Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
                             Text(
-                                text = "Tap '${state.executeLabel}' below to inspect and edit interactive AcroForm fields.",
+                                text = stringResource(R.string.vf_pdf_fill_forms_hint, state.executeLabel),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(14.dp),
@@ -185,9 +187,9 @@ private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumb
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
-                SplitMode.ALL to "All pages",
-                SplitMode.SELECTED to "Selected",
-                SplitMode.RANGES to "Custom ranges",
+                SplitMode.ALL to stringResource(R.string.vf_pdf_all_pages),
+                SplitMode.SELECTED to stringResource(R.string.vf_pdf_selected),
+                SplitMode.RANGES to stringResource(R.string.vf_pdf_custom_ranges),
             ).forEach { (mode, label) ->
                 FilterChip(
                     selected = state.splitMode == mode,
@@ -201,22 +203,22 @@ private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumb
             SplitMode.RANGES -> OutlinedTextField(
                 value = state.splitRangesText,
                 onValueChange = cb.onSplitRangesTextChange,
-                label = { Text("Ranges (e.g. 1-2, 3-5)") },
+                label = { Text(stringResource(R.string.vf_pdf_ranges_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             SplitMode.SELECTED -> {
-                Text("${state.splitSelectedPages.size} of ${state.totalPages} selected", style = MaterialTheme.typography.labelLargeEmphasized)
+                Text(stringResource(R.string.vf_pdf_selected_of_total, state.splitSelectedPages.size, state.totalPages), style = MaterialTheme.typography.labelLargeEmphasized)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
-                    TextButton(onClick = cb.onSplitInvert, modifier = Modifier.heightIn(min = 48.dp)) { Text("Invert") }
-                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_all)) }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd)) }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even)) }
+                    TextButton(onClick = cb.onSplitInvert, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_invert)) }
+                    TextButton(onClick = { cb.onSplitSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_clear)) }
                 }
             }
             SplitMode.ALL -> Text(
-                "All ${state.totalPages} pages will be split into separate PDFs.",
+                pluralStringResource(R.plurals.vf_pdf_split_all_hint, state.totalPages, state.totalPages),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -238,7 +240,7 @@ private fun SplitModePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumb
 private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnailLoader, cb: PdfQuickToolCallbacks) {
     val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Rotation angle", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_rotation_angle), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
                 RotationAngle.ROTATE_90 to "90°",
@@ -254,10 +256,10 @@ private fun RotatePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
-            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_all)) }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd)) }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even)) }
+            TextButton(onClick = { cb.onRotateSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_clear)) }
         }
         PdfPageSelectionGrid(
             uri = state.primaryPdfUri,
@@ -277,16 +279,16 @@ private fun DeletePanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbnai
     val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            if (state.deletedPages.size == state.totalPages) "Keep at least one page in this document."
-            else "Tap pages to mark for removal (${state.deletedPages.size} marked).",
+            if (state.deletedPages.size == state.totalPages) stringResource(R.string.vf_pdf_delete_min_one)
+            else stringResource(R.string.vf_pdf_delete_marked_hint, state.deletedPages.size),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd") }
-            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even") }
-            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("All") }
-            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd)) }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even)) }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_all)) }
+            TextButton(onClick = { cb.onDeleteSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_clear)) }
         }
         PdfPageSelectionGrid(
             uri = state.primaryPdfUri,
@@ -314,13 +316,13 @@ private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbna
             FilterChip(
                 selected = state.reorderMode == ReorderMode.VISUAL,
                 onClick = { cb.onReorderModeChange(ReorderMode.VISUAL) },
-                label = { Text("Visual grid") },
+                label = { Text(stringResource(R.string.vf_pdf_visual_grid)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = state.reorderMode == ReorderMode.MANUAL,
                 onClick = { cb.onReorderModeChange(ReorderMode.MANUAL) },
-                label = { Text("Manual order") },
+                label = { Text(stringResource(R.string.vf_pdf_manual_order)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
@@ -328,28 +330,28 @@ private fun ReorderPanel(state: PdfQuickToolUiState, thumbnailLoader: PdfThumbna
             OutlinedTextField(
                 value = state.manualOrderText,
                 onValueChange = cb.onManualOrderTextChange,
-                label = { Text("Page sequence (e.g. 3, 1, 2)") },
+                label = { Text(stringResource(R.string.vf_pdf_page_sequence_label)) },
                 isError = order.isEmpty(),
                 supportingText = {
-                    if (order.isEmpty()) Text("Use unique page numbers within this document.")
-                    else Text("All " + order.size + " pages will be kept. Unlisted pages follow in their current order.")
+                    if (order.isEmpty()) Text(stringResource(R.string.vf_pdf_page_sequence_error))
+                    else Text(pluralStringResource(R.plurals.vf_pdf_page_sequence_ok, order.size, order.size))
                 },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = cb.onApplyManualOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apply") }
-                TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reverse") }
-                TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
-                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd first") }
-                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even first") }
+                TextButton(onClick = cb.onApplyManualOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_apply)) }
+                TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_reverse)) }
+                TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_reset)) }
+                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd_first)) }
+                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even_first)) }
             }
         } else {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reverse") }
-                TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text("Reset") }
-                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text("Odd first") }
-                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text("Even first") }
+                TextButton(onClick = cb.onReversePageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_reverse)) }
+                TextButton(onClick = cb.onResetPageOrder, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_reset)) }
+                TextButton(onClick = cb.onReorderPresetOdd, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd_first)) }
+                TextButton(onClick = cb.onReorderPresetEven, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even_first)) }
             }
         }
         PdfPageSelectionGrid(

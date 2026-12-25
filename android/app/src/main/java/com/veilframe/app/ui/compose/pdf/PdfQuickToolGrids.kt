@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -83,13 +84,13 @@ internal fun PdfQuickMergePanel(
                 FilterChip(
                     selected = state.mergeMode == MergeArrangementMode.FILES,
                     onClick = { cb.onMergeModeChange(MergeArrangementMode.FILES) },
-                    label = { Text("By file") },
+                    label = { Text(stringResource(R.string.vf_pdf_by_file)) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 FilterChip(
                     selected = state.mergeMode == MergeArrangementMode.PAGES,
                     onClick = { cb.onMergeModeChange(MergeArrangementMode.PAGES) },
-                    label = { Text("By page") },
+                    label = { Text(stringResource(R.string.vf_pdf_by_page)) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
@@ -101,12 +102,12 @@ internal fun PdfQuickMergePanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Selected files (${state.mergeFiles.size})",
+                    text = stringResource(R.string.vf_pdf_selected_files_count, state.mergeFiles.size),
                     style = MaterialTheme.typography.titleSmallEmphasized.copy(fontFeatureSettings = "tnum"),
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = cb.onAddMoreSources, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Add")
+                    Text(stringResource(R.string.vf_pdf_add))
                 }
             }
             if (state.mergeFiles.size > 1) {
@@ -117,21 +118,21 @@ internal fun PdfQuickMergePanel(
                     FilterChip(
                         selected = false,
                         onClick = cb.onReverseFiles,
-                        label = { Text("Reverse") },
+                        label = { Text(stringResource(R.string.vf_pdf_reverse)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = false,
                         onClick = cb.onSortFilesByName,
                         enabled = state.fileNamesReady && !state.isExecuting,
-                        label = { Text("Sort A–Z") },
+                        label = { Text(stringResource(R.string.vf_pdf_sort_az)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = false,
                         onClick = cb.onClearFiles,
                         enabled = !state.isExecuting,
-                        label = { Text("Clear all") },
+                        label = { Text(stringResource(R.string.vf_pdf_clear_all)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
@@ -163,18 +164,18 @@ internal fun PdfQuickMergePanel(
                                     onClick = { cb.onMoveFile(idx, idx - 1) },
                                     enabled = idx > 0,
                                 ) {
-                                    Icon(painterResource(R.drawable.ic_expand_less), "Move " + file.displayName + " up")
+                                    Icon(painterResource(R.drawable.ic_expand_less), stringResource(R.string.vf_pdf_cd_move_up, file.displayName))
                                 }
                                 IconButton(
                                     onClick = { cb.onMoveFile(idx, idx + 1) },
                                     enabled = idx < state.mergeFiles.lastIndex,
                                 ) {
-                                    Icon(painterResource(R.drawable.ic_expand_more), "Move " + file.displayName + " down")
+                                    Icon(painterResource(R.drawable.ic_expand_more), stringResource(R.string.vf_pdf_cd_move_down, file.displayName))
                                 }
                                 IconButton(onClick = { cb.onRemoveFile(idx) }) {
                                     Icon(
                                         painterResource(R.drawable.ic_delete),
-                                        "Remove file",
+                                        stringResource(R.string.vf_pdf_cd_remove_file),
                                         tint = MaterialTheme.colorScheme.error,
                                     )
                                 }
@@ -194,7 +195,7 @@ internal fun PdfQuickMergePanel(
             OutlinedTextField(
                 value = state.customMergeOrderText,
                 onValueChange = cb.onCustomMergeOrderTextChange,
-                label = { Text("Custom page order (e.g. 1, 4, 2, 3)") },
+                label = { Text(stringResource(R.string.vf_pdf_custom_merge_order)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -203,15 +204,15 @@ internal fun PdfQuickMergePanel(
                     onClick = cb.onApplyCustomMergeOrder,
                     enabled = state.isMergePagesReady,
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Apply order") }
+                ) { Text(stringResource(R.string.vf_pdf_apply_order)) }
                 TextButton(
                     onClick = cb.onResetMergeOrder,
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Reset order") }
+                ) { Text(stringResource(R.string.vf_pdf_reset_order)) }
             }
             if (!state.isMergePagesReady) {
                 Text(
-                    text = "Loading complete page list…",
+                    text = stringResource(R.string.vf_pdf_loading_pages),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -256,6 +257,7 @@ private fun MergePageGrid(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val previewPageCd = stringResource(R.string.vf_pdf_cd_preview_page, item.overallPageNumber)
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -263,7 +265,7 @@ private fun MergePageGrid(
                             .aspectRatio(0.8f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                            .semantics { contentDescription = "Preview page " + item.overallPageNumber }
+                            .semantics { contentDescription = previewPageCd }
                             .clickable { onPreview(item.sourceItem.uri, item.sourcePageIndex) },
                     ) {
                         if (thumb != null && !thumb!!.isRecycled) {
@@ -286,11 +288,11 @@ private fun MergePageGrid(
                         IconButton(
                             onClick = { onMove(globalIdx, globalIdx - 1) },
                             enabled = globalIdx > 0,
-                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move page " + item.overallPageNumber + " earlier", Modifier.size(18.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.vf_pdf_cd_move_page_earlier, item.overallPageNumber), Modifier.size(18.dp)) }
                         IconButton(
                             onClick = { onMove(globalIdx, globalIdx + 1) },
                             enabled = globalIdx < items.lastIndex,
-                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move page " + item.overallPageNumber + " later", Modifier.size(18.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), stringResource(R.string.vf_pdf_cd_move_page_later, item.overallPageNumber), Modifier.size(18.dp)) }
                     }
                 }
             }
@@ -338,6 +340,8 @@ internal fun PdfPageSelectionGrid(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                val pageDesc = stringResource(R.string.vf_pdf_cd_page, pageNumber)
+                val markedDesc = stringResource(R.string.vf_pdf_marked_for_deletion)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
@@ -348,9 +352,9 @@ internal fun PdfPageSelectionGrid(
                         .border(if (marked) 2.5.dp else 1.dp, borderColor, RoundedCornerShape(12.dp))
                         .testTag("pdf_page_$pageNumber")
                         .semantics {
-                            contentDescription = "Page $pageNumber"
+                            contentDescription = pageDesc
                             if (!isReorderMode) selected = marked
-                            if (isDeleteMode && marked) stateDescription = "Marked for deletion"
+                            if (isDeleteMode && marked) stateDescription = markedDesc
                         }
                         .clickable {
                             if (isReorderMode) {
@@ -400,12 +404,12 @@ internal fun PdfPageSelectionGrid(
                             onClick = { onMove(globalIdx, globalIdx - 1) },
                             enabled = globalIdx > 0,
                             modifier = Modifier.size(48.dp),
-                        ) { Icon(painterResource(R.drawable.ic_arrow_back), "Move page $pageNumber earlier", Modifier.size(16.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.vf_pdf_cd_move_page_earlier, pageNumber), Modifier.size(16.dp)) }
                         IconButton(
                             onClick = { onMove(globalIdx, globalIdx + 1) },
                             enabled = globalIdx < pages.lastIndex,
                             modifier = Modifier.size(48.dp),
-                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), "Move page $pageNumber later", Modifier.size(16.dp)) }
+                        ) { Icon(painterResource(R.drawable.ic_arrow_forward), stringResource(R.string.vf_pdf_cd_move_page_later, pageNumber), Modifier.size(16.dp)) }
                     }
                 } else if (uri != null) {
                     TextButton(
@@ -413,7 +417,7 @@ internal fun PdfPageSelectionGrid(
                         contentPadding = PaddingValues(horizontal = 4.dp),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text("Preview", style = MaterialTheme.typography.labelSmall)
+                        Text(stringResource(R.string.vf_pdf_preview), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

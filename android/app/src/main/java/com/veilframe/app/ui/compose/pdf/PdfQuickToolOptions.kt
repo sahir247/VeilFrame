@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -79,36 +81,36 @@ internal fun PdfCompressPanel(
     cb: PdfQuickToolCallbacks,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Compression mode", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_compress_mode), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FilterChip(
                 selected = !state.compressImageOnly,
                 onClick = { cb.onCompressImageOnlyChange(false) },
-                label = { Text("Preserve structure") },
+                label = { Text(stringResource(R.string.vf_pdf_compress_preserve)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = state.compressImageOnly,
                 onClick = { cb.onCompressImageOnlyChange(true) },
-                label = { Text("Image-only (raster)") },
+                label = { Text(stringResource(R.string.vf_pdf_compress_raster)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = if (state.compressImageOnly) {
-                    "Image-only output: text, vectors, forms, links, attachments and interactive content are lost. Confirmation required before export."
-                } else {
-                    "Optimizes eligible images; retains page drawing commands and document structure. Size reduction is not guaranteed."
-                },
+                text = stringResource(if (state.compressImageOnly) R.string.vf_pdf_compress_raster_note else R.string.vf_pdf_compress_preserve_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(14.dp),
             )
         }
-        Text("Presets", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_presets), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("Small" to 35f, "Balanced" to 65f, "High quality" to 85f).forEach { (label, presetQ) ->
+            listOf(
+                stringResource(R.string.vf_pdf_preset_small) to 35f,
+                stringResource(R.string.vf_pdf_preset_balanced) to 65f,
+                stringResource(R.string.vf_pdf_preset_high_quality) to 85f,
+            ).forEach { (label, presetQ) ->
                 FilterChip(
                     selected = state.compressTargetMbText.isBlank() && abs(state.compressQuality - presetQ) < 1f,
                     onClick = {
@@ -122,17 +124,17 @@ internal fun PdfCompressPanel(
         }
         val q = state.compressQuality.roundToInt()
         val qualityLabel = when {
-            q <= 35 -> "Maximum compression ($q%)"
-            q <= 65 -> "Balanced ($q%)"
-            else -> "High quality ($q%)"
+            q <= 35 -> stringResource(R.string.vf_pdf_compress_max_pct, q)
+            q <= 65 -> stringResource(R.string.vf_pdf_compress_balanced_pct, q)
+            else -> stringResource(R.string.vf_pdf_compress_high_pct, q)
         }
-        QuickSlider("Image quality", qualityLabel, state.compressQuality, 10f..95f, cb.onCompressQualityChange)
+        QuickSlider(stringResource(R.string.vf_pdf_image_quality), qualityLabel, state.compressQuality, 10f..95f, cb.onCompressQualityChange)
         if (!state.compressImageOnly) {
             OutlinedTextField(
                 value = state.compressTargetMbText,
                 onValueChange = cb.onCompressTargetMbChange,
-                label = { Text("Optional target size (MB)") },
-                placeholder = { Text("e.g. 2.0 (leave blank to use quality)") },
+                label = { Text(stringResource(R.string.vf_pdf_target_mb_label)) },
+                placeholder = { Text(stringResource(R.string.vf_pdf_target_mb_placeholder)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -147,12 +149,12 @@ internal fun PdfToImagePanel(
     cb: PdfQuickToolCallbacks,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Image format", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_image_format), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
-                ImageFormat.WEBP to "WebP",
-                ImageFormat.PNG to "PNG (Lossless)",
-                ImageFormat.JPEG to "JPEG",
+                ImageFormat.WEBP to stringResource(R.string.vf_pdf_format_webp),
+                ImageFormat.PNG to stringResource(R.string.vf_pdf_format_png_lossless),
+                ImageFormat.JPEG to stringResource(R.string.vf_pdf_format_jpeg),
             ).forEach { (fmt, label) ->
                 FilterChip(
                     selected = state.pdfToImageFormat == fmt,
@@ -162,9 +164,13 @@ internal fun PdfToImagePanel(
                 )
             }
         }
-        Text("Resolution", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_resolution), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(72 to "72 dpi (Screen)", 150 to "150 dpi (Balanced)", 300 to "300 dpi (Print)").forEach { (dpi, label) ->
+            listOf(
+                72 to stringResource(R.string.vf_pdf_dpi_72),
+                150 to stringResource(R.string.vf_pdf_dpi_150),
+                300 to stringResource(R.string.vf_pdf_dpi_300),
+            ).forEach { (dpi, label) ->
                 FilterChip(
                     selected = state.pdfToImageDpi == dpi,
                     onClick = { cb.onPdfToImageDpiChange(dpi) },
@@ -175,7 +181,13 @@ internal fun PdfToImagePanel(
         }
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Exports all ${state.totalPages} page(s) as .${state.pdfToImageFormat.extension} at ${state.pdfToImageDpi} dpi inside a ZIP archive.",
+                text = pluralStringResource(
+                    R.plurals.vf_pdf_to_image_summary,
+                    state.totalPages,
+                    state.totalPages,
+                    state.pdfToImageFormat.extension,
+                    state.pdfToImageDpi,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(14.dp),
@@ -194,22 +206,22 @@ internal fun PdfLockPanel(
         OutlinedTextField(
             value = state.lockPassword,
             onValueChange = cb.onLockPasswordChange,
-            label = { Text("Encryption password (256-bit AES)") },
+            label = { Text(stringResource(R.string.vf_pdf_lock_password_label)) },
             singleLine = true,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             trailingIcon = {
                 IconButton(onClick = { showPassword = !showPassword }) {
-                    Icon(painterResource(R.drawable.ic_visibility), if (showPassword) "Hide password" else "Show password")
+                    Icon(painterResource(R.drawable.ic_visibility), stringResource(if (showPassword) R.string.vf_pdf_hide_password else R.string.vf_pdf_show_password))
                 }
             },
             modifier = Modifier.fillMaxWidth(),
         )
-        Text("Permissions", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LockPermissionRow("Allow printing", state.lockAllowPrint, cb.onLockAllowPrintChange)
-        LockPermissionRow("Allow copying text & images", state.lockAllowCopy, cb.onLockAllowCopyChange)
-        LockPermissionRow("Allow filling forms & edits", state.lockAllowFillForms, cb.onLockAllowFillFormsChange)
-        LockPermissionRow("Allow annotations & comments", state.lockAllowAnnotate, cb.onLockAllowAnnotateChange)
+        Text(stringResource(R.string.vf_pdf_permissions), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LockPermissionRow(stringResource(R.string.vf_pdf_perm_print), state.lockAllowPrint, cb.onLockAllowPrintChange)
+        LockPermissionRow(stringResource(R.string.vf_pdf_perm_copy), state.lockAllowCopy, cb.onLockAllowCopyChange)
+        LockPermissionRow(stringResource(R.string.vf_pdf_perm_fill_forms), state.lockAllowFillForms, cb.onLockAllowFillFormsChange)
+        LockPermissionRow(stringResource(R.string.vf_pdf_perm_annotate), state.lockAllowAnnotate, cb.onLockAllowAnnotateChange)
     }
 }
 
@@ -245,12 +257,12 @@ internal fun PdfMetadataPanel(
                 )
             }
         }
-        OutlinedTextField(value = state.metaTitle, onValueChange = cb.onMetaTitleChange, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = state.metaAuthor, onValueChange = cb.onMetaAuthorChange, label = { Text("Author") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = state.metaSubject, onValueChange = cb.onMetaSubjectChange, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = state.metaKeywords, onValueChange = cb.onMetaKeywordsChange, label = { Text("Keywords") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = state.metaCreator, onValueChange = cb.onMetaCreatorChange, label = { Text("Creator application") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(value = state.metaProducer, onValueChange = cb.onMetaProducerChange, label = { Text("PDF producer") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaTitle, onValueChange = cb.onMetaTitleChange, label = { Text(stringResource(R.string.vf_pdf_meta_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaAuthor, onValueChange = cb.onMetaAuthorChange, label = { Text(stringResource(R.string.vf_pdf_meta_author)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaSubject, onValueChange = cb.onMetaSubjectChange, label = { Text(stringResource(R.string.vf_pdf_meta_subject)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaKeywords, onValueChange = cb.onMetaKeywordsChange, label = { Text(stringResource(R.string.vf_pdf_meta_keywords)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaCreator, onValueChange = cb.onMetaCreatorChange, label = { Text(stringResource(R.string.vf_pdf_meta_creator)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = state.metaProducer, onValueChange = cb.onMetaProducerChange, label = { Text(stringResource(R.string.vf_pdf_meta_producer)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedButton(
             onClick = cb.onStripAllMetadata,
             enabled = state.isSourceReady && !state.isExecuting,
@@ -258,7 +270,7 @@ internal fun PdfMetadataPanel(
         ) {
             Icon(painterResource(R.drawable.ic_shield_image), null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Strip all PDF metadata & export")
+            Text(stringResource(R.string.vf_pdf_meta_strip_all))
         }
     }
 }
@@ -271,8 +283,8 @@ internal fun PdfHtmlInputPanel(
     OutlinedTextField(
         value = state.htmlInput,
         onValueChange = cb.onHtmlInputChange,
-        label = { Text("HTML markup") },
-        placeholder = { Text("<h1>Title</h1><p>Content…</p>") },
+        label = { Text(stringResource(R.string.vf_pdf_html_label)) },
+        placeholder = { Text(stringResource(R.string.vf_pdf_html_placeholder)) },
         minLines = 8,
         maxLines = 18,
         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -287,8 +299,8 @@ internal fun PdfOfficePreviewPanel(state: PdfQuickToolUiState) {
             PdfPreviewFrame(
                 bitmap = state.officePreviewBitmap,
                 isLoading = state.isOfficeLoading,
-                caption = "Content sample, not final PDF layout",
-                contentDescription = "Office document sample preview",
+                caption = stringResource(R.string.vf_pdf_office_preview_caption),
+                contentDescription = stringResource(R.string.vf_pdf_office_preview_cd),
                 minHeightDp = 180,
                 maxHeightDp = 300,
             )
@@ -299,7 +311,7 @@ internal fun PdfOfficePreviewPanel(state: PdfQuickToolUiState) {
                     Text(state.officeSummary, style = MaterialTheme.typography.labelLargeEmphasized)
                 }
                 Text(
-                    text = state.officePreviewText.ifBlank { "No text preview available." },
+                    text = state.officePreviewText.ifBlank { stringResource(R.string.vf_pdf_office_no_preview) },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -316,7 +328,7 @@ internal fun PdfQuickSignPanel(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Draws a visual ink stamp on the PDF. This is not a cryptographic digital signature.",
+                text = stringResource(R.string.vf_pdf_sign_disclaimer),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(12.dp),
@@ -326,18 +338,19 @@ internal fun PdfQuickSignPanel(
         // Ink presets
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                AndroidColor.BLACK to "Black",
-                0xFF1D4ED8.toInt() to "Blue",
-                0xFFDC2626.toInt() to "Red",
-                AndroidColor.WHITE to "White",
+                AndroidColor.BLACK to stringResource(R.string.vf_pdf_color_black),
+                0xFF1D4ED8.toInt() to stringResource(R.string.vf_pdf_color_blue),
+                0xFFDC2626.toInt() to stringResource(R.string.vf_pdf_color_red),
+                AndroidColor.WHITE to stringResource(R.string.vf_pdf_color_white),
             ).forEach { (colorInt, name) ->
+                val inkDesc = stringResource(R.string.vf_pdf_ink_color_cd, name)
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .clickable { cb.onSignColorPreset(colorInt) }
-                        .semantics { contentDescription = "Ink color $name" },
+                        .semantics { contentDescription = inkDesc },
                 ) {
                     Box(
                         modifier = Modifier
@@ -377,28 +390,28 @@ internal fun PdfQuickSignPanel(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = cb.onClearSignaturePad, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Clear pad")
+                Text(stringResource(R.string.vf_pdf_clear_pad))
             }
             TextButton(onClick = cb.onSaveSignatureToLibrary, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Save to library")
+                Text(stringResource(R.string.vf_pdf_save_to_library))
             }
             Spacer(Modifier.weight(1f))
             FilledTonalButton(onClick = cb.onOpenSignCanvasOverlay, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text("Place on page")
+                Text(stringResource(R.string.vf_pdf_place_on_page))
             }
         }
 
-        QuickSlider("Opacity", "${state.signOpacity.roundToInt()}%", state.signOpacity, 10f..100f, cb.onSignOpacityChange)
-        QuickSlider("Stroke", String.format(java.util.Locale.US, "%.1f dp", state.signStrokeDp), state.signStrokeDp, 1f..12f, cb.onSignStrokeDpChange)
-        QuickSlider("Scale", "${state.signScalePercent.roundToInt()}%", state.signScalePercent, 50f..250f, cb.onSignScaleChange)
+        QuickSlider(stringResource(R.string.vf_pdf_opacity), "${state.signOpacity.roundToInt()}%", state.signOpacity, 10f..100f, cb.onSignOpacityChange)
+        QuickSlider(stringResource(R.string.vf_pdf_stroke), String.format(java.util.Locale.US, "%.1f dp", state.signStrokeDp), state.signStrokeDp, 1f..12f, cb.onSignStrokeDpChange)
+        QuickSlider(stringResource(R.string.vf_pdf_scale), "${state.signScalePercent.roundToInt()}%", state.signScalePercent, 50f..250f, cb.onSignScaleChange)
 
-        Text("Target pages", style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.vf_pdf_target_pages), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
-                SignPageTarget.FIRST to "First",
-                SignPageTarget.LAST to "Last",
-                SignPageTarget.ALL to "All",
-                SignPageTarget.CUSTOM to "Custom",
+                SignPageTarget.FIRST to stringResource(R.string.vf_pdf_first),
+                SignPageTarget.LAST to stringResource(R.string.vf_pdf_last),
+                SignPageTarget.ALL to stringResource(R.string.vf_pdf_all),
+                SignPageTarget.CUSTOM to stringResource(R.string.vf_pdf_custom),
             ).forEach { (target, label) ->
                 FilterChip(
                     selected = state.signPageTarget == target,
@@ -412,7 +425,7 @@ internal fun PdfQuickSignPanel(
             OutlinedTextField(
                 value = state.signCustomPageText,
                 onValueChange = cb.onSignCustomPageTextChange,
-                label = { Text("Page number (1–${state.totalPages})") },
+                label = { Text(stringResource(R.string.vf_pdf_page_number_range, state.totalPages)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 modifier = Modifier.fillMaxWidth(),
@@ -422,22 +435,22 @@ internal fun PdfQuickSignPanel(
             PdfPreviewFrame(
                 bitmap = state.signPagePreview,
                 isLoading = state.isSignPreviewLoading,
-                caption = "X: ${state.signPosXPercent.roundToInt()}% · Y: ${state.signPosYPercent.roundToInt()}% · Tap 'Place on page' to position directly",
-                contentDescription = "Signature target page preview",
+                caption = stringResource(R.string.vf_pdf_sign_pos_caption, state.signPosXPercent.roundToInt(), state.signPosYPercent.roundToInt()),
+                contentDescription = stringResource(R.string.vf_pdf_sign_preview_cd),
                 minHeightDp = 180,
                 maxHeightDp = 280,
             )
         }
-        QuickSlider("Horizontal position", "${state.signPosXPercent.roundToInt()}%", state.signPosXPercent, 0f..100f) {
+        QuickSlider(stringResource(R.string.vf_pdf_pos_horizontal), "${state.signPosXPercent.roundToInt()}%", state.signPosXPercent, 0f..100f) {
             cb.onSignPositionChange(it, state.signPosYPercent)
         }
-        QuickSlider("Vertical position", "${state.signPosYPercent.roundToInt()}%", state.signPosYPercent, 0f..100f) {
+        QuickSlider(stringResource(R.string.vf_pdf_pos_vertical), "${state.signPosYPercent.roundToInt()}%", state.signPosYPercent, 0f..100f) {
             cb.onSignPositionChange(state.signPosXPercent, it)
         }
         if (state.signMiniPreview != null && !state.signMiniPreview.isRecycled) {
             Image(
                 bitmap = state.signMiniPreview.asImageBitmap(),
-                contentDescription = "Current signature preview",
+                contentDescription = stringResource(R.string.vf_pdf_sign_mini_cd),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -458,24 +471,24 @@ internal fun PdfSignCanvasOverlayScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 windowInsets = WindowInsets(0),
-                title = { Text("Place signature", style = MaterialTheme.typography.titleMediumEmphasized) },
+                title = { Text(stringResource(R.string.vf_pdf_place_signature), style = MaterialTheme.typography.titleMediumEmphasized) },
                 navigationIcon = {
                     IconButton(onClick = cb.onCloseSignCanvasOverlay, enabled = !isExecuting) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close placement canvas")
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_cd_close_canvas))
                     }
                 },
                 actions = {
                     IconButton(onClick = cb.onSignCanvasPen, enabled = !isExecuting) {
-                        Icon(painterResource(R.drawable.ic_sign_pdf), contentDescription = "Draw signature")
+                        Icon(painterResource(R.drawable.ic_sign_pdf), contentDescription = stringResource(R.string.vf_pdf_cd_draw_signature))
                     }
                     IconButton(onClick = cb.onSignCanvasCopy, enabled = !isExecuting) {
-                        Icon(painterResource(R.drawable.ic_action_copy), contentDescription = "Duplicate selected signature")
+                        Icon(painterResource(R.drawable.ic_action_copy), contentDescription = stringResource(R.string.vf_pdf_cd_duplicate_signature))
                     }
                     IconButton(onClick = cb.onSignCanvasReuseSaved, enabled = !isExecuting) {
-                        Icon(painterResource(R.drawable.ic_folder_open), contentDescription = "Saved signatures")
+                        Icon(painterResource(R.drawable.ic_folder_open), contentDescription = stringResource(R.string.vf_pdf_cd_saved_signatures))
                     }
                     IconButton(onClick = cb.onSignCanvasManageSaved, enabled = !isExecuting) {
-                        Icon(painterResource(R.drawable.ic_settings), contentDescription = "Manage saved signatures")
+                        Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.vf_pdf_cd_manage_signatures))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -499,7 +512,7 @@ internal fun PdfSignCanvasOverlayScreen(
                     ) {
                         Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isExecuting) "Exporting…" else "Stamp & Export PDF")
+                        Text(stringResource(if (isExecuting) R.string.vf_pdf_exporting else R.string.vf_pdf_stamp_export))
                     }
                 }
             }

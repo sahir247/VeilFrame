@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -126,19 +128,19 @@ private fun DocumentExportSheetBody(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = "Export Document",
+                text = stringResource(R.string.vf_pdf_export_title),
                 style = MaterialTheme.typography.headlineSmallEmphasized,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = "$title • $pageCount page${if (pageCount == 1) "" else "s"}",
+                text = pluralStringResource(R.plurals.vf_pdf_export_doc_summary, pageCount, title, pageCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
         if (!isSinglePage) {
-            SheetSectionHeader("Scope")
+            SheetSectionHeader(stringResource(R.string.vf_pdf_export_scope))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -146,19 +148,19 @@ private fun DocumentExportSheetBody(
                 FilterChip(
                     selected = !isCurrentPageOnly,
                     onClick = { isCurrentPageOnly = false },
-                    label = { Text("All Pages ($pageCount)") },
+                    label = { Text(pluralStringResource(R.plurals.vf_pdf_export_all_pages, pageCount, pageCount)) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
                 FilterChip(
                     selected = isCurrentPageOnly,
                     onClick = { isCurrentPageOnly = true },
-                    label = { Text("Page ${activePageIndex + 1} Only") },
+                    label = { Text(stringResource(R.string.vf_pdf_export_page_only, activePageIndex + 1)) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
         }
 
-        SheetSectionHeader("Format")
+        SheetSectionHeader(stringResource(R.string.vf_pdf_export_format))
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -166,36 +168,36 @@ private fun DocumentExportSheetBody(
             FilterChip(
                 selected = formatChoice == ExportFormatChoice.SINGLE_PDF,
                 onClick = { formatChoice = ExportFormatChoice.SINGLE_PDF },
-                label = { Text(if (isSinglePage) "PDF Document" else "Combined PDF") },
+                label = { Text(stringResource(if (isSinglePage) R.string.vf_pdf_export_single_pdf else R.string.vf_pdf_export_combined_pdf)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
             if (!isSinglePage) {
                 FilterChip(
                     selected = formatChoice == ExportFormatChoice.SEPARATE_PDFS,
                     onClick = { formatChoice = ExportFormatChoice.SEPARATE_PDFS },
-                    label = { Text("Separate PDFs (ZIP)") },
+                    label = { Text(stringResource(R.string.vf_pdf_export_separate_pdfs)) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
             FilterChip(
                 selected = formatChoice == ExportFormatChoice.IMAGES,
                 onClick = { formatChoice = ExportFormatChoice.IMAGES },
-                label = { Text("Images") },
+                label = { Text(stringResource(R.string.vf_pdf_export_images)) },
                 modifier = Modifier.heightIn(min = 48.dp),
             )
         }
 
         VfExpressiveReveal(visible = formatChoice == ExportFormatChoice.IMAGES) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetSectionHeader("Image Format")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_image_format))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        DocumentExportEngine.ImageFormat.JPEG to "JPEG",
+                        DocumentExportEngine.ImageFormat.JPEG to stringResource(R.string.vf_pdf_format_jpeg),
                         DocumentExportEngine.ImageFormat.PNG to "PNG",
-                        DocumentExportEngine.ImageFormat.WEBP to "WebP",
+                        DocumentExportEngine.ImageFormat.WEBP to stringResource(R.string.vf_pdf_format_webp),
                     ).forEach { (fmt, label) ->
                         FilterChip(
                             selected = imageFormat == fmt,
@@ -205,7 +207,7 @@ private fun DocumentExportSheetBody(
                         )
                     }
                 }
-                SheetSectionHeader("Packaging")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_packaging))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -213,13 +215,13 @@ private fun DocumentExportSheetBody(
                     FilterChip(
                         selected = !isZipArchive,
                         onClick = { isZipArchive = false },
-                        label = { Text("Individual Files") },
+                        label = { Text(stringResource(R.string.vf_pdf_export_individual_files)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                     FilterChip(
                         selected = isZipArchive,
                         onClick = { isZipArchive = true },
-                        label = { Text("ZIP Archive") },
+                        label = { Text(stringResource(R.string.vf_pdf_export_zip_archive)) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
                 }
@@ -236,12 +238,12 @@ private fun DocumentExportSheetBody(
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(6.dp))
-            Text(if (showAdvanced) "Fewer options" else "More options")
+            Text(stringResource(if (showAdvanced) R.string.vf_pdf_export_fewer else R.string.vf_pdf_export_more))
         }
 
         VfExpressiveReveal(visible = showAdvanced) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetSectionHeader("Paper Size")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_paper_size))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -253,7 +255,7 @@ private fun DocumentExportSheetBody(
                         DocumentExportEngine.PaperSize.A3 to "A3",
                         DocumentExportEngine.PaperSize.A5 to "A5",
                         DocumentExportEngine.PaperSize.TABLOID to "Tabloid",
-                        DocumentExportEngine.PaperSize.ORIGINAL_IMAGE to "Original",
+                        DocumentExportEngine.PaperSize.ORIGINAL_IMAGE to stringResource(R.string.vf_pdf_export_original),
                     ).forEach { (size, label) ->
                         FilterChip(
                             selected = paperSize == size,
@@ -264,15 +266,15 @@ private fun DocumentExportSheetBody(
                     }
                 }
 
-                SheetSectionHeader("Orientation")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_orientation))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        DocumentExportEngine.Orientation.AUTO to "Auto",
-                        DocumentExportEngine.Orientation.PORTRAIT to "Portrait",
-                        DocumentExportEngine.Orientation.LANDSCAPE to "Landscape",
+                        DocumentExportEngine.Orientation.AUTO to stringResource(R.string.vf_pdf_export_orient_auto),
+                        DocumentExportEngine.Orientation.PORTRAIT to stringResource(R.string.vf_pdf_export_orient_portrait),
+                        DocumentExportEngine.Orientation.LANDSCAPE to stringResource(R.string.vf_pdf_export_orient_landscape),
                     ).forEach { (o, label) ->
                         FilterChip(
                             selected = orientation == o,
@@ -283,15 +285,15 @@ private fun DocumentExportSheetBody(
                     }
                 }
 
-                SheetSectionHeader("Fitting")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_fitting))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        DocumentExportEngine.PageFit.FIT_PAGE to "Fit",
-                        DocumentExportEngine.PageFit.FILL_PAGE to "Fill",
-                        DocumentExportEngine.PageFit.ORIGINAL to "Original",
+                        DocumentExportEngine.PageFit.FIT_PAGE to stringResource(R.string.vf_pdf_export_fit),
+                        DocumentExportEngine.PageFit.FILL_PAGE to stringResource(R.string.vf_pdf_export_fill),
+                        DocumentExportEngine.PageFit.ORIGINAL to stringResource(R.string.vf_pdf_export_original),
                     ).forEach { (f, label) ->
                         FilterChip(
                             selected = fit == f,
@@ -302,15 +304,15 @@ private fun DocumentExportSheetBody(
                     }
                 }
 
-                SheetSectionHeader("Margins")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_margins))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        DocumentExportEngine.Margin.NORMAL to "Normal",
-                        DocumentExportEngine.Margin.COMPACT to "Compact",
-                        DocumentExportEngine.Margin.NONE to "None",
+                        DocumentExportEngine.Margin.NORMAL to stringResource(R.string.vf_pdf_export_margin_normal),
+                        DocumentExportEngine.Margin.COMPACT to stringResource(R.string.vf_pdf_export_margin_compact),
+                        DocumentExportEngine.Margin.NONE to stringResource(R.string.vf_pdf_export_margin_none),
                     ).forEach { (m, label) ->
                         FilterChip(
                             selected = margin == m,
@@ -321,16 +323,16 @@ private fun DocumentExportSheetBody(
                     }
                 }
 
-                SheetSectionHeader("Quality")
+                SheetSectionHeader(stringResource(R.string.vf_pdf_export_quality))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     listOf(
-                        DocumentExportEngine.ExportQuality.ORIGINAL to "Original",
-                        DocumentExportEngine.ExportQuality.HIGH to "High",
-                        DocumentExportEngine.ExportQuality.MEDIUM to "Balanced",
-                        DocumentExportEngine.ExportQuality.LOW to "Compact",
+                        DocumentExportEngine.ExportQuality.ORIGINAL to stringResource(R.string.vf_pdf_export_original),
+                        DocumentExportEngine.ExportQuality.HIGH to stringResource(R.string.vf_pdf_export_quality_high),
+                        DocumentExportEngine.ExportQuality.MEDIUM to stringResource(R.string.vf_pdf_export_quality_balanced),
+                        DocumentExportEngine.ExportQuality.LOW to stringResource(R.string.vf_pdf_export_quality_compact),
                     ).forEach { (q, label) ->
                         FilterChip(
                             selected = quality == q,
@@ -353,7 +355,7 @@ private fun DocumentExportSheetBody(
                 onClick = onCancel,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                Text("Cancel")
+                Text(stringResource(R.string.vf_pdf_cancel))
             }
             Button(
                 onClick = {
@@ -387,7 +389,7 @@ private fun DocumentExportSheetBody(
             ) {
                 Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Export")
+                Text(stringResource(R.string.vf_pdf_export))
             }
         }
     }

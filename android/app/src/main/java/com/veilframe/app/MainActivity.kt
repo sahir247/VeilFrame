@@ -439,26 +439,26 @@ class MainActivity : AppCompatActivity() {
         val quickTools = listOf(
             com.veilframe.app.ui.compose.home.HomeQuickTool(
                 id = "video_cleaner",
-                title = "Video Cleaner",
-                subtitle = "Strip metadata & GPS tags",
+                title = getString(R.string.vf_home_quick_video_cleaner_title),
+                subtitle = getString(R.string.vf_home_quick_video_cleaner_desc),
                 iconRes = R.drawable.ic_shield_video,
             ) { openTool(ToolMode.VIDEO_CLEANER) },
             com.veilframe.app.ui.compose.home.HomeQuickTool(
                 id = "image_cleaner",
-                title = "Image Cleaner",
-                subtitle = "Remove EXIF & camera data",
+                title = getString(R.string.vf_home_quick_image_cleaner_title),
+                subtitle = getString(R.string.vf_home_quick_image_cleaner_desc),
                 iconRes = R.drawable.ic_shield_image,
             ) { openTool(ToolMode.IMAGE_CLEANER) },
             com.veilframe.app.ui.compose.home.HomeQuickTool(
                 id = "image_upscaler",
-                title = "AI Upscaler",
-                subtitle = "Enhance resolution offline",
+                title = getString(R.string.vf_home_quick_upscaler_title),
+                subtitle = getString(R.string.vf_home_quick_upscaler_desc),
                 iconRes = R.drawable.ic_resize,
             ) { openImageUpscaler() },
             com.veilframe.app.ui.compose.home.HomeQuickTool(
                 id = "ai_bundle",
-                title = "Code Bundler",
-                subtitle = "Package code for LLMs",
+                title = getString(R.string.vf_home_quick_bundler_title),
+                subtitle = getString(R.string.vf_home_quick_bundler_desc),
                 iconRes = R.drawable.ic_tab_bundle,
             ) { openTool(ToolMode.AI_BUNDLE) },
         )

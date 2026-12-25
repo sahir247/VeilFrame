@@ -61,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -211,7 +212,7 @@ fun showPdfPasswordComposeDialog(
                         }
                     }
                     IconButton(onClick = { dlg.dismiss() }) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_close))
                     }
                 }
                 Text(
@@ -225,7 +226,7 @@ fun showPdfPasswordComposeDialog(
                         password = it
                         errorState.value = null
                     },
-                    label = { Text("Document password") },
+                    label = { Text(stringResource(R.string.vf_pdf_doc_password_label)) },
                     singleLine = true,
                     enabled = !isBusy,
                     isError = error != null,
@@ -250,7 +251,9 @@ fun showPdfPasswordComposeDialog(
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_visibility),
-                                contentDescription = if (showPassword) "Hide password" else "Show password",
+                                contentDescription = stringResource(
+                                    if (showPassword) R.string.vf_pdf_hide_password else R.string.vf_pdf_show_password,
+                                ),
                             )
                         }
                     },
@@ -266,7 +269,7 @@ fun showPdfPasswordComposeDialog(
                         enabled = !isBusy,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) {
-                        Text("Cancel")
+                        Text(stringResource(R.string.vf_pdf_cancel))
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(
@@ -312,7 +315,7 @@ fun showFileActionsComposeSheet(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "File actions",
+                    text = stringResource(R.string.vf_pdf_file_actions),
                     style = MaterialTheme.typography.headlineSmallEmphasized,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -419,7 +422,7 @@ fun showPdfPagePreviewComposeDialog(
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { dlg.dismiss() }) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_close))
                     }
                 }
                 Box(
@@ -440,7 +443,7 @@ fun showPdfPagePreviewComposeDialog(
                         )
                         else -> Icon(
                             painter = painterResource(R.drawable.ic_pdf_file),
-                            contentDescription = "Preview unavailable",
+                            contentDescription = stringResource(R.string.vf_pdf_preview_unavailable),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(48.dp),
                         )
@@ -484,28 +487,28 @@ fun showPdfCertDetailsComposeDialog(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Signer Certificate",
+                        text = stringResource(R.string.vf_pdf_cert_title),
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "X.509 cryptographic identity",
+                        text = stringResource(R.string.vf_pdf_cert_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { dialog.dismiss() }) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_close))
                 }
             }
 
-            CertField("Issued to (Subject)", details.subject)
-            CertField("Issued by (CA)", details.issuer)
-            CertField("Validity period", details.validity)
-            CertField("Serial & algorithm", details.algorithm)
+            CertField(stringResource(R.string.vf_pdf_cert_subject), details.subject)
+            CertField(stringResource(R.string.vf_pdf_cert_issuer), details.issuer)
+            CertField(stringResource(R.string.vf_pdf_cert_validity), details.validity)
+            CertField(stringResource(R.string.vf_pdf_cert_algorithm), details.algorithm)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "SHA-256 fingerprint",
+                    text = stringResource(R.string.vf_pdf_cert_fingerprint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -535,13 +538,17 @@ fun showPdfCertDetailsComposeDialog(
             ) {
                 Icon(painterResource(R.drawable.ic_check_circle), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (details.isAlreadyTrusted) "Already trusted" else "Trust signer certificate")
+                Text(
+                    stringResource(
+                        if (details.isAlreadyTrusted) R.string.vf_pdf_cert_already_trusted else R.string.vf_pdf_cert_trust,
+                    ),
+                )
             }
             TextButton(
                 onClick = { dialog.dismiss() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Dismiss")
+                Text(stringResource(R.string.vf_pdf_dismiss))
             }
         }
     }
@@ -598,23 +605,23 @@ fun showPdfTrustManagerComposeDialog(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Trusted Certificate Store",
+                        text = stringResource(R.string.vf_pdf_trust_title),
                         style = MaterialTheme.typography.titleLargeEmphasized,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Bundled trust anchors and user pins",
+                        text = stringResource(R.string.vf_pdf_trust_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { dialog.dismiss() }) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Close")
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_close))
                 }
             }
 
             Text(
-                text = "Bundled root authorities",
+                text = stringResource(R.string.vf_pdf_trust_bundled),
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -626,13 +633,13 @@ fun showPdfTrustManagerComposeDialog(
 
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "User pinned certificates",
+                text = stringResource(R.string.vf_pdf_trust_user),
                 style = MaterialTheme.typography.labelLargeEmphasized,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (userPins.isEmpty()) {
                 Text(
-                    text = "No user-trusted signer certificates pinned yet.",
+                    text = stringResource(R.string.vf_pdf_trust_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -663,13 +670,13 @@ fun showPdfTrustManagerComposeDialog(
             ) {
                 Icon(painterResource(R.drawable.ic_folder_open), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Import Root CA (.pem / .crt)")
+                Text(stringResource(R.string.vf_pdf_trust_import))
             }
             TextButton(
                 onClick = { dialog.dismiss() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) {
-                Text("Close")
+                Text(stringResource(R.string.vf_pdf_close))
             }
         }
     }
@@ -699,7 +706,7 @@ private fun TrustEntryRow(
                 IconButton(onClick = onDelete) {
                     Icon(
                         painter = painterResource(R.drawable.ic_delete),
-                        contentDescription = "Remove pinned certificate",
+                        contentDescription = stringResource(R.string.vf_pdf_cd_remove_pin),
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }
