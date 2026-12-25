@@ -77,60 +77,106 @@ def _is_caption(text: str) -> bool:
 
 
 def detect_rules(gray: np.ndarray, scale: float) -> Rules:
-    """Detect horizontal and vertical rule lines in point coordinates (`features.rs::detect_rules`)."""
+    """Detect horizontal and vertical rule lines via 8-connected union-find (`features.rs::detect_rules`)
+    with dark-background interior sliver suppression."""
     h_px, w_px = gray.shape
+    if h_px <= 0 or w_px <= 0:
+        return Rules(h=[], v=[])
+    safe_scale = max(float(scale), 0.01)
     ink = gray < DARK
     lh = max(15, int(float(w_px) * 0.03))
     lv = max(15, int(float(h_px) * 0.03))
-    max_thick = max(2.5 * scale, 2.0)
+    max_thick = 2.5 * safe_scale
+    flank_off = max(2, int(round(1.2 * safe_scale)))
 
-    def extract_1d_runs(mask_2d: np.ndarray, min_len: int) -> list[tuple[int, int, int]]:
-        runs: list[tuple[int, int, int]] = []
-        n_rows, n_cols = mask_2d.shape
+    def has_light_flank(is_h: bool, l0: int, l1: int, a0: int, a1: int) -> bool:
+        ortho_max = (h_px - 1) if is_h else (w_px - 1)
+        p_low = l0 - flank_off
+        p_high = l1 + flank_off
+        if p_low < 0 or p_high > ortho_max:
+            return True
+        span = max(a1 - a0 + 1, 1)
+        step = max(1, span // 48)
+        idx = np.arange(a0, a1 + 1, step)
+        if is_h:
+            low_ratio = float(np.mean(gray[p_low, idx] >= DARK))
+            high_ratio = float(np.mean(gray[p_high, idx] >= DARK))
+        else:
+            low_ratio = float(np.mean(gray[idx, p_low] >= DARK))
+            high_ratio = float(np.mean(gray[idx, p_high] >= DARK))
+        return low_ratio >= 0.35 or high_ratio >= 0.35
+
+    def extract_components(mask_2d: np.ndarray, min_len: int, is_h: bool) -> list[list[float]]:
+        n_lines, _ = mask_2d.shape
         padded = np.pad(mask_2d.astype(np.uint8), ((0, 0), (1, 1)), constant_values=0)
         diffs = np.diff(padded, axis=1)
-        for idx in range(n_rows):
-            starts = np.where(diffs[idx] == 1)[0]
-            ends = np.where(diffs[idx] == 255)[0] - 1  # uint8 wrap -1 -> 255
+        ids: list[tuple[int, int, int]] = []
+        first = [0] * (n_lines + 1)
+        for line in range(n_lines):
+            first[line] = len(ids)
+            starts = np.where(diffs[line] == 1)[0]
+            ends = np.where(diffs[line] == 255)[0] - 1  # uint8 wrap -1 -> 255
             for s, e in zip(starts, ends):
                 if (e - s + 1) >= min_len:
-                    runs.append((idx, int(s), int(e)))
-        return runs
-
-    def cluster_runs(runs: list[tuple[int, int, int]]) -> list[list[float]]:
-        if not runs:
+                    ids.append((line, int(s), int(e)))
+        first[n_lines] = len(ids)
+        total = len(ids)
+        if total == 0:
             return []
-        runs.sort()
-        clusters: list[tuple[float, float, float, int]] = []
-        for pos, a, b in runs:
-            placed = False
-            for idx in range(len(clusters) - 1, -1, -1):
-                cpos, ca, cb, ccount = clusters[idx]
-                if abs(pos - cpos) > 3.0:
-                    if pos - cpos > 3.0:
-                        break
-                    continue
-                if min(b, cb) - max(a, ca) >= -4:
-                    new_count = ccount + 1
-                    clusters[idx] = (
-                        (cpos * ccount + pos) / new_count,
-                        min(ca, float(a)),
-                        max(cb, float(b)),
-                        new_count,
-                    )
-                    placed = True
-                    break
-            if not placed:
-                clusters.append((float(pos), float(a), float(b), 1))
-        out = []
-        for cpos, ca, cb, ccount in clusters:
-            if float(ccount) <= max_thick + 2.0:
-                out.append([cpos / scale, ca / scale, (cb + 1.0) / scale])
+        parent = list(range(total))
+
+        def root(x: int) -> int:
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        for line in range(1, n_lines):
+            ai, a_end = first[line - 1], first[line]
+            bi, b_end = first[line], first[line + 1]
+            while ai < a_end and bi < b_end:
+                _, s0, e0 = ids[ai]
+                _, s1, e1 = ids[bi]
+                if s1 <= e0 + 1 and e1 + 1 >= s0:
+                    ra, rb = root(ai), root(bi)
+                    if ra != rb:
+                        parent[ra] = rb
+                if e0 <= e1:
+                    ai += 1
+                else:
+                    bi += 1
+
+        comp: dict[int, list[int]] = {}
+        for i, (line, s, e) in enumerate(ids):
+            r = root(i)
+            c = comp.get(r)
+            if c is None:
+                comp[r] = [line, line, s, e]
+            else:
+                if line < c[0]:
+                    c[0] = line
+                if line > c[1]:
+                    c[1] = line
+                if s < c[2]:
+                    c[2] = s
+                if e > c[3]:
+                    c[3] = e
+
+        def round1(v: float) -> float:
+            return round(v * 10.0) / 10.0
+
+        out: list[list[float]] = []
+        for l0, l1, s, e in comp.values():
+            thick = float(l1 - l0 + 1)
+            if thick > max_thick:
+                continue
+            if not has_light_flank(is_h, l0, l1, s, e):
+                continue
+            mid = (float(l0) + thick * 0.5) / safe_scale
+            out.append([round1(mid), round1(float(s) / safe_scale), round1(float(e + 1) / safe_scale)])
         return out
 
-    h_runs = extract_1d_runs(ink, lh)
-    v_runs = extract_1d_runs(ink.T, lv)
-    return Rules(h=cluster_runs(h_runs), v=cluster_runs(v_runs))
+    return Rules(h=extract_components(ink, lh, True), v=extract_components(ink.T, lv, False))
 
 
 def unit_rule_features(boxes: np.ndarray, rules: Rules | None, hs: np.ndarray) -> np.ndarray:

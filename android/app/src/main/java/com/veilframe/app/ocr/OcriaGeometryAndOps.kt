@@ -301,6 +301,47 @@ object OcriaGeometryAndOps {
         return out
     }
 
+    /** Returns true when a text box is light-on-dark (inverted banner/header), so dark runs are background, not rules. */
+    private fun isDarkBackgroundBox(gray: ByteArray, imgW: Int, imgH: Int, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        val bx0 = x0.coerceIn(0, (imgW - 1).coerceAtLeast(0))
+        val by0 = y0.coerceIn(0, (imgH - 1).coerceAtLeast(0))
+        val bx1 = x1.coerceIn(bx0 + 1, imgW.coerceAtLeast(bx0 + 1))
+        val by1 = y1.coerceIn(by0 + 1, imgH.coerceAtLeast(by0 + 1))
+        val w = bx1 - bx0
+        val h = by1 - by0
+        if (w < 4 || h < 4) return false
+
+        val hist = IntArray(256)
+        var borderCount = 0
+        fun addPixel(x: Int, y: Int) {
+            hist[gray[y * imgW + x].toInt() and 0xFF]++
+            borderCount++
+        }
+        for (x in bx0 until bx1) {
+            addPixel(x, by0)
+            if (by1 - 1 > by0) addPixel(x, by1 - 1)
+        }
+        for (y in (by0 + 1) until (by1 - 1)) {
+            addPixel(bx0, y)
+            if (bx1 - 1 > bx0) addPixel(bx1 - 1, y)
+        }
+        if (borderCount == 0) return false
+        var acc = 0
+        var borderMedian = 255
+        val target = borderCount / 2
+        for (v in 0..255) {
+            acc += hist[v]
+            if (acc > target) {
+                borderMedian = v
+                break
+            }
+        }
+        if (borderMedian >= 128) return false
+        var darkBorder = 0
+        for (v in 0 until 128) darkBorder += hist[v]
+        return darkBorder.toFloat() / borderCount.toFloat() >= 0.55f
+    }
+
     /**
      * Splits wide horizontal line boxes crossing tall vertical table borders (`rules.v` in pt)
      * while trimming a narrow band around each border so dark vertical rules never corrupt
@@ -344,7 +385,15 @@ object OcriaGeometryAndOps {
             }
             val iy0 = max(floor(b.y0).toInt(), 0)
             val iy1 = min(ceil(b.y1).toInt(), imgH)
-            val thr = min(otsuThresholdPatch(gray, imgW, max(floor(b.x0).toInt(), 0), iy0, min(ceil(b.x1).toInt(), imgW), iy1), 220)
+            val boxX0 = max(floor(b.x0).toInt(), 0)
+            val boxX1 = min(ceil(b.x1).toInt(), imgW)
+            // White-on-dark banners have dark background across the box perimeter; dark vertical
+            // strokes inside them are background, never table cell borders.
+            if (isDarkBackgroundBox(gray, imgW, imgH, boxX0, iy0, boxX1, iy1)) {
+                out += q
+                continue
+            }
+            val thr = min(otsuThresholdPatch(gray, imgW, boxX0, iy0, boxX1, iy1), 220)
             val segments = ArrayList<Pair<Float, Float>>(crossingX.size + 1)
             var cur = b.x0
             for (rx in crossingX) {

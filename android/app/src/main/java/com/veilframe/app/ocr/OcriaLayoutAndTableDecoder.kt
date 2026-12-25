@@ -154,14 +154,20 @@ object OcriaLayoutAndTableDecoder {
         return hasDigit
     }
 
-    /** Exact port of `features.rs::detect_rules`. */
+    /**
+     * Exact 8-connected union-find port of `features.rs::detect_rules` (LiteParse) with
+     * dark-background interior sliver suppression so solid dark banners and white-on-dark
+     * header text never fragment into spurious thin rules.
+     */
     fun detectRules(gray: ByteArray, wPx: Int, hPx: Int, scalePtToPx: Float): OcriaRules {
+        if (wPx <= 0 || hPx <= 0 || gray.size < wPx * hPx) return OcriaRules(emptyList(), emptyList())
         val safeScale = scalePtToPx.coerceAtLeast(0.01f)
         val lh = max(15, (wPx * 0.03f).toInt())
         val lv = max(15, (hPx * 0.03f).toInt())
-        val maxThick = max(2.5f * safeScale, 2.0f)
+        val maxThick = 2.5f * safeScale
+        val flankOff = max(2, Math.rint(1.2 * safeScale.toDouble()).toInt())
 
-        val hRuns = ArrayList<IntArray>()
+        val hRuns = Array(hPx) { ArrayList<Int>() } // flat pairs [s0, e0, s1, e1, ...]
         for (y in 0 until hPx) {
             val off = y * wPx
             var start = -1
@@ -170,14 +176,20 @@ object OcriaLayoutAndTableDecoder {
                 if (dark && start < 0) {
                     start = x
                 } else if (!dark && start >= 0) {
-                    if (x - start >= lh) hRuns += intArrayOf(y, start, x - 1)
+                    if (x - start >= lh) {
+                        hRuns[y].add(start)
+                        hRuns[y].add(x - 1)
+                    }
                     start = -1
                 }
             }
-            if (start >= 0 && wPx - start >= lh) hRuns += intArrayOf(y, start, wPx - 1)
+            if (start >= 0 && wPx - start >= lh) {
+                hRuns[y].add(start)
+                hRuns[y].add(wPx - 1)
+            }
         }
 
-        val vRuns = ArrayList<IntArray>()
+        val vRuns = Array(wPx) { ArrayList<Int>() }
         for (x in 0 until wPx) {
             var start = -1
             for (y in 0 until hPx) {
@@ -185,47 +197,145 @@ object OcriaLayoutAndTableDecoder {
                 if (dark && start < 0) {
                     start = y
                 } else if (!dark && start >= 0) {
-                    if (y - start >= lv) vRuns += intArrayOf(x, start, y - 1)
+                    if (y - start >= lv) {
+                        vRuns[x].add(start)
+                        vRuns[x].add(y - 1)
+                    }
                     start = -1
                 }
             }
-            if (start >= 0 && hPx - start >= lv) vRuns += intArrayOf(x, start, hPx - 1)
+            if (start >= 0 && hPx - start >= lv) {
+                vRuns[x].add(start)
+                vRuns[x].add(hPx - 1)
+            }
         }
 
-        fun cluster(runs: List<IntArray>): List<FloatArray> {
-            if (runs.isEmpty()) return emptyList()
-            val sorted = runs.sortedWith(compareBy<IntArray> { it[0] }.thenBy { it[1] })
-            // [posSumWeighted/avg, a, b, count]
-            val clusters = ArrayList<DoubleArray>()
-            for (r in sorted) {
-                val pos = r[0].toDouble()
-                val a = r[1].toDouble()
-                val b = r[2].toDouble()
-                var placed = false
-                for (idx in clusters.lastIndex downTo 0) {
-                    val c = clusters[idx]
-                    if (pos - c[0] > 3.0) break
-                    if (abs(pos - c[0]) <= 3.0 && min(b, c[2]) - max(a, c[1]) >= -4.0) {
-                        val nc = c[3] + 1.0
-                        c[0] = (c[0] * c[3] + pos) / nc
-                        c[1] = min(c[1], a)
-                        c[2] = max(c[2], b)
-                        c[3] = nc
-                        placed = true
-                        break
-                    }
-                }
-                if (!placed) clusters += doubleArrayOf(pos, a, b, 1.0)
+        fun hasLightFlank(isHorizontal: Boolean, l0: Int, l1: Int, a0: Int, a1: Int): Boolean {
+            val orthoMax = if (isHorizontal) hPx - 1 else wPx - 1
+            val pLow = l0 - flankOff
+            val pHigh = l1 + flankOff
+            val checkLow = pLow >= 0
+            val checkHigh = pHigh <= orthoMax
+            // Touching an image edge has no interior proof on that side; keep edge borders.
+            if (!checkLow || !checkHigh) return true
+            val span = (a1 - a0 + 1).coerceAtLeast(1)
+            val step = max(1, span / 48)
+            var lowLight = 0
+            var highLight = 0
+            var samples = 0
+            var t = a0
+            while (t <= a1) {
+                val gLow = if (isHorizontal) gray[pLow * wPx + t].toInt() and 0xFF else gray[t * wPx + pLow].toInt() and 0xFF
+                val gHigh = if (isHorizontal) gray[pHigh * wPx + t].toInt() and 0xFF else gray[t * wPx + pHigh].toInt() and 0xFF
+                if (gLow >= DARK) lowLight++
+                if (gHigh >= DARK) highLight++
+                samples++
+                t += step
             }
-            return clusters.filter { it[3] <= maxThick + 2.0 }.map {
-                floatArrayOf(
-                    (it[0] / safeScale).toFloat(),
-                    (it[1] / safeScale).toFloat(),
-                    ((it[2] + 1.0) / safeScale).toFloat(),
-                )
-            }
+            if (samples == 0) return true
+            val lowRatio = lowLight.toFloat() / samples.toFloat()
+            val highRatio = highLight.toFloat() / samples.toFloat()
+            // Keep if at least one side is substantially light paper (covers shaded-cell borders too).
+            return lowRatio >= 0.35f || highRatio >= 0.35f
         }
-        return OcriaRules(h = cluster(hRuns), v = cluster(vRuns))
+
+        fun round1(v: Float): Float = Math.rint((v * 10f).toDouble()).toFloat() / 10f
+
+        fun extractComponents(runsByLine: Array<ArrayList<Int>>, isHorizontal: Boolean): List<FloatArray> {
+            val linesN = runsByLine.size
+            val first = IntArray(linesN + 1)
+            var total = 0
+            for (line in 0 until linesN) {
+                first[line] = total
+                total += runsByLine[line].size / 2
+            }
+            first[linesN] = total
+            if (total == 0) return emptyList()
+
+            val runLine = IntArray(total)
+            val runS = IntArray(total)
+            val runE = IntArray(total)
+            var k = 0
+            for (line in 0 until linesN) {
+                val rs = runsByLine[line]
+                var ri = 0
+                while (ri < rs.size) {
+                    runLine[k] = line
+                    runS[k] = rs[ri]
+                    runE[k] = rs[ri + 1]
+                    k++
+                    ri += 2
+                }
+            }
+
+            val parent = IntArray(total) { it }
+            fun root(start: Int): Int {
+                var x = start
+                while (parent[x] != x) {
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                }
+                return x
+            }
+
+            // Two-pointer 8-connected merge over sorted runs on adjacent lines.
+            for (line in 1 until linesN) {
+                val aStart = first[line - 1]
+                val aEnd = first[line]
+                val bStart = first[line]
+                val bEnd = first[line + 1]
+                if (aStart == aEnd || bStart == bEnd) continue
+                var ai = aStart
+                var bi = bStart
+                while (ai < aEnd && bi < bEnd) {
+                    val s0 = runS[ai]
+                    val e0 = runE[ai]
+                    val s1 = runS[bi]
+                    val e1 = runE[bi]
+                    if (s1 <= e0 + 1 && e1 + 1 >= s0) {
+                        val ra = root(ai)
+                        val rb = root(bi)
+                        if (ra != rb) parent[ra] = rb
+                    }
+                    if (e0 <= e1) ai++ else bi++
+                }
+            }
+
+            val compL0 = IntArray(total) { Int.MAX_VALUE }
+            val compL1 = IntArray(total) { -1 }
+            val compS = IntArray(total) { Int.MAX_VALUE }
+            val compE = IntArray(total) { -1 }
+            for (i in 0 until total) {
+                val r = root(i)
+                val l = runLine[i]
+                if (l < compL0[r]) compL0[r] = l
+                if (l > compL1[r]) compL1[r] = l
+                if (runS[i] < compS[r]) compS[r] = runS[i]
+                if (runE[i] > compE[r]) compE[r] = runE[i]
+            }
+
+            val out = ArrayList<FloatArray>()
+            for (i in 0 until total) {
+                if (compL1[i] < 0) continue
+                val l0 = compL0[i]
+                val l1 = compL1[i]
+                val s = compS[i]
+                val e = compE[i]
+                val thick = (l1 - l0 + 1).toFloat()
+                if (thick > maxThick) continue
+                if (!hasLightFlank(isHorizontal, l0, l1, s, e)) continue
+                val mid = (l0.toFloat() + thick * 0.5f) / safeScale
+                val a0 = s.toFloat() / safeScale
+                val a1 = (e + 1).toFloat() / safeScale
+                out += floatArrayOf(round1(mid), round1(a0), round1(a1))
+            }
+            return out
+        }
+
+        return OcriaRules(
+            h = extractComponents(hRuns, isHorizontal = true),
+            v = extractComponents(vRuns, isHorizontal = false),
+        )
     }
 
     /** Exact `[N * 68]` float32 LayoutNet unit features (`features.rs::unit_features`). */

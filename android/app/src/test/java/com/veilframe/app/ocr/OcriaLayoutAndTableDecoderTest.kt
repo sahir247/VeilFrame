@@ -187,4 +187,70 @@ class OcriaLayoutAndTableDecoderTest {
         )
         assertEquals(1, unchanged.size)
     }
+
+    @Test
+    fun detectRules_rejectsSolidDarkBannerAndInteriorWhiteGlyphSlivers() {
+        val w = 400
+        val h = 300
+        val gray = ByteArray(w * h) { 255.toByte() }
+        // Solid dark navy banner (#173049 -> luma 43) across top 110 px with white letter-like cutouts
+        for (y in 0 until 110) {
+            for (x in 0 until w) gray[y * w + x] = 43.toByte()
+        }
+        // Cut tall white strokes leaving narrow 1-2 px and 6 px dark slivers strictly inside the banner
+        for (bx in listOf(40, 62, 65, 90, 120, 150)) {
+            for (y in 18..92) {
+                for (x in bx until (bx + 16)) gray[y * w + x] = 250.toByte()
+            }
+        }
+        // Real 2px dark table rule below the banner on white paper (must remain detected!)
+        for (x in 40..280) {
+            gray[180 * w + x] = 20.toByte()
+            gray[181 * w + x] = 20.toByte()
+        }
+        for (y in 160..260) {
+            gray[y * w + 200] = 20.toByte()
+            gray[y * w + 201] = 20.toByte()
+        }
+        // Real 1px border separated by a 3px white gap from a dark shaded block (right)
+        for (y in 160..260) {
+            for (x in 300..340) gray[y * w + x] = 60.toByte()
+        }
+        for (y in 160..260) gray[y * w + 296] = 15.toByte()
+
+        val rules = OcriaLayoutAndTableDecoder.detectRules(gray, w, h, scalePtToPx = 1f)
+        assertEquals("Expected only the real horizontal rule below the banner, got ${rules.h.map { it.toList() }}", 1, rules.h.size)
+        assertTrue(rules.h[0][0] in 179f..183f)
+        // Every detected vertical rule must be below the dark banner (y0 >= 150), never inside y=[0..110]
+        assertTrue("Banner produced spurious vertical rules: ${rules.v.map { it.toList() }}", rules.v.none { it[1] < 120f })
+        assertTrue("Expected real vertical rule at x=200", rules.v.any { it[0] in 199f..203f })
+        assertTrue("Expected shaded-adjacent border at x=296", rules.v.any { it[0] in 295f..298f })
+    }
+
+    @Test
+    fun splitByVerticalRules_skipsInvertedWhiteOnDarkBannerBox() {
+        val w = 300
+        val h = 160
+        val gray = ByteArray(w * h) { 43.toByte() } // dark banner
+        // White text strokes inside the banner with a dark gap at x=120
+        for (y in 64..76) {
+            for (x in 30..110) gray[y * w + x] = 250.toByte()
+            for (x in 130..240) gray[y * w + x] = 250.toByte()
+        }
+        val bannerLine = OcriaQuad(
+            org.opencv.core.Point(25.0, 58.0),
+            org.opencv.core.Point(245.0, 58.0),
+            org.opencv.core.Point(245.0, 82.0),
+            org.opencv.core.Point(25.0, 82.0),
+        )
+        val result = OcriaGeometryAndOps.splitByVerticalRules(
+            gray = gray,
+            imgW = w,
+            imgH = h,
+            boxes = listOf(bannerLine),
+            verticalRulesPt = listOf(floatArrayOf(120f, 0f, 159f)),
+            scalePtToPx = 1f,
+        )
+        assertEquals("White-on-dark banner line must never be shredded by dark vertical runs", 1, result.size)
+    }
 }
