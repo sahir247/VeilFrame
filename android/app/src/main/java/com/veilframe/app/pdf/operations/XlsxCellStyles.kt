@@ -107,7 +107,8 @@ internal object XlsxRichTextLayout {
         defaultFontSizePt: Float,
         maxWidthPt: Float,
         wrapEnabled: Boolean,
-        leadingFactor: Float = 1.24f,
+        leadingFactor: Float = 1.20f,
+        blankLineFactor: Float = 0.65f,
     ): List<Line> {
         if (runs.isEmpty()) return emptyList()
         val defaultSize = baseStyle.fontSizePt ?: defaultFontSizePt
@@ -187,7 +188,7 @@ internal object XlsxRichTextLayout {
         val safeMaxW = maxWidthPt.coerceAtLeast(1f)
         for (tokens in paragraphs) {
             if (tokens.isEmpty()) {
-                lines.add(Line(emptyList(), 0f, defaultSize, defaultSize * leadingFactor))
+                lines.add(Line(emptyList(), 0f, defaultSize, defaultSize * blankLineFactor))
                 continue
             }
             if (!wrapEnabled || maxWidthPt <= 0f) {
@@ -247,7 +248,9 @@ internal object XlsxRichTextLayout {
             stream.clip()
             var cursorTop = cellTop - 2f - topOffset
             for (line in lines) {
-                val baseline = cursorTop - line.maxFontSizePt
+                // Use font ascent fraction (~0.90) instead of full em height so mixed-size lines
+                // (e.g. 16 pt heading above 12 pt subtitle) do not collide vertically.
+                val baseline = cursorTop - line.maxFontSizePt * 0.90f
                 val startX = when (style.horizontal) {
                     "center" -> cellLeft + ((cellW - line.widthPt) / 2f).coerceAtLeast(2f)
                     "right" -> cellLeft + (cellW - line.widthPt - 4f).coerceAtLeast(2f)

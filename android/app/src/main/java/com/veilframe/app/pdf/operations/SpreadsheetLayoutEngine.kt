@@ -210,13 +210,23 @@ object SpreadsheetLayoutEngine {
 
         val effectiveMaxTileW = limits.maxTileWidthOverride ?: limits.maxTileWidth
         val maxAllowedColWidth = (minOf(effectiveMaxTileW, limits.maxStandardCoord) - (2 * limits.margin)).coerceAtLeast(45f)
+        val mergeIndex = SpreadsheetMergeIndex(rows.size, maxCol, sheet.mergedRegions)
+        fun isMultiColMerge(rowIdx: Int, colIdx: Int): Boolean {
+            val mIdx = mergeIndex.at(rowIdx, colIdx)
+            if (mIdx < 0) return false
+            val region = sheet.mergedRegions[mIdx]
+            return region.lastCol > region.firstCol
+        }
 
         val colWidths = FloatArray(maxCol) { c ->
             var maxW = 32f
             // Only lossless full-content export needs an expensive AutoFit scan.
             // Saved-print uses fixed source widths and must never silently
             // expand them based on text or approximate font metrics.
+            // Skip multi-column merged cells here so a merged banner/paragraph
+            // (e.g. A7:F7) never inflates column A into a giant empty gap.
             if (!respectSavedDimensions) for ((rowIndex, r) in rows.withIndex()) {
+                if (isMultiColMerge(rowIndex, c)) continue
                 val cellVal = r.getOrNull(c) ?: ""
                 if (cellVal.isNotEmpty()) {
                     val style = sheet.styles.at(rowIndex, c)
@@ -299,6 +309,8 @@ object SpreadsheetLayoutEngine {
             var required = 20f
             var canUseDefaultSavedH = defaultSavedH != null
             for (c in 0 until maxCol) {
+                // Multi-column merged cells are measured against their full merged span below.
+                if (isMultiColMerge(rIdx, c)) continue
                 val lines = rowWrappedLines[rIdx][c]
                 if (lines.isEmpty()) continue
                 val style = sheet.styles.at(rIdx, c)
@@ -338,6 +350,55 @@ object SpreadsheetLayoutEngine {
                 }
                 canUseDefaultSavedH -> defaultSavedH!!
                 else -> maxOf(required, sheet.dimensions.rowMinPt(rIdx))
+            }
+        }
+
+        // Ensure multi-column merged cells fit vertically against their actual merged span width
+        // (never against column A alone). Saved fixed row heights stay faithful to Excel.
+        for (region in sheet.mergedRegions) {
+            if (region.lastCol <= region.firstCol) continue
+            val fRow = region.firstRow
+            val lRow = region.lastRow
+            val fCol = region.firstCol
+            val lCol = region.lastCol
+            if (fRow !in rows.indices || lRow !in rows.indices) continue
+            val fixedLastRow = respectSavedDimensions && sheet.dimensions.rowHeightsPt.containsKey(lRow)
+            if (fixedLastRow) continue
+            val text = rows.getOrNull(fRow)?.getOrNull(fCol) ?: ""
+            if (text.isBlank()) continue
+            val style = sheet.styles.at(fRow, fCol)
+            val iconPad = if (style.icon != null) 13f else 0f
+            val spanW = (fCol..lCol).sumOf { colWidths[it].toDouble() }.toFloat()
+            val usableW = (spanW - 8f - iconPad).coerceAtLeast(1f)
+            val font = fontAt(fRow, fCol)
+            val size = style.fontSizePt ?: limits.fontSizeCell
+            val leading = limits.lineHeight * size / limits.fontSizeCell
+            val rich = sheet.richCells[cellFontKey(fRow, fCol)]
+            val contentH = if (rich != null && !needsOfficeShaping(text)) {
+                XlsxRichTextLayout.layoutLines(
+                    runs = rich,
+                    baseStyle = style,
+                    baseFont = font,
+                    defaultFontSizePt = limits.fontSizeCell,
+                    maxWidthPt = usableW,
+                    wrapEnabled = !respectSavedDimensions || style.wrapText,
+                ).sumOf { it.lineHeightPt.toDouble() }.toFloat()
+            } else {
+                val shaped = if (shapedHeight != null && needsOfficeShaping(text) &&
+                    style.dataBar?.showValue != false && style.icon?.showValue != false
+                ) shapedHeight(text, style, usableW) else null
+                shaped ?: if (style.textRotation == 0) {
+                    val mLines = if (respectSavedDimensions && !style.wrapText) text.split(Regex("\\r\\n|\\r|\\n"))
+                    else wrapCellText(text, font, size, usableW)
+                    mLines.size * leading
+                } else {
+                    XlsxRotatedText.measureLines(XlsxRotatedText.lines(text, style.textRotation), style.textRotation, font, size, leading).height
+                }
+            }
+            val neededH = maxOf(20f, contentH + limits.paddingVertical)
+            val currentSpanH = (fRow..lRow).sumOf { rowHeights[it].toDouble() }.toFloat()
+            if (neededH > currentSpanH) {
+                rowHeights[lRow] += (neededH - currentSpanH)
             }
         }
 
