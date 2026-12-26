@@ -36,14 +36,11 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,6 +59,7 @@ import com.veilframe.app.R
 import com.veilframe.app.navigation.ToolOperation
 import com.veilframe.app.navigation.ToolOperationRegistry
 import com.veilframe.app.ui.compose.components.VfEmptyState
+import com.veilframe.app.ui.compose.components.VfInlineSearchField
 
 enum class PdfStudioSection(val id: String, val label: String, @StringRes val labelRes: Int, val opIds: Set<String>) {
     ORGANIZE(
@@ -109,7 +107,6 @@ fun PdfStudioComposeScreen(
     onBack: () -> Unit,
     onOpenOperation: (String) -> Unit,
 ) {
-    val searchBarState = rememberSearchBarState()
     val textFieldState = rememberTextFieldState()
     var selectedSection by remember { mutableStateOf<PdfStudioSection?>(null) }
     val query = textFieldState.text.toString().trim()
@@ -188,32 +185,10 @@ fun PdfStudioComposeScreen(
                     .fillMaxSize()
                     .widthIn(max = if (isWide) 1040.dp else 720.dp),
             ) {
-                SearchBar(
-                    state = searchBarState,
-                    inputField = {
-                        SearchBarDefaults.InputField(
-                            textFieldState = textFieldState,
-                            searchBarState = searchBarState,
-                            onSearch = {},
-                            placeholder = {
-                                Text(
-                                    text = stringResource(R.string.vf_pdf_search_placeholder),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(painterResource(R.drawable.ic_search), contentDescription = null)
-                            },
-                            trailingIcon = if (query.isNotEmpty()) {
-                                {
-                                    IconButton(onClick = { textFieldState.clearText() }) {
-                                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.vf_pdf_clear_search))
-                                    }
-                                }
-                            } else null,
-                        )
-                    },
+                VfInlineSearchField(
+                    state = textFieldState,
+                    placeholder = stringResource(R.string.vf_pdf_search_placeholder),
+                    clearContentDescription = stringResource(R.string.vf_pdf_clear_search),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp),

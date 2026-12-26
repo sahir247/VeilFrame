@@ -60,8 +60,27 @@ class WorkspaceCatalogueContractTest {
         assertTrue("ToolsComposeScreen.kt must exist", screenFile.exists())
         val code = screenFile.readText()
         assertTrue(code.contains("ToolOperationRegistry.search"))
-        assertTrue(code.contains("SearchBar("))
+        assertTrue(code.contains("VfInlineSearchField("))
+        assertFalse(
+            "Collapsed SearchBar(state, inputField) without ExpandedFullScreenSearchBar disables the soft keyboard in M3 1.5.0-beta02",
+            code.contains("SearchBar("),
+        )
         assertTrue(code.contains("SegmentedListItem"))
+    }
+
+    @Test
+    fun `inline search fields avoid collapsed M3 SearchBar soft keyboard trap`() {
+        val pdfFile = resolveRepoFile("src/main/java/com/veilframe/app/ui/compose/pdf/PdfStudioComposeScreen.kt")
+        val primitivesFile = resolveRepoFile("src/main/java/com/veilframe/app/ui/compose/components/VfExpressivePrimitives.kt")
+        assertTrue("PdfStudioComposeScreen.kt must exist", pdfFile.exists())
+        assertTrue("VfExpressivePrimitives.kt must exist", primitivesFile.exists())
+        val pdfCode = pdfFile.readText()
+        val primitivesCode = primitivesFile.readText()
+        assertTrue(pdfCode.contains("VfInlineSearchField("))
+        assertFalse("PdfStudioComposeScreen must not use collapsed SearchBar without expanded sheet", pdfCode.contains("SearchBar("))
+        assertTrue(primitivesCode.contains("fun VfInlineSearchField("))
+        assertTrue(primitivesCode.contains("BasicTextField("))
+        assertTrue(primitivesCode.contains("ImeAction.Search"))
     }
 
     @Test

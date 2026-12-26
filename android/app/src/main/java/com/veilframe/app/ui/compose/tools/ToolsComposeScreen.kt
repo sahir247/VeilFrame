@@ -30,18 +30,14 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBar
-import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +60,7 @@ import com.veilframe.app.navigation.ToolOperationRegistry
 import com.veilframe.app.navigation.WorkspaceCategory
 import com.veilframe.app.navigation.WorkspaceStatus
 import com.veilframe.app.ui.compose.components.VfEmptyState
+import com.veilframe.app.ui.compose.components.VfInlineSearchField
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
 import com.veilframe.app.ui.compose.components.vfPressScale
@@ -79,7 +76,6 @@ fun ToolsComposeScreen(
     onOpenOperation: (ToolOperation) -> Unit,
 ) {
     val motion = MaterialTheme.motionScheme
-    val searchBarState = rememberSearchBarState()
     val textFieldState = rememberTextFieldState()
     var selectedCategory by rememberSaveable { mutableStateOf<WorkspaceCategory?>(null) }
     val listState = rememberLazyListState()
@@ -116,38 +112,10 @@ fun ToolsComposeScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
         ) {
-            SearchBar(
-                state = searchBarState,
-                inputField = {
-                    SearchBarDefaults.InputField(
-                        textFieldState = textFieldState,
-                        searchBarState = searchBarState,
-                        onSearch = {},
-                        placeholder = {
-                            Text(
-                                text = stringResource(R.string.vf_tools_search_placeholder),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                            )
-                        },
-                        trailingIcon = if (query.isNotEmpty()) {
-                            {
-                                IconButton(onClick = { textFieldState.clearText() }) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_close),
-                                        contentDescription = stringResource(R.string.vf_tools_clear_search),
-                                    )
-                                }
-                            }
-                        } else null,
-                    )
-                },
+            VfInlineSearchField(
+                state = textFieldState,
+                placeholder = stringResource(R.string.vf_tools_search_placeholder),
+                clearContentDescription = stringResource(R.string.vf_tools_clear_search),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
