@@ -2,12 +2,64 @@
 
 ## v2.3.2 — December 2026 (Breaking Android Platform Baseline: `minSdk = 33`)
 
-**Android 13+ (`minSdk = 33` / `versionCode = 232`) platform baseline, solid horizontal edge-reveal Predictive Back architecture, Motion Lab streaming timing + upfront disk capacity enforcement, and signed update manifest requirement.**
+**Android 13+ (`minSdk = 33` / `versionCode = 232`) platform baseline, Jetpack Compose Material 3 Expressive PDF & Print Studio upgrades, real AES-128 encryption fix, multi-page HTML-to-PDF, DOCX Carlito/bullet typography, Extract Pages & responsive UI truncation fixes, global keyboard focus-dismiss, Motion Lab streaming timing + upfront disk capacity enforcement, and signed update manifest requirement.**
 
-- **Breaking Android Requirement (`minSdk` 26 → 33, `versionCode` 231 → 232):** VeilFrame Android now requires **Android 13 (API 33) or higher**. Devices on Android 8.0–12L (API 26–32) can no longer install or upgrade to `v2.3.2` (`versionCode 232`). Platform-native JCA Ed25519 signature verification and scoped Android 13+ media permissions are now mandatory without API `< 33` compatibility fallbacks.
+---
+
+### <img src="docs/images/icons/overview.svg" width="18" height="18" alt="" /> Overview
+
+VeilFrame **v2.3.2** raises the Android minimum baseline to **Android 13 (API 33)**, hardens the 24-tool PDF Studio suite with vector Print Studio imposition and real AES-128 encryption, closes key DOCX/HTML/OCR/UI defects, enforces upfront storage checks in Motion Lab, and requires valid Ed25519 signatures on raw update manifests.
+
+---
+
+### <img src="docs/images/icons/quickstart.svg" width="18" height="18" alt="" /> Key Improvements in v2.3.2
+
+#### 1. <img src="docs/images/icons/security.svg" width="16" height="16" alt="" /> Breaking Platform Baseline & Update Security
+- **Breaking Android Requirement (`minSdk` 26 → 33, `versionCode` 231 → 232):** VeilFrame Android now requires **Android 13 (API 33) or higher**. Devices on Android 8.0–12L (API 26–32) can no longer install or upgrade to `v2.3.2`. Platform-native JCA Ed25519 signature verification and scoped Android 13+ media permissions are now mandatory without API `< 33` fallbacks.
+- **Signed Update Manifest Enforcement:** Raw update manifests without a valid Ed25519 signature (`ManifestSignatureStatus.Absent` / `Invalid`) are now rejected.
+
+#### 2. <img src="docs/images/icons/document.svg" width="16" height="16" alt="" /> PDF Studio, Print Studio & Security Upgrades
+- **Real AES-128 / AES-256 Encryption (`PdfSecurityManager`):** Fixed PDFBox `StandardProtectionPolicy` defaulting `isPreferAES = false` (which emitted 128-bit RC4 `V2/R3` instead of AES-128 `V4/R4`). Added split user/owner passwords, independent form-fill permissions, and dynamic `AES-128` / `AES-256` UI subtitles.
+- **Print Studio Vector Imposition (`ImpositionPdfExporter`):** Added PDFBox `LayerUtility` / `PDFormXObject` vector imposition preserving selectable text alongside raster DPI/JPEG/lossless export (`36–600 DPI`, `4,096 px` edge cap), `EXTEND_EDGE` / `MIRROR_EDGE` bleed modes (blocking vector mode when bleed `> 0.5 pt`), quarter-turn rotation/offset `cropBox` fixes, and `nonClosingOutput` stream safety.
+- **PDF to Image & Custom DPI Options:** Added manual page range/grid selection, ZIP archive vs. individual image export, DPI selector (`36–600 DPI`), scale %, max edge, and custom pixel sizing with live dimension preview. Custom DPI selectors were also added to Image Studio (`36–1200 DPI`), Image to PDF, Document Scanner export, and Extract Text & OCR (`36–360 DPI`).
+- **Multi-Page HTML to PDF & SSRF Hardening (`HtmlToPdfConverter`):** Fixed offscreen multi-page truncation via post-layout re-measurement (`MAX_HTML_PDF_PAGES = 50`), moved main-thread URL checks to syntax-only (preventing blocking DNS on Main), and added inline-only / public-URL SSRF guards to `convertHtmlToPdf`.
+- **Extract Text & OCR Preview Fixes:** Split preview generation tracking so initial probes no longer cancel page previews, clamped OCR DPI chips to `150 / 200 / 300 DPI` (`36–360` bounds matching `OcrDpiUtil`), and added dedicated prev/next page navigation labels.
+- **DOCX Renderer Fidelity (`DocxStyledRunHelper`, `OpenXmlDocumentParser`, `DocxToPdfRenderer`):** Added bundled SIL OFL `Carlito` (Calibri metric-compatible) fonts with fail-closed `OfficeVisibleFonts` fallback, and parsed `w:ind/@w:left` (`start`), `w:hanging`, and `w:numPr/w:ilvl` for proper hanging bullet indents.
+- **PDF Tool Hardening:** Strengthened `PdfFormFiller`, `PdfSigner`, `PdfUnlocker`, `TextExtractor`, `PdfMetadataManager` (stale XMP clearing), `PdfMerger` (landscape A4 for landscape images), `PdfCompressor` (extracted `PdfCompressionSupport`), and `PdfWatermarker` (rotated-frame staggered grid).
+
+#### 3. <img src="docs/images/icons/overview.svg" width="16" height="16" alt="" /> Compose UI, Truncation Fixes & Navigation
+- **Extract Pages & Similar Option Truncation Fixes:** Removed the fixed `heightIn(max = 390.dp)` inner scroll cap in portrait `PdfExtractPagesComposeScreen` (which clipped `WebP` / `PNG` / `JPEG` chips and hid DPI controls when `Images` mode expanded), replacing it with a unified `LazyVerticalGrid` header and pinned export footer. Fixed narrow-row truncation in Print Studio margin/gutter fields, Background Remover engine mode chips and portrait controls cap, Image Studio flip/blur scope chips, and Video Studio crop flip chips.
+- **Global Keyboard Dismiss & Inline Search:** Replaced collapsed search bars with inline search fields and wired global IME hide + clear focus on outside tap across studios and PDF workspaces.
 - **Navigation & Predictive Back:** Rebuilt stacked workspace transitions around opaque `?android:attr/colorBackground` surfaces, explicit reveal clipping (`clipBounds`), unified `BackActionResolver`, single session ownership (`BackSession`), confirmation-before-preview guards, and ordinary-back fallbacks for active camera/video surfaces.
-- **Motion Lab Capacity & Streaming Timing:** Removed eager multi-hour heap list allocation (`StreamingFractionMatrix` / `LazyVfrPresentationList`) while enforcing unbypassable upfront storage estimation (`MotionLabDiskBudget.requireUpfrontJobFit`) alongside the 256 MiB free-space reserve and the 30-second advisory popup.
-- **Security Hardening:** Raw update manifests without a valid Ed25519 signature (`ManifestSignatureStatus.Absent` / `Invalid`) are now rejected; model weight downloads and release assets continue SHA-256 and signing-key pinning verification.
+
+#### 4. <img src="docs/images/icons/motion.svg" width="16" height="16" alt="" /> Motion Lab Capacity & Streaming Timing
+- **Streaming Timing & Disk Reserve:** Removed eager multi-hour heap list allocation (`StreamingFractionMatrix` / `LazyVfrPresentationList`) while enforcing unbypassable upfront storage estimation (`MotionLabDiskBudget.requireUpfrontJobFit`) alongside the 256 MiB free-space reserve and the 30-second advisory popup.
+
+---
+
+### <img src="docs/images/icons/downloads.svg" width="18" height="18" alt="" /> Downloads & Installation
+
+Production packages target release tag [v2.3.2](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2) (`versionCode = 232`; published once signed release CI completes):
+
+| Platform | Package / Asset | Architecture & Requirements |
+|---|---|---|
+| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 13+ / API 33+; Android 8–12 unsupported) |
+| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11 64-bit) |
+| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) |
+| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 (Standalone executable) |
+| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (macOS 11.0+) |
+| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (macOS 11.0+) |
+| **Python Package** | `veilframe-2.3.2-py3-none-any.whl` | Python 3.11+ Universal Wheel |
+
+```bash
+# Install Python package
+pip install veilframe-2.3.2-py3-none-any.whl
+```
+
+### <img src="docs/images/icons/security.svg" width="18" height="18" alt="" /> Optional Model Assets & Verification
+- **On-Demand Matting & RIFE Weights:** RIFE v4 interpolation pairs and ColorOS Lift & Shift (`image_matting_mobile.tflite`) are tracked in `models/` at pinned commits; release CI attaches `image_matting_mobile.tflite`, `modnet.ncnn.bin`, and `modnet.ncnn.param` onto the release tag alongside signed installer artifacts and `SHA256SUMS.txt`.
+- **OCRia-nano v1.5.2 Optional Packs:** All 17 separately licensed OCRia-nano artifacts (`CORE_LATIN`, `LANG_WORLD`, `DOC_INTELLIGENCE`, `LANG_CJK`, `LANG_RTL`) plus `OCRia-LICENSE.txt` are hosted under prerelease tag `ocria-models-v1.5.2` (verified by exact byte size and SHA-256).
+- **Cryptographic Provenance:** Release builds verify SHA-256 digests and require an Ed25519 signature on `update.json` (generated in CI using `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64`).
 
 ---
 

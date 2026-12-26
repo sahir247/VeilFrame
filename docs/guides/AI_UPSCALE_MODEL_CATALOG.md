@@ -1,7 +1,7 @@
 # VeilFrame AI Super-Resolution & Restoration Model Catalog
 
 ## Overview
-VeilFrame delivers 100% offline, on-device image super-resolution and mathematical reconstruction. The upscale subsystem is built exclusively upon **native Tencent NCNN C++ binaries (`realsr_jni.cpp`)** accelerated via Vulkan GPU compute with multi-threaded CPU fallback, guaranteeing zero cloud dependencies and zero ONNX Runtime dependencies in upscaling.
+VeilFrame delivers 100% offline, on-device image super-resolution and mathematical reconstruction. The upscale subsystem is built exclusively upon **native Tencent NCNN C++ binaries (`realsr_jni.cpp`)** accelerated via Vulkan GPU compute with multi-threaded CPU fallback, guaranteeing zero cloud dependencies and zero ONNX Runtime dependencies in the Android APK.
 
 All neural models are deployed with pinned SHA-256 cryptographic digests, exact byte counts, approved origin enforcement, fail-closed HTTP 200 verification, and atomic rollback on download failures.
 
@@ -65,9 +65,9 @@ VeilFrame enforces strict scale honesty across all renderers and controllers:
                                         • FP16 Half-Precision Tiling
 ```
 
-### 1. Zero ONNX in Upscaler
+### 1. Zero ONNX Runtime in Android APK
 - Super-resolution runs through native C++ JNI (`realsr_jni.cpp`, `realsr.cpp`).
-- ONNX Runtime is completely excluded from upscaling (ONNX is only utilized in the background remover for IsNet / BiRefNet matting).
+- ONNX Runtime is completely excluded from Android Gradle dependencies (Background Remover uses NCNN `U^2-Net-P` / `MODNet` and LiteRT `2.5.0` `image_matting_mobile.tflite`; optional downloaded OCRia-nano `v1.5.2` packs execute via OpenCV `5.1.0` DNN).
 
 ### 2. Download Security & Atomic Rollback
 - **Allowed Origin Enforcement**: Model downloads and redirects are strictly restricted to approved hosts (`github.com`, `githubusercontent.com`, `huggingface.co`, `hf.co`).

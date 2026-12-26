@@ -440,28 +440,24 @@ VeilFrame decouples the core media processing and intelligence engines from desk
    ┌──────┼──────┐                 ┌──────┴──────┐
    │      │      │                 │             │
  Video  Image  Folder           Desktop       Android
-Engine Engine Intelligence       (Qt)        (Chaquopy)
+Engine Engine Intelligence      (Python/Qt)   (Native Kotlin/C++)
    │      │      │                 │             │
-Media  Raster  Security         PySide6       Native UI
-Backend Graph  Detectors         Desktop     Activity/SAF
+Media  Raster  Security         PySide6       Compose M3E
+Backend Graph  Detectors         Desktop     + NCNN/OpenCV/SAF
 ```
 
-### 1. `MediaBackend` & `MediaSource` Abstraction
-- **`MediaSource`**: Exposes a uniform interface across raw filesystem paths, Android `content://` URIs, file descriptors, and materialized scratch files via `open_read()`, `open_write()`, and `as_path()`.
-- **`MediaBackend`**: Isolates FFmpeg and platform codec invocation:
-  - `DesktopFFmpegBackend`: Orchestrates native CLI FFmpeg executables with GPU hardware encoders (NVENC, QSV, AMF, VideoToolbox).
-  - `AndroidMediaBackend`: Bridges to FFmpegKit JNI, bundled `libffmpeg.so`, or Android MediaCodec APIs.
-  - `get_media_backend()`: Dynamically selects the runtime backend based on platform detection.
+### 1. `MediaBackend` & `MediaSource` Abstraction (Python Desktop/CLI)
+- **`MediaSource`**: Exposes a uniform interface across raw filesystem paths, streams, and materialized scratch files via `open_read()`, `open_write()`, and `as_path()`.
+- **`MediaBackend`**: Isolates FFmpeg and platform codec invocation on desktop/CLI (`DesktopFFmpegBackend` with NVENC/QSV/AMF/VideoToolbox). On Android, media, CV, and PDF engines run natively in Kotlin/C++ (`FFmpegKit 8.1.9`, Media3 ExoPlayer `1.11.1`, OpenCV `5.1.0`, Tencent NCNN, LiteRT `2.5.0`, PDFBox `2.0.27.0`, Apache POI `6.0.0`) without Python/Chaquopy.
 
-### 2. Android Scoped Storage & Least-Privilege Permissions
-- Operates under modern Android Scoped Storage (API 26 to 34+):
-  - Uses the Android Storage Access Framework (SAF) and system file pickers to access media.
-  - Eliminates deprecated, overbroad permissions (`WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`).
-  - Restricts media reads to granular `READ_MEDIA_VIDEO` and `READ_MEDIA_IMAGES` (API 33+).
+### 2. Android Scoped Storage & Platform Baseline (`minSdk = 33`)
+- Targets **Android 13–16+ (`minSdk = 33`, `targetSdk = 36`, `versionCode = 232`, `versionName = "2.3.2"`)**:
+  - Uses the Android Storage Access Framework (SAF) and system file pickers to access media (`content://` URIs) with fail-closed atomic export handoff.
+  - Eliminates deprecated, overbroad permissions (`WRITE_EXTERNAL_STORAGE`, `MANAGE_EXTERNAL_STORAGE`) and pre-API 33 fallback paths.
+  - Uses platform-native JCA Ed25519 signature verification (`ManifestSignatureStatus`) and scoped `READ_MEDIA_VIDEO` / `READ_MEDIA_IMAGES` permissions.
 
-### 3. Chaquopy Native Android Bridge
-- The Android host application (`android/app/src/main/java/com/veilframe/app/MainActivity.kt`) runs the core Python engine directly on-device via Chaquopy.
-- Native background processing routes video sanitization, image scrubbing, and AI bundle compilation through local Android services without external cloud dependencies.
+### 3. Native Android Runtime Stack (No Chaquopy, No ONNX Runtime)
+- The Android host application (`android/app/src/main/java/com/veilframe/app/MainActivity.kt`) executes all multimedia, CV, neural, and document pipelines natively in Kotlin/C++ (`ndkVersion = "27.2.12479018"`) with zero external cloud uploads.
 
 ---
 
@@ -536,7 +532,7 @@ VeilFrame offers both a modern terminal CLI and a 4-mode desktop GUI built on Py
 
 ## Media Compression & Studio Subsystems (v2.2.5 Architecture)
 
-The media compression subsystem (`veilframe.core.media_compressor`) exposes high-performance compression and editing pipelines with 100% unified parity across Desktop GUI, CLI, and Android Chaquopy/native runtime:
+The media compression subsystem (`veilframe.core.media_compressor`) exposes compression and editing pipelines on Desktop GUI and CLI, paired with native Kotlin/FFmpegKit `8.1.9` implementations on Android:
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -569,7 +565,7 @@ The media compression subsystem (`veilframe.core.media_compressor`) exposes high
 5. **Precision Range Trimming:** Employs two-phase fast keyframe seeking (`-ss` before `-i`) combined with exact output clamping (`-to`), eliminating decode lag and drift.
 6. **Target Bitrate Allocation:** Calculates video bitrates using explicit audio overhead budgets and byte safety margins:
    $$\text{Bitrate}_{\text{target}} = \frac{\text{TargetBytes} \times 8 \times \text{SafetyMargin}}{\text{Duration}} - \text{AudioBitrate}$$
-7. **Android APK Signature Scheme V2/V3:** Release packaging enforces pure block-level APK Signature Scheme v2/v3, eliminating obsolete V1 JAR signing and verifying clean against `minSdkVersion 26`.
+7. **Android APK Signature Scheme V2/V3 & Signed Update Manifests:** Release packaging enforces pure block-level APK Signature Scheme v2/v3 verified against `minSdk = 33`, fail-closed keystore checks (`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`), and `assemble_release_assets.py` validation requiring matching `pyproject.toml`, `build.gradle.kts`, and Ed25519-signed `android/update.json`.
 
 ---
 
@@ -656,9 +652,8 @@ VeilFrame v2.3.0 elevates the on-device AI Image Upscaler (`com.veilframe.app.up
                     (Exact Config ID + Confidence)
 ```
 
-### 2. Zero-QNN Architecture & Streaming Disk Sinks
-- **Zero-QNN Compliance (ADR 0006):** Eliminates all Qualcomm proprietary QNN SDK headers, binary plugins (`libonnxruntime_providers_qnn.so`), and vendor-locked libraries in favor of standard, stable ONNX Runtime execution providers.
-- **Benchmark-Gated Execution:** On first run per model, a synthetic benchmark probe evaluates available candidate backends (NNAPI vs multi-threaded CPU with XNNPACK); the measured fastest backend is cached in persistent preferences.
+### 2. Native NCNN / Vulkan Execution & Streaming Disk Sinks (Zero ONNX Runtime)
+- **Zero ONNX Runtime & Zero QNN in Android APK (ADR 0006):** All proprietary Qualcomm QNN libraries and ONNX Runtime dependencies are excluded from `android/app/build.gradle.kts`. Super-resolution runs exclusively via native Tencent NCNN C++ (`realsr_jni.cpp`) with Vulkan compute queues and multi-threaded CPU fallback; Background Remover runs NCNN (`U^2-Net-P`, `MODNet`) and LiteRT `2.5.0` (`image_matting_mobile.tflite`).
 - **Dynamic Memory Governor:** Evaluates live device `MemAvailable` at execution start to tune tile dimensions (512–2048 px) and worker thread concurrency across 6–16 GB device profiles.
 - **Streaming Band Processing (`StreamingPngWriter`):** For ultra-high-resolution images where the final canvas exceeds available RAM budgets, tiles are composed into horizontal bands and streamed directly to disk sinks, eliminating full-bitmap allocation crashes.
 
@@ -741,9 +736,9 @@ VeilFrame integrates **QR Code Studio** (`com.veilframe.app.qr.*`), providing an
 
 ---
 
-## Mobile Shell, Multi-Modal Privacy & Modular Workspace Architecture (ADR 0004)
+## Mobile Shell, Compose M3 Expressive & 24-Tool PDF Studio Architecture (v2.3.2)
 
-VeilFrame locks the architectural design for the Android application shell ([ADR 0004](docs/adr/0004-android-ui-redesign-architecture.md)), pairing native **XML layouts, ViewBinding, and Material 3 Expressive components** with a 4-tier surface-container tonal ladder (`colors.xml`, `values-night/colors.xml`), stacked-card Predictive Back choreography (`NavigationMotionController`), multi-modal PII redaction (`PiiMultiModalDetector`, `VideoPiiRedactionEngine`), and LiteRT ColorOS Lift & Shift matting (`ColorOsMattingPlugin`):
+VeilFrame pairs **Jetpack Compose + Material 3 Expressive (`1.5.0-beta02`, `compose-bom:2026.09.00`)** with a 4-tier surface-container tonal ladder, solid horizontal edge-reveal Predictive Back choreography (`BackActionResolver`, `BackSession`, `NavigationMotionController`), global IME focus-dismiss (`vfClearFocusOnTapOutside`), multi-modal PII redaction (`PiiMultiModalDetector`, `VideoPiiRedactionEngine`), and LiteRT `2.5.0` ColorOS Lift & Shift matting (`ColorOsMattingPlugin`):
 
 ```text
                                  ┌────────────────────────┐
@@ -755,8 +750,8 @@ VeilFrame locks the architectural design for the Android application shell ([ADR
                    ▼                         ▼                         ▼
              [   HOME   ]              [  TOOLS  ]               [  LIBRARY  ]
          • Intent Launcher          • 14 Workspaces           • Recent Work
-         • Quick Tools (≤6)         • Grouped Grid            • Scanner Sessions
-         • Status / Privacy         • Search & Synonyms       • Completed Exports
+         • Quick Tools (<=6)        • 24 PDF Operations       • Scanner Sessions
+         • Status / Privacy         • Inline Search           • Completed Exports
                    │                         │                         │
                    └─────────────────────────┼─────────────────────────┘
                                              ▼
@@ -766,21 +761,26 @@ VeilFrame locks the architectural design for the Android application shell ([ADR
                                              │
       ┌──────────────────┬───────────────────┼───────────────────┬──────────────────┬──────────────────┐
       ▼                  ▼                   ▼                   ▼                  ▼                  ▼
-[ IMAGE STUDIO ]  [ VIDEO STUDIO ]    [ QR STUDIO ]      [ DOC SCANNER ]     [ BG REMOVER ]     [ MOTION LAB ]
-• Multi-Modal PII • Tracked PII Mask  • 12 Art Styles    • Entry             • NCNN U^2-Net-P   • RIFE v4 AI (60fps)
-• Smart Crop      • 2-Pass libvidstab • WeChatQR/ML Kit  • Live Camera       • Lift & Shift TFL • DIS / Farnebäck
-• Compress/EXIF   • Source-Aware Crop • Anim/Vector SVG  • Page Manager      • Refine Brush     • 2× / 4× FPS
-                                                         • Shared Editor     • Trimap & Guided  • MediaStore Out
-                                                         • PDF/Img Export
+[ IMAGE STUDIO ]  [ VIDEO STUDIO ]    [ PDF STUDIO ]      [ QR STUDIO ]      [ DOC SCANNER ]    [ MOTION LAB ]
+• Multi-Modal PII • Tracked PII Mask  • 24 Tools / 4 Sec  • 12 Art Styles    • OpenCV 5.1.0     • RIFE v4 AI (60fps)
+• Smart Crop      • 2-Pass libvidstab • Print Vector PDF  • WeChatQR/ML Kit  • QuadStabilizer   • Streaming Timing
+• 36-1200 DPI     • Source-Aware Crop • AES-128 / AES-256 • Anim/Vector SVG  • Custom DPI PDF   • Disk Budget Guard
+                                      • DOCX Carlito/Ind  • CameraX Scanner  • Page Adjust      • MediaStore Out
+                                      • Optional OCRia
 ```
 
 ### 1. Architectural Invariants
-1. **Native ViewBinding & Expressive UI**: All visual components leverage ViewBinding, XML layouts, and Material 3 Expressive tonal hierarchy with stacked card transitions (`NavigationMotionController`). Existing studio controllers (`ImageStudioController`, `VideoStudioController`, `QrStudioController`) remain clean and modular without legacy model-manager cross-leaks.
-2. **`WorkspaceRoute` vs `ToolMode` Decoupling**: User-facing navigation routes (`WorkspaceRoute`) are cleanly decoupled from the legacy `ToolMode` batch-execution state machine.
-3. **Tri-Destination Shell**: Navigation is organized around `Home` (intent-first launcher), `Tools` (14-workspace catalogue grouped under Create & Edit, Privacy, Analyze, and Developer with synonym search), and `Library` (recents, resumable multi-page scanner sessions, and export management).
-4. **Window Size Classes**: Adaptive layout adapts to `Compact` (bottom navigation) and `Medium`/`Expanded` (vertical navigation rail) via Android Window Size Classes, eliminating fragile device-name branching.
-5. **Shared Workflows**: Reusable `SharedSourcePickerSheet` (Camera, Photo Picker, Files) and shared export pipeline (PDF single/separate, paper sizes, raster qualities).
-6. **Isolated CV Contracts**: The UI consumes high-level Kotlin contracts (`DocumentDetectionResult`, `SegmentationResult`, `QualityScore`), insulating UI components from underlying OpenCV/NDK updates.
+1. **Jetpack Compose M3 Expressive UI (`1.5.0-beta02`)**: Modern studio, PDF, scanner, QR, and hub screens are implemented in Compose using `MaterialExpressiveTheme`, `MotionScheme` springs, `FlowRow` responsive wrapping (no fixed-height inner option clipping such as `PdfExtractPagesComposeScreen`), and unified `VfDpiSelectorSection` DPI controls. Only hardware drawing canvases (`SignaturePadView`, `PdfSignCanvasView`, `RefineBrushCanvasView`) remain wrapped via `AndroidView`.
+2. **`WorkspaceRoute` vs `ToolMode` Decoupling**: User-facing navigation routes (`WorkspaceRoute`) are cleanly decoupled from batch-execution state machines.
+3. **24-Tool PDF Studio Suite (`ToolOperationRegistry.pdfOperations`)**: Organized into `Organize` (6), `Convert & OCR` (9), `Security & Verify` (7), and `Print & Forms` (2). Key architectural guarantees:
+   - **Real AES-128 / AES-256 (`PdfSecurityManager`)**: `StandardProtectionPolicy.isPreferAES = true`, split user/owner passwords, and independent form-fill permissions.
+   - **Print Studio Vector & Raster Imposition (`ImpositionPdfExporter`)**: PDFBox `LayerUtility` / `PDFormXObject` vector placement preserving text selectability, `nonClosingOutput` stream safety, quarter-turn cropBox alignment, and raster bleed fallback (`EXTEND_EDGE` / `MIRROR_EDGE`, blocking vector export when bleed `> 0.5 pt`).
+   - **DOCX Rendering (`DocxStyledRunHelper`, `OpenXmlDocumentParser`, `DocxToPdfRenderer`)**: Bundled SIL OFL `Carlito` (Calibri metric-compatible) fonts with fail-closed `OfficeVisibleFonts` fallback, plus `w:ind`/`w:numPr/w:ilvl` hanging bullet indentation.
+   - **HTML-to-PDF (`HtmlToPdfConverter`)**: Post-layout re-measurement (`MAX_HTML_PDF_PAGES = 50`), syntax-only main-thread URL checks (no blocking DNS on Main), and inline-only / public-URL SSRF guards.
+   - **Optional OCRia-nano `v1.5.2` Packs (`OcrModelPack`)**: 5 SHA-256-pinned separately licensed packs (`CORE_LATIN`, `LANG_WORLD`, `DOC_INTELLIGENCE`, `LANG_CJK`, `LANG_RTL`) hosted under GitHub prerelease tag `ocria-models-v1.5.2` (runtime backend migration remains gated behind `MIGRATION_GATES_PASSED = false`).
+4. **Tri-Destination Shell & Predictive Back**: `Home`, `Tools`, and `Library` with `Compact` bottom bar and `Medium`/`Expanded` rail adaptation, opaque stacked-card transitions, and `vfClearFocusOnTapOutside` global keyboard dismissal.
+5. **Shared Workflows & Isolated CV Contracts**: Reusable `SharedSourcePickerSheet`, streaming/file-backed PDF export handoffs, and isolated Kotlin CV contracts (`DocumentDetectionResult`, `SegmentationResult`, `QualityScore`) backed by in-tree **OpenCV 5.1.0** (`:opencv-sdk`).
+6. **On-Demand Model Delivery & Release Gate**: RIFE v4 pairs and `image_matting_mobile.tflite` are tracked in `models/`; `.github/workflows/ci.yml` attaches `image_matting_mobile.tflite`, `modnet.ncnn.bin`, and `modnet.ncnn.param` onto release tags after `scripts/assemble_release_assets.py` verifies production installer bundles, matching version numbers, and `SHA256SUMS.txt`.
 
 ---
 
