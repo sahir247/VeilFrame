@@ -280,35 +280,49 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 }
                 if (request.saveIndividually) {
                     val tempDir = File(context.cacheDir, "pdf_img_export_${System.nanoTime()}").apply { mkdirs() }
-                    var savedCount = 0
                     try {
-                        val rendered = images.pdfToImages(
-                            context = context,
-                            inputUri = request.uri,
-                            format = request.format,
-                            dpi = request.dpi,
-                            pageNumbers = selectedPages,
-                            outputSize = request.outputSize,
-                            outputCallback = { page, bitmap ->
-                                currentCoroutineContext().ensureActive()
-                                val outFile = File(tempDir, "${base}_page_${page}_${request.dpi}dpi$sizeTag.${request.format.extension}")
-                                try {
-                                    outFile.outputStream().buffered().use { fos ->
-                                        check(bitmap.compress(compressFmt, quality, fos)) { "Could not encode page $page" }
-                                    }
-                                    ImageDpiMetadata.applyDpiToFile(outFile, request.format.extension, request.dpi)
-                                    val cc = currentCoroutineContext()
-                                    MotionGalleryPublisher.publishImage(context.contentResolver, outFile, request.format.mimeType) {
-                                        cc.ensureActive()
-                                    }
-                                    savedCount++
-                                } finally {
-                                    outFile.delete()
+                        val savedCount = publishStagedImagesAtomically(
+                            expectedCount = expectedCount,
+                            stageAll = { emitFile ->
+                                val rendered = images.pdfToImages(
+                                    context = context,
+                                    inputUri = request.uri,
+                                    format = request.format,
+                                    dpi = request.dpi,
+                                    pageNumbers = selectedPages,
+                                    outputSize = request.outputSize,
+                                    outputCallback = { page, bitmap ->
+                                        currentCoroutineContext().ensureActive()
+                                        val outFile = File(tempDir, "${base}_page_${page}_${request.dpi}dpi$sizeTag.${request.format.extension}")
+                                        var staged = false
+                                        try {
+                                            outFile.outputStream().buffered().use { fos ->
+                                                check(bitmap.compress(compressFmt, quality, fos)) { "Could not encode page $page" }
+                                            }
+                                            ImageDpiMetadata.applyDpiToFile(outFile, request.format.extension, request.dpi)
+                                            emitFile(outFile)
+                                            staged = true
+                                        } finally {
+                                            if (!staged) outFile.delete()
+                                        }
+                                    },
+                                ).getOrThrow()
+                                rendered
+                            },
+                            publish = { file ->
+                                val cc = currentCoroutineContext()
+                                cc.ensureActive()
+                                MotionGalleryPublisher.publishImage(context.contentResolver, file, request.format.mimeType) {
+                                    cc.ensureActive()
                                 }
                             },
-                        ).getOrThrow()
-                        check(rendered == expectedCount) { "Incomplete page export ($rendered of $expectedCount)" }
-                        onIndividualImagesSaved?.invoke(savedCount, rendered, "Pictures/VeilFrame")
+                            rollback = { uri ->
+                                check(context.contentResolver.delete(uri, null, null) >= 1) {
+                                    "Could not delete incomplete gallery entry $uri"
+                                }
+                            },
+                        )
+                        onIndividualImagesSaved?.invoke(savedCount, expectedCount, "Pictures/VeilFrame")
                     } finally {
                         tempDir.deleteRecursively()
                     }
@@ -353,5 +367,40 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             total += n
         }
         check(total > 0) { "Empty PDF part" }
+    }
+}
+
+/**
+ * Two-phase gallery publish helper: renders and encodes every page before inserting the first
+ * MediaStore entry, and rolls back every already-published entry if any later publish throws
+ * (including [OutOfMemoryError] or [kotlinx.coroutines.CancellationException]).
+ */
+internal suspend fun <T : Any> publishStagedImagesAtomically(
+    expectedCount: Int,
+    stageAll: suspend (emitFile: (File) -> Unit) -> Int,
+    publish: suspend (File) -> T,
+    rollback: (T) -> Unit,
+): Int {
+    val stagedFiles = ArrayList<File>(expectedCount.coerceAtLeast(1))
+    val rendered = stageAll { file -> stagedFiles += file }
+    check(rendered == expectedCount && stagedFiles.size == expectedCount) {
+        "Incomplete page export ($rendered of $expectedCount, staged ${stagedFiles.size})"
+    }
+    val published = ArrayList<T>(stagedFiles.size)
+    try {
+        for (file in stagedFiles) {
+            currentCoroutineContext().ensureActive()
+            published += publish(file)
+        }
+        return published.size
+    } catch (failure: Throwable) {
+        for (token in published.asReversed()) {
+            try {
+                rollback(token)
+            } catch (cleanup: Throwable) {
+                if (cleanup !== failure) failure.addSuppressed(cleanup)
+            }
+        }
+        throw failure
     }
 }
