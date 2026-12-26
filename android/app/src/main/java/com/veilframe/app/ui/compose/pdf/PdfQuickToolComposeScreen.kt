@@ -65,9 +65,14 @@ fun PdfQuickToolComposeScreen(
         } else {
             state.executeLabel
         }
+        val resolvedSubtitle = if (state.mode == QuickMode.LOCK) {
+            "AES-${state.lockKeyLength} encryption & permissions"
+        } else {
+            stringResource(state.mode.subtitleRes)
+        }
         PdfWorkspaceScaffold(
             title = stringResource(state.mode.titleRes),
-            subtitle = stringResource(state.mode.subtitleRes),
+            subtitle = resolvedSubtitle,
             onBack = cb.onBack,
             showReset = !state.isExecuting && (state.hasSources ||
                 (state.mode == QuickMode.HTML_TO_PDF && state.htmlInput.isNotBlank())),

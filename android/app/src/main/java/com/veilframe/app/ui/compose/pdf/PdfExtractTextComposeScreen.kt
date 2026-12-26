@@ -2,6 +2,7 @@
 
 package com.veilframe.app.ui.compose.pdf
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,18 +29,21 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfProgressSection
 import com.veilframe.app.ui.compose.components.VfStatusBadge
@@ -52,12 +56,18 @@ data class PdfExtractTextUiState(
     val sourceIsImages: Boolean = false,
     val sourceDisplayName: String = "",
     val sourceMeta: String = "",
+    val previewBitmap: Bitmap? = null,
+    val previewPageIndex: Int = 0,
+    val previewPageCount: Int = 0,
+    val isLoadingPreview: Boolean = false,
+    val ocrDpi: Int? = null,
     val showPageRange: Boolean = false,
     val pageRangeText: String = "",
     val engineLabel: String = "Google ML Kit (Default)",
     val scriptLabel: String = "Latin",
     val isLoading: Boolean = false,
     val loadingStatus: String = "",
+    val progressPercent: Int = 0,
     val bannerTitle: String? = null,
     val bannerBody: String = "",
     val bannerActionLabel: String = "Run OCR",
@@ -79,6 +89,9 @@ fun PdfExtractTextComposeScreen(
     onChangeSource: () -> Unit,
     onChooseEngine: () -> Unit,
     onChooseScript: () -> Unit,
+    onOcrDpiChange: (Int?) -> Unit = {},
+    onPrevPreviewPage: () -> Unit = {},
+    onNextPreviewPage: () -> Unit = {},
     onPageRangeChange: (String) -> Unit,
     onRunPrimaryOcr: () -> Unit,
     onForceOcr: () -> Unit,
@@ -129,6 +142,46 @@ fun PdfExtractTextComposeScreen(
                         enabled = !state.isLoading,
                     )
 
+                    if (state.previewBitmap != null || state.isLoadingPreview) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            PdfPreviewFrame(
+                                bitmap = state.previewBitmap,
+                                isLoading = state.isLoadingPreview,
+                                caption = if (state.previewPageCount > 0) {
+                                    "Page ${state.previewPageIndex + 1} of ${state.previewPageCount}"
+                                } else null,
+                                contentDescription = stringResource(R.string.vf_pdf_ext_preview_cd),
+                                minHeightDp = 160,
+                                maxHeightDp = 260,
+                            )
+                            if (state.previewPageCount > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                ) {
+                                    IconButton(
+                                        onClick = onPrevPreviewPage,
+                                        enabled = !state.isLoading && state.previewPageIndex > 0,
+                                    ) {
+                                        Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.vf_pdf_ext_prev_page_cd))
+                                    }
+                                    Text(
+                                        text = "Page ${state.previewPageIndex + 1} / ${state.previewPageCount}",
+                                        style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                    )
+                                    IconButton(
+                                        onClick = onNextPreviewPage,
+                                        enabled = !state.isLoading && state.previewPageIndex < state.previewPageCount - 1,
+                                    ) {
+                                        Icon(painterResource(R.drawable.ic_arrow_forward), contentDescription = stringResource(R.string.vf_pdf_ext_next_page_cd))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -151,6 +204,20 @@ fun PdfExtractTextComposeScreen(
                         }
                     }
 
+                    VfExpressiveReveal(visible = !state.sourceIsImages) {
+                        VfDpiSelectorSection(
+                            label = stringResource(R.string.vf_pdf_ext_ocr_dpi),
+                            selectedDpi = state.ocrDpi,
+                            presets = listOf(150, 200, 300),
+                            minDpi = 36,
+                            maxDpi = 360,
+                            includeDefaultOption = true,
+                            enabled = !state.isLoading,
+                            helperText = stringResource(R.string.vf_pdf_ext_ocr_dpi_hint),
+                            onDpiSelected = onOcrDpiChange,
+                        )
+                    }
+
                     VfExpressiveReveal(visible = state.showPageRange) {
                         OutlinedTextField(
                             value = state.pageRangeText,
@@ -165,8 +232,8 @@ fun PdfExtractTextComposeScreen(
                     VfExpressiveReveal(visible = state.isLoading) {
                         VfProgressSection(
                             message = state.loadingStatus.ifBlank { stringResource(R.string.vf_pdf_ext_working) },
-                            progressPercent = 0,
-                            indeterminate = true,
+                            progressPercent = state.progressPercent,
+                            indeterminate = state.progressPercent <= 0,
                         )
                     }
 

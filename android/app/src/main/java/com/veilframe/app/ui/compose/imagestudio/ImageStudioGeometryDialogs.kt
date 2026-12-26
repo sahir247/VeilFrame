@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
 
 package com.veilframe.app.ui.compose.imagestudio
 
@@ -435,18 +435,22 @@ internal fun ImageRotateDialogContent(
             onValueChangeFinished = { angleHaptics.reset() },
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             FilterChip(
                 selected = flipH,
                 onClick = { flipH = !flipH },
                 label = { Text(stringResource(if (flipH) R.string.vf_is_flip_h_on else R.string.vf_common_flip_h)) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.heightIn(min = 48.dp),
             )
             FilterChip(
                 selected = flipV,
                 onClick = { flipV = !flipV },
                 label = { Text(stringResource(if (flipV) R.string.vf_is_flip_v_on else R.string.vf_common_flip_v)) },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.heightIn(min = 48.dp),
             )
         }
     }

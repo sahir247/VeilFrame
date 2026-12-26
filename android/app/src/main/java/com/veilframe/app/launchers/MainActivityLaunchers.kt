@@ -38,7 +38,9 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     private val videoExport=FileExportPicker(activity,"Video")
     private val scannerExport=FileExportPicker(activity,"Document")
     private val cutoutExport=FileExportPicker(activity,"Cutout")
-    private val signatureExport=FileExportPicker(activity,"Validated PDF")
+    private val signatureExport=FileExportPicker(activity,"Validated PDF",reportCancellation=true) { success ->
+        if(activity.isPdfSignatureControllerInitialized) activity.pdfSignatureController.onSaveResult(success)
+    }
     private val unlockExport=FileExportPicker(activity,"Unlocked PDF",reportCancellation=true) { success ->
         if(activity.isPdfUnlockControllerInitialized) activity.pdfUnlockController.onSaveResult(success)
     }
@@ -685,7 +687,9 @@ class MainActivityLaunchers(private val activity: MainActivity) {
     }
 
     fun launchPdfSignatureSave(fileName: String, bytes: ByteArray) {
-        signatureExport.requestBytes(bytes,fileName,"application/pdf") { pdfSignatureSaveLauncher.launch(it) }
+        if(!signatureExport.requestBytes(bytes,fileName,"application/pdf") { pdfSignatureSaveLauncher.launch(it) }) {
+            if(activity.isPdfSignatureControllerInitialized) activity.pdfSignatureController.onSaveResult(false)
+        }
     }
 
     fun launchPdfCaCertPicker(mimes: Array<String> = arrayOf("application/x-x509-ca-cert", "application/pkix-cert", "*/*")) {

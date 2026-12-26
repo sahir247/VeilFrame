@@ -32,6 +32,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.google.android.material.color.DynamicColors
 import com.veilframe.app.R
 import com.veilframe.app.settings.ThemeSettingsManager
+import com.veilframe.app.ui.compose.components.VfImeFocusDismissEffect
 
 /** Reactive Compose state bridge so font switches recompose live across all Compose surfaces. */
 object VeilFrameTypographyBus {
@@ -159,7 +160,10 @@ fun VeilFrameExpressiveTheme(
             colorScheme = scheme,
             motionScheme = MotionScheme.expressive(),
             typography = typography,
-            content = content,
+            content = {
+                VfImeFocusDismissEffect()
+                content()
+            },
         )
     }
 }

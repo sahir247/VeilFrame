@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.vfClearFocusOnTapOutside
 
 /**
  * Shared M3 Expressive (`1.5.0-beta02`) scaffold for every PDF workspace screen.
@@ -95,7 +96,9 @@ internal fun PdfWorkspaceScaffold(
     }
     Scaffold(
         // WorkspaceHost already pads the ComposeView for system bars and the IME.
-        modifier = Modifier.consumeWindowInsets(WindowInsets.safeDrawing),
+        modifier = Modifier
+            .consumeWindowInsets(WindowInsets.safeDrawing)
+            .vfClearFocusOnTapOutside(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {

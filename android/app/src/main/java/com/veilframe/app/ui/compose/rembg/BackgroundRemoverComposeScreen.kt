@@ -43,6 +43,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -213,53 +214,56 @@ internal fun BackgroundRemoverComposeScreen(
                         }
                     }
                 } else {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        BgRemoverCanvasColumn(
-                            state = state,
-                            sourceBitmap = sourceBitmap,
-                            resultBitmap = resultBitmap,
-                            callbacks = callbacks,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                        )
-
-                        AnimatedVisibility(
-                            visible = !state.isRefineMode,
-                            enter = fadeIn(motion.defaultEffectsSpec()),
-                            exit = fadeOut(motion.fastEffectsSpec()),
+                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                        val controlsMaxHeight = maxOf(260.dp, maxHeight * 0.44f)
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
                         ) {
-                            Column(
+                            BgRemoverCanvasColumn(
+                                state = state,
+                                sourceBitmap = sourceBitmap,
+                                resultBitmap = resultBitmap,
+                                callbacks = callbacks,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp),
+                            )
+
+                            AnimatedVisibility(
+                                visible = !state.isRefineMode,
+                                enter = fadeIn(motion.defaultEffectsSpec()),
+                                exit = fadeOut(motion.fastEffectsSpec()),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = controlsMaxHeight)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    BgRemoverControlsPanel(state = state, callbacks = callbacks)
+                                }
+                            }
+
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(max = 260.dp)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                             ) {
-                                BgRemoverControlsPanel(state = state, callbacks = callbacks)
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            AnimatedContent(
-                                targetState = state.isRefineMode,
-                                transitionSpec = {
-                                    fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
-                                },
-                                label = "bg_toolbar_mode",
-                            ) { refine ->
-                                if (refine) {
-                                    BgRemoverRefineToolbar(state = state, callbacks = callbacks)
-                                } else {
-                                    BgRemoverActionToolbar(state = state, callbacks = callbacks)
+                                AnimatedContent(
+                                    targetState = state.isRefineMode,
+                                    transitionSpec = {
+                                        fadeIn(motion.fastEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec())
+                                    },
+                                    label = "bg_toolbar_mode",
+                                ) { refine ->
+                                    if (refine) {
+                                        BgRemoverRefineToolbar(state = state, callbacks = callbacks)
+                                    } else {
+                                        BgRemoverActionToolbar(state = state, callbacks = callbacks)
+                                    }
                                 }
                             }
                         }
@@ -514,33 +518,23 @@ private fun BgRemoverControlsPanel(
         BackgroundRemoverController.RembgMode.MODNET to "MODNet",
         BackgroundRemoverController.RembgMode.LIFT_AND_SHIFT to "Lift & Shift",
     )
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        modes.forEachIndexed { idx, (mode, label) ->
-            val shapes = when (idx) {
-                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-            }
-            ToggleButton(
-                checked = state.mode == mode,
-                onCheckedChange = { callbacks.onSelectMode(mode) },
-                shapes = shapes,
-                colors = ToggleButtonDefaults.colors(),
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp),
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        modes.forEach { (mode, label) ->
+            FilterChip(
+                selected = state.mode == mode,
+                onClick = { callbacks.onSelectMode(mode) },
+                label = {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
         }
     }
 

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -239,107 +241,101 @@ fun PdfExtractPagesComposeScreen(
                             )
                         }
                     }
-
-                    Button(
-                        onClick = onExecute,
-                        enabled = !state.isExtracting && state.selectedPages.isNotEmpty(),
-                        shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(
-                                when {
-                                    state.isExtracting -> R.string.vf_pdf_ep_extracting
-                                    state.isImageMode -> R.string.vf_pdf_ep_cta_images
-                                    else -> R.string.vf_pdf_ep_cta_pdf
-                                },
-                            ),
-                        )
-                    }
                 }
             }
 
-            val gridBlock: @Composable (Modifier) -> Unit = { mod ->
-                val uri = state.pdfUri
-                val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 104.dp),
-                    contentPadding = PaddingValues(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = mod,
+            val extractCtaButton: @Composable (Modifier) -> Unit = { mod ->
+                Button(
+                    onClick = onExecute,
+                    enabled = !state.isExtracting && state.selectedPages.isNotEmpty(),
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = mod.fillMaxWidth().heightIn(min = 52.dp),
                 ) {
-                    items(pages, key = { it }) { pageNumber ->
-                        val selected = pageNumber in state.selectedPages
-                        var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
-                        LaunchedEffect(uri, pageNumber) {
-                            thumb = if (uri != null) {
-                                thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 240, useCache = true)
-                            } else null
+                    Icon(painterResource(R.drawable.ic_action_save), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(
+                            when {
+                                state.isExtracting -> R.string.vf_pdf_ep_extracting
+                                state.isImageMode -> R.string.vf_pdf_ep_cta_images
+                                else -> R.string.vf_pdf_ep_cta_pdf
+                            },
+                        ),
+                    )
+                }
+            }
+
+            val pageThumbnailItems: LazyGridScope.() -> Unit = {
+                val uri = state.pdfUri
+                val pages = (1..state.totalPages).toList()
+                items(pages, key = { it }) { pageNumber ->
+                    val selected = pageNumber in state.selectedPages
+                    var thumb by remember(uri, pageNumber) { mutableStateOf<Bitmap?>(null) }
+                    LaunchedEffect(uri, pageNumber) {
+                        thumb = if (uri != null) {
+                            thumbnailLoader.loadPageThumbnail(uri, pageNumber - 1, 240, useCache = true)
+                        } else null
+                    }
+                    val selectedBorder by animateDpAsState(
+                        targetValue = if (selected) 2.5.dp else 1.dp,
+                        animationSpec = motion.fastSpatialSpec(),
+                        label = "ep_border",
+                    )
+                    val pageCd = stringResource(
+                        if (selected) R.string.vf_ds_page_selected_cd else R.string.vf_ds_page_cd,
+                        pageNumber,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(0.76f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                            .border(
+                                width = selectedBorder,
+                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable(enabled = !state.isExtracting) { onTogglePage(pageNumber) },
+                    ) {
+                        if (thumb != null && !thumb!!.isRecycled) {
+                            Image(
+                                bitmap = thumb!!.asImageBitmap(),
+                                contentDescription = pageCd,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pdf_file),
+                                contentDescription = pageCd,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp).align(Alignment.Center),
+                            )
                         }
-                        val selectedBorder by animateDpAsState(
-                            targetValue = if (selected) 2.5.dp else 1.dp,
-                            animationSpec = motion.fastSpatialSpec(),
-                            label = "ep_border",
-                        )
-                        val pageCd = stringResource(
-                            if (selected) R.string.vf_ds_page_selected_cd else R.string.vf_ds_page_cd,
-                            pageNumber,
-                        )
-                        Box(
+                        Surface(
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                            shape = CircleShape,
                             modifier = Modifier
-                                .aspectRatio(0.76f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                .border(
-                                    width = selectedBorder,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .clickable(enabled = !state.isExtracting) { onTogglePage(pageNumber) },
+                                .align(Alignment.BottomCenter)
+                                .padding(6.dp),
                         ) {
-                            if (thumb != null && !thumb!!.isRecycled) {
-                                Image(
-                                    bitmap = thumb!!.asImageBitmap(),
-                                    contentDescription = pageCd,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_pdf_file),
-                                    contentDescription = pageCd,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(28.dp).align(Alignment.Center),
-                                )
-                            }
-                            Surface(
-                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                shape = CircleShape,
+                            Text(
+                                text = "$pageNumber",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check_circle),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(6.dp),
-                            ) {
-                                Text(
-                                    text = "$pageNumber",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_check_circle),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .align(Alignment.TopEnd)
-                                        .padding(4.dp),
-                                )
-                            }
+                                    .size(22.dp)
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp),
+                            )
                         }
                     }
                 }
@@ -353,24 +349,51 @@ fun PdfExtractPagesComposeScreen(
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    gridBlock(Modifier.weight(1.2f).fillMaxSize())
-                    controlsColumn(Modifier.weight(0.8f).verticalScroll(rememberScrollState()))
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        contentPadding = PaddingValues(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1.2f).fillMaxSize(),
+                        content = pageThumbnailItems,
+                    )
+                    Column(
+                        modifier = Modifier.weight(0.8f).fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        controlsColumn(Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                        extractCtaButton(Modifier)
+                    }
                 }
             } else {
+                // Single unified scroll container avoids capping controls at a fixed height
+                // (which truncated WebP/PNG/JPEG + DPI chips when Images mode expanded).
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                        .navigationBarsPadding(),
                 ) {
-                    controlsColumn(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 360.dp)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                    gridBlock(Modifier.fillMaxWidth().weight(1f))
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    ) {
+                        item(key = "ep_controls", span = { GridItemSpan(maxLineSpan) }) {
+                            controlsColumn(Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                        }
+                        pageThumbnailItems()
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            extractCtaButton(Modifier)
+                        }
+                    }
                 }
             }
         }

@@ -49,6 +49,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,6 +65,7 @@ import com.veilframe.app.ui.compose.components.VfEmptyState
 import com.veilframe.app.ui.compose.components.VfInlineSearchField
 import com.veilframe.app.ui.compose.components.VfStatusBadge
 import com.veilframe.app.ui.compose.components.VfStatusTone
+import com.veilframe.app.ui.compose.components.vfClearFocusOnTapOutside
 import com.veilframe.app.ui.compose.components.vfPressScale
 
 /**
@@ -79,6 +82,16 @@ fun ToolsComposeScreen(
     val textFieldState = rememberTextFieldState()
     var selectedCategory by rememberSaveable { mutableStateOf<WorkspaceCategory?>(null) }
     val listState = rememberLazyListState()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
+    val openOpAndDismiss: (ToolOperation) -> Unit = { op ->
+        dismissKeyboard()
+        onOpenOperation(op)
+    }
     val query = textFieldState.text.toString().trim()
 
     LaunchedEffect(scrollToTopSignal) {
@@ -101,7 +114,9 @@ fun ToolsComposeScreen(
     }
 
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .vfClearFocusOnTapOutside(),
         contentAlignment = Alignment.TopCenter,
     ) {
         val fontScale = LocalDensity.current.fontScale
@@ -128,7 +143,10 @@ fun ToolsComposeScreen(
                 item(key = "cat_all") {
                     FilterChip(
                         selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
+                        onClick = {
+                            dismissKeyboard()
+                            selectedCategory = null
+                        },
                         label = { Text(stringResource(R.string.vf_tools_filter_all), maxLines = 1) },
                         modifier = Modifier.heightIn(min = 48.dp),
                     )
@@ -137,6 +155,7 @@ fun ToolsComposeScreen(
                     FilterChip(
                         selected = selectedCategory == category,
                         onClick = {
+                            dismissKeyboard()
                             selectedCategory = if (selectedCategory == category) null else category
                         },
                         label = { Text(stringResource(category.titleRes), maxLines = 1) },
@@ -193,7 +212,7 @@ fun ToolsComposeScreen(
                     if (isQueryActive) {
                         itemsIndexed(items = results, key = { _, o -> o.id }) { index, op ->
                             SegmentedListItem(
-                                onClick = { onOpenOperation(op) },
+                                onClick = { openOpAndDismiss(op) },
                                 modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                 shapes = ListItemDefaults.segmentedShapes(index = index, count = results.size),
                                 colors = ListItemDefaults.segmentedColors(
@@ -252,7 +271,7 @@ fun ToolsComposeScreen(
                                 }
                                 itemsIndexed(items = items, key = { _, o -> o.id }) { index, op ->
                                     SegmentedListItem(
-                                        onClick = { onOpenOperation(op) },
+                                        onClick = { openOpAndDismiss(op) },
                                         shapes = ListItemDefaults.segmentedShapes(index = index, count = items.size),
                                         colors = ListItemDefaults.segmentedColors(
                                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -327,7 +346,7 @@ fun ToolsComposeScreen(
                                             ToolGridItem(
                                                 op = op,
                                                 modifier = Modifier.weight(1f),
-                                                onClick = { onOpenOperation(op) },
+                                                onClick = { openOpAndDismiss(op) },
                                             )
                                         }
                                         if (pair.size == 1) {

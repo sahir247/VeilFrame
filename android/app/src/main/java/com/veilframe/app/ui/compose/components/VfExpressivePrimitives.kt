@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,14 +36,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import kotlin.math.hypot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -407,6 +425,69 @@ fun VfInlineSearchField(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Observes soft-keyboard visibility (`WindowInsets.ime`) and clears Compose focus once the IME
+ * transitions from visible to hidden (system Back or keyboard hide button).
+ * Uses a brief debounce so switching between two text fields does not prematurely drop focus.
+ */
+@Composable
+fun VfImeFocusDismissEffect() {
+    val focusManager = LocalFocusManager.current
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    var wasImeVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(focusManager, density, imeInsets) {
+        snapshotFlow { imeInsets.getBottom(density) > 0 }
+            .collectLatest { isVisible ->
+                if (wasImeVisible && !isVisible) {
+                    delay(120)
+                    if (imeInsets.getBottom(density) == 0) {
+                        focusManager.clearFocus(force = true)
+                    }
+                }
+                wasImeVisible = isVisible
+            }
+    }
+}
+
+/**
+ * Hides the soft keyboard and clears focus when the user taps outside text inputs on empty space,
+ * backgrounds, cards, or headers. Watches [PointerEventPass.Final] so text fields and scrollable
+ * containers keep their normal tap/drag gestures intact.
+ */
+fun Modifier.vfClearFocusOnTapOutside(): Modifier = composed {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    pointerInput(focusManager, keyboardController, touchSlop) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            val downPos = down.position
+            var pointerUp = false
+            var movedPastSlop = false
+            var consumedAny = down.isConsumed
+            while (!pointerUp) {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (change.isConsumed) consumedAny = true
+                if (!movedPastSlop) {
+                    val dx = change.position.x - downPos.x
+                    val dy = change.position.y - downPos.y
+                    if (hypot(dx, dy) > touchSlop) movedPastSlop = true
+                }
+                if (change.changedToUpIgnoreConsumed()) {
+                    pointerUp = true
+                }
+            }
+            if (pointerUp && !movedPastSlop && !consumedAny) {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
             }
         }
     }

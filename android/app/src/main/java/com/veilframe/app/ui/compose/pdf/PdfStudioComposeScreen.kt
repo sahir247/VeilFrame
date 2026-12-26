@@ -49,6 +49,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -60,6 +62,7 @@ import com.veilframe.app.navigation.ToolOperation
 import com.veilframe.app.navigation.ToolOperationRegistry
 import com.veilframe.app.ui.compose.components.VfEmptyState
 import com.veilframe.app.ui.compose.components.VfInlineSearchField
+import com.veilframe.app.ui.compose.components.vfClearFocusOnTapOutside
 
 enum class PdfStudioSection(val id: String, val label: String, @StringRes val labelRes: Int, val opIds: Set<String>) {
     ORGANIZE(
@@ -109,6 +112,16 @@ fun PdfStudioComposeScreen(
 ) {
     val textFieldState = rememberTextFieldState()
     var selectedSection by remember { mutableStateOf<PdfStudioSection?>(null) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val dismissKeyboard = {
+        keyboardController?.hide()
+        focusManager.clearFocus(force = true)
+    }
+    val openOpAndDismiss: (String) -> Unit = { opId ->
+        dismissKeyboard()
+        onOpenOperation(opId)
+    }
     val query = textFieldState.text.toString().trim()
 
     val matchingOps = remember(query, selectedSection) {
@@ -137,7 +150,9 @@ fun PdfStudioComposeScreen(
 
     Scaffold(
         // WorkspaceHost already pads the ComposeView for system bars and the IME.
-        modifier = Modifier.consumeWindowInsets(WindowInsets.safeDrawing),
+        modifier = Modifier
+            .consumeWindowInsets(WindowInsets.safeDrawing)
+            .vfClearFocusOnTapOutside(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
         topBar = {
@@ -201,7 +216,10 @@ fun PdfStudioComposeScreen(
                     item(key = "pdf_all") {
                         FilterChip(
                             selected = selectedSection == null,
-                            onClick = { selectedSection = null },
+                            onClick = {
+                                dismissKeyboard()
+                                selectedSection = null
+                            },
                             label = { Text(stringResource(R.string.vf_pdf_filter_all), maxLines = 1) },
                             modifier = Modifier.heightIn(min = 48.dp),
                         )
@@ -210,6 +228,7 @@ fun PdfStudioComposeScreen(
                         FilterChip(
                             selected = selectedSection == section,
                             onClick = {
+                                dismissKeyboard()
                                 selectedSection = if (selectedSection == section) null else section
                             },
                             label = { Text(stringResource(section.labelRes), maxLines = 1) },
@@ -258,7 +277,7 @@ fun PdfStudioComposeScreen(
                                         PdfSectionGroup(
                                             title = stringResource(section.labelRes),
                                             ops = ops,
-                                            onOpenOperation = onOpenOperation,
+                                            onOpenOperation = openOpAndDismiss,
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -272,7 +291,7 @@ fun PdfStudioComposeScreen(
                                 PdfSectionGroup(
                                     title = stringResource(section.labelRes),
                                     ops = ops,
-                                    onOpenOperation = onOpenOperation,
+                                    onOpenOperation = openOpAndDismiss,
                                     modifier = Modifier.animateItem(placementSpec = motion.defaultSpatialSpec()),
                                 )
                             }

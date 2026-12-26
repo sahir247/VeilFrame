@@ -394,33 +394,30 @@ internal fun ImageBlurDialogContent(
             }
         }
         val showBrushOption = hasBrushMask || selectedScope == ImageBlurScope.BRUSH
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            ToggleButton(
-                checked = selectedScope == ImageBlurScope.BACKGROUND,
-                onCheckedChange = { onScopeChange(ImageBlurScope.BACKGROUND) },
-                shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
-                colors = ToggleButtonDefaults.colors(),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vf_is_blur_bg), maxLines = 1) }
-            ToggleButton(
-                checked = selectedScope == ImageBlurScope.FULL,
-                onCheckedChange = { onScopeChange(ImageBlurScope.FULL) },
-                shapes = if (showBrushOption) {
-                    ButtonGroupDefaults.connectedMiddleButtonShapes()
-                } else {
-                    ButtonGroupDefaults.connectedTrailingButtonShapes()
-                },
-                colors = ToggleButtonDefaults.colors(),
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.vf_is_blur_full), maxLines = 1) }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = selectedScope == ImageBlurScope.BACKGROUND,
+                onClick = { onScopeChange(ImageBlurScope.BACKGROUND) },
+                label = { Text(stringResource(R.string.vf_is_blur_bg)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            FilterChip(
+                selected = selectedScope == ImageBlurScope.FULL,
+                onClick = { onScopeChange(ImageBlurScope.FULL) },
+                label = { Text(stringResource(R.string.vf_is_blur_full)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
             if (showBrushOption) {
-                ToggleButton(
-                    checked = selectedScope == ImageBlurScope.BRUSH,
-                    onCheckedChange = { onScopeChange(ImageBlurScope.BRUSH) },
-                    shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
-                    colors = ToggleButtonDefaults.colors(),
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.vf_is_blur_mask), maxLines = 1) }
+                FilterChip(
+                    selected = selectedScope == ImageBlurScope.BRUSH,
+                    onClick = { onScopeChange(ImageBlurScope.BRUSH) },
+                    label = { Text(stringResource(R.string.vf_is_blur_mask)) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

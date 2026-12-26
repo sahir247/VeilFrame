@@ -84,10 +84,13 @@ data class PdfQuickToolUiState(
 
     // Lock
     val lockPassword: String = "",
+    val lockOwnerPassword: String = "",
     val lockAllowPrint: Boolean = true,
     val lockAllowCopy: Boolean = false,
     val lockAllowFillForms: Boolean = false,
+    val lockAllowModify: Boolean = false,
     val lockAllowAnnotate: Boolean = false,
+    val lockKeyLength: Int = 256,
 
     // Metadata
     val metaTitle: String = "",
@@ -201,10 +204,13 @@ class PdfQuickToolCallbacks(
 
     // Lock
     val onLockPasswordChange: (String) -> Unit,
+    val onLockOwnerPasswordChange: (String) -> Unit = {},
     val onLockAllowPrintChange: (Boolean) -> Unit,
     val onLockAllowCopyChange: (Boolean) -> Unit,
     val onLockAllowFillFormsChange: (Boolean) -> Unit,
+    val onLockAllowModifyChange: (Boolean) -> Unit = {},
     val onLockAllowAnnotateChange: (Boolean) -> Unit,
+    val onLockKeyLengthChange: (Int) -> Unit = {},
 
     // Metadata
     val onMetaTitleChange: (String) -> Unit,

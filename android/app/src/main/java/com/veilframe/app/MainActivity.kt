@@ -7,12 +7,15 @@ import android.os.Bundle
 import android.os.Trace
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.veilframe.app.databinding.*
 import com.veilframe.app.document.DocumentScannerController
@@ -92,6 +95,8 @@ class MainActivity : AppCompatActivity() {
     private var homeScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
     private var toolsScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
     private var libraryScrollTopSignal by androidx.compose.runtime.mutableIntStateOf(0)
+    private var wasImeVisible = false
+    private var imeFocusListener: ViewTreeObserver.OnGlobalLayoutListener? = null
 
     // Activity Result Launchers (registered before STARTED)
     internal val launchers = MainActivityLaunchers(this)
@@ -165,6 +170,20 @@ class MainActivity : AppCompatActivity() {
         traceStartup("VF.interactions.bind") { VeilFrameInteraction.bindWorkspace(binding.root) }
         traceStartup("VF.haptics.scan") { SliderHapticsHelper.attachRecursively(binding.root) }
 
+        val decor = window.decorView
+        val imeListener = ViewTreeObserver.OnGlobalLayoutListener {
+            val isVisible = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (wasImeVisible && !isVisible) {
+                val focused = currentFocus
+                if (focused is EditText) {
+                    focused.clearFocus()
+                }
+            }
+            wasImeVisible = isVisible
+        }
+        imeFocusListener = imeListener
+        decor.viewTreeObserver.addOnGlobalLayoutListener(imeListener)
+
         MainShellUiBinder.bindInstalledVersionStatus(this, settingsOverlayCoordinator)
         consoleLogController.log("[SYS] Initialized VeilFrame ${AppVersionProvider.getVersionName(this)} Native Core Runtime")
         consoleLogController.log("[SYS] Native Media3, FFmpegKit 8.1.9, and AndroidX Privacy Engine active.")
@@ -227,6 +246,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        imeFocusListener?.let { listener ->
+            window.decorView.viewTreeObserver.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(listener)
+        }
+        imeFocusListener = null
         super.onDestroy()
         if (::navigationController.isInitialized) {
             navigationController.onDestroy()

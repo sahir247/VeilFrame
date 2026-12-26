@@ -87,6 +87,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateContentSize
 import com.veilframe.app.R
 import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
+import com.veilframe.app.ui.compose.components.vfClearFocusOnTapOutside
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
 import com.veilframe.app.ui.compose.components.VfStatusBadge
@@ -106,6 +107,7 @@ internal fun ImageStudioComposeScreen(
     val motion = MaterialTheme.motionScheme
 
     Scaffold(
+        modifier = Modifier.vfClearFocusOnTapOutside(),
         containerColor = colors.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {

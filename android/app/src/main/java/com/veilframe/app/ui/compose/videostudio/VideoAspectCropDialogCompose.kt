@@ -380,9 +380,22 @@ internal fun VideoAspectDialogContent(
             }
         }
         Text(stringResource(R.string.vf_vs_mirror), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = flipH, onClick = { flipH = !flipH }, label = { Text(stringResource(R.string.vf_common_flip_h)) })
-            FilterChip(selected = flipV, onClick = { flipV = !flipV }, label = { Text(stringResource(R.string.vf_common_flip_v)) })
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = flipH,
+                onClick = { flipH = !flipH },
+                label = { Text(stringResource(R.string.vf_common_flip_h)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            FilterChip(
+                selected = flipV,
+                onClick = { flipV = !flipV },
+                label = { Text(stringResource(R.string.vf_common_flip_v)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
         }
     }
 }

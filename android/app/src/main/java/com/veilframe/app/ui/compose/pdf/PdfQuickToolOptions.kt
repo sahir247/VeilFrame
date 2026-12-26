@@ -513,11 +513,12 @@ internal fun PdfLockPanel(
     cb: PdfQuickToolCallbacks,
 ) {
     var showPassword by remember { mutableStateOf(false) }
+    var showOwnerPassword by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(
             value = state.lockPassword,
             onValueChange = cb.onLockPasswordChange,
-            label = { Text(stringResource(R.string.vf_pdf_lock_password_label)) },
+            label = { Text(stringResource(R.string.vf_pdf_lock_password_label_bits, state.lockKeyLength)) },
             singleLine = true,
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -528,10 +529,37 @@ internal fun PdfLockPanel(
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        OutlinedTextField(
+            value = state.lockOwnerPassword,
+            onValueChange = cb.onLockOwnerPasswordChange,
+            label = { Text(stringResource(R.string.vf_pdf_lock_owner_label)) },
+            supportingText = { Text(stringResource(R.string.vf_pdf_lock_owner_hint)) },
+            singleLine = true,
+            visualTransformation = if (showOwnerPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            trailingIcon = {
+                IconButton(onClick = { showOwnerPassword = !showOwnerPassword }) {
+                    Icon(painterResource(R.drawable.ic_visibility), stringResource(if (showOwnerPassword) R.string.vf_pdf_hide_password else R.string.vf_pdf_show_password))
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(stringResource(R.string.vf_pdf_lock_cipher), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(256 to "AES-256", 128 to "AES-128").forEach { (bits, label) ->
+                FilterChip(
+                    selected = state.lockKeyLength == bits,
+                    onClick = { cb.onLockKeyLengthChange(bits) },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
         Text(stringResource(R.string.vf_pdf_permissions), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LockPermissionRow(stringResource(R.string.vf_pdf_perm_print), state.lockAllowPrint, cb.onLockAllowPrintChange)
         LockPermissionRow(stringResource(R.string.vf_pdf_perm_copy), state.lockAllowCopy, cb.onLockAllowCopyChange)
         LockPermissionRow(stringResource(R.string.vf_pdf_perm_fill_forms), state.lockAllowFillForms, cb.onLockAllowFillFormsChange)
+        LockPermissionRow(stringResource(R.string.vf_pdf_perm_modify), state.lockAllowModify, cb.onLockAllowModifyChange)
         LockPermissionRow(stringResource(R.string.vf_pdf_perm_annotate), state.lockAllowAnnotate, cb.onLockAllowAnnotateChange)
     }
 }
