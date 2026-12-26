@@ -10,23 +10,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 
 /**
- * Physical-device verification for WhatsApp Status Pass-Through mode against the
- * bundled Android `ffmpeg-kit` binary using a real staged video (`/data/local/tmp/vf_wa_real_input.mp4`).
+ * Manual physical-device verification for WhatsApp Status Pass-Through mode against the
+ * bundled Android `ffmpeg-kit` binary. Sample MP4s are not committed to the repo; replace
+ * `PLACEHOLDER_INPUT_VIDEO.mp4` with a real local video and remove `@Ignore` to run.
  */
 @RunWith(AndroidJUnit4::class)
 class WhatsappStatusPassthroughDeviceTest {
 
+    @Ignore("Disabled: sample MP4 is not uploaded. Replace PLACEHOLDER_INPUT_VIDEO.mp4 with a local MP4 to run manually.")
     @Test
     fun strictPassthroughProducesZeroEditListBt709FaststartMp4() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val internalInput = File(ctx.filesDir, "vf_wa_real_input.mp4")
-        val externalInput = ctx.getExternalFilesDir(null)?.let { File(it, "vf_wa_real_input.mp4") }
-        val input = listOfNotNull(internalInput, externalInput, File("/data/local/tmp/vf_wa_real_input.mp4"))
+        val sampleName = "PLACEHOLDER_INPUT_VIDEO.mp4"
+        val internalInput = File(ctx.filesDir, sampleName)
+        val externalInput = ctx.getExternalFilesDir(null)?.let { File(it, sampleName) }
+        val input = listOfNotNull(internalInput, externalInput, File("/data/local/tmp/$sampleName"))
             .firstOrNull { it.isFile && it.canRead() && it.length() > 0L }
         assumeTrue(
             "Push a real MP4 to ${internalInput.absolutePath} to run this test",
@@ -114,7 +118,7 @@ class WhatsappStatusPassthroughDeviceTest {
         if (frameRate > 0) {
             assertTrue("$tag frameRate $frameRate > 30", frameRate <= 30)
         }
-        // Real staged clip `VID20261217095456.mp4` is portrait (1920x1080 coded, -90° Display Matrix).
+        // Expects an upright portrait clip (e.g., 1920x1080 coded with -90° Display Matrix).
         assertTrue("$tag expected upright portrait output, got ${outWidth}x${outHeight}", outHeight > outWidth)
         val overallKbps = ((file.length() * 8.0) / (durMs / 1000.0) / 1000.0).toInt()
         assertTrue(
