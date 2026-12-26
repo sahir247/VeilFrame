@@ -94,7 +94,7 @@ class StreamingRgbaPngTest {
         }
         var checks = 0
         assertThrows(kotlinx.coroutines.CancellationException::class.java) {
-            StreamingRgbaPng.write(ByteArrayOutputStream(), 5, 3, { if (++checks == 3) throw kotlinx.coroutines.CancellationException("stop") }) { _, row ->
+            StreamingRgbaPng.write(ByteArrayOutputStream(), 5, 3, checkpoint = { if (++checks == 3) throw kotlinx.coroutines.CancellationException("stop") }) { _, row ->
                 row.fill(-1)
             }
         }

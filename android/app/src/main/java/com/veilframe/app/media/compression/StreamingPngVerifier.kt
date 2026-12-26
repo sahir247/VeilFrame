@@ -53,6 +53,9 @@ internal object StreamingPngVerifier {
                         checkPng(state == 1 && length == 1 && payload[0] == 0.toByte(), "Invalid sRGB chunk")
                         state = 2
                     }
+                    "pHYs" -> {
+                        checkPng(state == 2 && length == 9 && payload[8] == 1.toByte(), "Invalid pHYs chunk")
+                    }
                     "IDAT" -> {
                         checkPng((state == 2 || state == 3) && length > 0 && !inflater.finished() &&
                             inflater.needsInput(), "Invalid IDAT sequence")

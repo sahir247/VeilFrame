@@ -61,7 +61,8 @@ object ImageFormatEncoder {
         bitmap: Bitmap,
         outFile: File,
         format: Format,
-        quality: Int = 90
+        quality: Int = 90,
+        dpi: Int? = null,
     ): Boolean {
         outFile.parentFile?.mkdirs()
         val clampedQuality = quality.coerceIn(5, 100)
@@ -83,10 +84,10 @@ object ImageFormatEncoder {
                 }
             }
             Format.BMP -> {
-                encodeBmp(bitmap, outFile)
+                encodeBmp(bitmap, outFile, dpi = dpi)
             }
             Format.TIFF -> {
-                encodeTiff(bitmap, outFile)
+                encodeTiff(bitmap, outFile, dpi = dpi)
             }
             Format.GIF -> {
                 encodeGifViaFFmpeg(bitmap, outFile)
@@ -100,7 +101,7 @@ object ImageFormatEncoder {
         }
     }
 
-    fun encodeTiff(bitmap: Bitmap, outFile: File): Boolean {
+    fun encodeTiff(bitmap: Bitmap, outFile: File, dpi: Int? = null): Boolean {
         val pixels = IntArray(bitmap.width)
         return try {
             val includeAlpha = bitmap.hasAlpha()
@@ -108,7 +109,8 @@ object ImageFormatEncoder {
                 outFile = outFile,
                 width = bitmap.width,
                 height = bitmap.height,
-                includeAlpha = includeAlpha
+                includeAlpha = includeAlpha,
+                dpi = dpi ?: 72,
             ) { y, dstRow ->
                 bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
                 pixels.copyInto(dstRow)
@@ -126,9 +128,9 @@ object ImageFormatEncoder {
      * Fast native BMP encoder writing a standard uncompressed 24-bit Windows Bitmap.
      * Guaranteed zero-dependency lossless output.
      */
-    fun encodeBmp(bitmap: Bitmap, outFile: File): Boolean {
+    fun encodeBmp(bitmap: Bitmap, outFile: File, dpi: Int? = null): Boolean {
         val pixels = IntArray(bitmap.width)
-        return writeBmpStream(outFile, bitmap.width, bitmap.height) { y, dstRow ->
+        return writeBmpStream(outFile, bitmap.width, bitmap.height, dpi = dpi) { y, dstRow ->
             bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, 1)
             pixels.copyInto(dstRow)
         }
@@ -142,6 +144,7 @@ object ImageFormatEncoder {
         outFile: File,
         width: Int,
         height: Int,
+        dpi: Int? = null,
         checkpoint: () -> Unit = {},
         readRow: (y: Int, rowPixels: IntArray) -> Unit
     ): Boolean {
@@ -175,9 +178,12 @@ object ImageFormatEncoder {
             header.putShort(1)
             header.putShort(24)
             header.putInt(0)
+            val ppm = if (dpi != null) {
+                com.veilframe.app.media.metadata.ImageDpiMetadata.pixelsPerMeter(dpi)
+            } else 2835
             header.putInt(pixelDataSize)
-            header.putInt(2835)
-            header.putInt(2835)
+            header.putInt(ppm)
+            header.putInt(ppm)
             header.putInt(0)
             header.putInt(0)
 

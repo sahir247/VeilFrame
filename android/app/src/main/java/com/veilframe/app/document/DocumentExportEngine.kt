@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
+import com.veilframe.app.media.metadata.ImageDpiMetadata
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -92,7 +94,9 @@ object DocumentExportEngine {
         val orientation: Orientation = Orientation.AUTO,
         val fit: PageFit = PageFit.FIT_PAGE,
         val margin: Margin = Margin.NORMAL,
-        val quality: ExportQuality = ExportQuality.ORIGINAL
+        val quality: ExportQuality = ExportQuality.ORIGINAL,
+        /** Optional DPI (36..600). Scales ORIGINAL_IMAGE pages, caps raster on fixed paper, & embeds image DPI metadata. */
+        val dpi: Int? = null,
     ) {
         internal val effectiveFormat: OutputFormat
             get() = if (format == OutputFormat.IMAGES && isZipArchive) OutputFormat.IMAGES_ZIP else format
@@ -176,6 +180,9 @@ object DocumentExportEngine {
                         if (!bmp.compress(options.imageFormat.compressFormat, quality, output)) {
                             throw IOException("Failed to encode page ${pageIndex + 1}")
                         }
+                    }
+                    options.dpi?.let { dpi ->
+                        ImageDpiMetadata.applyDpiToFile(outFile, options.imageFormat.extension, dpi)
                     }
                 }
                 ExportResult(outFile, listOf(outFile), 1, options.imageFormat.mimeType)
@@ -283,7 +290,27 @@ object DocumentExportEngine {
                     val entryName = "Page_${index + 1}.$ext"
                     zos.putNextEntry(ZipEntry(entryName))
                     try {
-                        if (!bmp.compress(options.imageFormat.compressFormat, quality, zos)) {
+                        val requestedDpi = options.dpi
+                        if (requestedDpi != null && options.imageFormat == ImageFormat.WEBP) {
+                            val tmp = File.createTempFile("doc_webp_dpi_", ".webp", outFile.parentFile)
+                            try {
+                                FileOutputStream(tmp).buffered().use { out ->
+                                    if (!bmp.compress(options.imageFormat.compressFormat, quality, out)) {
+                                        throw IOException("Failed to encode page ${index + 1}")
+                                    }
+                                }
+                                ImageDpiMetadata.applyExifDpi(tmp, requestedDpi)
+                                tmp.inputStream().buffered().use { it.copyTo(zos) }
+                            } finally {
+                                tmp.delete()
+                            }
+                        } else if (requestedDpi != null) {
+                            val raw = ByteArrayOutputStream()
+                            if (!bmp.compress(options.imageFormat.compressFormat, quality, raw)) {
+                                throw IOException("Failed to encode page ${index + 1}")
+                            }
+                            zos.write(ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), options.imageFormat.extension, requestedDpi))
+                        } else if (!bmp.compress(options.imageFormat.compressFormat, quality, zos)) {
                             throw IOException("Failed to encode page ${index + 1}")
                         }
                     } finally {
@@ -318,6 +345,9 @@ object DocumentExportEngine {
                         if (!bmp.compress(options.imageFormat.compressFormat, quality, output)) {
                             throw IOException("Failed to encode page ${index + 1}")
                         }
+                    }
+                    options.dpi?.let { dpi ->
+                        ImageDpiMetadata.applyDpiToFile(outFile, options.imageFormat.extension, dpi)
                     }
                 }
             }
@@ -354,7 +384,13 @@ object DocumentExportEngine {
 
     internal fun resolvePageDimensions(bitmapWidth: Int, bitmapHeight: Int, options: ExportOptions): Pair<Int, Int> {
         if (options.paperSize == PaperSize.ORIGINAL_IMAGE) {
-            return Pair(bitmapWidth, bitmapHeight)
+            val dpi = options.dpi?.coerceIn(ImageDpiMetadata.MIN_PDF_DPI, ImageDpiMetadata.MAX_PDF_DPI)
+            return if (dpi != null) {
+                val (wPt, hPt) = com.veilframe.app.pdf.operations.PdfImageRasterBudget.resolveImageToPdfPagePoints(bitmapWidth, bitmapHeight, dpi)
+                Pair(wPt.roundToInt().coerceAtLeast(1), hPt.roundToInt().coerceAtLeast(1))
+            } else {
+                Pair(bitmapWidth, bitmapHeight)
+            }
         }
 
         val baseW = options.paperSize.widthPt
@@ -388,31 +424,46 @@ object DocumentExportEngine {
         val bmpH = bitmap.height.toFloat()
 
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val dpi = options.dpi?.coerceIn(ImageDpiMetadata.MIN_PDF_DPI, ImageDpiMetadata.MAX_PDF_DPI)
+        val drawBitmap = if (dpi != null && options.paperSize != PaperSize.ORIGINAL_IMAGE) {
+            val maxPxW = kotlin.math.ceil(availW.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            val maxPxH = kotlin.math.ceil(availH.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            if (bitmap.width > maxPxW || bitmap.height > maxPxH) {
+                val ratio = minOf(maxPxW.toFloat() / bitmap.width, maxPxH.toFloat() / bitmap.height)
+                val nw = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
+                val nh = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, nw, nh, true)
+            } else bitmap
+        } else bitmap
 
-        when (options.fit) {
-            PageFit.FIT_PAGE -> {
-                val scale = (availW / bmpW).coerceAtMost(availH / bmpH)
-                val drawW = bmpW * scale
-                val drawH = bmpH * scale
-                val left = marginPt + (availW - drawW) / 2f
-                val top = marginPt + (availH - drawH) / 2f
-                canvas.drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
-            }
-            PageFit.FILL_PAGE -> {
-                val scale = (availW / bmpW).coerceAtLeast(availH / bmpH)
-                val drawW = bmpW * scale
-                val drawH = bmpH * scale
-                val left = marginPt + (availW - drawW) / 2f
-                val top = marginPt + (availH - drawH) / 2f
-                canvas.withClip(marginPt, marginPt, marginPt + availW, marginPt + availH) {
-                    drawBitmap(bitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+        try {
+            when (options.fit) {
+                PageFit.FIT_PAGE -> {
+                    val scale = (availW / bmpW).coerceAtMost(availH / bmpH)
+                    val drawW = bmpW * scale
+                    val drawH = bmpH * scale
+                    val left = marginPt + (availW - drawW) / 2f
+                    val top = marginPt + (availH - drawH) / 2f
+                    canvas.drawBitmap(drawBitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+                }
+                PageFit.FILL_PAGE -> {
+                    val scale = (availW / bmpW).coerceAtLeast(availH / bmpH)
+                    val drawW = bmpW * scale
+                    val drawH = bmpH * scale
+                    val left = marginPt + (availW - drawW) / 2f
+                    val top = marginPt + (availH - drawH) / 2f
+                    canvas.withClip(marginPt, marginPt, marginPt + availW, marginPt + availH) {
+                        drawBitmap(drawBitmap, null, RectF(left, top, left + drawW, top + drawH), paint)
+                    }
+                }
+                PageFit.ORIGINAL -> {
+                    val left = marginPt + (availW - bmpW) / 2f
+                    val top = marginPt + (availH - bmpH) / 2f
+                    canvas.drawBitmap(drawBitmap, null, RectF(left, top, left + bmpW, top + bmpH), paint)
                 }
             }
-            PageFit.ORIGINAL -> {
-                val left = marginPt + (availW - bmpW) / 2f
-                val top = marginPt + (availH - bmpH) / 2f
-                canvas.drawBitmap(bitmap, left, top, paint)
-            }
+        } finally {
+            if (drawBitmap !== bitmap && !drawBitmap.isRecycled) drawBitmap.recycle()
         }
     }
 

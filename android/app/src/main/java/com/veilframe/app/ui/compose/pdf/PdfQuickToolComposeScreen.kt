@@ -168,7 +168,10 @@ fun PdfQuickToolComposeScreen(
 
                     when (state.mode) {
                         QuickMode.MERGE -> PdfQuickMergePanel(state, isMergeMode = true, thumbnailLoader, cb)
-                        QuickMode.IMAGE_TO_PDF -> PdfQuickMergePanel(state, isMergeMode = false, thumbnailLoader, cb)
+                        QuickMode.IMAGE_TO_PDF -> {
+                            PdfQuickMergePanel(state, isMergeMode = false, thumbnailLoader, cb)
+                            ImageToPdfOptionsPanel(state, cb)
+                        }
                         QuickMode.SPLIT -> SplitModePanel(state, thumbnailLoader, cb)
                         QuickMode.COMPRESS -> PdfCompressPanel(state, cb)
                         QuickMode.ROTATE -> RotatePanel(state, thumbnailLoader, cb)
@@ -187,7 +190,7 @@ fun PdfQuickToolComposeScreen(
                                 modifier = Modifier.padding(14.dp),
                             )
                         }
-                        QuickMode.PDF_TO_IMAGE -> PdfToImagePanel(state, cb)
+                        QuickMode.PDF_TO_IMAGE -> PdfToImagePanel(state, thumbnailLoader, cb)
                     }
                 }
             }

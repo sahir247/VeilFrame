@@ -3,6 +3,8 @@ package com.veilframe.app.pdf
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import com.veilframe.app.media.MotionGalleryPublisher
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.pdf.operations.*
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -21,7 +23,12 @@ internal sealed interface QuickPdfRequest {
     data class Delete(val uri: Uri, val pages: Set<Int>) : QuickPdfRequest
     data class Rotate(val uri: Uri, val pages: Set<Int>, val angle: RotationAngle) : QuickPdfRequest
     data class Reorder(val uri: Uri, val pages: List<Int>) : QuickPdfRequest
-    data class Images(val uris: List<Uri>) : QuickPdfRequest
+    data class Images(
+        val uris: List<Uri>,
+        val pageSize: PageSize = PageSize.A4,
+        val quality: Int = 85,
+        val dpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
+    ) : QuickPdfRequest
     data class Compress(
         val uri: Uri,
         val quality: Int,
@@ -40,7 +47,10 @@ internal sealed interface QuickPdfRequest {
         val uri: Uri,
         val expectedPages: Int,
         val format: ImageFormat = ImageFormat.WEBP,
-        val dpi: Int = 150,
+        val dpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
+        val pageNumbers: List<Int>? = null,
+        val outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
+        val saveIndividually: Boolean = false,
     ) : QuickPdfRequest
 }
 
@@ -58,6 +68,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
 
     suspend fun execute(request: QuickPdfRequest, displayStem: String,
         expectedSourceHash: String? = null,
+        onIndividualImagesSaved: (suspend (savedCount: Int, totalCount: Int, folderLabel: String) -> Unit)? = null,
         publish: suspend (Boolean, File, String, PdfQuickExportStage.Handoff) -> Unit) {
         val source = when (request) {
             is QuickPdfRequest.SplitAll -> request.uri
@@ -75,7 +86,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             else -> null
         }
         if (source == null) {
-            executeVerified(request, displayStem, publish)
+            executeVerified(request, displayStem, onIndividualImagesSaved, publish)
             return
         }
         val expected = requireNotNull(expectedSourceHash) { "Inspect the PDF again before exporting" }
@@ -96,11 +107,12 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 is QuickPdfRequest.PdfImages -> request.copy(uri = uri)
                 else -> error("Unexpected verified operation")
             }
-            executeVerified(verified, displayStem, publish)
+            executeVerified(verified, displayStem, onIndividualImagesSaved, publish)
         }
     }
 
     private suspend fun executeVerified(request: QuickPdfRequest, displayStem: String,
+        onIndividualImagesSaved: (suspend (savedCount: Int, totalCount: Int, folderLabel: String) -> Unit)?,
         publish: suspend (Boolean, File, String, PdfQuickExportStage.Handoff) -> Unit) {
         val base = QuickPdfExportIntegrity.safeStem(displayStem)
         suspend fun pdf(name: String, generate: suspend (OutputStream) -> Unit) {
@@ -185,7 +197,14 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                 check(result.resultPageCount == request.pages.size) { "Incomplete page reorder" }
             }
             is QuickPdfRequest.Images -> pdf("compiled_images.pdf") {
-                images.imagesToPdf(context, request.uris, it).getOrThrow()
+                images.imagesToPdf(
+                    context = context,
+                    imageUris = request.uris,
+                    outputStream = it,
+                    pageSize = request.pageSize,
+                    quality = request.quality,
+                    dpi = request.dpi,
+                ).getOrThrow()
             }
             is QuickPdfRequest.Compress -> {
                 val suffix = when {
@@ -240,7 +259,7 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
             }
             is QuickPdfRequest.Office -> OfficeQuickExport.generateOwned(context,request.uri,request.name,
                 request.identity,request.savedPrint,office) { file,handoff -> publish(true,file,"$base.pdf",handoff) }
-            is QuickPdfRequest.PdfImages -> archive("${base}_images_${request.format.extension}_${request.dpi}dpi.zip", request.expectedPages) { zip, sequence ->
+            is QuickPdfRequest.PdfImages -> {
                 val compressFmt = when (request.format) {
                     ImageFormat.PNG -> Bitmap.CompressFormat.PNG
                     ImageFormat.JPEG -> Bitmap.CompressFormat.JPEG
@@ -251,14 +270,73 @@ internal class PdfQuickOperationExecutor(private val context: Context, private v
                     ImageFormat.JPEG -> 92
                     ImageFormat.WEBP -> 90
                 }
-                images.pdfToImages(context, request.uri, format = request.format, dpi = request.dpi,
-                    outputCallback = { page, bitmap ->
-                        sequence.accept(page)
-                        currentCoroutineContext().ensureActive()
-                        zip.putNextEntry(ZipEntry("${base}_page_$page.${request.format.extension}"))
-                        check(bitmap.compress(compressFmt, quality, zip)) { "Could not encode page $page" }
-                        zip.closeEntry()
-                    }).getOrThrow()
+                val selectedPages = request.pageNumbers
+                val expectedCount = selectedPages?.size ?: request.expectedPages
+                val sizeTag = when (val sz = request.outputSize) {
+                    PdfImageOutputSize.Original -> ""
+                    is PdfImageOutputSize.ScalePercent -> "_${sz.percent}pct"
+                    is PdfImageOutputSize.MaxEdgePx -> "_max${sz.maxEdge}px"
+                    is PdfImageOutputSize.CustomPx -> "_${sz.widthPx}x${sz.heightPx}"
+                }
+                if (request.saveIndividually) {
+                    val tempDir = File(context.cacheDir, "pdf_img_export_${System.nanoTime()}").apply { mkdirs() }
+                    var savedCount = 0
+                    try {
+                        val rendered = images.pdfToImages(
+                            context = context,
+                            inputUri = request.uri,
+                            format = request.format,
+                            dpi = request.dpi,
+                            pageNumbers = selectedPages,
+                            outputSize = request.outputSize,
+                            outputCallback = { page, bitmap ->
+                                currentCoroutineContext().ensureActive()
+                                val outFile = File(tempDir, "${base}_page_${page}_${request.dpi}dpi$sizeTag.${request.format.extension}")
+                                try {
+                                    outFile.outputStream().buffered().use { fos ->
+                                        check(bitmap.compress(compressFmt, quality, fos)) { "Could not encode page $page" }
+                                    }
+                                    ImageDpiMetadata.applyDpiToFile(outFile, request.format.extension, request.dpi)
+                                    val cc = currentCoroutineContext()
+                                    MotionGalleryPublisher.publishImage(context.contentResolver, outFile, request.format.mimeType) {
+                                        cc.ensureActive()
+                                    }
+                                    savedCount++
+                                } finally {
+                                    outFile.delete()
+                                }
+                            },
+                        ).getOrThrow()
+                        check(rendered == expectedCount) { "Incomplete page export ($rendered of $expectedCount)" }
+                        onIndividualImagesSaved?.invoke(savedCount, rendered, "Pictures/VeilFrame")
+                    } finally {
+                        tempDir.deleteRecursively()
+                    }
+                } else {
+                    archive("${base}_images_${request.format.extension}_${request.dpi}dpi$sizeTag.zip", expectedCount) { zip, sequence ->
+                        var entryIndex = 0
+                        images.pdfToImages(
+                            context = context,
+                            inputUri = request.uri,
+                            format = request.format,
+                            dpi = request.dpi,
+                            pageNumbers = selectedPages,
+                            outputSize = request.outputSize,
+                            outputCallback = { page, bitmap ->
+                                entryIndex++
+                                sequence.accept(entryIndex)
+                                currentCoroutineContext().ensureActive()
+                                val entryName = "${base}_page_$page.${request.format.extension}"
+                                val raw = java.io.ByteArrayOutputStream()
+                                check(bitmap.compress(compressFmt, quality, raw)) { "Could not encode page $page" }
+                                val encoded = ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), request.format.extension, request.dpi)
+                                zip.putNextEntry(ZipEntry(entryName))
+                                zip.write(encoded)
+                                zip.closeEntry()
+                            },
+                        ).getOrThrow()
+                    }
+                }
             }
         }
     }

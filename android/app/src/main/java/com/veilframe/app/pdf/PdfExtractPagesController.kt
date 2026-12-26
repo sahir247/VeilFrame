@@ -215,6 +215,9 @@ class PdfExtractPagesController(
                             },
                         ).isSuccess
                     }
+                    if (success) {
+                        com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToFile(generated, extension, dpi)
+                    }
                     exportName = "${base}_page_${selectedPages.first()}.$extension"
                 } else {
                     generated = File.createTempFile("extracted_images_", ".zip", activity.cacheDir)
@@ -227,8 +230,11 @@ class PdfExtractPagesController(
                             format = format,
                             dpi = dpi,
                             outputCallback = { pageNum, bmp ->
+                                val raw = java.io.ByteArrayOutputStream()
+                                check(bmp.compress(compressFormat, 90, raw)) { "Unable to compress extracted page $pageNum" }
+                                val patched = com.veilframe.app.media.metadata.ImageDpiMetadata.applyDpiToBytes(raw.toByteArray(), extension, dpi)
                                 zip.putNextEntry(ZipEntry("${base}_page_$pageNum.$extension"))
-                                check(bmp.compress(compressFormat, 90, zip)) { "Unable to compress extracted page $pageNum" }
+                                zip.write(patched)
                                 zip.closeEntry()
                             },
                         ).isSuccess

@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.animateContentSize
 import com.veilframe.app.R
+import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
 import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.VfMorphingIconBadge
 import com.veilframe.app.ui.compose.components.VfStatusBadge
@@ -744,6 +745,20 @@ private fun ImageStudioOutputSection(
                 }
             }
         }
+
+        VfDpiSelectorSection(
+            label = stringResource(R.string.vf_is_dpi_label),
+            selectedDpi = state.outputDpi,
+            minDpi = com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_IMAGE_DPI,
+            maxDpi = com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_IMAGE_DPI,
+            includeDefaultOption = true,
+            enabled = !state.isProcessing && state.supportsDpiMetadata,
+            helperText = stringResource(
+                if (state.supportsDpiMetadata) R.string.vf_is_dpi_hint
+                else R.string.vf_is_dpi_unsupported_hint,
+            ),
+            onDpiSelected = callbacks.onDpiChange,
+        )
 
         OutlinedTextField(
             value = state.outputFilename,

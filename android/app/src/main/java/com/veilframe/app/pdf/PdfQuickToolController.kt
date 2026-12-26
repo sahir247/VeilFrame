@@ -36,7 +36,12 @@ import com.veilframe.app.ui.compose.pdf.PdfQuickToolCallbacks
 import com.veilframe.app.ui.compose.pdf.PdfQuickToolComposeScreen
 import com.veilframe.app.ui.compose.pdf.PdfQuickToolMergeFileUi
 import com.veilframe.app.ui.compose.pdf.PdfQuickToolUiState
+import com.veilframe.app.ui.compose.pdf.PdfToImagePackaging
+import com.veilframe.app.ui.compose.pdf.PdfToImagePageScope
+import com.veilframe.app.ui.compose.pdf.PdfToImageSizeMode
 import com.veilframe.app.ui.compose.pdf.ReorderMode
+import com.veilframe.app.pdf.operations.PdfImageOutputSize
+import com.veilframe.app.pdf.operations.PdfImageRasterBudget
 import com.veilframe.app.ui.compose.pdf.SignPageTarget
 import com.veilframe.app.ui.compose.pdf.SplitMode
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
@@ -272,6 +277,9 @@ class PdfQuickToolController(
             onCustomMergeOrderTextChange = { uiState = uiState.copy(customMergeOrderText = it) },
             onApplyCustomMergeOrder = { applyCustomMergeOrderText() },
             onResetMergeOrder = { refreshMergePageItems() },
+            onImageToPdfPageSizeChange = { uiState = uiState.copy(imageToPdfPageSize = it) },
+            onImageToPdfQualityChange = { uiState = uiState.copy(imageToPdfQuality = it.coerceIn(10, 100)) },
+            onImageToPdfDpiChange = { uiState = uiState.copy(imageToPdfDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
             onSplitModeChange = { mode ->
                 uiState = uiState.copy(splitMode = mode)
                 if (mode == SplitMode.ALL) uiState = uiState.copy(splitSelectedPages = (1..primaryDocPages).toSet())
@@ -287,7 +295,56 @@ class PdfQuickToolController(
             onCompressQualityChange = { uiState = uiState.copy(compressQuality = it) },
             onCompressTargetMbChange = { uiState = uiState.copy(compressTargetMbText = it) },
             onPdfToImageFormatChange = { uiState = uiState.copy(pdfToImageFormat = it) },
-            onPdfToImageDpiChange = { uiState = uiState.copy(pdfToImageDpi = it) },
+            onPdfToImageDpiChange = { uiState = uiState.copy(pdfToImageDpi = it.coerceIn(com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_PDF_DPI, com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_PDF_DPI)) },
+            onPdfToImagePageScopeChange = { scope ->
+                uiState = uiState.copy(
+                    pdfToImagePageScope = scope,
+                    pdfToImageSelectedPages = if (scope == PdfToImagePageScope.MANUAL && uiState.pdfToImageSelectedPages.isEmpty()) {
+                        (1..primaryDocPages).toSet()
+                    } else uiState.pdfToImageSelectedPages,
+                )
+            },
+            onPdfToImagePageRangesTextChange = { raw ->
+                val parsed = PdfPageSequenceParser.parse(raw, primaryDocPages)
+                uiState = uiState.copy(
+                    pdfToImagePageRangesText = raw,
+                    pdfToImageSelectedPages = if (parsed.isNotEmpty()) parsed.toSet() else uiState.pdfToImageSelectedPages,
+                )
+            },
+            onPdfToImageTogglePage = { p ->
+                val next = uiState.pdfToImageSelectedPages.toMutableSet().apply { if (!add(p)) remove(p) }
+                uiState = uiState.copy(
+                    pdfToImageSelectedPages = next,
+                    pdfToImagePageRangesText = next.sorted().joinToString(", "),
+                )
+            },
+            onPdfToImageSelectPreset = { next ->
+                uiState = uiState.copy(
+                    pdfToImageSelectedPages = next,
+                    pdfToImagePageRangesText = next.sorted().joinToString(", "),
+                )
+            },
+            onPdfToImagePackagingChange = { uiState = uiState.copy(pdfToImagePackaging = it) },
+            onPdfToImageSizeModeChange = { mode ->
+                val defaultDims = if (mode == PdfToImageSizeMode.CUSTOM_PX &&
+                    uiState.pdfToImageWidthText.isBlank() && uiState.pdfToImageHeightText.isBlank() &&
+                    uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f
+                ) {
+                    runCatching {
+                        PdfImageRasterBudget.resolveDimensions(uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi)
+                    }.getOrNull()
+                } else null
+                uiState = uiState.copy(
+                    pdfToImageSizeMode = mode,
+                    pdfToImageWidthText = defaultDims?.first?.toString() ?: uiState.pdfToImageWidthText,
+                    pdfToImageHeightText = defaultDims?.second?.toString() ?: uiState.pdfToImageHeightText,
+                )
+            },
+            onPdfToImageScalePercentChange = { uiState = uiState.copy(pdfToImageScalePercent = it.coerceIn(10, 400)) },
+            onPdfToImageMaxEdgeTextChange = { uiState = uiState.copy(pdfToImageMaxEdgeText = it) },
+            onPdfToImageWidthTextChange = { uiState = uiState.copy(pdfToImageWidthText = it) },
+            onPdfToImageHeightTextChange = { uiState = uiState.copy(pdfToImageHeightText = it) },
+            onPdfToImageKeepAspectChange = { uiState = uiState.copy(pdfToImageKeepAspect = it) },
             onRotateAngleChange = { uiState = uiState.copy(rotateAngle = it) },
             onRotateTogglePage = { p -> toggleInSet(uiState.rotateSelectedPages, p) { uiState = uiState.copy(rotateSelectedPages = it) } },
             onRotateSelectPreset = { uiState = uiState.copy(rotateSelectedPages = it) },
@@ -596,10 +653,11 @@ class PdfQuickToolController(
                 launchTransient {
                     try {
                         val name = queryDocumentName(uri)
-                        val (pageCount, sourceHash) = loadMergePdf(activity, uri).use { source ->
+                        val (pageCount, sourceHash, firstPagePts) = loadMergePdf(activity, uri).use { source ->
                             val count = source.document.numberOfPages
                             require(count in 1..10_000) { "Unsupported PDF page count" }
-                            count to source.sha256
+                            val crop = source.document.getPage(0).cropBox
+                            Triple(count, source.sha256, crop.width to crop.height)
                         }
                         val metadata = if (activeMode == QuickMode.METADATA) {
                             PdfExecutionSource.open(activity, uri, sourceHash).use { source ->
@@ -616,9 +674,13 @@ class PdfQuickToolController(
                             uiState = uiState.copy(
                                 primaryDocName = name,
                                 totalPages = pageCount,
+                                firstPageWidthPt = firstPagePts.first,
+                                firstPageHeightPt = firstPagePts.second,
                                 primaryDocMeta = "$pageCount pages total",
                                 isSourceReady = isSourceReady,
                                 splitSelectedPages = if (activeMode == QuickMode.SPLIT) defaultOrder.toSet() else emptySet(),
+                                pdfToImageSelectedPages = if (activeMode == QuickMode.PDF_TO_IMAGE) defaultOrder.toSet() else emptySet(),
+                                pdfToImagePageRangesText = if (activeMode == QuickMode.PDF_TO_IMAGE) "1-$pageCount" else "",
                                 pageOrder = defaultOrder,
                                 manualOrderText = defaultOrder.joinToString(" > "),
                                 metaTitle = metadata?.title.orEmpty(),
@@ -1165,7 +1227,12 @@ class PdfQuickToolController(
                     uiState = uiState.copy(pageOrder = order)
                     QuickPdfRequest.Reorder(selectedUris.first(), order)
                 }
-                QuickMode.IMAGE_TO_PDF -> QuickPdfRequest.Images(selectedUris.toList())
+                QuickMode.IMAGE_TO_PDF -> QuickPdfRequest.Images(
+                    uris = selectedUris.toList(),
+                    pageSize = uiState.imageToPdfPageSize,
+                    quality = uiState.imageToPdfQuality,
+                    dpi = uiState.imageToPdfDpi,
+                )
                 QuickMode.COMPRESS -> {
                     val rawTarget = uiState.compressTargetMbText.trim()
                     val targetBytes = if (!uiState.compressImageOnly && rawTarget.isNotEmpty()) {
@@ -1240,12 +1307,52 @@ class PdfQuickToolController(
                     requireNotNull(officePreviewIdentity) { "Inspect the Office document again before converting" },
                     xlsxPrintLayout == true,
                 )
-                QuickMode.PDF_TO_IMAGE -> QuickPdfRequest.PdfImages(
-                    uri = selectedUris.first(),
-                    expectedPages = primaryDocPages,
-                    format = uiState.pdfToImageFormat,
-                    dpi = uiState.pdfToImageDpi,
-                )
+                QuickMode.PDF_TO_IMAGE -> {
+                    val selectedPages = if (uiState.pdfToImagePageScope == PdfToImagePageScope.ALL) {
+                        null
+                    } else {
+                        val fromText = if (uiState.pdfToImagePageRangesText.isNotBlank()) {
+                            val parsed = PdfPageSequenceParser.parse(uiState.pdfToImagePageRangesText, primaryDocPages)
+                            require(parsed.isNotEmpty()) { "Enter valid unique page numbers or ranges within 1–$primaryDocPages" }
+                            parsed
+                        } else {
+                            uiState.pdfToImageSelectedPages.sorted()
+                        }
+                        require(fromText.isNotEmpty()) { "Select at least one page to export" }
+                        fromText
+                    }
+                    val sizeSpec = when (uiState.pdfToImageSizeMode) {
+                        PdfToImageSizeMode.ORIGINAL -> PdfImageOutputSize.Original
+                        PdfToImageSizeMode.SCALE_PERCENT -> PdfImageOutputSize.ScalePercent(uiState.pdfToImageScalePercent)
+                        PdfToImageSizeMode.MAX_EDGE_PX -> {
+                            val edge = uiState.pdfToImageMaxEdgeText.trim().toIntOrNull()
+                            require(edge != null && edge in 64..PdfImageRasterBudget.MAX_EDGE_PX) {
+                                "Enter a max edge between 64 and ${PdfImageRasterBudget.MAX_EDGE_PX} px"
+                            }
+                            PdfImageOutputSize.MaxEdgePx(edge)
+                        }
+                        PdfToImageSizeMode.CUSTOM_PX -> {
+                            val w = uiState.pdfToImageWidthText.trim().toIntOrNull()
+                            val h = uiState.pdfToImageHeightText.trim().toIntOrNull()
+                            require(w != null && h != null && w in 16..PdfImageRasterBudget.MAX_EDGE_PX && h in 16..PdfImageRasterBudget.MAX_EDGE_PX) {
+                                "Enter width and height between 16 and ${PdfImageRasterBudget.MAX_EDGE_PX} px"
+                            }
+                            PdfImageOutputSize.CustomPx(w, h, uiState.pdfToImageKeepAspect)
+                        }
+                    }
+                    if (uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f) {
+                        PdfImageRasterBudget.requireFits(uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi, sizeSpec)
+                    }
+                    QuickPdfRequest.PdfImages(
+                        uri = selectedUris.first(),
+                        expectedPages = primaryDocPages,
+                        format = uiState.pdfToImageFormat,
+                        dpi = uiState.pdfToImageDpi,
+                        pageNumbers = selectedPages,
+                        outputSize = sizeSpec,
+                        saveIndividually = uiState.pdfToImagePackaging == PdfToImagePackaging.INDIVIDUAL_IMAGES,
+                    )
+                }
                 else -> error("Unsupported quick export mode")
             }
         } catch (e: Exception) {
@@ -1258,7 +1365,24 @@ class PdfQuickToolController(
         uiState = uiState.copy(isExecuting = true)
         activeJob = launchTransient(ExecutionGeneration(generation)) {
             try {
-                quickExecutor.execute(request, operationBase, expectedSourceHash) { success, file, name, handoff ->
+                quickExecutor.execute(
+                    request = request,
+                    displayStem = operationBase,
+                    expectedSourceHash = expectedSourceHash,
+                    onIndividualImagesSaved = { savedCount, totalCount, folderLabel ->
+                        withContext(Dispatchers.Main) {
+                            if (generation != selectionGeneration) return@withContext
+                            isExecuting = false
+                            isSaved = savedCount == totalCount
+                            uiState = uiState.copy(isExecuting = false)
+                            Toast.makeText(
+                                activity,
+                                activity.getString(R.string.vf_pdf_to_img_saved_toast, savedCount, totalCount, folderLabel),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    },
+                ) { success, file, name, handoff ->
                     finishDiskExecution(success, file, name, handoff, (request as? QuickPdfRequest.Html)?.input)
                 }
             } catch (cancelled: CancellationException) {

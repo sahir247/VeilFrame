@@ -18,6 +18,7 @@ import com.veilframe.app.media.ImageBlurScope
 import com.veilframe.app.media.ImageEditState
 import com.veilframe.app.media.ImageOutputConfig
 import com.veilframe.app.media.blur.ImageBlurEngine
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.media.metadata.ImageMetadataWriter
 import com.veilframe.app.media.preview.ImagePreviewEngine
 import com.veilframe.app.media.transform.ExifOrientationTransform
@@ -337,7 +338,7 @@ object LargeImageStripExporter {
                 }
                 ImageFormatEncoder.Format.PNG -> {
                     stage.outputStream().buffered().use { fos ->
-                        StreamingRgbaPng.write(fos, outW, outH, checkpoint, ::provideRgbaRow)
+                        StreamingRgbaPng.write(fos, outW, outH, dpi = outputConfig.dpi, checkpoint = checkpoint, readRow = ::provideRgbaRow)
                     }
                     checkpoint()
                     stage.inputStream().buffered().use { fis ->
@@ -345,7 +346,7 @@ object LargeImageStripExporter {
                     }
                 }
                 ImageFormatEncoder.Format.BMP -> {
-                    check(ImageFormatEncoder.writeBmpStream(stage, outW, outH, checkpoint, ::provideOpaqueRgbRow)) {
+                    check(ImageFormatEncoder.writeBmpStream(stage, outW, outH, dpi = outputConfig.dpi, checkpoint = checkpoint, readRow = ::provideOpaqueRgbRow)) {
                         "Streaming BMP encoding failed"
                     }
                 }
@@ -357,6 +358,7 @@ object LargeImageStripExporter {
                         width = outW,
                         height = outH,
                         includeAlpha = includeAlpha,
+                        dpi = outputConfig.dpi ?: 72,
                         checkpoint = checkpoint,
                         readRow = rowProvider
                     )
@@ -375,9 +377,15 @@ object LargeImageStripExporter {
             check(ImageContainerContract.matches(stage, targetFormat)) {
                 "Encoder output is not the requested ${targetFormat.displayName} container"
             }
+            val requestedDpi = outputConfig.dpi
+            if (requestedDpi != null && targetFormat == ImageFormatEncoder.Format.JPEG) {
+                check(ImageDpiMetadata.applyDpiToFile(stage, targetFormat.extension, requestedDpi)) {
+                    "Requested $requestedDpi DPI metadata could not be written for JPEG"
+                }
+            }
             if (!state.stripExif && ImageMetadataWriter.hasCustomTags(state)) {
                 check(targetFormat == ImageFormatEncoder.Format.JPEG) { "Custom EXIF is supported only for JPEG export" }
-                check(ImageMetadataWriter.applyMetadata(stage, state)) { "Requested EXIF metadata could not be written" }
+                check(ImageMetadataWriter.applyMetadata(stage, state, dpi = requestedDpi)) { "Requested EXIF metadata could not be written" }
                 check(ImageContainerContract.matches(stage, targetFormat)) { "Metadata operation altered container" }
             }
             if (outFile.exists()) check(outFile.delete()) { "Cannot replace old encoded output" }

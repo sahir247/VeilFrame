@@ -175,7 +175,7 @@ internal object OriginalResolutionCutout {
                     StreamingJpeg.verify(stage, crop.width, crop.height, checkpoint)
                 } else {
                     stage.outputStream().buffered().use { output ->
-                        StreamingRgbaPng.write(output, crop.width, crop.height, checkpoint, ::readOutputRow)
+                        StreamingRgbaPng.write(output, crop.width, crop.height, checkpoint = checkpoint, readRow = ::readOutputRow)
                     }
                     checkpoint()
                     stage.inputStream().buffered().use { input ->

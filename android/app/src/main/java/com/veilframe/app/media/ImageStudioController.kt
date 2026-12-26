@@ -284,6 +284,13 @@ class ImageStudioController(
                 outputConfig.targetSizeKb = kb.coerceIn(10, 2000)
                 updateSizeEstimate()
             },
+            onDpiChange = { dpi ->
+                outputConfig.dpi = dpi?.coerceIn(
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_IMAGE_DPI,
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_IMAGE_DPI,
+                )
+                uiState = uiState.copy(outputDpi = outputConfig.dpi)
+            },
             onOutputFilenameChange = { next ->
                 uiState = uiState.copy(outputFilename = next)
             },
@@ -591,6 +598,8 @@ class ImageStudioController(
             qualityLabel = qLabel,
             qualityReadout = qReadout,
             targetSizeKb = outputConfig.targetSizeKb ?: uiState.targetSizeKb,
+            outputDpi = outputConfig.dpi,
+            supportsDpiMetadata = com.veilframe.app.media.metadata.ImageDpiMetadata.supportsDpiMetadata(outputConfig.format),
             afterSizeText = afterText,
             comparisonRatioText = ratioText,
             editSummaryItems = summaryItems,
@@ -1402,6 +1411,8 @@ class ImageStudioController(
             quality = outputConfig.quality,
             qualityReadout = "${outputConfig.quality}%",
             targetSizeKb = outputConfig.targetSizeKb ?: 250,
+            outputDpi = outputConfig.dpi,
+            supportsDpiMetadata = com.veilframe.app.media.metadata.ImageDpiMetadata.supportsDpiMetadata(outputConfig.format),
             executeLabel = "Select image",
         )
     }

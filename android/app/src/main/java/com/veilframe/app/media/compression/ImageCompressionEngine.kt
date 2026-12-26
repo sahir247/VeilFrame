@@ -5,6 +5,7 @@ import android.util.Log
 import com.veilframe.app.media.CompressionResult
 import com.veilframe.app.media.ImageEditState
 import com.veilframe.app.media.ImageOutputConfig
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.media.metadata.ImageMetadataWriter
 import java.io.File
 import java.util.Locale
@@ -48,7 +49,7 @@ object ImageCompressionEngine {
                 var bestFileUnderTarget = false
                 // Lossless formats should try their original dimensions before any resize.
                 if (!targetFormat.supportsQuality) {
-                    val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, 100)
+                    val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, 100, dpi = outputConfig.dpi)
                     if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
                         probe.copyTo(outFile, overwrite = true)
                         bestFileUnderTarget = true
@@ -61,7 +62,7 @@ object ImageCompressionEngine {
                     for (iter in 0 until 8) {
                         val mid = (low + high) / 2
                         probe.delete()
-                        val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, mid)
+                        val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, mid, dpi = outputConfig.dpi)
                         if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
                             probe.copyTo(outFile, overwrite = true)
                             bestFileUnderTarget = true
@@ -91,7 +92,7 @@ object ImageCompressionEngine {
 
                             probe.delete()
                             val probeQ = if (targetFormat.supportsQuality) 30 else 100
-                            val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, probeQ)
+                            val ok = ImageFormatEncoder.encodeImage(workingBmp, probe, targetFormat, probeQ, dpi = outputConfig.dpi)
                             if (ok && ImageContainerContract.matches(probe, targetFormat) && probe.length() <= targetBytes) {
                                 probe.copyTo(outFile, overwrite = true)
                                 bestFileUnderTarget = true
@@ -121,7 +122,7 @@ object ImageCompressionEngine {
                 }
             } else {
                 // Quality mode: direct encode
-                check(ImageFormatEncoder.encodeImage(workingBmp, outFile, targetFormat, outputConfig.quality)) {
+                check(ImageFormatEncoder.encodeImage(workingBmp, outFile, targetFormat, outputConfig.quality, dpi = outputConfig.dpi)) {
                     "Encoder failed for ${targetFormat.displayName}"
                 }
             }
@@ -129,12 +130,18 @@ object ImageCompressionEngine {
             check(ImageContainerContract.matches(outFile, targetFormat)) {
                 "Encoder output is not the requested ${targetFormat.displayName} container"
             }
+            val requestedDpi = outputConfig.dpi
+            if (requestedDpi != null && ImageDpiMetadata.supportsDpiMetadata(targetFormat.extension)) {
+                check(ImageDpiMetadata.applyDpiToFile(outFile, targetFormat.extension, requestedDpi)) {
+                    "Requested ${requestedDpi} DPI metadata could not be written for ${targetFormat.displayName}"
+                }
+            }
             // This is a fresh pixel encode, never a source-file copy. Do not run the
             // generic EXIF scrubber's format-changing pixel re-encode fallback.
             // Only explicitly requested custom metadata is written to supported JPEG.
             if (!editState.stripExif && ImageMetadataWriter.hasCustomTags(editState)) {
                 check(targetFormat == ImageFormatEncoder.Format.JPEG) { "Custom EXIF is supported only for JPEG export" }
-                check(ImageMetadataWriter.applyMetadata(outFile, editState)) { "Requested EXIF metadata could not be written" }
+                check(ImageMetadataWriter.applyMetadata(outFile, editState, dpi = requestedDpi)) { "Requested EXIF metadata could not be written" }
             }
             check(ImageContainerContract.matches(outFile, targetFormat)) { "Metadata operation changed the requested image container" }
 

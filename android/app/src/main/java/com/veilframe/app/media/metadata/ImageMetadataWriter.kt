@@ -18,11 +18,11 @@ object ImageMetadataWriter {
         state.exifMake.isNotBlank() || state.exifModel.isNotBlank() ||
             state.exifSoftware.isNotBlank() || state.exifDateTime.isNotBlank() || state.exifGps.isNotBlank()
 
-    fun applyMetadata(file: File, state: ImageEditState): Boolean {
+    fun applyMetadata(file: File, state: ImageEditState, dpi: Int? = null): Boolean {
         if (!file.exists()) return false
         if (state.stripExif) return true // Handled by sanitization path
 
-        if (!hasCustomTags(state)) return true
+        if (!hasCustomTags(state) && dpi == null) return true
 
         return try {
             val exif = ExifInterface(file.absolutePath)
@@ -48,6 +48,11 @@ object ImageMetadataWriter {
                     "Invalid GPS coordinates"
                 }
                 exif.setLatLong(lat, lon)
+            }
+            if (dpi != null) {
+                exif.setAttribute(ExifInterface.TAG_X_RESOLUTION, "$dpi/1")
+                exif.setAttribute(ExifInterface.TAG_Y_RESOLUTION, "$dpi/1")
+                exif.setAttribute(ExifInterface.TAG_RESOLUTION_UNIT, "2")
             }
             // Pixels were baked upright before encoding; keep orientation normal so viewers never double-rotate.
             exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())

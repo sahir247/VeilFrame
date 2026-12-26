@@ -47,6 +47,7 @@ internal object StreamingTiff {
         width: Int,
         height: Int,
         includeAlpha: Boolean = false,
+        dpi: Int = 72,
         checkpoint: () -> Unit = {},
         readRow: (y: Int, rowPixels: IntArray) -> Unit
     ) {
@@ -198,9 +199,13 @@ internal object StreamingTiff {
                     for (off in stripOffsets) metaBuf.putInt(off.toInt())
                     for (cnt in stripByteCounts) metaBuf.putInt(cnt.toInt())
                 }
-                // XResolution & YResolution: 72 / 1 dpi
-                metaBuf.putInt(72); metaBuf.putInt(1)
-                metaBuf.putInt(72); metaBuf.putInt(1)
+                val safeDpi = dpi.coerceIn(
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MIN_IMAGE_DPI,
+                    com.veilframe.app.media.metadata.ImageDpiMetadata.MAX_IMAGE_DPI,
+                )
+                // XResolution & YResolution: dpi / 1
+                metaBuf.putInt(safeDpi); metaBuf.putInt(1)
+                metaBuf.putInt(safeDpi); metaBuf.putInt(1)
 
                 out.write(metaBuf.array())
                 out.flush()

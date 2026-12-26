@@ -261,7 +261,9 @@ data class ImageOutputConfig(
     var compressionMode: String = "percentage", // "percentage" or "target_size"
     var targetSizeKb: Int? = null,
     var targetSizeBytes: Long? = null,
-    var outputFileName: String = ""
+    var outputFileName: String = "",
+    /** Optional physical print density (36..1200 DPI). Null keeps encoder default. */
+    var dpi: Int? = null,
 )
 
 /**

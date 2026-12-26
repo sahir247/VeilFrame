@@ -48,6 +48,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.veilframe.app.R
 import com.veilframe.app.document.DocumentExportEngine
+import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 
 /**
@@ -116,6 +117,7 @@ private fun DocumentExportSheetBody(
     var fit by remember { mutableStateOf(DocumentExportEngine.PageFit.FIT_PAGE) }
     var margin by remember { mutableStateOf(DocumentExportEngine.Margin.NORMAL) }
     var quality by remember { mutableStateOf(DocumentExportEngine.ExportQuality.ORIGINAL) }
+    var exportDpi by remember { mutableStateOf<Int?>(null) }
 
     Column(
         modifier = Modifier
@@ -342,6 +344,14 @@ private fun DocumentExportSheetBody(
                         )
                     }
                 }
+
+                VfDpiSelectorSection(
+                    label = stringResource(R.string.vf_pdf_resolution),
+                    selectedDpi = exportDpi,
+                    includeDefaultOption = true,
+                    helperText = stringResource(R.string.vf_doc_export_dpi_hint),
+                    onDpiSelected = { exportDpi = it },
+                )
             }
         }
 
@@ -378,6 +388,7 @@ private fun DocumentExportSheetBody(
                             fit = fit,
                             margin = margin,
                             quality = quality,
+                            dpi = exportDpi,
                         ),
                         isCurrentPageOnly && !isSinglePage,
                     )

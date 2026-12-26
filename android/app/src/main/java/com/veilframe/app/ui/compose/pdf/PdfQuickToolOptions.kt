@@ -68,7 +68,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.veilframe.app.R
+import com.veilframe.app.media.metadata.ImageDpiMetadata
+import com.veilframe.app.pdf.PdfPagePreset
+import com.veilframe.app.pdf.PdfPageSequenceParser
 import com.veilframe.app.pdf.operations.ImageFormat
+import com.veilframe.app.pdf.operations.PageSize
+import com.veilframe.app.pdf.operations.PdfImageOutputSize
+import com.veilframe.app.pdf.operations.PdfImageRasterBudget
+import com.veilframe.app.pdf.ui.PdfThumbnailLoader
+import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
+import com.veilframe.app.ui.compose.components.VfExpressiveReveal
 import com.veilframe.app.ui.compose.components.rememberVfSliderHaptics
 import com.veilframe.app.pdf.ui.PdfSignCanvasView
 import com.veilframe.app.pdf.ui.SignaturePadView
@@ -144,10 +153,108 @@ internal fun PdfCompressPanel(
 }
 
 @Composable
-internal fun PdfToImagePanel(
+internal fun ImageToPdfOptionsPanel(
     state: PdfQuickToolUiState,
     cb: PdfQuickToolCallbacks,
 ) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            stringResource(R.string.vf_pdf_img_page_size),
+            style = MaterialTheme.typography.labelLargeEmphasized,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(
+                PageSize.A4 to "A4",
+                PageSize.LETTER to "Letter",
+                PageSize.LEGAL to "Legal",
+                PageSize.FIT_IMAGE to stringResource(R.string.vf_pdf_img_fit_image),
+            ).forEach { (sz, label) ->
+                FilterChip(
+                    selected = state.imageToPdfPageSize == sz,
+                    onClick = { cb.onImageToPdfPageSizeChange(sz) },
+                    label = { Text(label) },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                )
+            }
+        }
+        VfDpiSelectorSection(
+            label = stringResource(R.string.vf_pdf_resolution),
+            selectedDpi = state.imageToPdfDpi,
+            includeDefaultOption = false,
+            enabled = !state.isExecuting,
+            helperText = stringResource(R.string.vf_pdf_img_dpi_hint),
+            onDpiSelected = { dpi -> if (dpi != null) cb.onImageToPdfDpiChange(dpi) },
+        )
+        QuickSlider(
+            label = stringResource(R.string.vf_pdf_img_quality),
+            valueText = "${state.imageToPdfQuality}%",
+            value = state.imageToPdfQuality.toFloat(),
+            range = 10f..100f,
+            onValueChange = { cb.onImageToPdfQualityChange(it.roundToInt()) },
+        )
+    }
+}
+
+@Composable
+internal fun PdfToImagePanel(
+    state: PdfQuickToolUiState,
+    thumbnailLoader: PdfThumbnailLoader,
+    cb: PdfQuickToolCallbacks,
+) {
+    val pages = remember(state.totalPages) { (1..state.totalPages).toList() }
+    val parsedManualPages = remember(state.pdfToImagePageRangesText, state.totalPages) {
+        if (state.pdfToImagePageRangesText.isBlank()) emptyList()
+        else PdfPageSequenceParser.parse(state.pdfToImagePageRangesText, state.totalPages)
+    }
+    val effectiveSelectedCount = if (state.pdfToImagePageScope == PdfToImagePageScope.ALL) {
+        state.totalPages
+    } else {
+        state.pdfToImageSelectedPages.size
+    }
+    val outputSizeSpec = remember(
+        state.pdfToImageSizeMode,
+        state.pdfToImageScalePercent,
+        state.pdfToImageMaxEdgeText,
+        state.pdfToImageWidthText,
+        state.pdfToImageHeightText,
+        state.pdfToImageKeepAspect,
+    ) {
+        when (state.pdfToImageSizeMode) {
+            PdfToImageSizeMode.ORIGINAL -> Result.success(PdfImageOutputSize.Original)
+            PdfToImageSizeMode.SCALE_PERCENT -> Result.success(PdfImageOutputSize.ScalePercent(state.pdfToImageScalePercent))
+            PdfToImageSizeMode.MAX_EDGE_PX -> {
+                val edge = state.pdfToImageMaxEdgeText.trim().toIntOrNull()
+                if (edge == null || edge !in 64..PdfImageRasterBudget.MAX_EDGE_PX) {
+                    Result.failure(IllegalArgumentException("Max edge must be 64–${PdfImageRasterBudget.MAX_EDGE_PX} px"))
+                } else Result.success(PdfImageOutputSize.MaxEdgePx(edge))
+            }
+            PdfToImageSizeMode.CUSTOM_PX -> {
+                val w = state.pdfToImageWidthText.trim().toIntOrNull()
+                val h = state.pdfToImageHeightText.trim().toIntOrNull()
+                if (w == null || h == null || w !in 16..PdfImageRasterBudget.MAX_EDGE_PX || h !in 16..PdfImageRasterBudget.MAX_EDGE_PX) {
+                    Result.failure(IllegalArgumentException("Width and height must be 16–${PdfImageRasterBudget.MAX_EDGE_PX} px"))
+                } else Result.success(PdfImageOutputSize.CustomPx(w, h, state.pdfToImageKeepAspect))
+            }
+        }
+    }
+    val sizePreviewResult = remember(
+        state.firstPageWidthPt,
+        state.firstPageHeightPt,
+        state.pdfToImageDpi,
+        outputSizeSpec,
+    ) {
+        if (state.firstPageWidthPt <= 0f || state.firstPageHeightPt <= 0f) null
+        else outputSizeSpec.mapCatching { spec ->
+            PdfImageRasterBudget.resolveDimensions(
+                widthPt = state.firstPageWidthPt,
+                heightPt = state.firstPageHeightPt,
+                dpi = state.pdfToImageDpi,
+                outputSize = spec,
+            )
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.vf_pdf_image_format), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -164,34 +271,238 @@ internal fun PdfToImagePanel(
                 )
             }
         }
-        Text(stringResource(R.string.vf_pdf_resolution), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        Text(stringResource(R.string.vf_pdf_to_img_packaging), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(
+                selected = state.pdfToImagePackaging == PdfToImagePackaging.ZIP_ARCHIVE,
+                onClick = { cb.onPdfToImagePackagingChange(PdfToImagePackaging.ZIP_ARCHIVE) },
+                label = { Text(stringResource(R.string.vf_pdf_to_img_zip)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            FilterChip(
+                selected = state.pdfToImagePackaging == PdfToImagePackaging.INDIVIDUAL_IMAGES,
+                onClick = { cb.onPdfToImagePackagingChange(PdfToImagePackaging.INDIVIDUAL_IMAGES) },
+                label = { Text(stringResource(R.string.vf_pdf_to_img_individual)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+        if (state.pdfToImagePackaging == PdfToImagePackaging.INDIVIDUAL_IMAGES) {
+            Text(
+                text = stringResource(R.string.vf_pdf_to_img_individual_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Text(stringResource(R.string.vf_pdf_to_img_pages), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FilterChip(
+                selected = state.pdfToImagePageScope == PdfToImagePageScope.ALL,
+                onClick = { cb.onPdfToImagePageScopeChange(PdfToImagePageScope.ALL) },
+                label = { Text(stringResource(R.string.vf_pdf_all_pages)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            FilterChip(
+                selected = state.pdfToImagePageScope == PdfToImagePageScope.MANUAL,
+                onClick = { cb.onPdfToImagePageScopeChange(PdfToImagePageScope.MANUAL) },
+                label = { Text(stringResource(R.string.vf_pdf_to_img_manual)) },
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+        }
+
+        VfExpressiveReveal(visible = state.pdfToImagePageScope == PdfToImagePageScope.MANUAL) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val rangeError = state.pdfToImagePageRangesText.isNotBlank() && parsedManualPages.isEmpty()
+                OutlinedTextField(
+                    value = state.pdfToImagePageRangesText,
+                    onValueChange = cb.onPdfToImagePageRangesTextChange,
+                    label = { Text(stringResource(R.string.vf_pdf_to_img_ranges_label)) },
+                    isError = rangeError,
+                    supportingText = {
+                        if (rangeError) {
+                            Text(stringResource(R.string.vf_pdf_to_img_ranges_error, state.totalPages))
+                        } else {
+                            Text(stringResource(R.string.vf_pdf_selected_of_total, state.pdfToImageSelectedPages.size, state.totalPages))
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { cb.onPdfToImageSelectPreset(PdfPagePreset.ALL.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_all)) }
+                    TextButton(onClick = { cb.onPdfToImageSelectPreset(PdfPagePreset.ODD.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_odd)) }
+                    TextButton(onClick = { cb.onPdfToImageSelectPreset(PdfPagePreset.EVEN.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_even)) }
+                    TextButton(onClick = { cb.onPdfToImageSelectPreset(PdfPagePreset.CLEAR.pages(state.totalPages)) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_pdf_clear)) }
+                }
+                PdfPageSelectionGrid(
+                    uri = state.primaryPdfUri,
+                    pages = pages,
+                    selectedPages = state.pdfToImageSelectedPages,
+                    isDeleteMode = false,
+                    isReorderMode = false,
+                    thumbnailLoader = thumbnailLoader,
+                    onToggle = cb.onPdfToImageTogglePage,
+                    onPreview = cb.onPreviewPage,
+                )
+            }
+        }
+
+        VfDpiSelectorSection(
+            label = stringResource(R.string.vf_pdf_resolution),
+            selectedDpi = state.pdfToImageDpi,
+            includeDefaultOption = false,
+            enabled = !state.isExecuting,
+            onDpiSelected = { dpi -> if (dpi != null) cb.onPdfToImageDpiChange(dpi) },
+        )
+
+        Text(stringResource(R.string.vf_pdf_to_img_size), style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf(
-                72 to stringResource(R.string.vf_pdf_dpi_72),
-                150 to stringResource(R.string.vf_pdf_dpi_150),
-                300 to stringResource(R.string.vf_pdf_dpi_300),
-            ).forEach { (dpi, label) ->
+                PdfToImageSizeMode.ORIGINAL to stringResource(R.string.vf_pdf_to_img_size_original),
+                PdfToImageSizeMode.SCALE_PERCENT to stringResource(R.string.vf_pdf_to_img_size_scale),
+                PdfToImageSizeMode.MAX_EDGE_PX to stringResource(R.string.vf_pdf_to_img_size_max_edge),
+                PdfToImageSizeMode.CUSTOM_PX to stringResource(R.string.vf_pdf_to_img_size_custom),
+            ).forEach { (mode, label) ->
                 FilterChip(
-                    selected = state.pdfToImageDpi == dpi,
-                    onClick = { cb.onPdfToImageDpiChange(dpi) },
+                    selected = state.pdfToImageSizeMode == mode,
+                    onClick = { cb.onPdfToImageSizeModeChange(mode) },
                     label = { Text(label) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
             }
         }
-        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = pluralStringResource(
-                    R.plurals.vf_pdf_to_image_summary,
-                    state.totalPages,
-                    state.totalPages,
-                    state.pdfToImageFormat.extension,
-                    state.pdfToImageDpi,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(14.dp),
-            )
+
+        when (state.pdfToImageSizeMode) {
+            PdfToImageSizeMode.ORIGINAL -> Unit
+            PdfToImageSizeMode.SCALE_PERCENT -> {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(25, 50, 75, 100, 150, 200).forEach { pct ->
+                            FilterChip(
+                                selected = state.pdfToImageScalePercent == pct,
+                                onClick = { cb.onPdfToImageScalePercentChange(pct) },
+                                label = { Text("$pct%") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    QuickSlider(
+                        label = stringResource(R.string.vf_pdf_scale),
+                        valueText = "${state.pdfToImageScalePercent}%",
+                        value = state.pdfToImageScalePercent.toFloat(),
+                        range = 10f..400f,
+                        onValueChange = { cb.onPdfToImageScalePercentChange(it.roundToInt()) },
+                    )
+                }
+            }
+            PdfToImageSizeMode.MAX_EDGE_PX -> {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(1080, 1600, 2048, 3840).forEach { edge ->
+                            FilterChip(
+                                selected = state.pdfToImageMaxEdgeText == edge.toString(),
+                                onClick = { cb.onPdfToImageMaxEdgeTextChange(edge.toString()) },
+                                label = { Text("${edge}px") },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = state.pdfToImageMaxEdgeText,
+                        onValueChange = { raw -> cb.onPdfToImageMaxEdgeTextChange(raw.filter { it.isDigit() }.take(4)) },
+                        label = { Text(stringResource(R.string.vf_pdf_to_img_max_edge_label)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            PdfToImageSizeMode.CUSTOM_PX -> {
+                val aspect = if (state.firstPageHeightPt > 0f) state.firstPageWidthPt / state.firstPageHeightPt else 0.707f
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = state.pdfToImageWidthText,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() }.take(4)
+                                cb.onPdfToImageWidthTextChange(clean)
+                                if (state.pdfToImageKeepAspect) {
+                                    clean.toIntOrNull()?.takeIf { it > 0 && aspect > 0f }?.let { w ->
+                                        cb.onPdfToImageHeightTextChange((w / aspect).roundToInt().coerceAtLeast(1).toString())
+                                    }
+                                }
+                            },
+                            label = { Text(stringResource(R.string.vf_pdf_to_img_width_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = state.pdfToImageHeightText,
+                            onValueChange = { raw ->
+                                val clean = raw.filter { it.isDigit() }.take(4)
+                                cb.onPdfToImageHeightTextChange(clean)
+                                if (state.pdfToImageKeepAspect) {
+                                    clean.toIntOrNull()?.takeIf { it > 0 && aspect > 0f }?.let { h ->
+                                        cb.onPdfToImageWidthTextChange((h * aspect).roundToInt().coerceAtLeast(1).toString())
+                                    }
+                                }
+                            },
+                            label = { Text(stringResource(R.string.vf_pdf_to_img_height_label)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { cb.onPdfToImageKeepAspectChange(!state.pdfToImageKeepAspect) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = state.pdfToImageKeepAspect, onCheckedChange = cb.onPdfToImageKeepAspectChange)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.vf_pdf_to_img_keep_aspect), style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        Surface(
+            color = if (sizePreviewResult?.isFailure == true) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.vf_pdf_to_image_summary,
+                        effectiveSelectedCount,
+                        effectiveSelectedCount,
+                        state.pdfToImageFormat.extension,
+                        state.pdfToImageDpi,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (sizePreviewResult?.isFailure == true) MaterialTheme.colorScheme.onErrorContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                sizePreviewResult?.onSuccess { (w, h) ->
+                    Text(
+                        text = stringResource(R.string.vf_pdf_to_img_est_size, w, h),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }?.onFailure { err ->
+                    Text(
+                        text = err.message ?: "Output size exceeds budget",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
     }
 }

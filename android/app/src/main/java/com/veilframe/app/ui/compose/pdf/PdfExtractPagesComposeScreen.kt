@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.veilframe.app.R
 import com.veilframe.app.pdf.operations.ImageFormat
 import com.veilframe.app.pdf.ui.PdfThumbnailLoader
+import com.veilframe.app.ui.compose.components.VfDpiSelectorSection
 
 data class PdfExtractPagesUiState(
     val hasDocument: Boolean = false,
@@ -229,19 +230,13 @@ fun PdfExtractPagesComposeScreen(
                                     )
                                 }
                             }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                listOf(72, 150, 300).forEach { dpi ->
-                                    FilterChip(
-                                        selected = state.dpi == dpi,
-                                        onClick = { onDpiChange(dpi) },
-                                        label = { Text(stringResource(R.string.vf_pdf_ep_dpi, dpi)) },
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                    )
-                                }
-                            }
+                            VfDpiSelectorSection(
+                                label = stringResource(R.string.vf_pdf_resolution),
+                                selectedDpi = state.dpi,
+                                includeDefaultOption = false,
+                                enabled = !state.isExtracting,
+                                onDpiSelected = { dpi -> if (dpi != null) onDpiChange(dpi) },
+                            )
                         }
                     }
 

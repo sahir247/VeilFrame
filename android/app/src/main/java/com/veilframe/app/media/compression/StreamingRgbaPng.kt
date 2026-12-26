@@ -10,6 +10,7 @@ import java.util.zip.DeflaterOutputStream
 internal object StreamingRgbaPng {
     private val SHIFTS = intArrayOf(24, 16, 8, 0)
     fun write(output: OutputStream, width: Int, height: Int,
+              dpi: Int? = null,
               checkpoint: () -> Unit = {}, readRow: (Int, IntArray) -> Unit) {
         require(width in 1..65500 && height in 1..65500)
         checkpoint()
@@ -24,6 +25,12 @@ internal object StreamingRgbaPng {
         // Android Bitmap.getPixels exposes straight sRGB values. Declare that
         // encoding rather than inheriting unspecified source ICC metadata.
         chunk(data, "sRGB", byteArrayOf(0), 1)
+        if (dpi != null) {
+            val ppm = com.veilframe.app.media.metadata.ImageDpiMetadata.pixelsPerMeter(dpi)
+            val phys = java.nio.ByteBuffer.allocate(9).order(java.nio.ByteOrder.BIG_ENDIAN)
+                .putInt(ppm).putInt(ppm).put(1).array()
+            chunk(data, "pHYs", phys, 9)
+        }
         val idat = IdatSink(data)
         val deflater = Deflater(Deflater.DEFAULT_COMPRESSION)
         try {

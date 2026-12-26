@@ -3,15 +3,20 @@ package com.veilframe.app.ui.compose.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import com.veilframe.app.pdf.PdfQuickToolController.QuickMode
 import com.veilframe.app.pdf.operations.ImageFormat
 import com.veilframe.app.pdf.operations.MergePageItem
+import com.veilframe.app.pdf.operations.PageSize
 import com.veilframe.app.pdf.operations.RotationAngle
 
 enum class MergeArrangementMode { FILES, PAGES }
 enum class SplitMode { ALL, SELECTED, RANGES }
 enum class ReorderMode { VISUAL, MANUAL }
 enum class SignPageTarget { FIRST, LAST, ALL, CUSTOM }
+enum class PdfToImagePageScope { ALL, MANUAL }
+enum class PdfToImagePackaging { ZIP_ARCHIVE, INDIVIDUAL_IMAGES }
+enum class PdfToImageSizeMode { ORIGINAL, SCALE_PERCENT, MAX_EDGE_PX, CUSTOM_PX }
 
 data class PdfQuickToolMergeFileUi(
     val id: String,
@@ -27,6 +32,8 @@ data class PdfQuickToolUiState(
     val primaryDocMeta: String = "",
     val primaryPdfUri: Uri? = null,
     val totalPages: Int = 1,
+    val firstPageWidthPt: Float = 0f,
+    val firstPageHeightPt: Float = 0f,
     val isSourceReady: Boolean = false,
     val isExecuting: Boolean = false,
     val executeLabel: String = QuickMode.MERGE.buttonText,
@@ -39,6 +46,9 @@ data class PdfQuickToolUiState(
     val mergePageItems: List<MergePageItem> = emptyList(),
     val customMergeOrderText: String = "",
     val isMergePagesReady: Boolean = false,
+    val imageToPdfPageSize: PageSize = PageSize.A4,
+    val imageToPdfQuality: Int = 85,
+    val imageToPdfDpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
 
     // Split
     val splitMode: SplitMode = SplitMode.ALL,
@@ -52,7 +62,17 @@ data class PdfQuickToolUiState(
 
     // PDF to Image
     val pdfToImageFormat: ImageFormat = ImageFormat.WEBP,
-    val pdfToImageDpi: Int = 150,
+    val pdfToImageDpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
+    val pdfToImagePageScope: PdfToImagePageScope = PdfToImagePageScope.ALL,
+    val pdfToImagePageRangesText: String = "",
+    val pdfToImageSelectedPages: Set<Int> = emptySet(),
+    val pdfToImagePackaging: PdfToImagePackaging = PdfToImagePackaging.ZIP_ARCHIVE,
+    val pdfToImageSizeMode: PdfToImageSizeMode = PdfToImageSizeMode.ORIGINAL,
+    val pdfToImageScalePercent: Int = 100,
+    val pdfToImageMaxEdgeText: String = "2048",
+    val pdfToImageWidthText: String = "",
+    val pdfToImageHeightText: String = "",
+    val pdfToImageKeepAspect: Boolean = true,
 
     // Rotate / Reorder / Delete
     val rotateAngle: RotationAngle = RotationAngle.ROTATE_90,
@@ -133,6 +153,9 @@ class PdfQuickToolCallbacks(
     val onCustomMergeOrderTextChange: (String) -> Unit,
     val onApplyCustomMergeOrder: () -> Unit,
     val onResetMergeOrder: () -> Unit,
+    val onImageToPdfPageSizeChange: (PageSize) -> Unit = {},
+    val onImageToPdfQualityChange: (Int) -> Unit = {},
+    val onImageToPdfDpiChange: (Int) -> Unit = {},
 
     // Split
     val onSplitModeChange: (SplitMode) -> Unit,
@@ -149,6 +172,17 @@ class PdfQuickToolCallbacks(
     // PDF to Image
     val onPdfToImageFormatChange: (ImageFormat) -> Unit,
     val onPdfToImageDpiChange: (Int) -> Unit,
+    val onPdfToImagePageScopeChange: (PdfToImagePageScope) -> Unit = {},
+    val onPdfToImagePageRangesTextChange: (String) -> Unit = {},
+    val onPdfToImageTogglePage: (Int) -> Unit = {},
+    val onPdfToImageSelectPreset: (Set<Int>) -> Unit = {},
+    val onPdfToImagePackagingChange: (PdfToImagePackaging) -> Unit = {},
+    val onPdfToImageSizeModeChange: (PdfToImageSizeMode) -> Unit = {},
+    val onPdfToImageScalePercentChange: (Int) -> Unit = {},
+    val onPdfToImageMaxEdgeTextChange: (String) -> Unit = {},
+    val onPdfToImageWidthTextChange: (String) -> Unit = {},
+    val onPdfToImageHeightTextChange: (String) -> Unit = {},
+    val onPdfToImageKeepAspectChange: (Boolean) -> Unit = {},
 
     // Rotate / Delete / Reorder
     val onRotateAngleChange: (RotationAngle) -> Unit,

@@ -2,7 +2,10 @@ package com.veilframe.app.pdf.operations
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -10,11 +13,15 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
-import com.tom_roush.pdfbox.rendering.PDFRenderer
+import com.veilframe.app.media.metadata.ImageDpiMetadata
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 import java.io.OutputStream
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
  * Page sizes for PDF creation.
@@ -23,7 +30,7 @@ enum class PageSize(val rectangle: PDRectangle) {
     A4(PDRectangle.A4),
     LETTER(PDRectangle.LETTER),
     LEGAL(PDRectangle.LEGAL),
-    FIT_IMAGE(PDRectangle.A4) // Will be adjusted to fit image
+    FIT_IMAGE(PDRectangle.A4) // Adjusted dynamically to image dimensions and target DPI
 }
 
 /**
@@ -37,23 +44,107 @@ enum class ImageFormat(val extension: String, val mimeType: String) {
 }
 
 /**
- * Handles image to PDF and PDF to image conversion operations.
+ * Output pixel sizing policy for PDF-to-Image exports.
  */
-/** Preflight the pinned PDFBox render geometry before allocating a bitmap. */
+sealed interface PdfImageOutputSize {
+    data object Original : PdfImageOutputSize
+    data class ScalePercent(val percent: Int) : PdfImageOutputSize
+    data class MaxEdgePx(val maxEdge: Int) : PdfImageOutputSize
+    data class CustomPx(val widthPx: Int, val heightPx: Int, val keepAspect: Boolean = true) : PdfImageOutputSize
+}
+
+/** Shared geometry math & raster budget enforcement for PDF-to-Image UI preview and renderer. */
 internal object PdfImageRasterBudget {
-    fun requireFits(widthPt: Float,heightPt: Float,dpi: Int) {
-        require(widthPt.isFinite() && heightPt.isFinite() && widthPt>0f && heightPt>0f && dpi in 36..600) {
-            "Invalid PDF image geometry or resolution"
+    const val MAX_EDGE_PX = 8192
+    const val MAX_TOTAL_PIXELS = 16_000_000L
+
+    fun resolveDimensions(
+        widthPt: Float,
+        heightPt: Float,
+        dpi: Int,
+        outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
+    ): Pair<Int, Int> {
+        require(
+            widthPt.isFinite() && heightPt.isFinite() &&
+                widthPt > 0f && heightPt > 0f &&
+                dpi in ImageDpiMetadata.MIN_PDF_DPI..ImageDpiMetadata.MAX_PDF_DPI,
+        ) {
+            "Invalid PDF image geometry or resolution (${ImageDpiMetadata.MIN_PDF_DPI}–${ImageDpiMetadata.MAX_PDF_DPI} DPI)"
         }
-        val scale=dpi/72f
-        val width=kotlin.math.ceil(widthPt.toDouble()*scale)
-        val height=kotlin.math.ceil(heightPt.toDouble()*scale)
-        require(width in 1.0..8192.0 && height in 1.0..8192.0 && width*height<=16_000_000.0) {
-            "Page exceeds the 16 megapixel raster budget; lower the export DPI"
+        // Multiply before dividing so exact rational sizes (e.g. 792 * 150 / 72 = 1650) never round up to 1651.
+        val baseW = ceil(widthPt.toDouble() * dpi.toDouble() / 72.0).coerceAtLeast(1.0)
+        val baseH = ceil(heightPt.toDouble() * dpi.toDouble() / 72.0).coerceAtLeast(1.0)
+        val aspect = widthPt.toDouble() / heightPt.toDouble()
+        val (rawW, rawH) = when (outputSize) {
+            PdfImageOutputSize.Original -> baseW to baseH
+            is PdfImageOutputSize.ScalePercent -> {
+                require(outputSize.percent in 10..400) { "Scale percentage must be between 10% and 400%" }
+                val factor = outputSize.percent / 100.0
+                (baseW * factor).roundToInt().coerceAtLeast(1).toDouble() to
+                    (baseH * factor).roundToInt().coerceAtLeast(1).toDouble()
+            }
+            is PdfImageOutputSize.MaxEdgePx -> {
+                require(outputSize.maxEdge in 64..MAX_EDGE_PX) { "Max edge must be between 64 and $MAX_EDGE_PX px" }
+                val maxBase = maxOf(baseW, baseH)
+                val factor = outputSize.maxEdge.toDouble() / maxBase
+                (baseW * factor).roundToInt().coerceAtLeast(1).toDouble() to
+                    (baseH * factor).roundToInt().coerceAtLeast(1).toDouble()
+            }
+            is PdfImageOutputSize.CustomPx -> {
+                require(outputSize.widthPx in 16..MAX_EDGE_PX && outputSize.heightPx in 16..MAX_EDGE_PX) {
+                    "Custom dimensions must be between 16 and $MAX_EDGE_PX px"
+                }
+                if (!outputSize.keepAspect) {
+                    outputSize.widthPx.toDouble() to outputSize.heightPx.toDouble()
+                } else {
+                    val fitW = outputSize.widthPx.toDouble()
+                    val fitH = outputSize.heightPx.toDouble()
+                    if (fitW / fitH > aspect) {
+                        (fitH * aspect).roundToInt().coerceAtLeast(1).toDouble() to fitH
+                    } else {
+                        fitW to (fitW / aspect).roundToInt().coerceAtLeast(1).toDouble()
+                    }
+                }
+            }
+        }
+        val w = rawW.toInt()
+        val h = rawH.toInt()
+        require(w in 1..MAX_EDGE_PX && h in 1..MAX_EDGE_PX && w.toLong() * h <= MAX_TOTAL_PIXELS) {
+            "Output ${w}×${h} px exceeds the 16 megapixel raster budget; lower DPI or size"
+        }
+        return w to h
+    }
+
+    fun requireFits(
+        widthPt: Float,
+        heightPt: Float,
+        dpi: Int,
+        outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
+    ) {
+        resolveDimensions(widthPt, heightPt, dpi, outputSize)
+    }
+
+    /** Compute PDF page rectangle in points for [PageSize.FIT_IMAGE] at [dpi]. */
+    fun resolveImageToPdfPagePoints(bitmapWidth: Int, bitmapHeight: Int, dpi: Int): Pair<Float, Float> {
+        require(bitmapWidth > 0 && bitmapHeight > 0) { "Invalid image dimensions" }
+        require(dpi in ImageDpiMetadata.MIN_PDF_DPI..ImageDpiMetadata.MAX_PDF_DPI) {
+            "DPI must be between ${ImageDpiMetadata.MIN_PDF_DPI} and ${ImageDpiMetadata.MAX_PDF_DPI}"
+        }
+        val rawW = bitmapWidth * 72f / dpi.toFloat()
+        val rawH = bitmapHeight * 72f / dpi.toFloat()
+        val maxPt = 14400f
+        return if (rawW > maxPt || rawH > maxPt) {
+            val scale = maxPt / maxOf(rawW, rawH)
+            (rawW * scale).coerceAtLeast(1f) to (rawH * scale).coerceAtLeast(1f)
+        } else {
+            rawW.coerceAtLeast(1f) to rawH.coerceAtLeast(1f)
         }
     }
 }
 
+/**
+ * Handles image to PDF and PDF to image conversion operations.
+ */
 class ImageConverter {
     /** One bounded, oriented source image at a time. Alpha is never discarded. */
     suspend fun imagesToPdf(
@@ -62,24 +153,30 @@ class ImageConverter {
         outputStream: OutputStream,
         pageSize: PageSize = PageSize.A4,
         quality: Int = 85,
-        onProgress: (Float) -> Unit = {}
+        dpi: Int = 72,
+        onProgress: (Float) -> Unit = {},
     ): Result<Int> = withContext(Dispatchers.IO) {
         try {
             require(imageUris.size in 1..10_000 && quality in 1..100) { "Invalid image count or quality" }
+            require(dpi in ImageDpiMetadata.MIN_PDF_DPI..ImageDpiMetadata.MAX_PDF_DPI) {
+                "DPI must be between ${ImageDpiMetadata.MIN_PDF_DPI} and ${ImageDpiMetadata.MAX_PDF_DPI}"
+            }
             PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { document ->
-                imageUris.forEachIndexed { index,uri ->
+                imageUris.forEachIndexed { index, uri ->
                     ensureActive()
-                    MergeImageSource.open(context,uri).use { source ->
-                        val bitmap=source.decode()
+                    MergeImageSource.open(context, uri).use { source ->
+                        val bitmap = source.decode()
                         try {
-                            addImageAsPage(document,bitmap,pageSize,quality)
-                        } finally { bitmap.recycle() }
+                            addImageAsPage(document, bitmap, pageSize, quality, dpi)
+                        } finally {
+                            bitmap.recycle()
+                        }
                     }
-                    onProgress((index+1).toFloat()/imageUris.size)
+                    onProgress((index + 1).toFloat() / imageUris.size)
                 }
-                exportVerifiedPdf(context,document,imageUris.size) {
+                exportVerifiedPdf(context, document, imageUris.size) {
                     object : java.io.FilterOutputStream(outputStream) {
-                        override fun write(b: ByteArray,off: Int,len: Int) = out.write(b,off,len)
+                        override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
                         override fun close() = flush()
                     }
                 }
@@ -88,74 +185,158 @@ class ImageConverter {
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: OutOfMemoryError) {
-            Result.failure(IllegalStateException("Image conversion exceeded available memory",failure))
+            Result.failure(IllegalStateException("Image conversion exceeded available memory", failure))
         } catch (failure: Exception) {
             Result.failure(failure)
         }
     }
 
-    /** Render one RGB bitmap per page. The callback borrows it until return. */
+    /**
+     * Render one RGB bitmap per requested page using Android's PDFium-backed [PdfRenderer]
+     * (honors PDF `re W n` clipping paths, which PDFBox-Android 2.0.27 `PageDrawer.endPath()` drops).
+     * The callback borrows the bitmap until it returns.
+     */
     suspend fun pdfToImages(
         context: Context,
         inputUri: Uri,
         format: ImageFormat = ImageFormat.PNG,
-        dpi: Int = 150,
+        dpi: Int = ImageDpiMetadata.DEFAULT_PDF_DPI,
         pageNumbers: List<Int>? = null,
+        outputSize: PdfImageOutputSize = PdfImageOutputSize.Original,
         outputCallback: suspend (pageNumber: Int, bitmap: Bitmap) -> Unit,
-        onProgress: (Float) -> Unit = {}
+        onProgress: (Float) -> Unit = {},
     ): Result<Int> = withContext(Dispatchers.IO) {
+        var stagedFile: File? = null
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
         try {
-            require(dpi in 36..600) { "Unsupported image export DPI" }
-            val source = context.contentResolver.openInputStream(inputUri)
-                ?: throw java.io.IOException("Cannot open input PDF")
-            val doc = source.use { PDDocument.load(it,MemoryUsageSetting.setupTempFileOnly()) }
-            doc.use { document ->
-                val total=document.numberOfPages
-                require(total in 1..10_000) { "Unsupported PDF page count" }
-                val pages=pageNumbers ?: (1..total).toList()
-                require(pages.isNotEmpty() && pages.size<=total && pages.toSet().size==pages.size &&
-                    pages.all { it in 1..total }) { "Invalid or duplicate page numbers" }
-                // Admit all page geometry before emitting the first callback.
-                for (page in pages) {
-                    ensureActive()
-                    val crop=document.getPage(page-1).cropBox
-                    PdfImageRasterBudget.requireFits(crop.width,crop.height,dpi)
-                }
-                val renderer=PDFRenderer(document)
-                for ((index,page) in pages.withIndex()) {
-                    ensureActive()
-                    val bitmap=renderer.renderImageWithDPI(page-1,dpi.toFloat())
-                    try {
-                        ensureActive()
-                        require(!bitmap.isRecycled && bitmap.width in 1..8192 && bitmap.height in 1..8192 &&
-                            bitmap.width.toLong()*bitmap.height<=16_000_000L) { "Renderer exceeded admitted geometry" }
-                        outputCallback(page,bitmap)
-                    } finally { if (!bitmap.isRecycled) bitmap.recycle() }
-                    onProgress((index+1).toFloat()/pages.size)
-                }
-                Result.success(pages.size)
+            require(dpi in ImageDpiMetadata.MIN_PDF_DPI..ImageDpiMetadata.MAX_PDF_DPI) {
+                "Unsupported image export DPI (${ImageDpiMetadata.MIN_PDF_DPI}–${ImageDpiMetadata.MAX_PDF_DPI})"
             }
+            val fileForRenderer = if (inputUri.scheme == "file" && inputUri.path != null) {
+                File(requireNotNull(inputUri.path)).also {
+                    if (!it.isFile) throw IOException("Input PDF file missing")
+                }
+            } else {
+                val temp = File.createTempFile("pdf_to_img_src_", ".pdf", context.cacheDir)
+                stagedFile = temp
+                val input = context.contentResolver.openInputStream(inputUri)
+                    ?: throw IOException("Cannot open input PDF")
+                input.use { src -> temp.outputStream().buffered().use { dst -> src.copyTo(dst) } }
+                temp
+            }
+            pfd = ParcelFileDescriptor.open(fileForRenderer, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(pfd)
+            // PdfRenderer owns the ParcelFileDescriptor after construction.
+            pfd = null
+
+            val total = renderer.pageCount
+            require(total in 1..10_000) { "Unsupported PDF page count" }
+            val pages = pageNumbers ?: (1..total).toList()
+            require(
+                pages.isNotEmpty() && pages.size <= total && pages.toSet().size == pages.size &&
+                    pages.all { it in 1..total },
+            ) { "Invalid or duplicate page numbers" }
+
+            // Admit all requested page dimensions before emitting the first image.
+            val targetDims = ArrayList<Pair<Int, Int>>(pages.size)
+            for (pageNum in pages) {
+                ensureActive()
+                renderer.openPage(pageNum - 1).use { page ->
+                    targetDims += PdfImageRasterBudget.resolveDimensions(
+                        widthPt = page.width.toFloat(),
+                        heightPt = page.height.toFloat(),
+                        dpi = dpi,
+                        outputSize = outputSize,
+                    )
+                }
+            }
+
+            for ((index, pageNum) in pages.withIndex()) {
+                ensureActive()
+                val (targetW, targetH) = targetDims[index]
+                renderer.openPage(pageNum - 1).use { page ->
+                    val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                    try {
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        ensureActive()
+                        require(
+                            !bitmap.isRecycled &&
+                                bitmap.width in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
+                                bitmap.height in 1..PdfImageRasterBudget.MAX_EDGE_PX &&
+                                bitmap.width.toLong() * bitmap.height <= PdfImageRasterBudget.MAX_TOTAL_PIXELS,
+                        ) { "Renderer exceeded admitted geometry" }
+                        outputCallback(pageNum, bitmap)
+                    } finally {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                    }
+                }
+                onProgress((index + 1).toFloat() / pages.size)
+            }
+            Result.success(pages.size)
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: OutOfMemoryError) {
-            Result.failure(IllegalStateException("Page rasterization exceeded available memory; lower DPI",failure))
+            Result.failure(IllegalStateException("Page rasterization exceeded available memory; lower DPI or size", failure))
         } catch (failure: Exception) {
             Result.failure(failure)
+        } finally {
+            try { renderer?.close() } catch (_: Exception) {}
+            try { pfd?.close() } catch (_: Exception) {}
+            stagedFile?.delete()
         }
     }
 
-    private fun addImageAsPage(document: PDDocument,bitmap: Bitmap,pageSize: PageSize,quality: Int) {
-        val rect=if (pageSize==PageSize.FIT_IMAGE) PDRectangle(bitmap.width.toFloat(),bitmap.height.toFloat()) else pageSize.rectangle
-        val page=PDPage(rect)
+    private fun addImageAsPage(
+        document: PDDocument,
+        bitmap: Bitmap,
+        pageSize: PageSize,
+        quality: Int,
+        dpi: Int,
+    ) {
+        val rect = if (pageSize == PageSize.FIT_IMAGE) {
+            val (wPt, hPt) = PdfImageRasterBudget.resolveImageToPdfPagePoints(bitmap.width, bitmap.height, dpi)
+            PDRectangle(wPt, hPt)
+        } else {
+            pageSize.rectangle
+        }
+        val page = PDPage(rect)
         document.addPage(page)
-        val image=if (!bitmap.hasAlpha() && bitmap.width.toLong()*bitmap.height>1024L*1024)
-            JPEGFactory.createFromImage(document,bitmap,quality/100f)
-        else LosslessFactory.createFromImage(document,bitmap)
-        val scale=minOf(rect.width/bitmap.width,rect.height/bitmap.height)
-        val w=bitmap.width*scale
-        val h=bitmap.height*scale
-        PDPageContentStream(document,page).use {
-            it.drawImage(image,(rect.width-w)/2f,(rect.height-h)/2f,w,h)
+
+        // Downsample oversized photos on fixed paper sizes to respect target DPI (never upscale).
+        val targetBitmap = if (pageSize != PageSize.FIT_IMAGE) {
+            val maxPxW = ceil(rect.width.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            val maxPxH = ceil(rect.height.toDouble() * dpi / 72.0).toInt().coerceAtLeast(1)
+            if (bitmap.width > maxPxW || bitmap.height > maxPxH) {
+                val ratio = minOf(maxPxW.toFloat() / bitmap.width, maxPxH.toFloat() / bitmap.height)
+                val nw = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
+                val nh = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(bitmap, nw, nh, true)
+            } else {
+                bitmap
+            }
+        } else {
+            bitmap
+        }
+        try {
+            val image = if (!targetBitmap.hasAlpha() &&
+                (quality < 98 || targetBitmap.width.toLong() * targetBitmap.height > 1024L * 1024)
+            ) {
+                JPEGFactory.createFromImage(document, targetBitmap, quality / 100f)
+            } else {
+                LosslessFactory.createFromImage(document, targetBitmap)
+            }
+            val scale = minOf(rect.width / targetBitmap.width, rect.height / targetBitmap.height)
+            val w = targetBitmap.width * scale
+            val h = targetBitmap.height * scale
+            PDPageContentStream(document, page).use {
+                it.drawImage(image, (rect.width - w) / 2f, (rect.height - h) / 2f, w, h)
+            }
+        } finally {
+            if (targetBitmap !== bitmap && !targetBitmap.isRecycled) {
+                targetBitmap.recycle()
+            }
         }
     }
 }
