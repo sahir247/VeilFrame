@@ -159,13 +159,16 @@ class ImageDpiMetadataTest {
         assertEquals(773 to 1000, PdfImageRasterBudget.resolveDimensions(612f, 792f, 150, PdfImageOutputSize.CustomPx(1000, 1000, keepAspect = true)))
         assertEquals(1000 to 1000, PdfImageRasterBudget.resolveDimensions(612f, 792f, 150, PdfImageOutputSize.CustomPx(1000, 1000, keepAspect = false)))
 
+        // Letter 600 DPI (5100x6600 = 33.66 MP) now fits within the 40 MP raster budget.
+        assertEquals(5100 to 6600, PdfImageRasterBudget.resolveDimensions(612f, 792f, 600, PdfImageOutputSize.Original))
+        // Legal 600 DPI (5100x8400) still exceeds the 8192 px / 40 MP raster budget.
         var threwBudget = false
         try {
-            PdfImageRasterBudget.resolveDimensions(612f, 792f, 600, PdfImageOutputSize.Original)
+            PdfImageRasterBudget.resolveDimensions(612f, 1008f, 600, PdfImageOutputSize.Original)
         } catch (_: IllegalArgumentException) {
             threwBudget = true
         }
-        assertTrue("Expected 600 DPI Letter (33.6 MP) to exceed 16 MP raster budget", threwBudget)
+        assertTrue("Expected 600 DPI Legal (42.8 MP / 8400 px) to exceed 40 MP raster budget", threwBudget)
 
         // Image to PDF FIT_IMAGE sizing
         assertEquals(720f to 480f, PdfImageRasterBudget.resolveImageToPdfPagePoints(3000, 2000, 300))

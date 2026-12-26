@@ -34,6 +34,7 @@ data class PdfQuickToolUiState(
     val totalPages: Int = 1,
     val firstPageWidthPt: Float = 0f,
     val firstPageHeightPt: Float = 0f,
+    val pageBoxesPt: List<Pair<Float, Float>> = emptyList(),
     val isSourceReady: Boolean = false,
     val isExecuting: Boolean = false,
     val executeLabel: String = QuickMode.MERGE.buttonText,

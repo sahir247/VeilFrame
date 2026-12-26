@@ -239,19 +239,42 @@ internal fun PdfToImagePanel(
         }
     }
     val sizePreviewResult = remember(
+        state.pageBoxesPt,
         state.firstPageWidthPt,
         state.firstPageHeightPt,
+        state.pdfToImagePageScope,
+        parsedManualPages,
+        state.pdfToImageSelectedPages,
         state.pdfToImageDpi,
         outputSizeSpec,
     ) {
-        if (state.firstPageWidthPt <= 0f || state.firstPageHeightPt <= 0f) null
-        else outputSizeSpec.mapCatching { spec ->
-            PdfImageRasterBudget.resolveDimensions(
-                widthPt = state.firstPageWidthPt,
-                heightPt = state.firstPageHeightPt,
-                dpi = state.pdfToImageDpi,
-                outputSize = spec,
-            )
+        val selectedForCheck = if (state.pdfToImagePageScope == PdfToImagePageScope.ALL) {
+            null
+        } else {
+            if (state.pdfToImagePageRangesText.isNotBlank()) parsedManualPages
+            else state.pdfToImageSelectedPages.sorted()
+        }
+        when {
+            state.pageBoxesPt.isNotEmpty() -> {
+                if (selectedForCheck != null && selectedForCheck.isEmpty()) null
+                else outputSizeSpec.mapCatching { spec ->
+                    PdfImageRasterBudget.validateAllSelectedPages(
+                        pageBoxesPt = state.pageBoxesPt,
+                        selectedPages = selectedForCheck,
+                        dpi = state.pdfToImageDpi,
+                        outputSize = spec,
+                    ).getOrThrow()
+                }
+            }
+            state.firstPageWidthPt <= 0f || state.firstPageHeightPt <= 0f -> null
+            else -> outputSizeSpec.mapCatching { spec ->
+                PdfImageRasterBudget.resolveDimensions(
+                    widthPt = state.firstPageWidthPt,
+                    heightPt = state.firstPageHeightPt,
+                    dpi = state.pdfToImageDpi,
+                    outputSize = spec,
+                )
+            }
         }
     }
 
@@ -490,8 +513,9 @@ internal fun PdfToImagePanel(
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 sizePreviewResult?.onSuccess { (w, h) ->
+                    val mp = (w.toLong() * h) / 1_000_000.0
                     Text(
-                        text = stringResource(R.string.vf_pdf_to_img_est_size, w, h),
+                        text = stringResource(R.string.vf_pdf_to_img_est_size, w, h, mp),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -502,6 +526,11 @@ internal fun PdfToImagePanel(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
+                Text(
+                    text = stringResource(R.string.vf_pdf_to_img_annot_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

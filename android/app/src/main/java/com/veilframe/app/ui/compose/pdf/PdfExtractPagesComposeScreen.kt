@@ -239,6 +239,11 @@ fun PdfExtractPagesComposeScreen(
                                 enabled = !state.isExtracting,
                                 onDpiSelected = { dpi -> if (dpi != null) onDpiChange(dpi) },
                             )
+                            Text(
+                                text = stringResource(R.string.vf_pdf_to_img_annot_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }

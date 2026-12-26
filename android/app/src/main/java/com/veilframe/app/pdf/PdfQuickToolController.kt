@@ -656,12 +656,19 @@ class PdfQuickToolController(
                 launchTransient {
                     try {
                         val name = queryDocumentName(uri)
-                        val (pageCount, sourceHash, firstPagePts) = loadMergePdf(activity, uri).use { source ->
+                        val (pageCount, sourceHash, pageBoxesPt) = loadMergePdf(activity, uri).use { source ->
                             val count = source.document.numberOfPages
                             require(count in 1..10_000) { "Unsupported PDF page count" }
-                            val crop = source.document.getPage(0).cropBox
-                            Triple(count, source.sha256, crop.width to crop.height)
+                            val boxes = ArrayList<Pair<Float, Float>>(count)
+                            for (idx in 0 until count) {
+                                val p = source.document.getPage(idx)
+                                val crop = p.cropBox
+                                val swap = ((p.rotation % 180) + 180) % 180 == 90
+                                boxes += if (swap) crop.height to crop.width else crop.width to crop.height
+                            }
+                            Triple(count, source.sha256, boxes)
                         }
+                        val firstPagePts = pageBoxesPt.first()
                         val metadata = if (activeMode == QuickMode.METADATA) {
                             PdfExecutionSource.open(activity, uri, sourceHash).use { source ->
                                 metadataManager.readMetadata(activity, source.uri).getOrThrow()
@@ -679,6 +686,7 @@ class PdfQuickToolController(
                                 totalPages = pageCount,
                                 firstPageWidthPt = firstPagePts.first,
                                 firstPageHeightPt = firstPagePts.second,
+                                pageBoxesPt = pageBoxesPt,
                                 primaryDocMeta = "$pageCount pages total",
                                 isSourceReady = isSourceReady,
                                 splitSelectedPages = if (activeMode == QuickMode.SPLIT) defaultOrder.toSet() else emptySet(),
@@ -1346,7 +1354,14 @@ class PdfQuickToolController(
                             PdfImageOutputSize.CustomPx(w, h, uiState.pdfToImageKeepAspect)
                         }
                     }
-                    if (uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f) {
+                    if (uiState.pageBoxesPt.isNotEmpty()) {
+                        PdfImageRasterBudget.validateAllSelectedPages(
+                            pageBoxesPt = uiState.pageBoxesPt,
+                            selectedPages = selectedPages,
+                            dpi = uiState.pdfToImageDpi,
+                            outputSize = sizeSpec,
+                        ).getOrThrow()
+                    } else if (uiState.firstPageWidthPt > 0f && uiState.firstPageHeightPt > 0f) {
                         PdfImageRasterBudget.requireFits(uiState.firstPageWidthPt, uiState.firstPageHeightPt, uiState.pdfToImageDpi, sizeSpec)
                     }
                     QuickPdfRequest.PdfImages(
