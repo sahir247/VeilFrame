@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.setFragmentResult
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.veilframe.app.R
 import com.veilframe.app.ui.compose.picker.SharedSourcePickerContent
 import com.veilframe.app.ui.compose.theme.VeilFrameExpressiveTheme
 
@@ -55,14 +56,33 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
         val isCameraEnabled = args?.getBoolean(ARG_CAMERA_ENABLED, true) ?: true
         val cameraDisabledReason = args?.getString(ARG_CAMERA_DISABLED_REASON)
 
-        val (title, cameraLabel, photosLabel, filesLabel) = when (mode) {
-            Mode.DOCUMENT_SCANNER -> PickerLabels(customTitle ?: "Scan Document", "Take Photo", "Choose Photos", "Import Files")
-            Mode.IMAGE -> PickerLabels(customTitle ?: "Select Image", "Camera", "Photos", "Files")
-            Mode.VIDEO -> PickerLabels(customTitle ?: "Select Video", "Record", "Videos", "Files")
-            Mode.MEDIA -> PickerLabels(customTitle ?: "Choose Media Source", "Camera", "Photos", "Files")
-        }
-
         val ctx = requireContext()
+        val (title, cameraLabel, photosLabel, filesLabel) = when (mode) {
+            Mode.DOCUMENT_SCANNER -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_scan_doc),
+                ctx.getString(R.string.vf_picker_take_photo),
+                ctx.getString(R.string.vf_picker_choose_photos),
+                ctx.getString(R.string.vf_picker_import_files),
+            )
+            Mode.IMAGE -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_select_image),
+                ctx.getString(R.string.vf_picker_camera),
+                ctx.getString(R.string.vf_picker_photos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+            Mode.VIDEO -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_select_video),
+                ctx.getString(R.string.vf_picker_record),
+                ctx.getString(R.string.vf_picker_videos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+            Mode.MEDIA -> PickerLabels(
+                customTitle ?: ctx.getString(R.string.vf_picker_title_choose_media),
+                ctx.getString(R.string.vf_picker_camera),
+                ctx.getString(R.string.vf_picker_photos),
+                ctx.getString(R.string.vf_picker_files),
+            )
+        }
         return ComposeView(ctx).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
@@ -157,7 +177,7 @@ class SharedSourcePickerSheet : BottomSheetDialogFragment() {
          * Backwards-compatible factory accepting [MediaType] and direct lambda.
          */
         fun newInstance(
-            title: String = "Choose Media Source",
+            title: String? = null,
             mediaType: MediaType = MediaType.IMAGE_AND_VIDEO,
             isCameraEnabled: Boolean = true,
             cameraDisabledReason: String? = null,

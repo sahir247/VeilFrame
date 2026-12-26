@@ -912,9 +912,9 @@ class MotionLabController(
         }
 
         uiState = uiState.copy(
-            cfrChip = MotionRateChipUi(rateState.cfrChip.label, rateState.cfrChip.enabled),
-            x2Chip = MotionRateChipUi(rateState.x2Chip.label, rateState.x2Chip.enabled),
-            x4Chip = MotionRateChipUi(rateState.x4Chip.label, rateState.x4Chip.enabled),
+            cfrChip = MotionRateChipUi(rateState.cfrChip.localizedLabel(activity), rateState.cfrChip.enabled),
+            x2Chip = MotionRateChipUi(rateState.x2Chip.localizedLabel(activity), rateState.x2Chip.enabled),
+            x4Chip = MotionRateChipUi(rateState.x4Chip.localizedLabel(activity), rateState.x4Chip.enabled),
             isTargetCfr = isTarget60fps,
             multiplier = multiplier,
         )

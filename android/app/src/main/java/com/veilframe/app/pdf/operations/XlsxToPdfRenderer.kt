@@ -961,13 +961,14 @@ internal object XlsxToPdfRenderer {
     private fun spreadsheetFirstBaseline(top: Float, height: Float, size: Float,
                                          lineHeight: Float, lines: Int, vertical: String): Float {
         val textHeight = size + (lines - 1).coerceAtLeast(0) * lineHeight
-        val spare = (height - 8f - textHeight).coerceAtLeast(0f)
+        val pad = ((height - textHeight) / 2f).coerceIn(0.5f, 4f)
+        val spare = (height - 2f * pad - textHeight).coerceAtLeast(0f)
         val offset = when (vertical) {
             "center" -> spare / 2f
             "bottom" -> spare
             else -> 0f
         }
-        return top - 4f - size - offset
+        return top - pad - size - offset
     }
 
     private fun spreadsheetTextX(text: String, font: PDFont, size: Float, left: Float,

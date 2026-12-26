@@ -1,5 +1,7 @@
 package com.veilframe.app.pdf.operations
 
+import androidx.annotation.StringRes
+import com.veilframe.app.R
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
@@ -13,26 +15,41 @@ enum class DocumentExportPreset(
     val title: String,
     val subtitle: String,
     val defaultActionLabel: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int,
+    @param:StringRes val defaultActionLabelRes: Int,
 ) {
     TEXT_AND_OCR(
         title = "Extract Text & OCR",
         subtitle = "PDF & images -> TXT, Word, Excel, searchable PDF",
         defaultActionLabel = "Extract Text & Tables (OCR)",
+        titleRes = R.string.vf_doc_preset_text_title,
+        subtitleRes = R.string.vf_doc_preset_text_sub,
+        defaultActionLabelRes = R.string.vf_doc_preset_text_cta,
     ),
     WORD(
         title = "PDF / Image to Word",
         subtitle = "Editable DOCX with headings, paragraphs & tables",
         defaultActionLabel = "Scan & Build Word (.docx)",
+        titleRes = R.string.vf_doc_preset_word_title,
+        subtitleRes = R.string.vf_doc_preset_word_sub,
+        defaultActionLabelRes = R.string.vf_doc_preset_word_cta,
     ),
     EXCEL(
         title = "PDF / Image to Excel",
         subtitle = "XLSX workbook with detected table sheets & text",
         defaultActionLabel = "Scan & Build Excel (.xlsx)",
+        titleRes = R.string.vf_doc_preset_excel_title,
+        subtitleRes = R.string.vf_doc_preset_excel_sub,
+        defaultActionLabelRes = R.string.vf_doc_preset_excel_cta,
     ),
     SEARCHABLE_PDF(
         title = "Image to Searchable PDF",
         subtitle = "Multi-image or scanned PDF with OCR layer & table bookmarks",
         defaultActionLabel = "Scan & Build Searchable PDF",
+        titleRes = R.string.vf_doc_preset_searchable_title,
+        subtitleRes = R.string.vf_doc_preset_searchable_sub,
+        defaultActionLabelRes = R.string.vf_doc_preset_searchable_cta,
     ),
 }
 

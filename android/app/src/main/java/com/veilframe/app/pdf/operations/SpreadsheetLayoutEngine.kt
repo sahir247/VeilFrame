@@ -292,13 +292,23 @@ object SpreadsheetLayoutEngine {
             }
         }
 
+        val defaultSavedH = if (respectSavedDimensions) {
+            sheet.dimensions.defaultRowHeightPt?.takeIf { it in 3f..409.5f }
+        } else null
         val rowHeights = FloatArray(rows.size) { rIdx ->
             var required = 20f
+            var canUseDefaultSavedH = defaultSavedH != null
             for (c in 0 until maxCol) {
                 val lines = rowWrappedLines[rIdx][c]
                 if (lines.isEmpty()) continue
                 val style = sheet.styles.at(rIdx, c)
                 val size = style.fontSizePt ?: limits.fontSizeCell
+                if (canUseDefaultSavedH &&
+                    (lines.size > 1 || style.textRotation != 0 || size > defaultSavedH!! ||
+                        needsOfficeShaping(lines.joinToString("")))
+                ) {
+                    canUseDefaultSavedH = false
+                }
                 val leading = limits.lineHeight * size / limits.fontSizeCell
                 val shaped = if (shapedHeight != null &&
                     needsOfficeShaping(lines.joinToString("")) && style.dataBar?.showValue != false &&
@@ -321,10 +331,14 @@ object SpreadsheetLayoutEngine {
             }
             val fixedHeight = if (respectSavedDimensions &&
                 sheet.dimensions.rowHeightsPt.containsKey(rIdx)) sheet.dimensions.rowMinPt(rIdx) else null
-            if (fixedHeight != null) {
-                require(fixedHeight in 3f..409.5f) { "Saved print row height is not renderable" }
-                fixedHeight // fixed Excel row: clip text within the saved cell
-            } else maxOf(required, sheet.dimensions.rowMinPt(rIdx))
+            when {
+                fixedHeight != null -> {
+                    require(fixedHeight in 3f..409.5f) { "Saved print row height is not renderable" }
+                    fixedHeight // fixed Excel row: clip text within the saved cell
+                }
+                canUseDefaultSavedH -> defaultSavedH!!
+                else -> maxOf(required, sheet.dimensions.rowMinPt(rIdx))
+            }
         }
 
         val rowY = FloatArray(rows.size)

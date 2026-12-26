@@ -2,6 +2,14 @@
 
 Status: **verified runs executed against licensed Microsoft Office `16.0.20326.20498` (`POWERPNT.EXE`, `WINWORD.EXE`, `EXCEL.EXE`) on 2026-12-24/26** — Wave 16 eliminated the Slide 2 table-band tint delta (`30.56% → 0.69%`) and passed 36/36 `accent1..6` swatches; Wave 17 fixed PPTX Slide 3 dotted connectors (`4,596 → 1,903` ROI diff px, `-58.6%`), DOCX US Letter geometry + H1/run colors + underline + table shading/bold/white text, and XLSX custom currency formatId `164` (`$25.50`/`$1,507.00`); Wave 24 fixed DOCX `Heading2` `#595959 → #2F5496` (`Subtitle` style clobber) + `tblBorders` (`0.5 pt` `#000000`) and XLSX ECMA-376 `"general"` numeric right-alignment / boolean center-alignment. Exact full-page pixel identity is not achieved (font metrics + documented gaps below). Not a universal Office parity claim.
 
+## Wave 25 measured run on `emulator-5554` (`sdk_gphone64_x86_64`, API 37, `libndk_translation`, base `aa07fbb7` + Wave 25 edits)
+
+- **`fixture_broad.xlsx` (Excel `16.0.20326`, 150 DPI, `1650×1275`)**:
+  - Fixed in [SpreadsheetLayoutEngine.kt](../../android/app/src/main/java/com/veilframe/app/pdf/operations/SpreadsheetLayoutEngine.kt) and [XlsxToPdfRenderer.kt](../../android/app/src/main/java/com/veilframe/app/pdf/operations/XlsxToPdfRenderer.kt): when `respectSavedDimensions = true`, single-line non-wrapping rows whose font size fits `sheetFormatPr defaultRowHeight` now use `defaultRowHeight` (e.g. `14.4 pt`) instead of inflating to `20 pt`, while wrapped/rotated/tall/shaped rows continue growing cleanly. Added `spreadsheetFirstBaseline` symmetric vertical padding clamping (`0.5–4 pt`) so text stays centered with zero descender clipping inside `14.4 pt` rows.
+  - Added regression test `savedPrintHonorsDefaultRowHeightForSingleLineRowsAndGrowsForWrappedRows` in `OfficeConverterFidelityTest.kt`.
+  - Exact pixel diff vs Excel `16.0`: **`228,238 → 155,199 / 2,103,750` px (`10.85% → 7.38%`, `−32.0%`)**, **`meanAbs 8.67 → 5.90`**, `max = 255` (down from Wave 16 baseline `231,490` px, `11.00%`, `meanAbs 8.99`).
+  - **Remaining gaps**: Helvetica vs Calibri glyph metrics, footer `"Approximate saved print layout"`, and physical ARM64 `CPH2767` re-capture (disconnected).
+
 ## Wave 24 measured runs on `emulator-5554` (`sdk_gphone64_x86_64`, API 37, `libndk_translation`, base `ebea5f15` + Wave 24 edits)
 
 - **`fixture_broad.docx` (Word `16.0.20326`, 150 DPI, `1275×1650`)**:

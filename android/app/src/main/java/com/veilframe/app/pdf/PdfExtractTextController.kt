@@ -110,20 +110,20 @@ class PdfExtractTextController(
         isExtracting = false
         isSaved = false
         uiState = PdfExtractTextUiState(
-            title = activePreset.title,
-            subtitle = activePreset.subtitle,
+            title = activity.getString(activePreset.titleRes),
+            subtitle = activity.getString(activePreset.subtitleRes),
             engineLabel = currentEngineLabel(),
             scriptLabel = selectedLanguage.displayName,
-            bannerActionLabel = activePreset.defaultActionLabel,
+            bannerActionLabel = activity.getString(activePreset.defaultActionLabelRes),
         )
     }
 
     fun setPreset(preset: DocumentExportPreset) {
         activePreset = preset
         uiState = uiState.copy(
-            title = preset.title,
-            subtitle = preset.subtitle,
-            bannerActionLabel = preset.defaultActionLabel,
+            title = activity.getString(preset.titleRes),
+            subtitle = activity.getString(preset.subtitleRes),
+            bannerActionLabel = activity.getString(preset.defaultActionLabelRes),
         )
     }
 
@@ -223,7 +223,7 @@ class PdfExtractTextController(
             showActionBanner(
                 title = "Ready to Scan Image(s)",
                 body = "Auto-orients sideways photos, detects ruled & aligned tables, and exports TXT, Word (.docx), Excel (.xlsx), or Searchable PDF.",
-                buttonLabel = activePreset.defaultActionLabel,
+                buttonLabel = activity.getString(activePreset.defaultActionLabelRes),
             )
             if (activePreset != DocumentExportPreset.TEXT_AND_OCR) {
                 runStructuredExtraction(forceOcr = true)
@@ -299,7 +299,7 @@ class PdfExtractTextController(
                             showActionBanner(
                                 title = "Scanned PDF Detected",
                                 body = "No embedded text stream found across $pageCount page(s). Run on-device OCR to export TXT, Word (.docx), Excel (.xlsx), or Searchable PDF.$rangeHint",
-                                buttonLabel = activePreset.defaultActionLabel,
+                                buttonLabel = activity.getString(activePreset.defaultActionLabelRes),
                             )
                         }
                         else -> {
@@ -308,7 +308,7 @@ class PdfExtractTextController(
                             showActionBanner(
                                 title = "Hybrid / Mixed PDF Detected",
                                 body = "$needsOcrCount of $pageCount page(s) require OCR or hybrid merging (${summary.nativeOnlyCount} digital, ${summary.hybridCount} hybrid, ${summary.ocrOnlyCount} scanned, ${summary.recoveryCount} recovery).$rangeHint",
-                                buttonLabel = activePreset.defaultActionLabel,
+                                buttonLabel = activity.getString(activePreset.defaultActionLabelRes),
                             )
                         }
                     }

@@ -5,6 +5,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import androidx.annotation.StringRes
+import com.veilframe.app.R
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -29,8 +31,21 @@ object MotionLabCadencePlanner {
     data class RateChipSpec(
         val label: String,
         val enabled: Boolean,
-        val targetFps: Double?
-    )
+        val targetFps: Double?,
+        @param:StringRes val labelRes: Int = 0,
+        val labelArg1: Int = 0,
+        val labelArg2: Int = 0,
+        val argCount: Int = 0,
+    ) {
+        fun localizedLabel(context: Context): String {
+            if (labelRes == 0) return label
+            return when (argCount) {
+                2 -> context.getString(labelRes, labelArg1, labelArg2)
+                1 -> context.getString(labelRes, labelArg1)
+                else -> context.getString(labelRes)
+            }
+        }
+    }
 
     data class DynamicRateUiState(
         val cfrTargetFps: Double,
@@ -56,28 +71,91 @@ object MotionLabCadencePlanner {
         val cfrTarget = chooseDynamicCfrTargetFps(sourceFps)
         val cfrTargetInt = cfrTarget.roundToInt()
 
-        val cfrLabel = when {
-            sourceFps != null && sourceFps >= HIGH_CFR_FPS - 0.5 -> "${HIGH_CFR_FPS.toInt()} fps (cap)"
-            cfrTargetInt == 120 -> "120 fps (CFR)"
-            else -> "60 fps (CFR)"
+        val cfrLabel: String
+        val cfrRes: Int
+        val cfrArg1: Int
+        when {
+            sourceFps != null && sourceFps >= HIGH_CFR_FPS - 0.5 -> {
+                cfrArg1 = HIGH_CFR_FPS.toInt()
+                cfrLabel = "$cfrArg1 fps (cap)"
+                cfrRes = R.string.vf_ml_target_fps_cap
+            }
+            cfrTargetInt == 120 -> {
+                cfrArg1 = 120
+                cfrLabel = "120 fps (CFR)"
+                cfrRes = R.string.vf_ml_target_fps_cfr
+            }
+            else -> {
+                cfrArg1 = 60
+                cfrLabel = "60 fps (CFR)"
+                cfrRes = R.string.vf_ml_target_fps_cfr
+            }
         }
 
         val x2Target = sourceFps?.times(2.0)
         val x2Allowed = sourceFps == null || x2Target!! <= MAX_OUTPUT_FPS + 0.5
-        val x2Label = when {
-            sourceFps == null -> "2× cadence"
-            !x2Allowed -> "2× (>120 fps cap)"
-            isVfr -> "2× (VFR ~${x2Target!!.roundToInt()} fps)"
-            else -> "2× (~${x2Target!!.roundToInt()} fps)"
+        val x2Label: String
+        val x2Res: Int
+        val x2Arg2: Int
+        val x2Args: Int
+        when {
+            sourceFps == null -> {
+                x2Label = "2× cadence"
+                x2Res = R.string.vf_ml_chip_cadence
+                x2Arg2 = 0
+                x2Args = 1
+            }
+            !x2Allowed -> {
+                x2Label = "2× (>120 fps cap)"
+                x2Res = R.string.vf_ml_chip_cap
+                x2Arg2 = 0
+                x2Args = 1
+            }
+            isVfr -> {
+                x2Arg2 = x2Target!!.roundToInt()
+                x2Label = "2× (VFR ~$x2Arg2 fps)"
+                x2Res = R.string.vf_ml_chip_vfr_approx
+                x2Args = 2
+            }
+            else -> {
+                x2Arg2 = x2Target!!.roundToInt()
+                x2Label = "2× (~$x2Arg2 fps)"
+                x2Res = R.string.vf_ml_chip_approx
+                x2Args = 2
+            }
         }
 
         val x4Target = sourceFps?.times(4.0)
         val x4Allowed = sourceFps == null || x4Target!! <= MAX_OUTPUT_FPS + 0.5
-        val x4Label = when {
-            sourceFps == null -> "4× cadence"
-            !x4Allowed -> "4× (>120 fps cap)"
-            isVfr -> "4× (VFR ~${x4Target!!.roundToInt()} fps)"
-            else -> "4× (~${x4Target!!.roundToInt()} fps)"
+        val x4Label: String
+        val x4Res: Int
+        val x4Arg2: Int
+        val x4Args: Int
+        when {
+            sourceFps == null -> {
+                x4Label = "4× cadence"
+                x4Res = R.string.vf_ml_chip_cadence
+                x4Arg2 = 0
+                x4Args = 1
+            }
+            !x4Allowed -> {
+                x4Label = "4× (>120 fps cap)"
+                x4Res = R.string.vf_ml_chip_cap
+                x4Arg2 = 0
+                x4Args = 1
+            }
+            isVfr -> {
+                x4Arg2 = x4Target!!.roundToInt()
+                x4Label = "4× (VFR ~$x4Arg2 fps)"
+                x4Res = R.string.vf_ml_chip_vfr_approx
+                x4Args = 2
+            }
+            else -> {
+                x4Arg2 = x4Target!!.roundToInt()
+                x4Label = "4× (~$x4Arg2 fps)"
+                x4Res = R.string.vf_ml_chip_approx
+                x4Args = 2
+            }
         }
 
         return DynamicRateUiState(
@@ -85,17 +163,28 @@ object MotionLabCadencePlanner {
             cfrChip = RateChipSpec(
                 label = cfrLabel,
                 enabled = !isProcessing,
-                targetFps = cfrTarget
+                targetFps = cfrTarget,
+                labelRes = cfrRes,
+                labelArg1 = cfrArg1,
+                argCount = 1,
             ),
             x2Chip = RateChipSpec(
                 label = x2Label,
                 enabled = !isProcessing && x2Allowed,
-                targetFps = x2Target?.coerceAtMost(MAX_OUTPUT_FPS)
+                targetFps = x2Target?.coerceAtMost(MAX_OUTPUT_FPS),
+                labelRes = x2Res,
+                labelArg1 = 2,
+                labelArg2 = x2Arg2,
+                argCount = x2Args,
             ),
             x4Chip = RateChipSpec(
                 label = x4Label,
                 enabled = !isProcessing && x4Allowed,
-                targetFps = x4Target?.coerceAtMost(MAX_OUTPUT_FPS)
+                targetFps = x4Target?.coerceAtMost(MAX_OUTPUT_FPS),
+                labelRes = x4Res,
+                labelArg1 = 4,
+                labelArg2 = x4Arg2,
+                argCount = x4Args,
             )
         )
     }

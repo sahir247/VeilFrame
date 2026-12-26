@@ -2691,6 +2691,22 @@ class OfficeConverterFidelityTest {
     }
 
     @Test
+    fun savedPrintHonorsDefaultRowHeightForSingleLineRowsAndGrowsForWrappedRows() = runBlocking {
+        val workbook = """<workbook><sheets><sheet name="Defaults" sheetId="1"/></sheets></workbook>"""
+        val styles = """<styleSheet><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><cellXfs count="2"><xf numFmtId="0" fontId="0"/><xf numFmtId="0" fontId="0" applyAlignment="1"><alignment wrapText="1"/></xf></cellXfs></styleSheet>"""
+        val sheet = """<worksheet><sheetFormatPr defaultRowHeight="14.4"/><cols><col min="1" max="1" width="10" customWidth="1"/></cols><sheetData>
+            <row r="1"><c r="A1" s="0" t="inlineStr"><is><t>Short</t></is></c></row>
+            <row r="2"><c r="A2" s="1" t="inlineStr"><is><t>Long wrapped cell text spanning lines</t></is></c></row>
+        </sheetData></worksheet>"""
+        val file = createZip(mapOf("xl/workbook.xml" to workbook, "xl/styles.xml" to styles, "xl/worksheets/sheet1.xml" to sheet))
+        val parsed = OpenXmlDocumentParser.parseXlsx(file).sheets.single()
+        val font = com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+        val printed = SpreadsheetLayoutEngine.buildSheetLayout(parsed, 0, font, LayoutLimits(), respectSavedDimensions = true)
+        assertEquals(14.4f, printed.rowHeights[0], 0.01f)
+        assertTrue(printed.rowHeights[1] > 14.4f)
+    }
+
+    @Test
     fun customSavedPaperDimensionsOverridePaperSizeAndRejectHalfSpecified() = runBlocking {
         val wb = """<workbook><sheets><sheet name="Custom" sheetId="1"/></sheets></workbook>"""
         val body = """<sheetData><row r="1"><c r="A1"><v>23</v></c></row></sheetData>"""
