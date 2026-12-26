@@ -16,9 +16,14 @@ on:
         default: true
         type: boolean
       release_tag:
-        description: 'Release Tag (leave blank to auto-detect tag or pyproject.toml version, e.g. v2.2.5)'
+        description: 'Release Tag (leave blank to auto-detect tag or pyproject.toml version, e.g. v2.3.2)'
         required: false
         type: string
+      force_desktop_build:
+        description: 'Force Windows/Linux/macOS/Python desktop builds even when no desktop source files changed'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -631,13 +636,56 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
 
   # ------------------------------------------------------------------ #
+  # 2b. Desktop/macOS Change Gate (discontinued/paused unless changed) #
+  # ------------------------------------------------------------------ #
+  desktop-changes:
+    name: Detect desktop/macOS source changes
+    runs-on: ubuntu-24.04
+    outputs:
+      include_desktop: ${{ steps.check.outputs.include_desktop }}
+    steps:
+      - name: Checkout full history for desktop path comparison
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check desktop/macOS/Python source paths since pause baseline
+        id: check
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_desktop_build }}" = "true" ]; then
+            echo "force_desktop_build=true; enabling desktop/macOS/Python build jobs."
+            echo "include_desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          BASELINE="c6af4922"
+          if ! git merge-base --is-ancestor "$BASELINE" "$GITHUB_SHA" 2>/dev/null; then
+            echo "::notice::Pause baseline $BASELINE is not an ancestor of $GITHUB_SHA; keeping desktop/macOS/Python builds disabled (use force_desktop_build=true to override)."
+            echo "include_desktop=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only "$BASELINE" "$GITHUB_SHA" -- \
+            veilframe/ privacy_cleaner/ VeilFrame.spec requirements.txt run.py build.bat build.sh uv.lock)
+          if [ -n "$CHANGED" ]; then
+            echo "Desktop/macOS/Python source changes detected:"
+            echo "$CHANGED"
+            echo "include_desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No desktop/macOS/Python code changes since $BASELINE; skipping discontinued desktop/macOS/Python builds."
+            echo "include_desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # ------------------------------------------------------------------ #
   # 3a. Build Standalone Windows Executable (x86_64)                   #
   # ------------------------------------------------------------------ #
   build-windows:
     name: Build Standalone Windows (x86_64)
     runs-on: windows-latest
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -712,8 +760,8 @@ jobs:
   build-linux:
     name: Build Linux (.deb & .tar.gz x86_64)
     runs-on: ubuntu-22.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -834,8 +882,8 @@ jobs:
   build-macos:
     name: Build macOS (.dmg & .tar.gz ARM64)
     runs-on: macos-latest
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -999,8 +1047,8 @@ jobs:
   build-python:
     name: Build Universal Python Packages
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests]
-    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v')
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes]
+    if: needs.desktop-changes.outputs.include_desktop == 'true' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && github.event_name == 'push') || startsWith(github.ref, 'refs/tags/v'))
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -1260,7 +1308,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          APK="dist/VeilFrame-android-arm64.apk"
+          APK="dist/VeilFrame-android-arm64-v8a.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
 
           test -s "$APK"
@@ -1315,11 +1363,11 @@ jobs:
       - name: Stage Android Artifacts
         run: |
           mkdir -p android_artifacts
-          if [ ! -s dist/VeilFrame-android-arm64.apk ]; then
-            echo "ERROR: dist/VeilFrame-android-arm64.apk was not produced or is 0 bytes!"
+          if [ ! -s dist/VeilFrame-android-arm64-v8a.apk ]; then
+            echo "ERROR: dist/VeilFrame-android-arm64-v8a.apk was not produced or is 0 bytes!"
             exit 1
           fi
-          cp dist/VeilFrame-android-arm64.apk android_artifacts/
+          cp dist/VeilFrame-android-arm64-v8a.apk android_artifacts/
           ls -lh android_artifacts/
 
       - name: Upload Android Artifacts
@@ -1338,19 +1386,28 @@ jobs:
   publish-release:
     name: Aggregate & Publish Release
     runs-on: ubuntu-24.04
-    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, build-windows, build-linux, build-macos, build-python, build-android]
-    # A skipped release build is not a failure(). Explicitly require every production gate.
+    needs: [test, android-upscaler-verify, motion-vfr-contract, release-contract-tests, desktop-changes, build-windows, build-linux, build-macos, build-python, build-android]
+    # Require Android always; require desktop/mac/python only when desktop-changes enables them (otherwise skipped).
     if: >
       ${{
-        success() &&
+        !cancelled() &&
         needs.test.result == 'success' &&
         needs.android-upscaler-verify.result == 'success' &&
         needs.release-contract-tests.result == 'success' &&
-        needs.build-windows.result == 'success' &&
-        needs.build-linux.result == 'success' &&
-        needs.build-macos.result == 'success' &&
-        needs.build-python.result == 'success' &&
+        needs.desktop-changes.result == 'success' &&
         needs.build-android.result == 'success' &&
+        (
+          (needs.desktop-changes.outputs.include_desktop == 'true' &&
+           needs.build-windows.result == 'success' &&
+           needs.build-linux.result == 'success' &&
+           needs.build-macos.result == 'success' &&
+           needs.build-python.result == 'success') ||
+          (needs.desktop-changes.outputs.include_desktop != 'true' &&
+           needs.build-windows.result == 'skipped' &&
+           needs.build-linux.result == 'skipped' &&
+           needs.build-macos.result == 'skipped' &&
+           needs.build-python.result == 'skipped')
+        ) &&
         (
           github.event_name == 'release' ||
           github.event_name == 'workflow_dispatch' ||
@@ -1371,30 +1428,35 @@ jobs:
 
       # Download only the release build jobs, never the Android debug verification artifact.
       - name: Download Windows release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-windows-x86_64
           path: downloaded_artifacts/VeilFrame-windows-x86_64
 
       - name: Download Linux release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-linux-x86_64
           path: downloaded_artifacts/VeilFrame-linux-x86_64
 
       - name: Download macOS tar release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-macos-arm64-tar
           path: downloaded_artifacts/VeilFrame-macos-arm64-tar
 
       - name: Download macOS DMG release
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-macos-arm64-dmg
           path: downloaded_artifacts/VeilFrame-macos-arm64-dmg
 
       - name: Download Python release distributions
+        if: needs.desktop-changes.outputs.include_desktop == 'true'
         uses: actions/download-artifact@v8
         with:
           name: VeilFrame-python-dist
@@ -1410,13 +1472,15 @@ jobs:
         shell: bash
         env:
           UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64: ${{ secrets.UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64 }}
+          INCLUDE_DESKTOP: ${{ needs.desktop-changes.outputs.include_desktop }}
         run: |
           set -Eeuo pipefail
           python3 -m unittest discover -s tests -p 'test_release_assets_gate.py' -v
-          python3 scripts/assemble_release_assets.py \
-            --repo-root . \
-            --download-root downloaded_artifacts \
-            --output final_release
+          ASSEMBLE_ARGS=(--repo-root . --download-root downloaded_artifacts --output final_release)
+          if [ "$INCLUDE_DESKTOP" != "true" ]; then
+            ASSEMBLE_ARGS+=(--android-only)
+          fi
+          python3 scripts/assemble_release_assets.py "${ASSEMBLE_ARGS[@]}"
           if [ -n "${UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64:-}" ] && [ -f final_release/update.json ]; then
             PEM_TMP=$(mktemp)
             printf '%s' "$UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64" | base64 -d > "$PEM_TMP"
@@ -1579,7 +1643,7 @@ jobs:
             [.id, .name] | @tsv
           ' "$TMP_DIR/release.json")
 
-          APK_DIGEST=$(jq -r '[.assets[] | select(.name == "VeilFrame-android-arm64.apk") | .digest] | first // empty' "$TMP_DIR/release.json")
+          APK_DIGEST=$(jq -r '[.assets[] | select(.name == "VeilFrame-android-arm64-v8a.apk") | .digest] | first // empty' "$TMP_DIR/release.json")
           UPDATE_ID=$(jq -r '[.assets[] | select(.name == "update.json") | .id] | first // empty' "$TMP_DIR/release.json")
           if [[ ! "$APK_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || [ -z "$UPDATE_ID" ]; then
             echo "::warning::No release APK digest or updater; cannot reconcile checksum."
@@ -1597,7 +1661,7 @@ jobs:
           data = json.loads(path.read_text(encoding="utf-8"))
           if data.get("versionName") != version or data.get("tag") != "v" + version:
               raise SystemExit("Published updater version does not match release; refusing repair")
-          if data.get("apk") != "VeilFrame-android-arm64.apk":
+          if data.get("apk") != "VeilFrame-android-arm64-v8a.apk":
               raise SystemExit("Published updater references an unexpected APK")
           if data.get("sha256") == digest:
               print("unchanged")
@@ -1630,7 +1694,11 @@ jobs:
           out = Path(sys.argv[2])
           version = sys.argv[3]
           required = {
-              "VeilFrame-android-arm64.apk",
+              "VeilFrame-android-arm64-v8a.apk",
+              "update.json",
+          }
+          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          optional_desktop = {
               "VeilFrame-windows-x86_64.exe",
               "VeilFrame-linux-x86_64.deb",
               "VeilFrame-linux-x86_64.tar.gz",
@@ -1638,9 +1706,8 @@ jobs:
               "VeilFrame-macos-arm64.tar.gz",
               f"veilframe-{version}-py3-none-any.whl",
               f"veilframe-{version}.tar.gz",
-              "update.json",
           }
-          assets = {a["name"]: a.get("digest", "") for a in data.get("assets", [])}
+          required |= (optional_desktop & assets.keys())
           if not required <= assets.keys():
               raise SystemExit(f"Release missing required files: {required - assets.keys()}")
           for name in required:

@@ -39,24 +39,20 @@ VeilFrame **v2.3.2** raises the Android minimum baseline to **Android 13 (API 33
 
 ### <img src="docs/images/icons/downloads.svg" width="18" height="18" alt="" /> Downloads & Installation
 
-Production packages target release tag [v2.3.2](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2) (`versionCode = 232`; published once signed release CI completes):
+Production packages target release tag [v2.3.2](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2) (`versionCode = 232`; published once signed release CI completes). **Desktop (Windows/Linux), macOS, and Python wheel releases are discontinued for now** — their CI build jobs are skipped until changes land in those source files, so `v2.3.2` publishes **Android ARM64 only** (previous desktop/macOS/Python builds remain on [v2.3.1](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.1)):
 
-| Platform | Package / Asset | Architecture & Requirements |
+| Platform | Package / Asset | Architecture & Status |
 |---|---|---|
-| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 13+ / API 33+; Android 8–12 unsupported) |
-| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11 64-bit) |
-| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) |
-| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 (Standalone executable) |
-| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (macOS 11.0+) |
-| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (macOS 11.0+) |
-| **Python Package** | `veilframe-2.3.2-py3-none-any.whl` | Python 3.11+ Universal Wheel |
-
-```bash
-# Install Python package
-pip install veilframe-2.3.2-py3-none-any.whl
-```
+| **Android** | `VeilFrame-android-arm64-v8a.apk` | ARM64-v8a (Android 13+ / API 33+; Android 8–12 unsupported) — **Active** |
+| **Windows** | `VeilFrame-windows-x86_64.exe` | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Discontinued for now (last build: `v2.3.1`) |
+| **Python Package** | `veilframe-2.3.1-py3-none-any.whl` | Discontinued for now (last build: `v2.3.1`) |
 
 ### <img src="docs/images/icons/security.svg" width="18" height="18" alt="" /> Optional Model Assets & Verification
+- **Bundled Deblur Asset (Staged):** `Deblurring_0209_BCHW.tflite` (`1,902,704 B`) is staged under `android/app/src/main/assets/models/deblur/` for APK bundling (not yet wired into the Document Scanner UI).
 - **On-Demand Matting & RIFE Weights:** RIFE v4 interpolation pairs and ColorOS Lift & Shift (`image_matting_mobile.tflite`) are tracked in `models/` at pinned commits; release CI attaches `image_matting_mobile.tflite`, `modnet.ncnn.bin`, and `modnet.ncnn.param` onto the release tag alongside signed installer artifacts and `SHA256SUMS.txt`.
 - **OCRia-nano v1.5.2 Optional Packs:** All 17 separately licensed OCRia-nano artifacts (`CORE_LATIN`, `LANG_WORLD`, `DOC_INTELLIGENCE`, `LANG_CJK`, `LANG_RTL`) plus `OCRia-LICENSE.txt` are hosted under prerelease tag `ocria-models-v1.5.2` (verified by exact byte size and SHA-256).
 - **Cryptographic Provenance:** Release builds verify SHA-256 digests and require an Ed25519 signature on `update.json` (generated in CI using `UPDATE_SIGNING_ED25519_PRIVATE_KEY_B64`).

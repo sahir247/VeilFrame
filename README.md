@@ -235,19 +235,21 @@ Integrated offline GitHub Flavored Markdown workspace:
 
 Pre-built release packages are available on the [GitHub Releases Page](https://github.com/sahir247/VeilFrame/releases/tag/v2.3.2):
 
+> **Desktop & macOS Status:** Windows, Linux, macOS desktop builds, and universal Python wheel releases are **discontinued for now** (their CI build jobs are automatically skipped until code changes happen in desktop/macOS/Python source files). Release `v2.3.2` publishes **Android ARM64 only**; the last published desktop/macOS/Python builds are on `v2.3.1`.
+
 | Platform | Package / Asset | Target Architecture | Notes |
 |---|---|---|---|
-| **Android** | `VeilFrame-android-arm64.apk` | ARM64-v8a (Android 13+ / API 33+) | Full native NCNN C++, Vulkan compute, MediaStore sync (breaking raise from API 26; Android 8–12 unsupported) |
-| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11) | Standalone desktop GUI & CLI executable |
-| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) | System desktop package with launcher integration |
-| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 | Portable standalone binary bundle |
-| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) | Signed desktop application bundle |
-| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (M1/M2/M3/M4) | Portable standalone executable bundle |
-| **Python Package** | `veilframe-2.3.2-py3-none-any.whl` | Universal (`pip install`) | CLI and headless transformation engine |
+| **Android** | `VeilFrame-android-arm64-v8a.apk` | ARM64-v8a (Android 13+ / API 33+) | Active release; full native NCNN C++, Vulkan compute, MediaStore sync (breaking raise from API 26; Android 8–12 unsupported) |
+| **Windows** | `VeilFrame-windows-x86_64.exe` | x86_64 (Windows 10/11) | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Debian/Ubuntu)** | `VeilFrame-linux-x86_64.deb` | x86_64 (glibc 2.31+) | Discontinued for now (last build: `v2.3.1`) |
+| **Linux (Portable)** | `VeilFrame-linux-x86_64.tar.gz` | x86_64 | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Installer)** | `VeilFrame-macos-arm64.dmg` | Apple Silicon (M1/M2/M3/M4) | Discontinued for now (last build: `v2.3.1`) |
+| **macOS (Portable)** | `VeilFrame-macos-arm64.tar.gz` | Apple Silicon (M1/M2/M3/M4) | Discontinued for now (last build: `v2.3.1`) |
+| **Python Package** | `veilframe-2.3.1-py3-none-any.whl` | Universal (`pip install`) | Discontinued for now (last build: `v2.3.1`) |
 
 ```bash
-# Install Python package from wheel
-pip install veilframe-2.3.2-py3-none-any.whl
+# Install last published Python package from wheel (desktop/CLI builds are paused)
+pip install veilframe-2.3.1-py3-none-any.whl
 
 # Or install from source
 git clone https://github.com/sahir247/VeilFrame.git

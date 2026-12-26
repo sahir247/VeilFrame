@@ -28,7 +28,7 @@ class SignUpdateManifestTests(unittest.TestCase):
                 json.dumps({
                     "versionCode": 231,
                     "versionName": "2.3.1",
-                    "apk": "VeilFrame-android-arm64.apk",
+                    "apk": "VeilFrame-android-arm64-v8a.apk",
                     "sha256": "a" * 64,
                 }),
                 encoding="utf-8",
@@ -47,7 +47,7 @@ class SignUpdateManifestTests(unittest.TestCase):
             canonical = canonicalize_json_for_signing(json.loads(manifest.read_text(encoding="utf-8")))
             self.assertEqual(
                 canonical.decode("utf-8"),
-                '{"apk":"VeilFrame-android-arm64.apk","sha256":"' + ("a" * 64) + '","versionCode":231,"versionName":"2.3.1"}',
+                '{"apk":"VeilFrame-android-arm64-v8a.apk","sha256":"' + ("a" * 64) + '","versionCode":231,"versionName":"2.3.1"}',
             )
 
             sign_manifest(manifest, priv_pem)

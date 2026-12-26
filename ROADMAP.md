@@ -24,6 +24,10 @@
   - Eliminated fixed-height inner scroll clipping in portrait `PdfExtractPagesComposeScreen` (unified `LazyVerticalGrid` header + pinned footer) and narrow-row truncation in Print Studio margin/gutter fields, Background Remover engine chips/portrait drawer, Image Studio flip/blur chips, and Video Studio crop flip chips.
   - Added global IME hide + clear focus on outside tap and inline search fields.
   - Enforced Motion Lab streaming timing (`StreamingFractionMatrix` / `LazyVfrPresentationList`) and upfront disk capacity checks (`MotionLabDiskBudget.requireUpfrontJobFit`).
+- **Desktop & macOS Discontinued for Now**:
+  - Windows, Linux, macOS, and Python wheel release jobs are automatically paused in CI until source changes land under desktop/macOS/Python paths (`v2.3.2` publishes Android ARM64 only; last desktop/macOS builds remain on `v2.3.1`).
+- **Bundled Deblur Model Asset Staged**:
+  - Staged `Deblurring_0209_BCHW.tflite` under `android/app/src/main/assets/models/deblur/` for APK bundling.
 
 ### v2.3.1 (Previous Release)
 - **VeilNet-Nano On-Device Neural PRNU Purification (`VeilNetNanoNative`, `veilnet_jni.cpp`)**:

@@ -503,7 +503,7 @@ class AppUpdateManager(
 
                         val assets = releaseJson.optJSONArray("assets")
                         if (assets != null) {
-                            val requestedApkName = manifestApkName.ifBlank { "VeilFrame-android-arm64.apk" }
+                            val requestedApkName = manifestApkName.ifBlank { "VeilFrame-android-arm64-v8a.apk" }
                             for (i in 0 until assets.length()) {
                                 val asset = assets.getJSONObject(i)
                                 val name = asset.optString("name", "")
