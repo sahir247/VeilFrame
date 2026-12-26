@@ -631,6 +631,20 @@ class OcriaEndToEndPipeline(
                             )
                             continue
                         }
+                        if (allGroups[i] == OcrStrictScriptRouter.GROUP_WORLD &&
+                            OcrConfidenceRoutingPolicy.hasMultiScriptChimeraToken(txt)
+                        ) {
+                            regions += OcrRegionRecord(
+                                status = OcrRegionStatus.UNREADABLE,
+                                scriptGroup = "world",
+                                bboxPx = box,
+                                quadPx = quadList,
+                                text = txt,
+                                confidence = rd.conf,
+                                reason = "multi_script_chimera_filtered",
+                            )
+                            continue
+                        }
 
                         val parts = txt.split(Regex("[\\s\\u00A0]+")).filter { it.isNotEmpty() }
                         val ct = allTransforms[i]

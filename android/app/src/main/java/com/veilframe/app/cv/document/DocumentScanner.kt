@@ -37,6 +37,9 @@ object DocumentScanner {
         /** ID / document mode: strong contrast, sharp text, minimal colour shift. */
         ID_DOCUMENT,
 
+        /** Soft white-clipped scan: pure-white paper, no bleed-through, subtle ink color retained. */
+        CLEAN_SCAN,
+
         /** Auto color mode: CIELab chroma detection to pick between COLOR and GRAYSCALE. */
         AUTO,
     }
@@ -181,6 +184,16 @@ object DocumentScanner {
             image
         }
 
+        DocumentMode.CLEAN_SCAN -> {
+            context?.ensureActive()
+            val crisp = DocumentPostProcessor.enhanceCrispDocument(image, preserveInkColor = true)
+            if (crisp !== image) {
+                crisp.copyTo(image)
+                crisp.release()
+            }
+            image
+        }
+
         DocumentMode.AUTO -> {
             context?.ensureActive()
             val detected = ColorDetector.autoColorMode(image, emptyList())
@@ -191,7 +204,7 @@ object DocumentScanner {
                     enhanced.release()
                 }
             } else {
-                val enhanced = DocumentPostProcessor.enhanceGrayscaleImage(image)
+                val enhanced = DocumentPostProcessor.enhanceCrispDocument(image, preserveInkColor = true)
                 if (enhanced !== image) {
                     enhanced.copyTo(image)
                     enhanced.release()
@@ -220,6 +233,7 @@ object DocumentScanner {
         // requesting inference would silently skip the neural path on the first frame.
         // runSegmentationDirect safely joins the model's dedicated executor and returns
         // null if the model really is unavailable.
+        var neuralCorners: List<org.opencv.core.Point>? = null
         if (segmentationService != null) {
             val segResult = try {
                 segmentationService.runSegmentationDirect(source)
@@ -229,31 +243,49 @@ object DocumentScanner {
                 null
             }
             if (segResult != null) {
-                val neuralCorners = com.veilframe.app.cv.geometry.QuadDetector.detectFromSegmentation(
+                neuralCorners = com.veilframe.app.cv.geometry.QuadDetector.detectFromSegmentation(
                     segmentation = segResult.segmentation,
                     originalWidth = source.cols(),
                     originalHeight = source.rows(),
-                    isCaptureMode = isCaptureMode
+                    isCaptureMode = isCaptureMode,
                 )
-                if (neuralCorners != null && neuralCorners.size == 4) {
-                    return neuralCorners to 0.95
-                }
             }
         }
 
-        val detection = com.veilframe.app.cv.geometry.QuadDetector.detectWithBuffers(
-            source = source,
-            blurredMat = blurredMat,
-            edgesMat = edgesMat,
-            workingMaxEdge = workingMaxEdge,
-            minCoverage = minCoverage,
-            context = context,
-        )
-        return if (detection != null) {
-            detection.corners to detection.confidence
+        // Fast path: trust neural segmentation directly only when geometry is clearly full-page
+        // and rectangular. Otherwise compare honestly against classical/paper-chroma detection so
+        // narrow interior ink-column masks cannot masquerade as confidence=0.95.
+        val needsClassicCheck = if (neuralCorners == null || neuralCorners.size != 4) {
+            true
         } else {
-            emptyList<org.opencv.core.Point>() to 0.0
+            val nm = com.veilframe.app.cv.geometry.QuadDetector.quadMetrics(
+                neuralCorners,
+                source.cols(),
+                source.rows(),
+            )
+            nm.coverage < 0.55 || nm.widthRatio < 0.72 || nm.heightRatio < 0.72 || nm.shapeConfidence < 0.78
         }
+
+        val classicDetection = if (needsClassicCheck) {
+            com.veilframe.app.cv.geometry.QuadDetector.detectWithBuffers(
+                source = source,
+                blurredMat = blurredMat,
+                edgesMat = edgesMat,
+                workingMaxEdge = workingMaxEdge,
+                minCoverage = minCoverage,
+                context = context,
+            )
+        } else {
+            null
+        }
+
+        return com.veilframe.app.cv.geometry.QuadDetector.choosePreferredQuad(
+            neural = neuralCorners,
+            classic = classicDetection,
+            imgW = source.cols(),
+            imgH = source.rows(),
+            minCoverage = minCoverage,
+        ) ?: (emptyList<org.opencv.core.Point>() to 0.0)
     }
 
     fun findCorners(

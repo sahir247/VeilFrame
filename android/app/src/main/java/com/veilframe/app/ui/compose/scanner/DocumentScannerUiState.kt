@@ -11,6 +11,7 @@ enum class ScannerFilterOption(
     val preset: String = "None",
 ) {
     ORIGINAL("original", "Original"),
+    CRISP("crisp", "Crisp"),
     ENHANCED("enhanced", "Enhanced"),
     BW("bw", "B&W"),
     GRAYSCALE("grayscale", "Grayscale"),

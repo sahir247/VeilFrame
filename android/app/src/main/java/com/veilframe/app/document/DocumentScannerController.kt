@@ -110,6 +110,7 @@ data class ScanResult(
 
 internal val ScannerFilterOption.documentMode: DocumentScanner.DocumentMode
     get() = when (this) {
+        ScannerFilterOption.CRISP -> DocumentScanner.DocumentMode.CLEAN_SCAN
         ScannerFilterOption.ENHANCED -> DocumentScanner.DocumentMode.ENHANCED
         ScannerFilterOption.BW -> DocumentScanner.DocumentMode.BLACK_AND_WHITE
         ScannerFilterOption.GRAYSCALE -> DocumentScanner.DocumentMode.GRAYSCALE

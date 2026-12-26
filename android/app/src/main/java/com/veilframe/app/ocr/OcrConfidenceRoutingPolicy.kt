@@ -278,9 +278,9 @@ object OcrConfidenceRoutingPolicy {
                 return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = true)
             }
             val lSc = primary.text.count { isLatinLetter(it) }
-            // Reject multi-script hallucinations (e.g. Georgian + Telugu + Kannada in one line)
-            // that `rec_world` can emit on messy handwritten Latin text.
-            if (lSc >= 2 && distinctWorldScriptBlocks(alternate.text) >= 2) {
+            // Reject multi-script hallucinations (e.g. Thai + Malayalam in one token, or
+            // Georgian + Telugu in one line) that `rec_world` can emit on noisy/cursive Latin.
+            if (hasMultiScriptChimeraToken(alternate.text) || (lSc >= 2 && distinctWorldScriptBlocks(alternate.text) >= 2)) {
                 return OcrLineSelection(primary, kept, swappedToAlternate = false, swapBlockedByPiiGuard = false)
             }
             val wSc = countWorldScriptChars(alternate.text)
@@ -295,7 +295,9 @@ object OcrConfidenceRoutingPolicy {
 
         if (primaryGrp != "latin" && altGrp == "latin") {
             val altLatinCount = alternate.text.count { isLatinLetter(it) }
-            val shouldSwap = altCal >= primaryCal + 0.12f && altLatinCount >= 4
+            val primaryIsChimera = hasMultiScriptChimeraToken(primary.text)
+            val shouldSwap = (primaryIsChimera && altLatinCount >= 1 && altCal >= 0.45f) ||
+                (altCal >= primaryCal + 0.12f && altLatinCount >= 4)
             return if (shouldSwap) {
                 OcrLineSelection(alternate, kept, swappedToAlternate = true, swapBlockedByPiiGuard = false)
             } else {
@@ -316,7 +318,7 @@ object OcrConfidenceRoutingPolicy {
         worldScriptBlockId(ch) != 0
     }
 
-    /** Counts distinct non-Latin script blocks present in [text] (e.g. Georgian=10, Telugu=5). */
+    /** Counts distinct non-Latin script blocks present in [text] (e.g. Georgian=14, Telugu=7). */
     fun distinctWorldScriptBlocks(text: String): Int {
         val seen = HashSet<Int>(4)
         for (ch in text) {
@@ -324,6 +326,19 @@ object OcrConfidenceRoutingPolicy {
             if (id != 0) seen += id
         }
         return seen.size
+    }
+
+    /**
+     * Returns true if any single whitespace-delimited token mixes >= 2 distinct non-Latin
+     * script blocks (e.g. Thai + Malayalam `กนമ`), which indicates a `rec_world` hallucination
+     * rather than legitimate multilingual prose (where separate words use separate scripts).
+     */
+    fun hasMultiScriptChimeraToken(text: String): Boolean {
+        if (text.length < 2) return false
+        for (token in text.split(Regex("""[\s\u00A0]+"""))) {
+            if (token.length >= 2 && distinctWorldScriptBlocks(token) >= 2) return true
+        }
+        return false
     }
 
     private fun worldScriptBlockId(ch: Char): Int = when (ch.code) {
